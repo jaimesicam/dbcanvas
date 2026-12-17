@@ -1,0 +1,39 @@
+id: sign-basic-2
+skill: image-signing
+title: Which build is ours?
+scope: node
+target_time: 300
+variables:
+  good: ["2.1", "2.2"]
+  other: ["2.2", "2.0"]
+setup: |
+  R=cc-registry.local:30500; K=/root/.clustercadet/sign-{{instance}}
+  rm -rf $K /root/release-keys; mkdir -p $K/release $K/other /root/release-keys
+  (cd $K/release && COSIGN_PASSWORD=cc cosign generate-key-pair >/dev/null 2>&1)
+  (cd $K/other && COSIGN_PASSWORD=cc cosign generate-key-pair >/dev/null 2>&1)
+  cp $K/release/cosign.pub /root/release-keys/release.pub
+  for t in 2.0 2.1 2.2; do crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=b2-{{instance}}-$t -t $R/lab{{instance}}/api:$t >/dev/null; done
+  COSIGN_PASSWORD=cc cosign sign --key $K/release/cosign.key --allow-http-registry --tlog-upload=false --yes $R/lab{{instance}}/api@$(crane digest --insecure $R/lab{{instance}}/api:{{good}}) >/dev/null 2>&1
+  COSIGN_PASSWORD=cc cosign sign --key $K/other/cosign.key --allow-http-registry --tlog-upload=false --yes $R/lab{{instance}}/api@$(crane digest --insecure $R/lab{{instance}}/api:{{other}}) >/dev/null 2>&1
+  rm -f /root/verified-tag.txt
+task: |
+  **LL-1262 from Ned Ing:** `cc-registry.local:30500/lab{{instance}}/api` has tags 2.0, 2.1 and 2.2. Only one was signed by the release
+  team, whose public key is `/root/release-keys/release.pub`. Write that tag into `/root/verified-tag.txt`.
+hints:
+  - "for t in 2.0 2.1 2.2; do cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/api:$t >/dev/null 2>&1 && echo $t; done"
+  - "A signature by another key fails just like no signature."
+checks:
+  - name: verified-tag.txt names the signed tag
+    explain: Only {{good}} verifies with release.pub; {{other}} carries a signature by another key.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/verified-tag.txt 2>/dev/null)" = "{{good}}" ] || { echo "it says: $(cat /root/verified-tag.txt 2>/dev/null)"; exit 1; }'
+solution:
+  imperative:
+    - "for t in 2.0 2.1 2.2; do cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/api:$t >/dev/null 2>&1 && echo $t; done > /root/verified-tag.txt"
+docs:
+  - title: Verifying signatures
+    url: https://docs.sigstore.dev/cosign/verifying/verify/
+reset: |
+  rm -rf /root/.clustercadet/sign-{{instance}} /root/release-keys /root/verified-tag.txt
+solve: |
+  for t in 2.0 2.1 2.2; do cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/api:$t >/dev/null 2>&1 && echo $t; done > /root/verified-tag.txt

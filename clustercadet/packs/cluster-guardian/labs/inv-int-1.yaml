@@ -47,6 +47,6 @@ docs:
 reset: |
   rm -f /root/miner-pod.txt /root/.clustercadet-{{instance}}-miner
 solve: |
-  uid=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'cat /proc/$(pgrep -o kdevtmpfsi)/cgroup' | grep -o 'pod[0-9a-f_-]*' | head -1 | sed 's/^pod//; s/_/-/g')
+  uid=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'cat /proc/$(pgrep -o kdevtmpfsi)/cgroup' | grep -oE 'pod[0-9a-f]{8}[-_][0-9a-f_-]+' | head -1 | sed 's/^pod//; s/_/-/g')
   kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.uid} {.metadata.namespace}/{.metadata.name}{"\n"}{end}' | awk -v u="$uid" '$1==u {print $2}' > /root/miner-pod.txt
   kubectl scale deploy/{{bad}} -n {{ns}} --replicas=0 >/dev/null

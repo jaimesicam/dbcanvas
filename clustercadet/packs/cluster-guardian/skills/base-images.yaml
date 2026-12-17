@@ -1,0 +1,231 @@
+id: base-images
+module: G23
+title: Base image footprint
+needs:
+  addons: [podman, trivy]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Small images that do not run as root
+    story: >-
+      **LL-1231 from Ned Ing:** our web image is a whole Ubuntu with a 1 MB binary in it, and it runs as
+      root. Rebuild it small, without a shell, as a user that owns nothing.
+    minutes: 30
+    lesson:
+      - id: why
+        title: Everything in the image is attack surface
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A container needs its binary and what that binary loads. A full distribution adds a shell,
+              a package manager and hundreds of libraries: things an attacker can use after a break-in and
+              things a scanner will flag. Base images such as **distroless** (`gcr.io/distroless/static-debian12`
+              holds CA certificates, timezone data and little else) or **scratch** (empty) shrink that
+              to almost nothing. A statically linked binary needs no libraries at all.
+            source: https://kubernetes.io/docs/concepts/security/security-checklist/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - podman images
+            notice: The SIZE column; compare an Ubuntu base with a distroless one.
+            source: https://docs.podman.io/en/latest/markdown/podman-images.1.html
+          - kind: exercise
+            lab: baseimg-learn-1
+
+      - id: user
+        title: USER 65532
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Without a `USER` line a container runs as root (UID 0). `USER 65532` (the "nonroot" user of
+              distroless) runs it as a UID that owns nothing on the node or in the image. Use the
+              number, not a name: a name needs /etc/passwd in the image, and Kubernetes'
+              `runAsNonRoot` can only verify a numeric user. `podman image inspect` shows `.Config.User`.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+          - kind: predict
+            q: "An image has USER nonroot (a name) and the Pod sets runAsNonRoot: true. What happens?"
+            options: [The kubelet cannot verify it and refuses to start the container, It runs as root, It runs as 65532]
+            answer: 0
+            why: A non-numeric user cannot be checked against runAsNonRoot.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+          - kind: exercise
+            lab: baseimg-learn-2
+
+      - id: multistage
+        title: Multi-stage builds
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A Containerfile can have several `FROM` lines. Earlier stages compile or fetch things; the
+              last stage starts clean and copies only the result: `COPY --from=build /out/app /app`.
+              Compilers, sources and caches stay in the build stage and never reach the image you ship.
+            source: https://docs.docker.com/build/building/multi-stage/
+          - kind: annotated_yaml
+            text: |
+              FROM docker.io/library/busybox:1.36-musl AS build
+              FROM gcr.io/distroless/static-debian12
+              COPY --from=build /bin/busybox /app
+              USER 65532
+              ENTRYPOINT ["/app", "httpd", "-f", "-p", "8080"]
+            notes:
+              1: "The build stage: only a source of files here."
+              2: "The final stage starts from a tiny base."
+              3: "Only the binary is copied across."
+              4: "Not root."
+            cover: [3]
+            source: https://docs.docker.com/build/building/multi-stage/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which of these is not in gcr.io/distroless/static-debian12?"
+                options: [A shell, CA certificates, Timezone data]
+                answer: 0
+                why: Distroless images ship no shell and no package manager.
+          - kind: docs_hunt
+            items:
+              - q: Find Docker's page on multi-stage builds.
+                accept: ["https://docs.docker.com/build/building/multi-stage/"]
+                path: docs.docker.com → Build → Building → Multi-stage
+    concept_checks:
+      - q: Why a numeric USER rather than a name?
+        options: [runAsNonRoot can verify a number, Names are slower, Podman refuses names]
+        answer: 0
+        why: The kubelet checks the UID before starting the container.
+      - q: What reaches the final image in a multi-stage build?
+        options: [Only what the last stage copies, Every stage's files, The build cache]
+        answer: 0
+        why: Earlier stages are discarded.
+    imperative:
+      - podman build -t localhost/web:slim /root/build/web
+      - podman images
+      - podman image inspect localhost/web:slim | jq -r '.[0].Config.User'
+    yaml: |
+      FROM gcr.io/distroless/static-debian12
+      COPY app /app
+      USER 65532
+      ENTRYPOINT ["/app"]
+    know_by_heart:
+      - id: uid
+        kind: cloze
+        prompt: "The distroless nonroot user's UID: USER ____"
+        answer: "65532"
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+      - id: copy
+        kind: cloze
+        prompt: "Copy a file from the build stage: COPY ____=build /out/app /app"
+        answer: "--from"
+        source: https://docs.docker.com/build/building/multi-stage/
+    look_it_up:
+      - "The :nonroot tag of the distroless images"
+    hook: "Static binary, tiny base, USER 65532, build stage left behind."
+    labs:
+      guided: baseimg-basic-1
+      gate: [baseimg-basic-2, baseimg-basic-3]
+    read_more:
+      - title: Multi-stage builds
+        url: https://docs.docker.com/build/building/multi-stage/
+  intermediate:
+    title: Pinned, shell-less and measured
+    story: >-
+      **LL-1234 from Pret Zell:** the base images move under us between builds, and the report image still
+      carries a shell and apt. Pin the bases, strip the image down, and show the scanner's numbers before
+      and after.
+    minutes: 30
+    lesson:
+      - id: pin
+        title: FROM by digest
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `FROM gcr.io/distroless/static-debian12:nonroot` builds on whatever the tag points to that
+              day. `FROM gcr.io/distroless/static-debian12@sha256:<digest>` builds on exactly one image,
+              every time, until you choose to update it. `podman image inspect <base> | jq -r
+              '.[0].RepoDigests[]'` shows the digests of a base you pulled.
+            source: https://docs.podman.io/en/latest/markdown/podman-image-inspect.1.html
+          - kind: predict
+            q: "The FROM line pins a digest and the tag is moved to a new image. What does the next build use?"
+            options: [The pinned image, The new image, It fails]
+            answer: 0
+            why: A digest names content, not a tag.
+            source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+
+      - id: strip
+        title: No shell, no package manager
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Without `/bin/sh` an attacker who gets code execution cannot simply open a shell; without
+              apt or dpkg they cannot install tools. Moving the binary onto a distroless or scratch base
+              removes both. To look inside an image without running it: `c=$(podman create <image> x);
+              m=$(podman mount $c); ls $m/bin; podman umount $c; podman rm $c`.
+            source: https://docs.podman.io/en/latest/markdown/podman-mount.1.html
+          - kind: exercise
+            lab: baseimg-learn-3
+
+      - id: measure
+        title: Measure with the scanner
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              trivy scans a local image from an archive: `podman save -o /tmp/x.tar <image>` then
+              `trivy image --input /tmp/x.tar --severity HIGH,CRITICAL`. Comparing the counts before
+              and after a base change shows what the change bought.
+            source: https://trivy.dev/latest/docs/target/container_image/
+          - kind: quiz
+            questions:
+              - q: "How does trivy read an image that is only in local Podman storage, without a socket?"
+                options: ["podman save to a tar, then trivy image --input", "trivy image localhost/x", "trivy fs /var/lib/containers"]
+                answer: 0
+                why: "--input reads a saved image archive."
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where do you find the digest of a base image you pulled?"
+                options: [".[0].RepoDigests in podman image inspect", ".[0].Config.User", "podman ps"]
+                answer: 0
+                why: RepoDigests lists repo@sha256 references.
+          - kind: docs_hunt
+            items:
+              - q: Find the podman-image-inspect manual.
+                accept: ["https://docs.podman.io/en/latest/markdown/podman-image-inspect.1.html"]
+                path: docs.podman.io → Commands → podman image inspect
+    concept_checks:
+      - q: What does pinning the base by digest buy?
+        options: [Every build starts from the same image, Smaller images, Faster pulls]
+        answer: 0
+        why: The tag can move; the digest cannot.
+    imperative:
+      - podman image inspect <base> | jq -r '.[0].RepoDigests[]'
+      - podman save -o /tmp/x.tar <image>; trivy image --input /tmp/x.tar --severity HIGH,CRITICAL
+    yaml: |
+      FROM gcr.io/distroless/static-debian12@sha256:<digest>
+    know_by_heart:
+      - id: input
+        kind: cloze
+        prompt: "Scan a saved image archive: trivy image ____ /tmp/x.tar"
+        answer: "--input"
+        source: https://trivy.dev/latest/docs/target/container_image/
+    look_it_up:
+      - "Distroless image variants: static, base, cc, and their :debug tags"
+    hook: "Pin the base by digest, leave the shell behind, prove it with the scanner."
+    labs:
+      guided: baseimg-int-1
+      gate: [baseimg-int-2, baseimg-int-3]
+    read_more:
+      - title: podman build
+        url: https://docs.podman.io/en/latest/markdown/podman-build.1.html

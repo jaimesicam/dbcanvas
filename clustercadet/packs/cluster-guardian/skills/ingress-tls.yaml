@@ -1,0 +1,265 @@
+id: ingress-tls
+module: G10
+title: Ingress with TLS
+needs:
+  addons: [cluster-operator/traefik]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Serve it over HTTPS
+    story: >-
+      **LL-1221 from Ned Ing:** the payments page still answers in plain HTTP, and where it does answer over
+      HTTPS it shows the controller's default certificate. Give each site its own certificate.
+    minutes: 30
+    lesson:
+      - id: secret
+        title: A certificate as a Secret
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              An Ingress terminates TLS with a Secret of type `kubernetes.io/tls`, holding `tls.crt`
+              (the certificate, with any intermediates) and `tls.key` (its private key). `kubectl create
+              secret tls <name> --cert=<file> --key=<file>` builds it and checks the two belong
+              together. The Secret must live in the **same namespace** as the Ingress that uses it.
+            source: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get secrets -A --field-selector type=kubernetes.io/tls
+            notice: Every TLS Secret in the cluster, by namespace.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_secret_tls/
+          - kind: exercise
+            lab: ingtls-learn-1
+
+      - id: ingress
+        title: The tls block
+        minutes: 8
+        blocks:
+          - kind: annotated_yaml
+            text: |
+              apiVersion: networking.k8s.io/v1
+              kind: Ingress
+              metadata: {name: pay}
+              spec:
+                ingressClassName: traefik
+                tls:
+                - hosts: [pay.example.test]
+                  secretName: pay-tls
+                rules:
+                - host: pay.example.test
+                  http:
+                    paths:
+                    - {path: /, pathType: Prefix, backend: {service: {name: pay, port: {number: 80}}}}
+            notes:
+              6: "TLS for these host names..."
+              8: "...with the certificate in this Secret, in the Ingress's namespace."
+              9: "The rule's host should be one of the tls hosts."
+            cover: [8]
+            source: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+          - kind: text
+            text: >-
+              `kubectl create ingress pay --class=traefik --rule="pay.example.test/*=pay:80,tls=pay-tls"`
+              writes the same thing. If the Secret is missing, in another namespace, or holds a
+              certificate for another name, Traefik answers with its own default certificate, which no
+              client trusts.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_ingress/
+
+      - id: test
+        title: Testing without DNS
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `curl --resolve pay.example.test:30443:<node-ip> https://pay.example.test:30443/` sends the
+              right host name (and SNI) to a node IP without DNS. `-k` skips trust checks for a
+              self-signed certificate; `--cacert <file>` trusts one certificate instead, which is the
+              better test. `openssl s_client -connect <ip>:30443 -servername <host>` shows the
+              certificate that is actually served.
+            source: https://docs.openssl.org/3.0/man1/openssl-s_client/
+          - kind: predict
+            q: "curl -k shows the right page, but openssl s_client shows CN=TRAEFIK DEFAULT CERT. Is TLS set up?"
+            options: [No, the Ingress's certificate is not used, "Yes, the page loads", Only for curl]
+            answer: 0
+            why: -k hides the wrong certificate; the served one must be yours.
+            source: https://doc.traefik.io/traefik/https/tls/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "The Ingress is in shop, the TLS Secret in default. Which certificate is served?"
+                options: [The controller's default one, The Secret's, None, the connection fails]
+                answer: 0
+                why: An Ingress can only use Secrets in its own namespace.
+          - kind: docs_hunt
+            items:
+              - q: Find the TLS section of the Ingress page.
+                accept: ["https://kubernetes.io/docs/concepts/services-networking/ingress/#tls"]
+                path: Concepts → Services, Load Balancing, and Networking → Ingress → TLS
+    concept_checks:
+      - q: Which Secret type does an Ingress tls entry need?
+        options: [kubernetes.io/tls, Opaque, kubernetes.io/basic-auth]
+        answer: 0
+        why: It holds tls.crt and tls.key.
+      - q: Where must the TLS Secret be?
+        options: [In the Ingress's namespace, In kube-system, In the controller's namespace]
+        answer: 0
+        why: secretName is resolved in the Ingress's namespace.
+    imperative:
+      - kubectl create secret tls <s> --cert=<crt> --key=<key> -n <ns>
+      - kubectl create ingress <i> --class=traefik --rule="<host>/*=<svc>:80,tls=<s>" -n <ns>
+      - curl --cacert <crt> --resolve <host>:30443:<ip> https://<host>:30443/
+    yaml: |
+      tls:
+      - hosts: [pay.example.test]
+        secretName: pay-tls
+    know_by_heart:
+      - id: create
+        kind: cloze
+        prompt: "kubectl create secret ____ pay-tls --cert=pay.crt --key=pay.key"
+        answer: "tls"
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_secret_tls/
+      - id: keys
+        kind: field
+        prompt: "The two keys of a kubernetes.io/tls Secret"
+        answer: "tls.crt, tls.key"
+        source: https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets
+    look_it_up:
+      - "The kubectl create ingress rule syntax with ,tls=<secret>"
+    hook: "Secret beside the Ingress, tls block naming the host, and check what is actually served."
+    labs:
+      guided: ingtls-basic-1
+      gate: [ingtls-basic-2, ingtls-basic-3]
+    read_more:
+      - title: Ingress TLS
+        url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+  intermediate:
+    title: HTTPS only, and certificates that stay valid
+    story: >-
+      **LL-1224 from Pret Zell:** the payments site still accepts plain HTTP, and its certificate expires
+      tomorrow. Force HTTPS and renew it before anyone notices.
+    minutes: 30
+    lesson:
+      - id: redirect
+        title: Redirecting HTTP to HTTPS
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              Traefik routes an Ingress with a `tls` block on its HTTPS entry point only; plain HTTP to that
+              host gets a 404 or another route. To send HTTP clients to HTTPS, add a `redirectScheme`
+              **Middleware** and attach it with an annotation to an Ingress that serves the HTTP entry
+              point (`web`).
+            source: https://doc.traefik.io/traefik/middlewares/http/redirectscheme/
+          - kind: annotated_yaml
+            text: |
+              apiVersion: traefik.io/v1alpha1
+              kind: Middleware
+              metadata: {name: to-https, namespace: pay}
+              spec:
+                redirectScheme: {scheme: https, port: "30443", permanent: true}
+              ---
+              apiVersion: networking.k8s.io/v1
+              kind: Ingress
+              metadata:
+                name: pay-http
+                namespace: pay
+                annotations:
+                  traefik.ingress.kubernetes.io/router.entrypoints: web
+                  traefik.ingress.kubernetes.io/router.middlewares: pay-to-https@kubernetescrd
+              spec:
+                ingressClassName: traefik
+                rules:
+                - host: pay.example.test
+                  http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: pay, port: {number: 80}}}}]}
+            notes:
+              5: "Answer with a permanent redirect to https on port 30443."
+              13: "This Ingress serves the HTTP entry point only."
+              14: "<namespace>-<middleware>@kubernetescrd"
+            cover: [14]
+            source: https://doc.traefik.io/traefik/routing/providers/kubernetes-ingress/
+          - kind: predict
+            q: "curl -I http://pay.example.test:30080/ after the change. What status comes back?"
+            options: ["A permanent redirect (301 or 308) to https", "200", "404"]
+            answer: 0
+            why: The Middleware answers before the Service is reached.
+            source: https://doc.traefik.io/traefik/middlewares/http/redirectscheme/
+
+      - id: expiry
+        title: Reading and renewing a certificate
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `openssl x509 -in tls.crt -noout -subject -enddate -ext subjectAltName` shows whom a
+              certificate is for and until when. For the served one, pipe `openssl s_client` into it.
+              Renewing means a new certificate and key in the same Secret: `kubectl create secret tls
+              pay-tls --cert=... --key=... --dry-run=client -o yaml | kubectl apply -f -` replaces it in
+              place; the controller picks it up without touching the Ingress.
+            source: https://docs.openssl.org/3.0/man1/openssl-x509/
+          - kind: exercise
+            lab: ingtls-learn-2
+
+      - id: sni
+        title: Several hosts, several certificates
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              One Ingress can list several `tls` entries, each with its hosts and Secret. The client
+              sends the host name in the TLS handshake (SNI) and the controller picks the matching
+              certificate. A host listed under the wrong Secret gets that Secret's certificate, which
+              does not match its name.
+            source: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+          - kind: quiz
+            questions:
+              - q: "Which openssl s_client option sends the host name for SNI?"
+                options: ["-servername", "-host", "-sni"]
+                answer: 0
+                why: "-servername sets the SNI extension."
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "How do you replace the certificate in an existing TLS Secret in place?"
+                options: ["create secret tls --dry-run=client -o yaml | kubectl apply -f -", "kubectl edit ingress", "Delete the Ingress"]
+                answer: 0
+                why: apply updates the Secret; the Ingress keeps naming it.
+          - kind: docs_hunt
+            items:
+              - q: Find Traefik's RedirectScheme middleware page.
+                accept: ["https://doc.traefik.io/traefik/middlewares/http/redirectscheme/"]
+                path: doc.traefik.io → Middlewares → HTTP → RedirectScheme
+    concept_checks:
+      - q: Where does the redirect Middleware attach?
+        options: [To an Ingress on the web entry point, To the TLS Secret, To the Service]
+        answer: 0
+        why: The HTTP router must run it.
+    imperative:
+      - "echo | openssl s_client -connect <ip>:30443 -servername <host> 2>/dev/null | openssl x509 -noout -subject -enddate"
+      - kubectl create secret tls <s> --cert=<crt> --key=<key> --dry-run=client -o yaml | kubectl apply -f -
+    yaml: |
+      spec:
+        redirectScheme: {scheme: https, port: "30443", permanent: true}
+    know_by_heart:
+      - id: mw
+        kind: cloze
+        prompt: "Middleware annotation value: <namespace>-<name>@____"
+        answer: "kubernetescrd"
+        source: https://doc.traefik.io/traefik/routing/providers/kubernetes-ingress/
+    look_it_up:
+      - "openssl req -x509 -addext subjectAltName=DNS:<host> for a self-signed test certificate"
+    hook: "HTTP redirects, HTTPS serves your certificate for each name, and you check the end date."
+    labs:
+      guided: ingtls-int-1
+      gate: [ingtls-int-2, ingtls-int-3]
+    read_more:
+      - title: Traefik and Kubernetes Ingress
+        url: https://doc.traefik.io/traefik/routing/providers/kubernetes-ingress/

@@ -1,0 +1,47 @@
+id: manlint-int-2
+skill: manifest-analysis
+title: The team's rules
+scope: node
+target_time: 420
+setup: |
+  mkdir -p /root/lint; rm -f /root/lint/.kube-linter.yaml
+task: |
+  **LL-1235 from Pret Zell:** the team's rules: every Deployment runs at least three replicas (kube-linter's check `minimum-three-replicas`,
+  off by default), and CPU requests and limits are not required (turn off `unset-cpu-requirements`). Every other default check stays on.
+  Write them into `/root/lint/.kube-linter.yaml` on {{control_plane}}.
+hints:
+  - "kube-linter checks list shows the exact check names."
+  - "checks: {include: [minimum-three-replicas], exclude: [unset-cpu-requirements]}"
+checks:
+  - name: Two replicas fail, three pass
+    explain: minimum-three-replicas is included.
+    node_cmd:
+      run: |
+        d=$(mktemp -d)
+        mk() { printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: t}\nspec:\n  replicas: %s\n  selector: {matchLabels: {app: t}}\n  template:\n    metadata: {labels: {app: t}}\n    spec:\n      containers:\n      - name: c\n        image: busybox:1.36\n        securityContext: {runAsNonRoot: true, runAsUser: 10001, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}\n        resources: {requests: {memory: 32Mi}, limits: {memory: 64Mi}}\n' $1 > $d/$2.yaml; }
+        mk 2 two; mk 3 three
+        o2=$(cd $d && kube-linter lint --config /root/lint/.kube-linter.yaml $d/two.yaml 2>&1)
+        echo "$o2" | grep -q 'minimum-three-replicas' || { rm -rf $d; echo "two replicas are not flagged by minimum-three-replicas"; exit 1; }
+        o3=$(cd $d && kube-linter lint --config /root/lint/.kube-linter.yaml $d/three.yaml 2>&1) || { rm -rf $d; echo "three replicas without CPU settings still fail: $(echo "$o3" | grep -o 'check: [a-z0-9-]*' | sort -u | tr '\n' ' ')"; exit 1; }
+        rm -rf $d
+  - name: The other defaults stay on
+    explain: Only the one check is excluded.
+    node_cmd:
+      run: |
+        d=$(mktemp -d)
+        printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: t}\nspec:\n  replicas: 3\n  selector: {matchLabels: {app: t}}\n  template:\n    metadata: {labels: {app: t}}\n    spec:\n      containers:\n      - name: c\n        image: busybox:latest\n        securityContext: {runAsNonRoot: true, runAsUser: 10001, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}\n        resources: {requests: {memory: 32Mi}, limits: {memory: 64Mi}}\n' > $d/latest.yaml
+        o=$(cd $d && kube-linter lint --config /root/lint/.kube-linter.yaml $d/latest.yaml 2>&1)
+        rm -rf $d
+        echo "$o" | grep -q 'latest-tag' || { echo "latest-tag no longer runs"; exit 1; }
+solution:
+  yaml: |
+    checks:
+      include: [minimum-three-replicas]
+      exclude: [unset-cpu-requirements]
+docs:
+  - title: Configuring kube-linter
+    url: https://docs.kubelinter.io/#/configuring-kubelinter
+reset: |
+  rm -rf /root/lint
+solve: |
+  printf 'checks:\n  include: [minimum-three-replicas]\n  exclude: [unset-cpu-requirements]\n' > /root/lint/.kube-linter.yaml

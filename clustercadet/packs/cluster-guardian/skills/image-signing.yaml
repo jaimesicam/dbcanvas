@@ -1,0 +1,245 @@
+id: image-signing
+module: G26
+title: Signing and verifying images
+needs:
+  addons: [image-signing]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Sign an image, verify a signature
+    story: >-
+      **LL-1261 from Pret Zell:** the release team wants proof that every image in the cluster registry came
+      from them. Set up a signing key, sign the releases, and show anyone how to check one.
+    minutes: 30
+    lesson:
+      - id: why
+        title: What a signature proves
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A digest proves an image did not change; a **signature** proves who vouched for that
+              digest. cosign signs the digest of an image with a private key and stores the signature in
+              the same registry, next to the image, as a tag named `sha256-<digest>.sig`. Anyone with the
+              public key can check it; nobody without the private key can forge it. The registry in this
+              lab is `cc-registry.local:30500`, over plain HTTP, so every cosign command here carries
+              `--allow-http-registry`.
+            source: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+          - kind: predict
+            q: "Someone pushes new content under a signed tag. Does the old signature cover it?"
+            options: ["No, it covers the old digest only", "Yes, signatures follow tags", "Only for 24 hours"]
+            answer: 0
+            why: cosign signs the digest, and the new content has a new digest.
+            source: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+
+      - id: keys
+        title: A key pair
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `cosign generate-key-pair` writes `cosign.key` (the private key, encrypted with a password)
+              and `cosign.pub` in the current folder. It reads the password from `COSIGN_PASSWORD` when
+              set, which also lets scripts run without a prompt. Keep cosign.key private (mode 600);
+              hand cosign.pub to everyone who must verify.
+            source: https://docs.sigstore.dev/cosign/key_management/signing_with_self-managed_keys/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "mkdir -p /root/cc-learn/keys && cd /root/cc-learn/keys && COSIGN_PASSWORD=learn cosign generate-key-pair"
+              - "head -1 /root/cc-learn/keys/cosign.key; stat -c '%a' /root/cc-learn/keys/cosign.key"
+            notice: The private key file is encrypted; its header says so.
+            source: https://docs.sigstore.dev/cosign/key_management/signing_with_self-managed_keys/
+          - kind: exercise
+            lab: sign-learn-1
+
+      - id: sign
+        title: Sign by digest, then verify
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Sign the digest, not the tag, so you sign exactly what you checked: `crane digest --insecure
+              <image>` prints it. Without the public transparency log (this lab is offline from it), sign
+              with `--tlog-upload=false` and verify with `--insecure-ignore-tlog=true`. `-a key=value` adds
+              an annotation to the signature, and `cosign verify -a key=value` only accepts signatures that
+              carry it.
+            source: https://docs.sigstore.dev/cosign/verifying/verify/
+          - kind: annotated_yaml
+            text: |
+              D=$(crane digest --insecure cc-registry.local:30500/shop/web:1.0)
+              COSIGN_PASSWORD=$PW cosign sign --key cosign.key --allow-http-registry --tlog-upload=false --yes cc-registry.local:30500/shop/web@$D
+              cosign verify --key cosign.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/shop/web:1.0
+            notes:
+              1: "The digest of what the tag points at now."
+              2: "Sign that digest; --yes skips the confirmation prompt."
+              3: "Verify: exit 0 and a JSON summary when a signature by this key exists."
+            cover: [2]
+            source: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+          - kind: quiz
+            questions:
+              - q: "What does cosign verify need from you?"
+                options: [The public key, The private key, The password]
+                answer: 0
+                why: Verifying needs only cosign.pub.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where does cosign store the signature?"
+                options: [In the registry, next to the image, In the image's layers, On the node]
+                answer: 0
+                why: As a sha256-<digest>.sig tag in the same repository.
+          - kind: docs_hunt
+            items:
+              - q: Find the cosign page on signing containers.
+                accept: ["https://docs.sigstore.dev/cosign/signing/signing_with_containers/"]
+                path: docs.sigstore.dev → Cosign → Signing → Signing Containers
+    concept_checks:
+      - q: What does cosign sign, exactly?
+        options: [The image digest, The tag, The registry]
+        answer: 0
+        why: A tag can move; the digest cannot.
+      - q: Which file do you share with the people who verify?
+        options: [cosign.pub, cosign.key, Both]
+        answer: 0
+        why: The private key never leaves the signer.
+    imperative:
+      - COSIGN_PASSWORD=<pw> cosign generate-key-pair
+      - cosign sign --key cosign.key --allow-http-registry --tlog-upload=false --yes <repo>@<digest>
+      - cosign verify --key cosign.pub --allow-http-registry --insecure-ignore-tlog=true <image>
+    yaml: |
+      cosign sign --key cosign.key -a approved-by=release --tlog-upload=false --yes <repo>@sha256:<digest>
+    know_by_heart:
+      - id: gen
+        kind: cloze
+        prompt: "Make a key pair: cosign ____"
+        answer: "generate-key-pair"
+        source: https://docs.sigstore.dev/cosign/key_management/signing_with_self-managed_keys/
+      - id: env
+        kind: cloze
+        prompt: "The variable cosign reads the key password from: ____"
+        answer: "COSIGN_PASSWORD"
+        source: https://docs.sigstore.dev/cosign/key_management/signing_with_self-managed_keys/
+    look_it_up:
+      - "cosign verify's --certificate-identity, for keyless signatures"
+    hook: "Sign the digest with the private key; verify with the public key; a moved tag is unsigned."
+    labs:
+      guided: sign-basic-1
+      gate: [sign-basic-2, sign-basic-3]
+    read_more:
+      - title: Signing containers
+        url: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+  intermediate:
+    title: Deploy only what is signed
+    story: >-
+      **LL-1264 from Pret Zell:** a signature nobody checks protects nothing. Run only verified images, by
+      digest, and make the cluster refuse anything else in the payments namespace.
+    minutes: 30
+    lesson:
+      - id: pin
+        title: Verify, then pin the digest
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              The safe order is: verify the tag's signature, take the digest that verified, and deploy that
+              digest. `cosign verify` prints JSON whose `critical.image.docker-manifest-digest` is the digest
+              it checked; `jq -r '.[0].critical.image."docker-manifest-digest"'` extracts it. A Deployment
+              on `repo@sha256:...` then runs that content and nothing else, even if the tag moves.
+            source: https://docs.sigstore.dev/cosign/verifying/verify/
+          - kind: exercise
+            lab: sign-learn-2
+
+      - id: mixed
+        title: A release with unsigned parts
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A release often has several images. Verify each against the release key and treat a failure
+              as "not ours": an unsigned image and an image signed by another key fail the same way. Do not
+              run it; scaling its workload to zero keeps it for inspection.
+            source: https://docs.sigstore.dev/cosign/verifying/verify/
+          - kind: predict
+            q: "An image is signed, but by a different team's key. What does cosign verify --key release.pub say?"
+            options: [It fails, It passes with a warning, It passes]
+            answer: 0
+            why: Only a signature made with the matching private key verifies.
+            source: https://docs.sigstore.dev/cosign/verifying/verify/
+
+      - id: gate
+        title: Making the cluster refuse tags
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Kubernetes itself does not check cosign signatures; that needs an admission webhook such as
+              the Sigstore policy controller. What the API server can enforce on its own, with a
+              ValidatingAdmissionPolicy, is the rule that makes your verification stick: every container
+              image comes from your registry **and** is pinned by digest.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+          - kind: annotated_yaml
+            text: |
+              validations:
+              - expression: >-
+                  object.spec.containers.all(c, c.image.startsWith('cc-registry.local:30500/')
+                  && c.image.contains('@sha256:'))
+                message: images must come from cc-registry.local:30500, by digest
+            notes:
+              1: "Every rule is a CEL expression on the object."
+              2: "all(): every container must pass."
+              3: "The digest makes the image immutable."
+            cover: [3]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+          - kind: quiz
+            questions:
+              - q: "Which built-in admission feature can refuse Pods whose images are not pinned by digest?"
+                options: [ValidatingAdmissionPolicy, PodSecurity, NodeRestriction]
+                answer: 0
+                why: A CEL rule on spec.containers[].image.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where in cosign verify's output is the digest that was verified?"
+                options: ["critical.image.docker-manifest-digest", "optional.digest", "payload.tag"]
+                answer: 0
+                why: The signed payload names the manifest digest.
+          - kind: docs_hunt
+            items:
+              - q: Find the cosign page on verifying signatures.
+                accept: ["https://docs.sigstore.dev/cosign/verifying/verify/"]
+                path: docs.sigstore.dev → Cosign → Verifying → Verifying Signatures
+    concept_checks:
+      - q: Why deploy the digest that verified, rather than the tag?
+        options: [The tag can move after you checked it, Digests pull faster, Tags are not allowed]
+        answer: 0
+        why: The check covers one digest only.
+    imperative:
+      - "cosign verify --key release.pub --allow-http-registry --insecure-ignore-tlog=true <image> | jq -r '.[0].critical.image.\"docker-manifest-digest\"'"
+      - kubectl set image deploy/<d> <c>=<repo>@<digest>
+    yaml: |
+      image: cc-registry.local:30500/payments/api@sha256:<verified digest>
+    know_by_heart:
+      - id: field
+        kind: field
+        prompt: "The field of cosign verify's output that holds the digest"
+        answer: "critical.image.docker-manifest-digest"
+        source: https://docs.sigstore.dev/cosign/verifying/verify/
+    look_it_up:
+      - "The Sigstore policy controller, which verifies signatures at admission"
+    hook: "Verify, take the verified digest, deploy it, and refuse anything not pinned."
+    labs:
+      guided: sign-int-1
+      gate: [sign-int-2, sign-int-3]
+    read_more:
+      - title: Verifying signatures
+        url: https://docs.sigstore.dev/cosign/verifying/verify/

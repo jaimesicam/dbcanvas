@@ -1,0 +1,46 @@
+id: baseimg-int-1
+skill: base-images
+title: Pin the base
+scope: node
+target_time: 360
+setup: |
+  podman rmi -f localhost/pinned:1 >/dev/null 2>&1 || true
+  rm -rf /root/build/pinned; mkdir -p /root/build/pinned
+  c=$(podman create docker.io/library/busybox:1.36-musl cc-none) && podman cp $c:/bin/busybox /root/build/pinned/app && podman rm $c >/dev/null
+  podman pull -q gcr.io/distroless/static-debian12:nonroot >/dev/null
+  printf 'FROM gcr.io/distroless/static-debian12:nonroot\nCOPY app /app\nENTRYPOINT ["/app", "sleep", "86400"]\n' > /root/build/pinned/Containerfile
+task: |
+  **LL-1234 from Pret Zell:** `/root/build/pinned/Containerfile` on {{control_plane}} builds on the moving tag
+  `gcr.io/distroless/static-debian12:nonroot`. Pin its FROM line to the digest of the image you have pulled under that tag, then build it
+  as `localhost/pinned:1`.
+hints:
+  - "podman image inspect gcr.io/distroless/static-debian12:nonroot | jq -r '.[0].RepoDigests[]'"
+  - "FROM gcr.io/distroless/static-debian12@sha256:<digest> (keeping :nonroot before the @ is fine too)"
+checks:
+  - name: The FROM line names the pulled digest
+    explain: One of the base's RepoDigests.
+    node_cmd:
+      run: |
+        f=$(grep -m1 '^FROM' /root/build/pinned/Containerfile)
+        d=$(echo "$f" | grep -o 'sha256:[0-9a-f]\{64\}') || { echo "the FROM line has no digest"; exit 1; }
+        podman image inspect gcr.io/distroless/static-debian12:nonroot | jq -r '.[0].RepoDigests[]' | grep -q "@$d$" || { echo "$d is not the digest of the pulled base"; exit 1; }
+  - name: localhost/pinned:1 is built from it
+    explain: podman build -t localhost/pinned:1 /root/build/pinned
+    node_cmd:
+      run: |
+        podman image exists localhost/pinned:1 || { echo "localhost/pinned:1 does not exist"; exit 1; }
+        [ "$(podman image inspect localhost/pinned:1 | jq -r '.[0].Config.User')" = 65532 ] || { echo "it is not built on the nonroot base"; exit 1; }
+solution:
+  imperative:
+    - "d=$(podman image inspect gcr.io/distroless/static-debian12:nonroot | jq -r '.[0].RepoDigests[0]')"
+    - sed -i "s#^FROM .*#FROM $d#" /root/build/pinned/Containerfile
+    - podman build -t localhost/pinned:1 /root/build/pinned
+docs:
+  - title: podman image inspect
+    url: https://docs.podman.io/en/latest/markdown/podman-image-inspect.1.html
+reset: |
+  podman rmi -f localhost/pinned:1 >/dev/null 2>&1; rm -rf /root/build/pinned
+solve: |
+  d=$(podman image inspect gcr.io/distroless/static-debian12:nonroot | jq -r '.[0].RepoDigests[0]')
+  sed -i "s#^FROM .*#FROM $d#" /root/build/pinned/Containerfile
+  podman build -q -t localhost/pinned:1 /root/build/pinned >/dev/null

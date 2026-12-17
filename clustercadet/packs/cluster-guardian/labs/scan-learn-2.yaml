@@ -1,0 +1,31 @@
+id: scan-learn-2
+skill: image-scanning
+kind: exercise
+title: An SPDX SBOM
+scope: node
+target_time: 180
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/alpine.spdx.json
+task: |
+  Write an SPDX (JSON) SBOM of `docker.io/library/alpine:3.12` to `/root/cc-learn/alpine.spdx.json`, then list its package names with
+  `jq -r '.packages[].name'`.
+hints:
+  - "trivy image --format spdx-json --output /root/cc-learn/alpine.spdx.json docker.io/library/alpine:3.12"
+checks:
+  - name: An SPDX document with packages
+    explain: "spdxVersion is set and .packages lists the image's packages."
+    node_cmd:
+      run: |
+        f=/root/cc-learn/alpine.spdx.json
+        jq -r .spdxVersion $f 2>/dev/null | grep -q '^SPDX-' || { echo "not an SPDX JSON document"; exit 1; }
+        jq -r '.packages[].name' $f | grep -qx musl || { echo "the alpine packages are missing"; exit 1; }
+solution:
+  imperative:
+    - trivy image --format spdx-json --output /root/cc-learn/alpine.spdx.json docker.io/library/alpine:3.12
+docs:
+  - title: SBOM
+    url: https://trivy.dev/latest/docs/supply-chain/sbom/
+reset: |
+  rm -f /root/cc-learn/alpine.spdx.json
+solve: |
+  trivy image -q --skip-db-update --format spdx-json --output /root/cc-learn/alpine.spdx.json docker.io/library/alpine:3.12

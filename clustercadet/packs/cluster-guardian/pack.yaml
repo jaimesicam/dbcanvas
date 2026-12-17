@@ -176,6 +176,46 @@ modules:
     docs:
       - title: kubectl logs
         url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+  - code: G26
+    title: Signing and verifying images
+    area: supply-chain
+    requires: [G0]
+    skills: [image-signing]
+    docs:
+      - title: Signing containers
+        url: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+  - code: G10
+    title: Ingress with TLS
+    area: microservices
+    requires: [G0]
+    skills: [ingress-tls]
+    docs:
+      - title: Ingress TLS
+        url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+  - code: G25
+    title: Static analysis of manifests
+    area: supply-chain
+    requires: [G0]
+    skills: [manifest-analysis]
+    docs:
+      - title: kubesec
+        url: https://kubesec.io/
+  - code: G24
+    title: SBOMs and image scanning
+    area: supply-chain
+    requires: [G0]
+    skills: [image-scanning]
+    docs:
+      - title: Trivy
+        url: https://trivy.dev/latest/docs/
+  - code: G23
+    title: Base image footprint
+    area: supply-chain
+    requires: [G0]
+    skills: [base-images]
+    docs:
+      - title: Multi-stage builds
+        url: https://docs.docker.com/build/building/multi-stage/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -215,6 +255,11 @@ track:
     - module: G18
     - module: G12
     - module: G29
+    - module: G26
+    - module: G10
+    - module: G25
+    - module: G24
+    - module: G23
     - {module: app-builder/A4, area: microservices}
     - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

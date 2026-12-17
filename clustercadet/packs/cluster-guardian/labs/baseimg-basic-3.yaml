@@ -1,0 +1,44 @@
+id: baseimg-basic-3
+skill: base-images
+title: Two stages, one binary
+scope: node
+target_time: 420
+setup: |
+  podman rmi -f localhost/tool:1 localhost/tool:scratch >/dev/null 2>&1 || true
+  rm -rf /root/build/tool; mkdir -p /root/build/tool
+  printf 'FROM docker.io/library/busybox:1.36-musl\nENTRYPOINT ["/bin/busybox", "wget", "--help"]\n' > /root/build/tool/Containerfile
+  podman build -q -t localhost/tool:1 /root/build/tool >/dev/null
+task: |
+  **LL-1233 from Ned Ing:** `localhost/tool:1` ships a whole busybox userland (shell included) to run one binary. Rewrite
+  `/root/build/tool/Containerfile` as a multi-stage build: keep `docker.io/library/busybox:1.36-musl` as a build stage, and make the final
+  stage `FROM scratch` with only `/bin/busybox` copied in, at the same path, with the same entrypoint. Build it as `localhost/tool:scratch`.
+hints:
+  - "FROM docker.io/library/busybox:1.36-musl AS build, then FROM scratch"
+  - "COPY --from=build /bin/busybox /bin/busybox; keep the ENTRYPOINT line."
+checks:
+  - name: localhost/tool:scratch holds only the binary
+    explain: A scratch final stage starts empty.
+    node_cmd:
+      run: |
+        podman image exists localhost/tool:scratch || { echo "localhost/tool:scratch does not exist"; exit 1; }
+        c=$(podman create localhost/tool:scratch cc-none); m=$(podman mount $c)
+        n=$(find $m -type f -o -type l | wc -l); b=0; [ -x $m/bin/busybox ] && b=1
+        podman umount $c >/dev/null; podman rm $c >/dev/null
+        [ $b = 1 ] || { echo "/bin/busybox is missing"; exit 1; }
+        [ "$n" -le 2 ] || { echo "it holds $n files; scratch plus one binary holds one"; exit 1; }
+  - name: The entrypoint is unchanged
+    explain: The final stage repeats the ENTRYPOINT.
+    node_cmd:
+      run: '[ "$(podman image inspect localhost/tool:scratch | jq -c ".[0].Config.Entrypoint")" = "[\"/bin/busybox\",\"wget\",\"--help\"]" ] || { echo "the entrypoint changed"; exit 1; }'
+solution:
+  imperative:
+    - "printf 'FROM docker.io/library/busybox:1.36-musl AS build\\nFROM scratch\\nCOPY --from=build /bin/busybox /bin/busybox\\nENTRYPOINT [\"/bin/busybox\", \"wget\", \"--help\"]\\n' > /root/build/tool/Containerfile"
+    - podman build -t localhost/tool:scratch /root/build/tool
+docs:
+  - title: Multi-stage builds
+    url: https://docs.docker.com/build/building/multi-stage/
+reset: |
+  podman rmi -f localhost/tool:1 localhost/tool:scratch >/dev/null 2>&1; rm -rf /root/build/tool
+solve: |
+  printf 'FROM docker.io/library/busybox:1.36-musl AS build\nFROM scratch\nCOPY --from=build /bin/busybox /bin/busybox\nENTRYPOINT ["/bin/busybox", "wget", "--help"]\n' > /root/build/tool/Containerfile
+  podman build -q -t localhost/tool:scratch /root/build/tool >/dev/null

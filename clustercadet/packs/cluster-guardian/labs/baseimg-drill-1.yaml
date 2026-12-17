@@ -1,0 +1,33 @@
+id: baseimg-drill-1
+skill: base-images
+kind: drill
+area: supply-chain
+title: Add the user, fast
+scope: node
+target_time: 60
+setup: |
+  podman rmi -f localhost/cc-drill:2 >/dev/null 2>&1 || true
+  rm -rf /root/cc-drill-img; mkdir -p /root/cc-drill-img
+  printf 'FROM gcr.io/distroless/static-debian12\nCMD ["/nothing"]\n' > /root/cc-drill-img/Containerfile
+task: |
+  Make `/root/cc-drill-img` build an image that runs as UID 65532, and build it as `localhost/cc-drill:2`.
+hints: []
+checks:
+  - name: cc-drill:2 runs as 65532
+    explain: echo 'USER 65532' >> /root/cc-drill-img/Containerfile; podman build -t localhost/cc-drill:2 /root/cc-drill-img
+    node_cmd:
+      run: |
+        u=$(podman image inspect localhost/cc-drill:2 2>/dev/null | jq -r '.[0].Config.User')
+        case "$u" in 65532|65532:65532) ;; *) echo "its user is '${u}'"; exit 1;; esac
+solution:
+  imperative:
+    - echo 'USER 65532' >> /root/cc-drill-img/Containerfile
+    - podman build -t localhost/cc-drill:2 /root/cc-drill-img
+docs:
+  - title: Configure a security context
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+reset: |
+  podman rmi -f localhost/cc-drill:2 >/dev/null 2>&1; rm -rf /root/cc-drill-img
+solve: |
+  echo 'USER 65532' >> /root/cc-drill-img/Containerfile
+  podman build -q -t localhost/cc-drill:2 /root/cc-drill-img >/dev/null

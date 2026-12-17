@@ -1,0 +1,87 @@
+id: manlint-int-1
+skill: manifest-analysis
+title: Make CI green
+scope: node
+target_time: 480
+variables:
+  app: [orders, invoices]
+setup: |
+  d=/root/manifests; rm -rf $d; mkdir -p $d
+  cat > $d/{{app}}.yaml <<'Y'
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 1
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - name: app
+          image: nginx:latest
+          securityContext:
+            privileged: true
+  Y
+task: |
+  **LL-1234 from Pret Zell:** CI runs `kube-linter lint /root/manifests` on {{control_plane}} and fails. Fix `/root/manifests/{{app}}.yaml` until
+  it passes with kube-linter's default checks. Keep it a Deployment named `{{app}}` running nginx (pick a fixed version tag).
+hints:
+  - "kube-linter lint /root/manifests prints each finding with its check name and a remediation."
+  - "Expect: latest-tag, privileged-container, privilege-escalation-container, run-as-non-root, no-read-only-root-fs, unset-cpu-requirements, unset-memory-requirements."
+  - "nginxinc/nginx-unprivileged is not needed: the check reads the manifest only, not the image."
+checks:
+  - name: kube-linter passes
+    explain: Every default check is satisfied.
+    node_cmd:
+      run: |
+        out=$(cd /tmp && kube-linter lint /root/manifests 2>&1) || { echo "$out" | grep -o 'check: [a-z0-9-]*' | sort -u | tr '\n' ' '; exit 1; }
+  - name: Still the nginx Deployment {{app}}
+    explain: Fixing the findings, not deleting the workload.
+    node_cmd:
+      run: |
+        grep -qE '^kind: *Deployment' /root/manifests/{{app}}.yaml && grep -qE 'name: *{{app}}' /root/manifests/{{app}}.yaml || { echo "it is no longer the Deployment {{app}}"; exit 1; }
+        grep -qE 'image: *"?(docker\.io/)?(library/)?nginx:[0-9]' /root/manifests/{{app}}.yaml || { echo "the image is not nginx with a version tag"; exit 1; }
+solution:
+  yaml: |
+    containers:
+    - name: app
+      image: nginx:1.27
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      resources:
+        requests: {cpu: 50m, memory: 32Mi}
+        limits: {cpu: 100m, memory: 64Mi}
+docs:
+  - title: kube-linter checks
+    url: https://docs.kubelinter.io/#/generated/checks
+reset: |
+  rm -rf /root/manifests
+solve: |
+  cat > /root/manifests/{{app}}.yaml <<'Y'
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 1
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - name: app
+          image: nginx:1.27
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+  Y

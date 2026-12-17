@@ -1,0 +1,73 @@
+id: ingtls-int-3
+skill: ingress-tls
+title: Two hosts, crossed certificates
+scope: namespace
+target_time: 420
+variables:
+  ns: [brands, sites]
+namespaces: ["{{ns}}"]
+setup: |
+  for s in shop blog; do
+    kubectl create deployment $s --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=$s-{{instance}} >/dev/null
+    kubectl expose deployment $s --port=80 --target-port=5678 -n {{ns}} >/dev/null
+    d=$(mktemp -d)
+    openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj "/CN=$s.ladle.test" -addext "subjectAltName=DNS:$s.ladle.test" -keyout $d/k -out $d/c 2>/dev/null
+    kubectl create secret tls $s-tls --cert=$d/c --key=$d/k -n {{ns}} >/dev/null
+    rm -rf $d
+  done
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: networking.k8s.io/v1
+  kind: Ingress
+  metadata: {name: sites}
+  spec:
+    ingressClassName: traefik
+    tls:
+    - hosts: [shop.ladle.test, blog.ladle.test]
+      secretName: shop-tls
+    rules:
+    - host: shop.ladle.test
+      http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: shop, port: {number: 80}}}}]}
+    - host: blog.ladle.test
+      http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: blog, port: {number: 80}}}}]}
+  Y
+  kubectl rollout status deployment/blog -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1226 from Ned Ing:** the Ingress `sites` in `{{ns}}` serves `shop.ladle.test` and `blog.ladle.test` over HTTPS (node port 30443), but
+  browsers warn on the blog: it gets the shop's certificate. Each host has its own TLS Secret (`shop-tls`, `blog-tls`). Make each host
+  serve its own certificate, keeping the one Ingress.
+hints:
+  - "echo | openssl s_client -connect <worker-ip>:30443 -servername blog.ladle.test 2>/dev/null | openssl x509 -noout -subject"
+  - "spec.tls takes a list: one entry per Secret, each with its own hosts."
+checks:
+  - name: Each host gets its own certificate
+    explain: Two tls entries, the client's SNI picks one.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        for h in shop blog; do
+          ok=
+          for i in 1 2 3 4 5 6; do
+            echo | openssl s_client -connect $W:30443 -servername $h.ladle.test 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | grep -q "CN *= *$h.ladle.test" && { ok=1; break; }
+            sleep 3
+          done
+          [ -n "$ok" ] || { echo "$h.ladle.test is served: $(echo | openssl s_client -connect $W:30443 -servername $h.ladle.test 2>/dev/null | openssl x509 -noout -subject 2>/dev/null)"; exit 1; }
+        done
+  - name: Still one Ingress serving both
+    explain: The routes are unchanged.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        [ "$(kubectl get ingress -n {{ns}} -o name | wc -l)" = 1 ] || { echo "there is more than one Ingress"; exit 1; }
+        for h in shop blog; do [ "$(curl -sk -m 5 --resolve $h.ladle.test:30443:$W https://$h.ladle.test:30443/)" = "$h-{{instance}}" ] || { echo "$h.ladle.test does not answer"; exit 1; }; done
+solution:
+  yaml: |
+    tls:
+    - hosts: [shop.ladle.test]
+      secretName: shop-tls
+    - hosts: [blog.ladle.test]
+      secretName: blog-tls
+docs:
+  - title: Ingress TLS
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+solve: |
+  kubectl patch ingress sites -n {{ns}} --type=merge -p '{"spec":{"tls":[{"hosts":["shop.ladle.test"],"secretName":"shop-tls"},{"hosts":["blog.ladle.test"],"secretName":"blog-tls"}]}}' >/dev/null

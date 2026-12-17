@@ -1,0 +1,30 @@
+id: scan-learn-1
+skill: image-scanning
+kind: exercise
+title: Your first scan
+scope: node
+target_time: 180
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/alpine-critical.txt
+  trivy image -q --skip-db-update --severity CRITICAL docker.io/library/alpine:3.12 >/dev/null 2>&1 || true
+task: |
+  Scan `docker.io/library/alpine:3.12` with trivy and write how many CRITICAL findings it has into `/root/cc-learn/alpine-critical.txt`.
+hints:
+  - "trivy image --severity CRITICAL docker.io/library/alpine:3.12; read the Total line."
+checks:
+  - name: The count
+    explain: The number on trivy's Total line.
+    node_cmd:
+      run: |
+        want=$(trivy image -q --skip-db-update --severity CRITICAL --format json docker.io/library/alpine:3.12 2>/dev/null | jq '[.Results[]?.Vulnerabilities[]?] | length')
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-learn/alpine-critical.txt 2>/dev/null)" = "$want" ] || { echo "not the count"; exit 1; }
+solution:
+  imperative:
+    - "trivy image -q --severity CRITICAL --format json docker.io/library/alpine:3.12 | jq '[.Results[]?.Vulnerabilities[]?] | length' > /root/cc-learn/alpine-critical.txt"
+docs:
+  - title: Container image scanning
+    url: https://trivy.dev/latest/docs/target/container_image/
+reset: |
+  rm -f /root/cc-learn/alpine-critical.txt
+solve: |
+  trivy image -q --skip-db-update --severity CRITICAL --format json docker.io/library/alpine:3.12 | jq '[.Results[]?.Vulnerabilities[]?] | length' > /root/cc-learn/alpine-critical.txt

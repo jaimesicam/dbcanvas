@@ -1,0 +1,49 @@
+id: baseimg-int-2
+skill: base-images
+title: No shell, no apt
+scope: node
+target_time: 420
+setup: |
+  podman rmi -f localhost/report:fat localhost/report:lean >/dev/null 2>&1 || true
+  rm -rf /root/build/report; mkdir -p /root/build/report
+  c=$(podman create docker.io/library/busybox:1.36-musl cc-none) && podman cp $c:/bin/busybox /root/build/report/app && podman rm $c >/dev/null
+  printf 'FROM docker.io/library/debian:12-slim\nCOPY app /usr/local/bin/report\nUSER 65532\nENTRYPOINT ["/usr/local/bin/report", "sleep", "86400"]\n' > /root/build/report/Containerfile
+  podman build -q -t localhost/report:fat /root/build/report >/dev/null
+task: |
+  **LL-1235 from Pret Zell:** `localhost/report:fat` carries Debian's shell, apt and dpkg. Build `localhost/report:lean` from
+  `/root/build/report` with neither a shell (`/bin/sh`, `/bin/bash`) nor a package manager (`apt`, `apt-get`, `dpkg`), keeping
+  `/usr/local/bin/report`, the user and the entrypoint.
+hints:
+  - "The binary is static: any distroless static base, or scratch, holds it."
+  - "Look inside without running: c=$(podman create localhost/report:lean x); m=$(podman mount $c); ls $m/bin $m/usr/bin; podman umount $c; podman rm $c"
+checks:
+  - name: No shell and no package manager
+    explain: The base changed to one without them.
+    node_cmd:
+      run: |
+        podman image exists localhost/report:lean || { echo "localhost/report:lean does not exist"; exit 1; }
+        c=$(podman create localhost/report:lean cc-none); m=$(podman mount $c); bad=""
+        for f in bin/sh bin/bash usr/bin/sh usr/bin/bash usr/bin/apt usr/bin/apt-get usr/bin/dpkg; do [ -e $m/$f ] && bad="$bad /$f"; done
+        app=0; [ -x $m/usr/local/bin/report ] && app=1
+        podman umount $c >/dev/null; podman rm $c >/dev/null
+        [ -z "$bad" ] || { echo "still there:$bad"; exit 1; }
+        [ $app = 1 ] || { echo "/usr/local/bin/report is missing"; exit 1; }
+  - name: Same user and entrypoint
+    explain: Only the base changes.
+    node_cmd:
+      run: |
+        j=$(podman image inspect localhost/report:lean)
+        [ "$(echo "$j" | jq -r '.[0].Config.User')" = 65532 ] || { echo "the user changed"; exit 1; }
+        [ "$(echo "$j" | jq -c '.[0].Config.Entrypoint')" = '["/usr/local/bin/report","sleep","86400"]' ] || { echo "the entrypoint changed"; exit 1; }
+solution:
+  imperative:
+    - sed -i 's#^FROM .*#FROM gcr.io/distroless/static-debian12#' /root/build/report/Containerfile
+    - podman build -t localhost/report:lean /root/build/report
+docs:
+  - title: podman mount
+    url: https://docs.podman.io/en/latest/markdown/podman-mount.1.html
+reset: |
+  podman rmi -f localhost/report:fat localhost/report:lean >/dev/null 2>&1; rm -rf /root/build/report
+solve: |
+  sed -i 's#^FROM .*#FROM gcr.io/distroless/static-debian12#' /root/build/report/Containerfile
+  podman build -q -t localhost/report:lean /root/build/report >/dev/null

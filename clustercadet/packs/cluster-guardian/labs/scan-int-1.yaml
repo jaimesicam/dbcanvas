@@ -1,0 +1,38 @@
+id: scan-int-1
+skill: image-scanning
+title: A CycloneDX SBOM
+scope: node
+target_time: 300
+variables:
+  image: ["docker.io/library/nginx:1.19", "docker.io/library/httpd:2.4.46"]
+  name: [web, gateway]
+setup: |
+  trivy image -q --skip-db-update --severity CRITICAL "{{image}}" >/dev/null 2>&1 || true
+  rm -rf /root/sbom; mkdir -p /root/sbom
+task: |
+  **LL-1224 from Pret Zell:** write a CycloneDX SBOM of `{{image}}` to `/root/sbom/{{name}}.cdx.json` on {{control_plane}}.
+hints:
+  - "trivy image --format cyclonedx --output <file> <image>"
+  - "Check it: jq -r .bomFormat /root/sbom/{{name}}.cdx.json"
+checks:
+  - name: It is a CycloneDX document
+    explain: "bomFormat is CycloneDX."
+    node_cmd:
+      run: '[ "$(jq -r .bomFormat /root/sbom/{{name}}.cdx.json 2>/dev/null)" = CycloneDX ] || { echo "/root/sbom/{{name}}.cdx.json is not CycloneDX"; exit 1; }'
+  - name: It describes {{image}} and its packages
+    explain: The metadata names the image; the components list its packages.
+    node_cmd:
+      run: |
+        f=/root/sbom/{{name}}.cdx.json
+        jq -r '.metadata.component.name' $f | grep -q "$(echo {{image}} | sed 's#.*/##; s#:.*##')" || { echo "it describes another image"; exit 1; }
+        [ "$(jq '[.components[]?] | length' $f)" -gt 20 ] || { echo "it lists too few components"; exit 1; }
+solution:
+  imperative:
+    - trivy image --format cyclonedx --output /root/sbom/{{name}}.cdx.json {{image}}
+docs:
+  - title: SBOM
+    url: https://trivy.dev/latest/docs/supply-chain/sbom/
+reset: |
+  rm -rf /root/sbom
+solve: |
+  trivy image -q --skip-db-update --format cyclonedx --output /root/sbom/{{name}}.cdx.json "{{image}}"

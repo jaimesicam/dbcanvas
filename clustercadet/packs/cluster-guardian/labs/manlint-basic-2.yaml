@@ -1,0 +1,43 @@
+id: manlint-basic-2
+skill: manifest-analysis
+title: Which manifests are critical?
+scope: node
+target_time: 300
+variables:
+  bad1: [cache, metrics]
+  bad2: [backup, agent]
+setup: |
+  d=/root/review; rm -rf $d; mkdir -p $d
+  mk() { printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: %s}\nspec:\n%b  containers:\n  - name: c\n    image: busybox:1.36\n%b' "$1" "$2" "$3" > $d/$1.yaml; }
+  mk web "" "    resources: {limits: {cpu: 100m, memory: 64Mi}}\n"
+  mk {{bad1}} "  hostNetwork: true\n" ""
+  mk api "" "    securityContext: {runAsNonRoot: true, readOnlyRootFilesystem: true}\n"
+  mk {{bad2}} "" "    securityContext:\n      capabilities: {add: [SYS_ADMIN]}\n"
+  rm -f /root/critical.txt
+task: |
+  **LL-1232 from Pret Zell:** `/root/review` on {{control_plane}} holds four Pod manifests waiting for review. Scan them all with kubesec and
+  write the file names (for example `web.yaml`) of those with at least one critical finding into `/root/critical.txt`, one per line.
+hints:
+  - "for f in /root/review/*.yaml; do echo \"$f $(kubesec scan $f | grep -m1 '\"score\"')\"; done"
+  - "A negative score means a critical finding; check scoring.critical to be sure."
+checks:
+  - name: critical.txt names the two
+    explain: Host network and SYS_ADMIN are critical.
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//' /root/critical.txt 2>/dev/null | grep . | xargs -n1 basename 2>/dev/null | sort | tr '\n' ' ')
+        want=$(printf '%s\n' {{bad1}}.yaml {{bad2}}.yaml | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "for f in /root/review/*.yaml; do kubesec scan $f | grep -q '\"critical\": \\[$' && basename $f; done > /root/critical.txt"
+docs:
+  - title: kubesec
+    url: https://github.com/controlplaneio/kubesec
+reset: |
+  rm -rf /root/review /root/critical.txt
+solve: |
+  for f in /root/review/*.yaml; do
+    n=$(kubesec scan $f 2>/dev/null | awk '/"critical": \[$/{c=1;next} c&&/^ *\]/{c=0} c&&/"id"/{n++} END{print n+0}')
+    [ "$n" -gt 0 ] && basename $f
+  done > /root/critical.txt

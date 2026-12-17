@@ -1,0 +1,42 @@
+id: baseimg-int-3
+skill: base-images
+title: Before and after, by the scanner
+scope: node
+target_time: 480
+setup: |
+  podman rmi -f localhost/ledger:old localhost/ledger:new >/dev/null 2>&1 || true
+  rm -rf /root/build/ledger; mkdir -p /root/build/ledger
+  c=$(podman create docker.io/library/busybox:1.36-musl cc-none) && podman cp $c:/bin/busybox /root/build/ledger/app && podman rm $c >/dev/null
+  printf 'FROM docker.io/library/debian:11-slim\nCOPY app /app\nENTRYPOINT ["/app", "sleep", "86400"]\n' > /root/build/ledger/Containerfile
+  podman build -q -t localhost/ledger:old /root/build/ledger >/dev/null
+  printf 'FROM gcr.io/distroless/static-debian12\nCOPY app /app\nENTRYPOINT ["/app", "sleep", "86400"]\n' > /root/build/ledger/Containerfile.new
+  podman build -q -t localhost/ledger:new -f /root/build/ledger/Containerfile.new /root/build/ledger >/dev/null
+  rm -f /root/ledger-scan.txt
+task: |
+  **LL-1236 from Pret Zell:** show what moving the ledger image to distroless bought. Scan `localhost/ledger:old` and
+  `localhost/ledger:new` (both only in local Podman storage on {{control_plane}}) with trivy at severities HIGH and CRITICAL, and write
+  `/root/ledger-scan.txt` with two lines: `old <count>` and `new <count>`.
+hints:
+  - "podman save -o /tmp/ledger-old.tar localhost/ledger:old"
+  - "trivy image -q --input /tmp/ledger-old.tar --severity HIGH,CRITICAL --format json | jq '[.Results[]?.Vulnerabilities[]?] | length'"
+checks:
+  - name: The counts match trivy
+    explain: Scanned from saved archives, HIGH and CRITICAL together.
+    node_cmd:
+      run: |
+        cnt() { t=/tmp/cc-ledger-$1.tar; rm -f $t; podman save -q -o $t localhost/ledger:$1 >/dev/null && trivy image -q --skip-db-update --input $t --severity HIGH,CRITICAL --format json 2>/dev/null | jq '[.Results[]?.Vulnerabilities[]?] | length'; rm -f $t; }
+        for v in old new; do
+          want=$(cnt $v); [ -n "$want" ] || { echo "trivy could not scan ledger:$v"; exit 1; }
+          got=$(awk -v v=$v '$1==v {print $2}' /root/ledger-scan.txt 2>/dev/null)
+          [ "$got" = "$want" ] || { echo "$v: expected $want, found ${got:-nothing}"; exit 1; }
+        done
+solution:
+  imperative:
+    - "for v in old new; do podman save -o /tmp/l-$v.tar localhost/ledger:$v; echo \"$v $(trivy image -q --input /tmp/l-$v.tar --severity HIGH,CRITICAL --format json | jq '[.Results[]?.Vulnerabilities[]?] | length')\"; done > /root/ledger-scan.txt"
+docs:
+  - title: Container image scanning
+    url: https://trivy.dev/latest/docs/target/container_image/
+reset: |
+  podman rmi -f localhost/ledger:old localhost/ledger:new >/dev/null 2>&1; rm -rf /root/build/ledger /root/ledger-scan.txt /tmp/cc-ledger-*.tar
+solve: |
+  for v in old new; do t=/tmp/cc-ledger-solve-$v.tar; rm -f $t; podman save -q -o $t localhost/ledger:$v >/dev/null; echo "$v $(trivy image -q --skip-db-update --input $t --severity HIGH,CRITICAL --format json | jq '[.Results[]?.Vulnerabilities[]?] | length')"; rm -f $t; done > /root/ledger-scan.txt

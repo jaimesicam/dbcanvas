@@ -1,0 +1,30 @@
+id: manlint-drill-1
+skill: manifest-analysis
+kind: drill
+area: supply-chain
+title: No latest tag, fast
+scope: node
+target_time: 40
+setup: |
+  mkdir -p /root/cc-drill
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: web}\nspec:\n  containers:\n  - name: web\n    image: nginx:latest\n' > /root/cc-drill/web.yaml
+task: |
+  Make `/root/cc-drill/web.yaml` pass kube-linter's `latest-tag` check, using `nginx:1.27`.
+hints: []
+checks:
+  - name: latest-tag passes
+    explain: "kube-linter lint --do-not-auto-add-defaults --include latest-tag /root/cc-drill/web.yaml"
+    node_cmd:
+      run: |
+        cd /tmp && kube-linter lint --do-not-auto-add-defaults --include latest-tag /root/cc-drill/web.yaml >/dev/null 2>&1 || { echo "latest-tag still fails"; exit 1; }
+        grep -q 'image: *nginx:1.27' /root/cc-drill/web.yaml || { echo "the image is not nginx:1.27"; exit 1; }
+solution:
+  imperative:
+    - sed -i 's/nginx:latest/nginx:1.27/' /root/cc-drill/web.yaml
+docs:
+  - title: kube-linter checks
+    url: https://docs.kubelinter.io/#/generated/checks
+reset: |
+  rm -f /root/cc-drill/web.yaml
+solve: |
+  sed -i 's/nginx:latest/nginx:1.27/' /root/cc-drill/web.yaml

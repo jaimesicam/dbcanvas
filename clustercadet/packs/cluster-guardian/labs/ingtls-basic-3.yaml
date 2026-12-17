@@ -1,0 +1,56 @@
+id: ingtls-basic-3
+skill: ingress-tls
+title: A certificate of your own
+scope: namespace
+target_time: 420
+variables:
+  ns: [status, docs]
+  host: [status.ladle.test, docs.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment site --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=site-{{instance}} >/dev/null
+  kubectl expose deployment site --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/site -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1223 from Ned Ing:** the internal site `{{host}}` (Service `site` in `{{ns}}`) needs HTTPS before the CA team has issued anything. Make a
+  self-signed certificate for `{{host}}` (with the name in subjectAltName, valid at least 30 days), store it as the TLS Secret `site-tls`,
+  and serve the site through an Ingress `site` of class `traefik` with it.
+hints:
+  - "openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj \"/CN={{host}}\" -addext \"subjectAltName=DNS:{{host}}\" -keyout site.key -out site.crt"
+  - "Then the Secret and an Ingress with ,tls=site-tls in the rule."
+checks:
+  - name: The served certificate names {{host}} and is valid 30 days or more
+    explain: "Modern clients read subjectAltName, not the CN."
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        for i in 1 2 3 4 5 6; do
+          echo | openssl s_client -connect $W:30443 -servername {{host}} 2>/dev/null | openssl x509 -out /tmp/cc-served-{{instance}}.pem 2>/dev/null
+          openssl x509 -in /tmp/cc-served-{{instance}}.pem -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:{{host}}" && break; sleep 3
+        done
+        openssl x509 -in /tmp/cc-served-{{instance}}.pem -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:{{host}}" || { echo "the served certificate does not name {{host}}"; rm -f /tmp/cc-served-{{instance}}.pem; exit 1; }
+        openssl x509 -in /tmp/cc-served-{{instance}}.pem -noout -checkend 2592000 >/dev/null || { echo "it expires within 30 days"; rm -f /tmp/cc-served-{{instance}}.pem; exit 1; }
+        rm -f /tmp/cc-served-{{instance}}.pem
+  - name: It is the certificate in site-tls
+    explain: The Ingress names site-tls.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        want=$(kubectl get secret site-tls -n {{ns}} -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d | openssl x509 -noout -fingerprint -sha256 2>/dev/null)
+        got=$(echo | openssl s_client -connect $W:30443 -servername {{host}} 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null)
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "the served certificate is not the one in site-tls"; exit 1; }
+        [ "$(curl -sk -m 5 --resolve {{host}}:30443:$W https://{{host}}:30443/)" = "site-{{instance}}" ] || { echo "the site does not answer over HTTPS"; exit 1; }
+solution:
+  imperative:
+    - openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout site.key -out site.crt
+    - kubectl create secret tls site-tls --cert=site.crt --key=site.key -n {{ns}}
+    - kubectl create ingress site --class=traefik --rule="{{host}}/*=site:80,tls=site-tls" -n {{ns}}
+docs:
+  - title: openssl req
+    url: https://docs.openssl.org/3.0/man1/openssl-req/
+solve: |
+  d=$(mktemp -d)
+  openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout $d/k -out $d/c 2>/dev/null
+  kubectl create secret tls site-tls --cert=$d/c --key=$d/k -n {{ns}} >/dev/null
+  rm -rf $d
+  kubectl create ingress site --class=traefik --rule="{{host}}/*=site:80,tls=site-tls" -n {{ns}} >/dev/null

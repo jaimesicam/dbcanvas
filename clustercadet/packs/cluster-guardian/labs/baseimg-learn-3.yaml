@@ -1,0 +1,30 @@
+id: baseimg-learn-3
+skill: base-images
+kind: exercise
+title: Look inside without running
+scope: node
+target_time: 180
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/has-shell.txt
+  podman pull -q docker.io/library/debian:12-slim >/dev/null
+task: |
+  Without running it, find out whether `docker.io/library/debian:12-slim` contains `/bin/sh`, and write `yes` or `no` into
+  `/root/cc-learn/has-shell.txt`. Clean up the container and mount afterwards.
+hints:
+  - "c=$(podman create docker.io/library/debian:12-slim x); m=$(podman mount $c); ls -l $m/bin/sh"
+  - "podman umount $c; podman rm $c"
+checks:
+  - name: The answer
+    explain: Debian slim still has dash as /bin/sh.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/has-shell.txt 2>/dev/null)" = yes ] || { echo "not the answer"; exit 1; }'
+solution:
+  imperative:
+    - "c=$(podman create docker.io/library/debian:12-slim x); m=$(podman mount $c); [ -e $m/bin/sh ] && echo yes > /root/cc-learn/has-shell.txt; podman umount $c; podman rm $c"
+docs:
+  - title: podman mount
+    url: https://docs.podman.io/en/latest/markdown/podman-mount.1.html
+reset: |
+  rm -f /root/cc-learn/has-shell.txt
+solve: |
+  echo yes > /root/cc-learn/has-shell.txt

@@ -1,0 +1,68 @@
+id: sign-int-2
+skill: image-signing
+title: A release with an unsigned part
+scope: cluster
+target_time: 540
+variables:
+  ns: [checkout, billing]
+  bad: [backend, worker]
+  how: [unsigned, other-key]
+namespaces: ["{{ns}}"]
+setup: |
+  R=cc-registry.local:30500; K=/root/.clustercadet/sign-{{instance}}
+  rm -rf $K /root/release-keys; mkdir -p $K/release $K/other /root/release-keys
+  (cd $K/release && COSIGN_PASSWORD=cc cosign generate-key-pair >/dev/null 2>&1)
+  (cd $K/other && COSIGN_PASSWORD=cc cosign generate-key-pair >/dev/null 2>&1)
+  cp $K/release/cosign.pub /root/release-keys/release.pub
+  for a in frontend backend worker; do
+    crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=i2-{{instance}}-$a -t $R/lab{{instance}}/$a:4.0 >/dev/null
+    D=$(crane digest --insecure $R/lab{{instance}}/$a:4.0)
+    if [ $a != {{bad}} ]; then COSIGN_PASSWORD=cc cosign sign --key $K/release/cosign.key --allow-http-registry --tlog-upload=false --yes $R/lab{{instance}}/$a@$D >/dev/null 2>&1; echo $D > $K/$a.digest
+    elif [ {{how}} = other-key ]; then COSIGN_PASSWORD=cc cosign sign --key $K/other/cosign.key --allow-http-registry --tlog-upload=false --yes $R/lab{{instance}}/$a@$D >/dev/null 2>&1; fi
+    kubectl create deployment $a -n {{ns}} --image=$R/lab{{instance}}/$a:4.0 -- sleep 86400 >/dev/null
+  done
+  kubectl wait --for=condition=Available deploy --all -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1265 from Pret Zell:** release 4.0 in `{{ns}}` is three Deployments, `frontend`, `backend` and `worker`, each on
+  `cc-registry.local:30500/lab{{instance}}/<name>:4.0`. Pin every one whose image verifies with `/root/release-keys/release.pub` to its
+  verified digest. Any that does not verify must run no Pod, but its Deployment stays.
+hints:
+  - "for a in frontend backend worker; do echo $a; cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/$a:4.0 >/dev/null 2>&1 && echo verified; done"
+  - "Pin with kubectl set image deploy/<a> -n {{ns}} busybox=<repo>@<digest>; contain with kubectl scale --replicas=0."
+checks:
+  - name: The verified Deployments run their digests
+    explain: Both signed images are pinned and available.
+    node_cmd:
+      run: |
+        for a in frontend backend worker; do
+          [ $a = {{bad}} ] && continue
+          img=$(kubectl get deploy $a -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+          [ "$img" = "cc-registry.local:30500/lab{{instance}}/$a@$(cat /root/.clustercadet/sign-{{instance}}/$a.digest)" ] || { echo "$a runs $img"; exit 1; }
+          kubectl rollout status deploy/$a -n {{ns}} --timeout=60s >/dev/null 2>&1 || { echo "$a is not available"; exit 1; }
+        done
+  - name: "{{bad}} runs nothing"
+    explain: Its image does not verify with the release key ({{how}}).
+    node_cmd:
+      run: |
+        r=$(kubectl get deploy {{bad}} -n {{ns}} -o jsonpath='{.spec.replicas}' 2>/dev/null) || { echo "{{bad}} was deleted"; exit 1; }
+        [ "$r" = 0 ] || { echo "{{bad}} still has $r replicas"; exit 1; }
+solution:
+  imperative:
+    - "for a in frontend backend worker; do cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/$a:4.0 >/dev/null 2>&1 && echo $a ok || echo $a FAILED; done"
+    - kubectl set image deploy/<ok> -n {{ns}} busybox=cc-registry.local:30500/lab{{instance}}/<ok>@<digest>
+    - kubectl scale deploy/{{bad}} -n {{ns}} --replicas=0
+docs:
+  - title: Verifying signatures
+    url: https://docs.sigstore.dev/cosign/verifying/verify/
+reset: |
+  rm -rf /root/.clustercadet/sign-{{instance}} /root/release-keys
+solve: |
+  for a in frontend backend worker; do
+    ref=cc-registry.local:30500/lab{{instance}}/$a:4.0
+    if D=$(cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true $ref 2>/dev/null | jq -r '.[0].critical.image."docker-manifest-digest"') && [ -n "$D" ]; then
+      kubectl set image deploy/$a -n {{ns}} busybox=cc-registry.local:30500/lab{{instance}}/$a@$D >/dev/null
+    else
+      kubectl scale deploy/$a -n {{ns}} --replicas=0 >/dev/null
+    fi
+  done
+  kubectl wait --for=condition=Available deploy --all -n {{ns}} --timeout=120s >/dev/null

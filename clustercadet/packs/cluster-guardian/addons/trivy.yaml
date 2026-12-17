@@ -1,0 +1,15 @@
+name: trivy
+title: "trivy (the image scanner, in /usr/local/bin, with its vulnerability database downloaded)"
+check: |
+  command -v trivy >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && test -s /root/.cache/trivy/db/trivy.db
+install: |
+  command -v jq >/dev/null 2>&1 || { export DEBIAN_FRONTEND=noninteractive; apt-get update -qq >/dev/null 2>&1 || true; apt-get install -y -qq jq >/dev/null; }
+  # The binary, copied out of the project's image (the right architecture comes with it).
+  ctr -n k8s.io images pull docker.io/aquasec/trivy:latest >/dev/null
+  ctr -n k8s.io run --rm --mount type=bind,src=/usr/local/bin,dst=/out,options=rbind:rw docker.io/aquasec/trivy:latest cc-trivycopy-$$ cp /usr/local/bin/trivy /out/trivy
+  chmod 755 /usr/local/bin/trivy
+  # The database once, so labs scan without waiting for it.
+  HOME=/root trivy image --download-db-only --cache-dir /root/.cache/trivy -q
+docs:
+  - title: Trivy
+    url: https://trivy.dev/latest/docs/

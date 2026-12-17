@@ -1,0 +1,49 @@
+id: scan-basic-1
+skill: image-scanning
+title: Which workload runs a critical image
+scope: namespace
+target_time: 360
+variables:
+  ns: [storefront, intranet]
+  bad: [web, portal]
+  good: [worker, mailer]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{bad}} -n {{ns}} --image=docker.io/library/nginx:1.19 >/dev/null
+  kubectl create deployment {{good}} -n {{ns}} --image=docker.io/library/busybox:1.36 -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Available deploy --all -n {{ns}} --timeout=180s >/dev/null
+  # Warm trivy's cache so the scans in the lab are quick.
+  for i in docker.io/library/nginx:1.19 docker.io/library/busybox:1.36; do trivy image -q --skip-db-update --severity CRITICAL "$i" >/dev/null 2>&1 || true; done
+  rm -f /root/critical-deploy.txt
+task: |
+  **LL-1221 from Pret Zell:** two Deployments run in `{{ns}}`. Scan the image of each with trivy, write the name of the Deployment whose
+  image has CRITICAL findings into `/root/critical-deploy.txt`, and stop it from running (scale it to zero; keep the Deployment).
+hints:
+  - "kubectl get deploy -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name}{\" \"}{.spec.template.spec.containers[*].image}{\"\\n\"}{end}'"
+  - "trivy image --severity CRITICAL <image> for each; the table's Total line counts them."
+  - "kubectl scale deploy/<name> -n {{ns}} --replicas=0"
+checks:
+  - name: critical-deploy.txt names the Deployment
+    explain: Its image (nginx 1.19, on an old Debian) has CRITICAL findings; busybox has no package database to match.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/critical-deploy.txt 2>/dev/null)" = "{{bad}}" ] || { echo "it says: $(cat /root/critical-deploy.txt 2>/dev/null)"; exit 1; }'
+  - name: "{{bad}} is at zero replicas, {{good}} still runs"
+    explain: Contain the vulnerable one only.
+    node_cmd:
+      run: |
+        [ "$(kubectl get deploy {{bad}} -n {{ns}} -o jsonpath='{.spec.replicas}' 2>/dev/null)" = 0 ] || { echo "{{bad}} is not at 0 replicas, or was deleted"; exit 1; }
+        [ "$(kubectl get deploy {{good}} -n {{ns}} -o jsonpath='{.status.availableReplicas}')" = 1 ] || { echo "{{good}} was stopped too"; exit 1; }
+solution:
+  imperative:
+    - trivy image --severity CRITICAL docker.io/library/nginx:1.19
+    - trivy image --severity CRITICAL docker.io/library/busybox:1.36
+    - echo {{bad}} > /root/critical-deploy.txt
+    - kubectl scale deploy/{{bad}} -n {{ns}} --replicas=0
+docs:
+  - title: Container image scanning
+    url: https://trivy.dev/latest/docs/target/container_image/
+reset: |
+  rm -f /root/critical-deploy.txt
+solve: |
+  echo {{bad}} > /root/critical-deploy.txt
+  kubectl scale deploy/{{bad}} -n {{ns}} --replicas=0 >/dev/null

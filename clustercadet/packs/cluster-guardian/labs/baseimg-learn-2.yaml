@@ -1,0 +1,28 @@
+id: baseimg-learn-2
+skill: base-images
+kind: exercise
+title: Who does it run as?
+scope: node
+target_time: 150
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/nonroot-user.txt
+  podman pull -q gcr.io/distroless/static-debian12:nonroot >/dev/null
+task: |
+  Write the user that `gcr.io/distroless/static-debian12:nonroot` runs as (its `.Config.User`) into `/root/cc-learn/nonroot-user.txt`.
+hints:
+  - "podman image inspect gcr.io/distroless/static-debian12:nonroot | jq -r '.[0].Config.User'"
+checks:
+  - name: The image's user
+    explain: The nonroot variant sets USER 65532.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/nonroot-user.txt 2>/dev/null)" = "$(podman image inspect gcr.io/distroless/static-debian12:nonroot | jq -r ".[0].Config.User")" ] || { echo "not the user"; exit 1; }'
+solution:
+  imperative:
+    - "podman image inspect gcr.io/distroless/static-debian12:nonroot | jq -r '.[0].Config.User' > /root/cc-learn/nonroot-user.txt"
+docs:
+  - title: podman image inspect
+    url: https://docs.podman.io/en/latest/markdown/podman-image-inspect.1.html
+reset: |
+  rm -f /root/cc-learn/nonroot-user.txt
+solve: |
+  podman image inspect gcr.io/distroless/static-debian12:nonroot | jq -r '.[0].Config.User' > /root/cc-learn/nonroot-user.txt

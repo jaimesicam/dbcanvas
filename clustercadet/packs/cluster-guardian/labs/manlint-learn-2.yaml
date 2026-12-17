@@ -1,0 +1,33 @@
+id: manlint-learn-2
+skill: manifest-analysis
+kind: exercise
+title: Which checks fail?
+scope: node
+target_time: 180
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/checks.txt
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: learn}\nspec:\n  selector: {matchLabels: {app: learn}}\n  template:\n    metadata: {labels: {app: learn}}\n    spec:\n      containers:\n      - name: c\n        image: busybox:latest\n' > /root/cc-learn/deploy.yaml
+task: |
+  Run `kube-linter lint /root/cc-learn/deploy.yaml` and write the names of the checks that fail into `/root/cc-learn/checks.txt`, one
+  per line.
+hints:
+  - "Each finding ends with (check: <name>, remediation: ...)."
+  - "kube-linter lint /root/cc-learn/deploy.yaml | grep -o 'check: [a-z0-9-]*' | cut -d' ' -f2 | sort -u"
+checks:
+  - name: The failing checks
+    explain: One name per line.
+    node_cmd:
+      run: |
+        want=$(cd /tmp && kube-linter lint /root/cc-learn/deploy.yaml 2>&1 | grep -o 'check: [a-z0-9-]*' | cut -d' ' -f2 | sort -u | tr '\n' ' ')
+        got=$(sed 's/[[:space:]]*$//' /root/cc-learn/checks.txt 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "not the list"; exit 1; }
+solution:
+  imperative:
+    - "kube-linter lint /root/cc-learn/deploy.yaml | grep -o 'check: [a-z0-9-]*' | cut -d' ' -f2 | sort -u > /root/cc-learn/checks.txt"
+docs:
+  - title: kube-linter checks
+    url: https://docs.kubelinter.io/#/generated/checks
+reset: |
+  rm -f /root/cc-learn/checks.txt /root/cc-learn/deploy.yaml
+solve: |
+  cd /tmp && kube-linter lint /root/cc-learn/deploy.yaml 2>&1 | grep -o 'check: [a-z0-9-]*' | cut -d' ' -f2 | sort -u > /root/cc-learn/checks.txt

@@ -1,0 +1,63 @@
+id: manlint-int-3
+skill: manifest-analysis
+title: One justified exception
+scope: node
+target_time: 360
+setup: |
+  d=/root/manifests-exporter; rm -rf $d; mkdir -p $d
+  cat > $d/node-exporter.yaml <<'Y'
+  apiVersion: apps/v1
+  kind: DaemonSet
+  metadata: {name: node-exporter}
+  spec:
+    selector: {matchLabels: {app: node-exporter}}
+    template:
+      metadata: {labels: {app: node-exporter}}
+      spec:
+        hostNetwork: true
+        containers:
+        - name: exporter
+          image: quay.io/prometheus/node-exporter:v1.8.2
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+  Y
+task: |
+  **LL-1236 from Pret Zell:** `kube-linter lint /root/manifests-exporter` on {{control_plane}} fails on the node exporter's host network,
+  which it needs to read node metrics. Make the lint pass for this one object only, recording the reason in the manifest. Do not turn
+  the check off globally and do not remove the host network.
+hints:
+  - "kube-linter lint /root/manifests-exporter names the check."
+  - "metadata.annotations: ignore-check.kube-linter.io/host-network: \"reads node metrics\""
+checks:
+  - name: The lint passes, with hostNetwork kept
+    explain: The annotation silences the check for this object.
+    node_cmd:
+      run: |
+        out=$(cd /tmp && kube-linter lint /root/manifests-exporter 2>&1) || { echo "still failing: $(echo "$out" | grep -o 'check: [a-z0-9-]*' | sort -u | tr '\n' ' ')"; exit 1; }
+        grep -qE 'hostNetwork: *true' /root/manifests-exporter/node-exporter.yaml || { echo "hostNetwork was removed"; exit 1; }
+  - name: The exception has a reason, on this object
+    explain: An annotation with a non-empty value; no config file.
+    node_cmd:
+      run: |
+        grep -qE 'ignore-check\.kube-linter\.io/host-network: *"?[^" ]' /root/manifests-exporter/node-exporter.yaml || { echo "no ignore-check annotation with a reason"; exit 1; }
+        ls -a /root/manifests-exporter | grep -q '^\.kube-linter' && { echo "a config file was added"; exit 1; } || exit 0
+solution:
+  yaml: |
+    metadata:
+      name: node-exporter
+      annotations:
+        ignore-check.kube-linter.io/host-network: "reads node metrics"
+docs:
+  - title: Ignoring violations for specific cases
+    url: https://docs.kubelinter.io/#/configuring-kubelinter?id=ignoring-violations-for-specific-cases
+reset: |
+  rm -rf /root/manifests-exporter
+solve: |
+  sed -i 's#^metadata: {name: node-exporter}#metadata:\n  name: node-exporter\n  annotations:\n    ignore-check.kube-linter.io/host-network: "reads node metrics"#' /root/manifests-exporter/node-exporter.yaml

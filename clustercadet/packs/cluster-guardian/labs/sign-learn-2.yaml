@@ -1,0 +1,32 @@
+id: sign-learn-2
+skill: image-signing
+kind: exercise
+title: The digest that verified
+scope: node
+target_time: 180
+setup: |
+  R=cc-registry.local:30500; K=/root/.clustercadet/sign-{{instance}}
+  rm -rf $K; mkdir -p $K /root/cc-learn; rm -f /root/cc-learn/digest.txt
+  (cd $K && COSIGN_PASSWORD=cc cosign generate-key-pair >/dev/null 2>&1); cp $K/cosign.pub /root/cc-learn/release.pub
+  crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=l2-{{instance}} -t $R/cclearn{{instance}}/hello:2.0 >/dev/null
+  COSIGN_PASSWORD=cc cosign sign --key $K/cosign.key --allow-http-registry --tlog-upload=false --yes $R/cclearn{{instance}}/hello@$(crane digest --insecure $R/cclearn{{instance}}/hello:2.0) >/dev/null 2>&1
+task: |
+  Verify `cc-registry.local:30500/cclearn{{instance}}/hello:2.0` with `/root/cc-learn/release.pub` and write the digest it verified
+  (`sha256:...`) into `/root/cc-learn/digest.txt`.
+hints:
+  - "cosign verify --key /root/cc-learn/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/cclearn{{instance}}/hello:2.0 | jq -r '.[0].critical.image.\"docker-manifest-digest\"'"
+checks:
+  - name: The verified digest
+    explain: critical.image.docker-manifest-digest in cosign verify's output.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/digest.txt 2>/dev/null)" = "$(crane digest --insecure cc-registry.local:30500/cclearn{{instance}}/hello:2.0)" ] || { echo "not the digest"; exit 1; }'
+solution:
+  imperative:
+    - "cosign verify --key /root/cc-learn/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/cclearn{{instance}}/hello:2.0 | jq -r '.[0].critical.image.\"docker-manifest-digest\"' > /root/cc-learn/digest.txt"
+docs:
+  - title: Verifying signatures
+    url: https://docs.sigstore.dev/cosign/verifying/verify/
+reset: |
+  rm -rf /root/.clustercadet/sign-{{instance}} /root/cc-learn/release.pub /root/cc-learn/digest.txt
+solve: |
+  cosign verify --key /root/cc-learn/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/cclearn{{instance}}/hello:2.0 2>/dev/null | jq -r '.[0].critical.image."docker-manifest-digest"' > /root/cc-learn/digest.txt

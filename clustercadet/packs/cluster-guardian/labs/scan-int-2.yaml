@@ -1,0 +1,35 @@
+id: scan-int-2
+skill: image-scanning
+title: Do we ship that library?
+scope: node
+target_time: 240
+variables:
+  pkg: [zlib1g, libssl1.1]
+setup: |
+  rm -rf /root/sbom; mkdir -p /root/sbom
+  trivy image -q --skip-db-update --format spdx-json --output /root/sbom/app.spdx.json docker.io/library/nginx:1.19
+  rm -f /root/pkg-version.txt
+task: |
+  **LL-1225 from Pret Zell:** a CVE hit `{{pkg}}`. From the SPDX SBOM `/root/sbom/app.spdx.json` alone, without scanning the image, write the
+  version of `{{pkg}}` it contains into `/root/pkg-version.txt`.
+hints:
+  - "SPDX keeps packages in .packages, each with .name and .versionInfo."
+  - "jq -r '.packages[] | select(.name==\"{{pkg}}\") | .versionInfo' /root/sbom/app.spdx.json"
+checks:
+  - name: The version from the SBOM
+    explain: ".packages[].versionInfo of {{pkg}}."
+    node_cmd:
+      run: |
+        want=$(jq -r '.packages[] | select(.name=="{{pkg}}") | .versionInfo' /root/sbom/app.spdx.json | head -1)
+        [ -n "$want" ] || { echo "the SBOM is damaged"; exit 1; }
+        [ "$(tr -d '[:space:]' < /root/pkg-version.txt 2>/dev/null)" = "$want" ] || { echo "it says $(cat /root/pkg-version.txt 2>/dev/null)"; exit 1; }
+solution:
+  imperative:
+    - "jq -r '.packages[] | select(.name==\"{{pkg}}\") | .versionInfo' /root/sbom/app.spdx.json > /root/pkg-version.txt"
+docs:
+  - title: SPDX overview
+    url: https://spdx.dev/learn/overview/
+reset: |
+  rm -rf /root/sbom /root/pkg-version.txt
+solve: |
+  jq -r '.packages[] | select(.name=="{{pkg}}") | .versionInfo' /root/sbom/app.spdx.json | head -1 > /root/pkg-version.txt

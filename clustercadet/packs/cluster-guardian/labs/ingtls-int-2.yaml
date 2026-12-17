@@ -1,0 +1,55 @@
+id: ingtls-int-2
+skill: ingress-tls
+title: It expires tomorrow
+scope: namespace
+target_time: 420
+variables:
+  ns: [ledger, accounts]
+  host: [ledger.ladle.test, accounts.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment app --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=app-{{instance}} >/dev/null
+  kubectl expose deployment app --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  d=$(mktemp -d)
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout $d/k -out $d/c 2>/dev/null
+  kubectl create secret tls app-tls --cert=$d/c --key=$d/k -n {{ns}} >/dev/null
+  rm -rf $d
+  kubectl create ingress app --class=traefik --rule="{{host}}/*=app:80,tls=app-tls" -n {{ns}} >/dev/null
+  kubectl rollout status deployment/app -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1225 from Pret Zell:** the certificate served for `https://{{host}}:30443` (Ingress `app` in `{{ns}}`) expires within a day. Renew it:
+  a new self-signed certificate and key for `{{host}}`, valid at least 90 days, in the same Secret `app-tls`. Do not change the Ingress.
+hints:
+  - "echo | openssl s_client -connect <worker-ip>:30443 -servername {{host}} 2>/dev/null | openssl x509 -noout -enddate"
+  - "openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj \"/CN={{host}}\" -addext \"subjectAltName=DNS:{{host}}\" -keyout app.key -out app.crt"
+  - "kubectl create secret tls app-tls --cert=app.crt --key=app.key -n {{ns}} --dry-run=client -o yaml | kubectl apply -f -"
+checks:
+  - name: The served certificate is valid 90 days or more
+    explain: "openssl x509 -checkend 7776000 passes."
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(echo | openssl s_client -connect $W:30443 -servername {{host}} 2>/dev/null | openssl x509 2>/dev/null)
+          [ -n "$c" ] && echo "$c" | openssl x509 -noout -checkend 7776000 >/dev/null && echo "$c" | openssl x509 -noout -ext subjectAltName | grep -q "DNS:{{host}}" && exit 0
+          sleep 3
+        done
+        echo "the served certificate: $(echo "$c" | openssl x509 -noout -subject -enddate 2>/dev/null | tr '\n' ' ')"; exit 1
+  - name: Same Secret, same Ingress
+    explain: The Ingress still names app-tls; only the Secret's content changed.
+    node_cmd:
+      run: |
+        [ "$(kubectl get ingress app -n {{ns}} -o jsonpath='{.spec.tls[0].secretName}')" = app-tls ] || { echo "the Ingress no longer names app-tls"; exit 1; }
+        kubectl get secret app-tls -n {{ns}} -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -checkend 7776000 >/dev/null || { echo "app-tls still holds the old certificate"; exit 1; }
+solution:
+  imperative:
+    - openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout app.key -out app.crt
+    - kubectl create secret tls app-tls --cert=app.crt --key=app.key -n {{ns}} --dry-run=client -o yaml | kubectl apply -f -
+docs:
+  - title: openssl x509
+    url: https://docs.openssl.org/3.0/man1/openssl-x509/
+solve: |
+  d=$(mktemp -d)
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout $d/k -out $d/c 2>/dev/null
+  kubectl create secret tls app-tls --cert=$d/c --key=$d/k -n {{ns}} --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  rm -rf $d

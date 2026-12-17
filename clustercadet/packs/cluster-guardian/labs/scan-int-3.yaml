@@ -1,0 +1,35 @@
+id: scan-int-3
+skill: image-scanning
+title: Rescan the SBOM
+scope: node
+target_time: 240
+variables:
+  image: ["docker.io/library/httpd:2.4.46", "docker.io/library/nginx:1.19"]
+setup: |
+  rm -rf /root/sbom; mkdir -p /root/sbom
+  trivy image -q --skip-db-update --format cyclonedx --output /root/sbom/release.cdx.json "{{image}}"
+  rm -f /root/sbom-critical.txt
+task: |
+  **LL-1226 from Pret Zell:** the release's SBOM is `/root/sbom/release.cdx.json`. Scan the SBOM itself (not the image) and write how many
+  CRITICAL findings trivy reports into `/root/sbom-critical.txt`.
+hints:
+  - "trivy sbom --severity CRITICAL /root/sbom/release.cdx.json"
+  - "With -q --format json and jq '[.Results[]?.Vulnerabilities[]?] | length' you get the number alone."
+checks:
+  - name: The count from the SBOM scan
+    explain: trivy sbom matches the components against the database.
+    node_cmd:
+      run: |
+        want=$(trivy sbom -q --skip-db-update --severity CRITICAL --format json /root/sbom/release.cdx.json 2>/dev/null | jq '[.Results[]?.Vulnerabilities[]?] | length')
+        [ -n "$want" ] || { echo "trivy could not scan the SBOM"; exit 1; }
+        [ "$(tr -d '[:space:]' < /root/sbom-critical.txt 2>/dev/null)" = "$want" ] || { echo "it says $(cat /root/sbom-critical.txt 2>/dev/null)"; exit 1; }
+solution:
+  imperative:
+    - "trivy sbom -q --severity CRITICAL --format json /root/sbom/release.cdx.json | jq '[.Results[]?.Vulnerabilities[]?] | length' > /root/sbom-critical.txt"
+docs:
+  - title: SBOM scanning
+    url: https://trivy.dev/latest/docs/target/sbom/
+reset: |
+  rm -rf /root/sbom /root/sbom-critical.txt
+solve: |
+  trivy sbom -q --skip-db-update --severity CRITICAL --format json /root/sbom/release.cdx.json | jq '[.Results[]?.Vulnerabilities[]?] | length' > /root/sbom-critical.txt

@@ -1,0 +1,337 @@
+id: image-scanning
+module: G24
+title: SBOMs and image scanning
+needs:
+  addons: [trivy]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Which image has critical findings
+    story: >-
+      **LL-1221 from Pret Zell:** the security bulletin says some of our running images carry critical
+      vulnerabilities. Find out which, with trivy, and stop them reaching production.
+    minutes: 30
+    lesson:
+      - id: what
+        title: What a scanner reads
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              An image is layers of files. trivy reads the package databases inside them (dpkg, apk,
+              rpm) and the dependency files of language runtimes, lists every package with its version,
+              and matches them against a vulnerability database. Each finding has a CVE, a severity
+              (LOW to CRITICAL), the installed version and, when one exists, the fixed version. An image
+              with no package database, such as one built from scratch, gives the scanner little to report.
+            source: https://trivy.dev/latest/docs/scanner/vulnerability/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - trivy image --severity HIGH,CRITICAL docker.io/library/nginx:1.19
+            notice: The table groups findings by package; the line above it totals them per severity.
+            source: https://trivy.dev/latest/docs/target/container_image/
+          - kind: exercise
+            lab: scan-learn-1
+
+      - id: filter
+        title: Severity, format and exit code
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `--severity CRITICAL` keeps only that level. `--ignore-unfixed` hides findings with no
+              fix yet. `--format json` (with `-q` to silence progress) gives output for jq:
+              `[.Results[]?.Vulnerabilities[]?] | length` counts findings. `--exit-code 1` makes trivy
+              exit 1 when it finds anything at the chosen severities: the building block of a pipeline
+              gate. `--skip-db-update` reuses the database already downloaded.
+            source: https://trivy.dev/latest/docs/configuration/filtering/
+          - kind: predict
+            q: "trivy image --exit-code 1 --severity CRITICAL img finds 3 HIGH and 0 CRITICAL. What is the exit code?"
+            options: ["0", "1", "3"]
+            answer: 0
+            why: Only the chosen severities count toward the exit code.
+            source: https://trivy.dev/latest/docs/configuration/others/
+
+      - id: running
+        title: The images that actually run
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Scan what runs, not what you think runs: `kubectl get pods -n <ns> -o
+              jsonpath='{.items[*].spec.containers[*].image}'` lists the images, init containers are
+              in `.spec.initContainers`. Containing a vulnerable workload means scaling it to zero,
+              not deleting it, until a fixed image is ready.
+            source: https://kubernetes.io/docs/tasks/access-application-cluster/list-all-running-container-images/
+          - kind: quiz
+            questions:
+              - q: "Which flag makes trivy fail a pipeline step when it finds a CRITICAL?"
+                options: ["--exit-code 1 --severity CRITICAL", "--severity CRITICAL", "--format json"]
+                answer: 0
+                why: Without --exit-code trivy exits 0 whatever it finds.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "An image built FROM scratch holding one static binary: what does trivy see?"
+                options: [No OS packages to match, Every CVE of Debian, The binary's source code]
+                answer: 0
+                why: Without a package database there is little to match.
+          - kind: docs_hunt
+            items:
+              - q: Find trivy's page on filtering findings.
+                accept: ["https://trivy.dev/latest/docs/configuration/filtering/"]
+                path: trivy.dev → Docs → Configuration → Filtering
+    concept_checks:
+      - q: What does trivy match an image's packages against?
+        options: [A vulnerability database, The registry's tags, The Kubernetes version]
+        answer: 0
+        why: Package and version against known CVEs.
+      - q: Which option hides findings that have no fixed version?
+        options: ["--ignore-unfixed", "--skip-db-update", "--quiet"]
+        answer: 0
+        why: Unfixed findings cannot be patched by an upgrade yet.
+    imperative:
+      - trivy image --severity HIGH,CRITICAL <image>
+      - trivy image -q --severity CRITICAL --format json <image> | jq '[.Results[]?.Vulnerabilities[]?] | length'
+      - trivy image --exit-code 1 --severity CRITICAL <image>
+    yaml: |
+      trivy image --exit-code 1 --severity CRITICAL docker.io/library/nginx:1.19
+    know_by_heart:
+      - id: sev
+        kind: cloze
+        prompt: "Only critical findings: trivy image ____ CRITICAL <image>"
+        answer: "--severity"
+        source: https://trivy.dev/latest/docs/configuration/filtering/
+      - id: exit
+        kind: cloze
+        prompt: "Fail when something is found: trivy image ____ 1 <image>"
+        answer: "--exit-code"
+        source: https://trivy.dev/latest/docs/configuration/others/
+    look_it_up:
+      - "trivy's .trivyignore file to accept a finding"
+    hook: "Scan what runs; --severity to focus, --exit-code to gate, scale to zero to contain."
+    labs:
+      guided: scan-basic-1
+      gate: [scan-basic-2, scan-basic-3]
+    read_more:
+      - title: Container image scanning
+        url: https://trivy.dev/latest/docs/target/container_image/
+  intermediate:
+    title: SBOMs
+    story: >-
+      **LL-1224 from Pret Zell:** the auditors want a bill of materials for every image we ship, and the
+      next time a library CVE breaks, we want to answer "do we use it?" from the SBOMs without rescanning.
+    minutes: 30
+    lesson:
+      - id: sbom
+        title: A bill of materials
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              An SBOM (software bill of materials) lists every component in an image: name, version,
+              type, licence, and a package URL (purl). Two formats dominate: **CycloneDX**
+              (`bomFormat: CycloneDX`, components under `.components`) and **SPDX** (`spdxVersion`,
+              packages under `.packages`). `trivy image --format cyclonedx --output x.cdx.json <image>`
+              or `--format spdx-json` writes one.
+            source: https://trivy.dev/latest/docs/supply-chain/sbom/
+          - kind: annotated_yaml
+            text: |
+              {
+                "bomFormat": "CycloneDX",
+                "metadata": {"component": {"name": "docker.io/library/nginx:1.19"}},
+                "components": [
+                  {"name": "zlib1g", "version": "1:1.2.11.dfsg-1", "purl": "pkg:deb/debian/zlib1g@..."}
+                ]
+              }
+            notes:
+              2: "Which format this is."
+              3: "What the SBOM describes."
+              5: "One component: name, version, package URL."
+            cover: [5]
+            source: https://cyclonedx.org/specification/overview/
+          - kind: exercise
+            lab: scan-learn-2
+
+      - id: query
+        title: Answering questions from an SBOM
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              An SBOM is JSON, so jq answers questions offline. CycloneDX: `jq -r '.components[] |
+              select(.name=="zlib1g") | .version' x.cdx.json`. SPDX: `jq -r '.packages[] |
+              select(.name=="zlib1g") | .versionInfo' x.spdx.json`.
+            source: https://jqlang.org/manual/
+          - kind: predict
+            q: "An SPDX file has no .components field. Where are its packages?"
+            options: [".packages", ".metadata", ".dependencies only"]
+            answer: 0
+            why: SPDX lists packages; CycloneDX lists components.
+            source: https://spdx.dev/learn/overview/
+
+      - id: rescan
+        title: Scanning the SBOM, not the image
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `trivy sbom x.cdx.json` matches the SBOM's components against today's database without
+              pulling the image. Keep SBOMs next to releases and rescan them when new CVEs come out;
+              the result equals a fresh image scan as long as the SBOM is complete.
+            source: https://trivy.dev/latest/docs/target/sbom/
+          - kind: quiz
+            questions:
+              - q: "Which command scans an SBOM file for vulnerabilities?"
+                options: ["trivy sbom <file>", "trivy image --input <file>", "trivy config <file>"]
+                answer: 0
+                why: The sbom target reads CycloneDX or SPDX.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which field identifies a CycloneDX document?"
+                options: ["bomFormat", "spdxVersion", "apiVersion"]
+                answer: 0
+                why: "bomFormat: CycloneDX."
+          - kind: docs_hunt
+            items:
+              - q: Find trivy's SBOM page.
+                accept: ["https://trivy.dev/latest/docs/supply-chain/sbom/"]
+                path: trivy.dev → Docs → Supply Chain → SBOM
+    concept_checks:
+      - q: Which trivy format writes CycloneDX?
+        options: ["--format cyclonedx", "--format spdx-json", "--format sarif"]
+        answer: 0
+        why: spdx-json writes SPDX.
+    imperative:
+      - trivy image --format cyclonedx --output <f>.cdx.json <image>
+      - trivy image --format spdx-json --output <f>.spdx.json <image>
+      - trivy sbom <f>.cdx.json
+    yaml: |
+      jq -r '.packages[] | select(.name=="zlib1g") | .versionInfo' app.spdx.json
+    know_by_heart:
+      - id: fmt
+        kind: cloze
+        prompt: "Write a CycloneDX SBOM: trivy image --format ____ --output x.json <image>"
+        answer: "cyclonedx"
+        source: https://trivy.dev/latest/docs/supply-chain/sbom/
+    look_it_up:
+      - "The purl (package URL) format"
+    hook: "Write the SBOM once, query it with jq, rescan it with trivy sbom."
+    labs:
+      guided: scan-int-1
+      gate: [scan-int-2, scan-int-3]
+    read_more:
+      - title: SBOM
+        url: https://trivy.dev/latest/docs/supply-chain/sbom/
+  advanced:
+    title: Scanning a namespace and acting on it
+    story: >-
+      **LL-1227 from Pret Zell:** the ticket is plain: every workload in the namespace whose image (init
+      containers too) has a CRITICAL finding goes to zero replicas today, and we want a report of what was
+      scanned.
+    minutes: 40
+    lesson:
+      - id: list
+        title: Every image, init containers included
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A Pod runs `.spec.containers` and, before them, `.spec.initContainers`; both can carry a
+              vulnerable image. List per Deployment: `kubectl get deploy -n <ns> -o jsonpath='{range
+              .items[*]}{.metadata.name}{" "}{.spec.template.spec.initContainers[*].image}{" "}
+              {.spec.template.spec.containers[*].image}{"\n"}{end}'`.
+            source: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get pods -A -o jsonpath='{range .items[*]}{.spec.containers[*].image}{\"\\n\"}{end}' | tr ' ' '\\n' | sort -u"
+            notice: Every distinct image in the cluster, once.
+            source: https://kubernetes.io/docs/tasks/access-application-cluster/list-all-running-container-images/
+
+      - id: loop
+        title: A scan loop
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Scan each distinct image once and keep the count: `for i in $(...| sort -u); do n=$(trivy
+              image -q --skip-db-update --severity CRITICAL --format json $i | jq '[.Results[]?.Vulnerabilities[]?]
+              | length'); echo "$i $n"; done`. Then map images back to the Deployments that use them and
+              scale those with a count above zero.
+            source: https://trivy.dev/latest/docs/target/container_image/
+          - kind: predict
+            q: "A Deployment's main image is clean but its init container image has a CRITICAL. Is it in scope?"
+            options: [Yes, the init container runs in every Pod, No, only main containers count]
+            answer: 0
+            why: The init container's code runs inside the Pod too.
+            source: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+
+      - id: contain
+        title: Contain, then report
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl scale deploy/<d> -n <ns> --replicas=0` stops the Pods and keeps the object for
+              the fix. A report of `image count` lines, sorted, tells the next person what was found
+              and why each workload was stopped.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_scale/
+          - kind: quiz
+            questions:
+              - q: "Why scan each distinct image once rather than each Pod?"
+                options: [Pods of one image give the same result, trivy refuses repeats, Pods hide images]
+                answer: 0
+                why: The result depends on the image only.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where in a Deployment are init container images?"
+                options: [".spec.template.spec.initContainers[*].image", ".spec.initImages", ".status.initContainerStatuses only"]
+                answer: 0
+                why: In the Pod template, next to containers.
+          - kind: docs_hunt
+            items:
+              - q: Find the task page on listing all running container images.
+                accept: ["https://kubernetes.io/docs/tasks/access-application-cluster/list-all-running-container-images/"]
+                path: Tasks → Access Applications in a Cluster → List All Container Images Running in a Cluster
+    concept_checks:
+      - q: What is the containment action the ticket asks for?
+        options: [Scale to zero replicas, Delete the namespace, Restart the Pods]
+        answer: 0
+        why: It stops the workload and keeps it for the fix.
+    imperative:
+      - kubectl get deploy -n <ns> -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.template.spec.initContainers[*].image}{" "}{.spec.template.spec.containers[*].image}{"\n"}{end}'
+      - kubectl scale deploy/<d> -n <ns> --replicas=0
+    yaml: |
+      docker.io/library/busybox:1.36 0
+      docker.io/library/nginx:1.19 52
+    know_by_heart:
+      - id: init
+        kind: field
+        prompt: "The Pod spec field that holds init containers"
+        answer: "initContainers"
+        source: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+    look_it_up:
+      - "trivy k8s, which scans a whole cluster"
+    hook: "List every image, init included; scan each once; scale the bad ones to zero; write it down."
+    labs:
+      guided: scan-adv-1
+      gate: [scan-adv-2, scan-adv-3]
+    read_more:
+      - title: List all container images running in a cluster
+        url: https://kubernetes.io/docs/tasks/access-application-cluster/list-all-running-container-images/

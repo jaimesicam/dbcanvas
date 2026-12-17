@@ -1,0 +1,234 @@
+id: manifest-analysis
+module: G25
+title: Static analysis of manifests
+needs:
+  addons: [kubesec, kube-linter]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Scoring a manifest with kubesec
+    story: >-
+      **LL-1231 from Pret Zell:** manifests reach the cluster with privileged containers and no limits. From
+      now on each one is scored before it is applied. Score them, and fix the worst.
+    minutes: 30
+    lesson:
+      - id: why
+        title: Catch it before it runs
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Admission control stops bad Pods at the API server; static analysis catches them earlier,
+              in the file, before anyone applies it. **kubesec** reads a manifest and returns a
+              **score**: points for hardening (limits, read-only root, non-root user, dropped
+              capabilities, a ServiceAccount, AppArmor or seccomp) and **critical** findings (privileged,
+              host namespaces, SYS_ADMIN) that push it below zero.
+            source: https://kubesec.io/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl create deployment demo --image=busybox:1.36 --dry-run=client -o yaml > /tmp/demo.yaml && kubesec scan /tmp/demo.yaml"
+            notice: The JSON lists score, then scoring.critical, scoring.passed and scoring.advise.
+            source: https://github.com/controlplaneio/kubesec
+          - kind: exercise
+            lab: manlint-learn-1
+
+      - id: reading
+        title: Reading the result
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Each finding has an `id`, a `selector` (the field it looked at, such as
+              `containers[] .securityContext .privileged == true`), a `reason` and `points`. `critical`
+              findings make the object unsafe whatever the rest; `advise` lists what would raise the
+              score. A negative score means at least one critical finding.
+            source: https://github.com/controlplaneio/kubesec
+          - kind: predict
+            q: "A Deployment has limits, requests, a read-only root and privileged: true. Is its score positive?"
+            options: ["No, the critical finding outweighs the rest", "Yes", "kubesec ignores Deployments"]
+            answer: 0
+            why: Privileged costs 30 points; hardening adds one point each.
+            source: https://kubesec.io/
+
+      - id: raise
+        title: What raises the score
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Typical points: CPU and memory requests and limits, `readOnlyRootFilesystem: true`,
+              `runAsNonRoot: true`, `runAsUser` above 10000, `capabilities.drop`, a named
+              `serviceAccountName`, and AppArmor or seccomp profiles. Each point is a real control, so
+              chasing the score and hardening the Pod are the same job.
+            source: https://kubesec.io/
+          - kind: quiz
+            questions:
+              - q: "Which field makes kubesec report a critical finding?"
+                options: ["hostPID: true", "runAsNonRoot: true", "resources.limits.cpu"]
+                answer: 0
+                why: Host namespaces are critical.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A manifest scores -21. What do you fix first?"
+                options: [The critical findings, The advise list, The image tag]
+                answer: 0
+                why: Criticals are what make it negative.
+          - kind: docs_hunt
+            items:
+              - q: Find kubesec's home page.
+                accept: ["https://kubesec.io/"]
+                path: kubesec.io
+    concept_checks:
+      - q: What does a negative kubesec score mean?
+        options: [At least one critical finding, The file is invalid, No limits are set]
+        answer: 0
+        why: Criticals subtract many points.
+      - q: Where does kubesec list what would raise the score?
+        options: [scoring.advise, scoring.critical, message]
+        answer: 0
+        why: advise holds the suggestions.
+    imperative:
+      - kubesec scan <file.yaml>
+      - "kubesec scan <file.yaml> | grep '\"score\"'"
+    yaml: |
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+    know_by_heart:
+      - id: scan
+        kind: cloze
+        prompt: "Score a manifest: kubesec ____ deploy.yaml"
+        answer: "scan"
+        source: https://github.com/controlplaneio/kubesec
+    look_it_up:
+      - "kubesec's list of scoring rules"
+    hook: "Fix the criticals first, then take the advice one control at a time."
+    labs:
+      guided: manlint-basic-1
+      gate: [manlint-basic-2, manlint-basic-3]
+    read_more:
+      - title: kubesec
+        url: https://kubesec.io/
+  intermediate:
+    title: Linting with kube-linter
+    story: >-
+      **LL-1234 from Pret Zell:** the platform team adopts kube-linter in CI. Make the manifests pass, set the
+      team's rules in a config file, and record the one justified exception properly.
+    minutes: 30
+    lesson:
+      - id: lint
+        title: kube-linter lint
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `kube-linter lint <file or folder>` runs a set of **checks** (privileged-container,
+              run-as-non-root, no-read-only-root-fs, latest-tag, unset-cpu-requirements and more) and prints
+              one line per finding, naming the object, the check and a remediation. It exits non-zero
+              if anything is found, which is what a CI step needs. `kube-linter checks list` shows every
+              built-in check.
+            source: https://docs.kubelinter.io/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kube-linter checks list | head -40
+            notice: Each check has a name, a description and whether it is enabled by default.
+            source: https://docs.kubelinter.io/#/generated/checks
+          - kind: exercise
+            lab: manlint-learn-2
+
+      - id: config
+        title: A config file
+        minutes: 8
+        blocks:
+          - kind: annotated_yaml
+            text: |
+              # .kube-linter.yaml
+              checks:
+                addAllBuiltIn: false
+                include:
+                - minimum-three-replicas
+                exclude:
+                - unset-cpu-requirements
+            notes:
+              3: "Keep the defaults; true would enable every built-in check."
+              5: "Add a check that is off by default."
+              7: "Turn off a default check."
+            cover: [5]
+            source: https://docs.kubelinter.io/#/configuring-kubelinter
+          - kind: text
+            text: >-
+              Pass it with `kube-linter lint --config .kube-linter.yaml <path>`; kube-linter also finds a
+              `.kube-linter.yaml` in the current folder by itself.
+            source: https://docs.kubelinter.io/#/configuring-kubelinter
+
+      - id: ignore
+        title: A justified exception
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Some objects legitimately break a rule: a node exporter needs the host network. Instead of
+              excluding the check for everyone, annotate that one object:
+              `ignore-check.kube-linter.io/host-network: "reads node metrics"`. The reason stays in the
+              manifest for the next reviewer.
+            source: https://docs.kubelinter.io/#/configuring-kubelinter?id=ignoring-violations-for-specific-cases
+          - kind: predict
+            q: "You exclude host-network in the config to let the exporter pass. What else changes?"
+            options: [Every object may now use the host network unnoticed, Nothing, Only DaemonSets are affected]
+            answer: 0
+            why: A config exclusion applies to all objects; an annotation to one.
+            source: https://docs.kubelinter.io/#/configuring-kubelinter
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which annotation silences one check on one object?"
+                options: ["ignore-check.kube-linter.io/<check>", "kube-linter.io/disable", "lint.kubernetes.io/skip"]
+                answer: 0
+                why: The value records the reason.
+          - kind: docs_hunt
+            items:
+              - q: Find kube-linter's configuration page.
+                accept: ["https://docs.kubelinter.io/#/configuring-kubelinter"]
+                path: docs.kubelinter.io → Configuring KubeLinter
+    concept_checks:
+      - q: What does kube-linter's exit code tell a CI job?
+        options: [Non-zero when there are findings, Always zero, The number of objects]
+        answer: 0
+        why: CI fails the step on findings.
+    imperative:
+      - kube-linter lint <path>
+      - kube-linter lint --config .kube-linter.yaml <path>
+      - kube-linter checks list
+    yaml: |
+      metadata:
+        annotations:
+          ignore-check.kube-linter.io/host-network: "reads node metrics"
+    know_by_heart:
+      - id: include
+        kind: field
+        prompt: "The config keys that add and remove checks"
+        answer: "checks.include, checks.exclude"
+        source: https://docs.kubelinter.io/#/configuring-kubelinter
+    look_it_up:
+      - "kube-linter's --format json output"
+    hook: "Lint in CI, set team rules in the config, annotate the one justified exception."
+    labs:
+      guided: manlint-int-1
+      gate: [manlint-int-2, manlint-int-3]
+    read_more:
+      - title: kube-linter
+        url: https://docs.kubelinter.io/

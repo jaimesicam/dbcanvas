@@ -1,0 +1,55 @@
+id: ingtls-basic-2
+skill: ingress-tls
+title: The default certificate
+scope: namespace
+target_time: 360
+variables:
+  ns: [portal, intranet]
+  host: [portal.ladle.test, wiki.ladle.test]
+namespaces: ["{{ns}}", "{{ns}}-certs"]
+setup: |
+  kubectl create deployment web --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=web-{{instance}} >/dev/null
+  kubectl expose deployment web --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  d=$(mktemp -d)
+  openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout $d/k -out $d/c 2>/dev/null
+  kubectl create secret tls web-tls --cert=$d/c --key=$d/k -n {{ns}}-certs >/dev/null
+  rm -rf $d
+  kubectl create ingress web --class=traefik --rule="{{host}}/*=web:80,tls=web-tls" -n {{ns}} >/dev/null
+  kubectl rollout status deployment/web -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1222 from Ned Ing:** `https://{{host}}` (Ingress `web` in `{{ns}}`, HTTPS node port 30443) shows Traefik's default certificate, though
+  the security team stored the site's certificate as the Secret `web-tls`. Make the site serve that certificate. Do not change the
+  certificate itself.
+hints:
+  - "echo | openssl s_client -connect <worker-ip>:30443 -servername {{host}} 2>/dev/null | openssl x509 -noout -subject"
+  - "kubectl get secrets -A --field-selector type=kubernetes.io/tls: where is web-tls?"
+  - "An Ingress reads Secrets from its own namespace: copy it there (kubectl get secret -o yaml, change the namespace, drop uid/resourceVersion), or extract and recreate it."
+checks:
+  - name: "{{host}} is served the security team's certificate"
+    explain: Same certificate as in {{ns}}-certs/web-tls, now in the Ingress's namespace.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        want=$(kubectl get secret web-tls -n {{ns}}-certs -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256)
+        for i in 1 2 3 4 5 6; do
+          got=$(echo | openssl s_client -connect $W:30443 -servername {{host}} 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null)
+          [ -n "$want" ] && [ "$got" = "$want" ] && exit 0; sleep 3
+        done
+        echo "the served certificate is: $(echo | openssl s_client -connect $W:30443 -servername {{host}} 2>/dev/null | openssl x509 -noout -subject 2>/dev/null)"; exit 1
+  - name: The site answers over HTTPS
+    explain: The Ingress still routes to web.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        [ "$(curl -sk -m 5 --resolve {{host}}:30443:$W https://{{host}}:30443/)" = "web-{{instance}}" ] || { echo "https://{{host}} does not answer"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get secret web-tls -n {{ns}}-certs -o yaml | sed 's/namespace: {{ns}}-certs/namespace: {{ns}}/' | grep -vE '^\\s+(uid|resourceVersion|creationTimestamp):' | kubectl apply -f -"
+docs:
+  - title: Ingress TLS
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+solve: |
+  kubectl get secret web-tls -n {{ns}}-certs -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/cc-{{instance}}.crt
+  kubectl get secret web-tls -n {{ns}}-certs -o jsonpath='{.data.tls\.key}' | base64 -d > /tmp/cc-{{instance}}.key
+  kubectl create secret tls web-tls --cert=/tmp/cc-{{instance}}.crt --key=/tmp/cc-{{instance}}.key -n {{ns}} >/dev/null
+  rm -f /tmp/cc-{{instance}}.crt /tmp/cc-{{instance}}.key

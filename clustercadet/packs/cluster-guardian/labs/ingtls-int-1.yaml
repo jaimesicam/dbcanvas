@@ -1,0 +1,86 @@
+id: ingtls-int-1
+skill: ingress-tls
+title: HTTP goes to HTTPS
+scope: namespace
+target_time: 480
+variables:
+  ns: [payments, checkout]
+  host: [pay.ladle.test, checkout.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment pay --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=pay-{{instance}} >/dev/null
+  kubectl expose deployment pay --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  d=$(mktemp -d)
+  openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout $d/k -out $d/c 2>/dev/null
+  kubectl create secret tls pay-tls --cert=$d/c --key=$d/k -n {{ns}} >/dev/null
+  rm -rf $d
+  kubectl create ingress pay --class=traefik --rule="{{host}}/*=pay:80,tls=pay-tls" -n {{ns}} >/dev/null
+  kubectl rollout status deployment/pay -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1224 from Pret Zell:** `https://{{host}}:30443` works (Ingress `pay` in `{{ns}}`), but clients still try `http://{{host}}:30080`.
+  Make plain HTTP answer with a permanent redirect to `https://{{host}}:30443/`, using a Traefik Middleware `to-https` in `{{ns}}`.
+  HTTPS must keep working.
+hints:
+  - "Middleware (apiVersion traefik.io/v1alpha1): spec.redirectScheme {scheme: https, port: \"30443\", permanent: true}"
+  - "A second Ingress pay-http for {{host}} with annotations traefik.ingress.kubernetes.io/router.entrypoints: web and traefik.ingress.kubernetes.io/router.middlewares: {{ns}}-to-https@kubernetescrd"
+  - "Test: curl -sI -H 'Host: {{host}}' http://{{worker1}}:30080/"
+checks:
+  - name: HTTP answers with a permanent redirect to HTTPS
+    explain: 301 or 308, Location https://{{host}}:30443/.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6; do
+          h=$(curl -s -o /dev/null -m 5 -w '%{http_code} %{redirect_url}' -H 'Host: {{host}}' http://{{worker1}}:30080/)
+          case "$h" in "301 https://{{host}}:30443/"*|"308 https://{{host}}:30443/"*) exit 0;; esac; sleep 3
+        done
+        echo "http://{{host}} answered: ${h:-nothing}"; exit 1
+  - name: HTTPS still serves the site
+    explain: The tls Ingress is unchanged.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        [ "$(curl -sk -m 5 --resolve {{host}}:30443:$W https://{{host}}:30443/)" = "pay-{{instance}}" ] || { echo "https://{{host}} does not answer"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata: {name: to-https}
+    spec:
+      redirectScheme: {scheme: https, port: "30443", permanent: true}
+    ---
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: pay-http
+      annotations:
+        traefik.ingress.kubernetes.io/router.entrypoints: web
+        traefik.ingress.kubernetes.io/router.middlewares: {{ns}}-to-https@kubernetescrd
+    spec:
+      ingressClassName: traefik
+      rules:
+      - host: {{host}}
+        http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: pay, port: {number: 80}}}}]}
+docs:
+  - title: Traefik RedirectScheme
+    url: https://doc.traefik.io/traefik/middlewares/http/redirectscheme/
+solve: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: traefik.io/v1alpha1
+  kind: Middleware
+  metadata: {name: to-https}
+  spec:
+    redirectScheme: {scheme: https, port: "30443", permanent: true}
+  ---
+  apiVersion: networking.k8s.io/v1
+  kind: Ingress
+  metadata:
+    name: pay-http
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: web
+      traefik.ingress.kubernetes.io/router.middlewares: {{ns}}-to-https@kubernetescrd
+  spec:
+    ingressClassName: traefik
+    rules:
+    - host: {{host}}
+      http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: pay, port: {number: 80}}}}]}
+  Y

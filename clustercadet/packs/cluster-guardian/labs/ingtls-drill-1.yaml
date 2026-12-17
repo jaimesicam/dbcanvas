@@ -1,0 +1,30 @@
+id: ingtls-drill-1
+skill: ingress-tls
+kind: drill
+area: microservices
+title: TLS Secret, fast
+scope: namespace
+target_time: 30
+variables:
+  ns: [cc-drill-ingress-tls]
+namespaces: ["{{ns}}"]
+setup: |
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=drill.ladle.test" -keyout /root/drill.key -out /root/drill.crt 2>/dev/null
+task: |
+  Create the TLS Secret `drill-tls` in `{{ns}}` from `/root/drill.crt` and `/root/drill.key`.
+hints: []
+checks:
+  - name: drill-tls is a TLS Secret
+    explain: kubectl create secret tls drill-tls --cert=/root/drill.crt --key=/root/drill.key -n {{ns}}
+    node_cmd:
+      run: '[ "$(kubectl get secret drill-tls -n {{ns}} -o jsonpath={.type} 2>/dev/null)" = kubernetes.io/tls ] || { echo "no TLS Secret drill-tls"; exit 1; }'
+solution:
+  imperative:
+    - kubectl create secret tls drill-tls --cert=/root/drill.crt --key=/root/drill.key -n {{ns}}
+docs:
+  - title: kubectl create secret tls
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_secret_tls/
+reset: |
+  rm -f /root/drill.crt /root/drill.key
+solve: |
+  kubectl create secret tls drill-tls --cert=/root/drill.crt --key=/root/drill.key -n {{ns}} >/dev/null

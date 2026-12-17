@@ -1,0 +1,30 @@
+id: manlint-learn-1
+skill: manifest-analysis
+kind: exercise
+title: Read a score
+scope: node
+target_time: 150
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/score.txt
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: learn}\nspec:\n  containers:\n  - name: c\n    image: busybox:1.36\n    securityContext: {readOnlyRootFilesystem: true}\n    resources: {limits: {memory: 64Mi}}\n' > /root/cc-learn/pod.yaml
+task: |
+  Scan `/root/cc-learn/pod.yaml` with kubesec and write its score (just the number) into `/root/cc-learn/score.txt`.
+hints:
+  - "kubesec scan /root/cc-learn/pod.yaml | grep score"
+checks:
+  - name: The score
+    explain: The score field of kubesec's output.
+    node_cmd:
+      run: |
+        want=$(kubesec scan /root/cc-learn/pod.yaml 2>/dev/null | grep -o '"score": *-\?[0-9]*' | head -1 | grep -o -- '-\?[0-9]*$')
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-learn/score.txt 2>/dev/null)" = "$want" ] || { echo "not the score"; exit 1; }
+solution:
+  imperative:
+    - kubesec scan /root/cc-learn/pod.yaml | grep score
+docs:
+  - title: kubesec
+    url: https://github.com/controlplaneio/kubesec
+reset: |
+  rm -f /root/cc-learn/score.txt /root/cc-learn/pod.yaml
+solve: |
+  kubesec scan /root/cc-learn/pod.yaml 2>/dev/null | grep -o '"score": *-\?[0-9]*' | head -1 | grep -o -- '-\?[0-9]*$' > /root/cc-learn/score.txt

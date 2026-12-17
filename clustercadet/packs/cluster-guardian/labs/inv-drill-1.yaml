@@ -33,4 +33,4 @@ docs:
 reset: |
   rm -f /root/cc-drill-pod.txt
 solve: |
-  for p in $(kubectl get pods -n {{ns}} -o name); do kubectl logs -n {{ns}} $p | grep -q 203.0.113.9 && echo ${p#pod/}; done > /root/cc-drill-pod.txt
+  for p in $(kubectl get pods -n {{ns}} -o name); do kubectl logs -n {{ns}} $p | grep -q 203.0.113.9 && echo ${p#pod/}; done > /root/cc-drill-pod.txt; :

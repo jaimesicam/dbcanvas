@@ -1,0 +1,34 @@
+id: scan-drill-1
+skill: image-scanning
+kind: drill
+area: supply-chain
+title: Critical or not?
+scope: node
+target_time: 60
+variables:
+  image: ["docker.io/library/nginx:1.19", "docker.io/library/busybox:1.36"]
+setup: |
+  trivy image -q --skip-db-update --severity CRITICAL "{{image}}" >/dev/null 2>&1 || true
+  rm -f /root/cc-drill-critical.txt
+task: |
+  Write `yes` into `/root/cc-drill-critical.txt` if `{{image}}` has any CRITICAL finding, `no` if it has none.
+hints: []
+checks:
+  - name: The answer
+    explain: trivy image --exit-code 1 --severity CRITICAL {{image}}
+    node_cmd:
+      run: |
+        n=$(trivy image -q --skip-db-update --severity CRITICAL --format json "{{image}}" 2>/dev/null | jq '[.Results[]?.Vulnerabilities[]?] | length')
+        [ -n "$n" ] || { echo "trivy could not scan"; exit 1; }
+        if [ "$n" -gt 0 ]; then want=yes; else want=no; fi
+        [ "$(tr -d '[:space:]' < /root/cc-drill-critical.txt 2>/dev/null)" = $want ] || { echo "not the answer"; exit 1; }
+solution:
+  imperative:
+    - trivy image -q --exit-code 1 --severity CRITICAL {{image}} >/dev/null && echo no > /root/cc-drill-critical.txt || echo yes > /root/cc-drill-critical.txt
+docs:
+  - title: Filtering
+    url: https://trivy.dev/latest/docs/configuration/filtering/
+reset: |
+  rm -f /root/cc-drill-critical.txt
+solve: |
+  if trivy image -q --skip-db-update --exit-code 1 --severity CRITICAL "{{image}}" >/dev/null 2>&1; then echo no; else echo yes; fi > /root/cc-drill-critical.txt

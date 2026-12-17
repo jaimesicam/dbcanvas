@@ -1,0 +1,66 @@
+id: scan-adv-2
+skill: image-scanning
+title: The init container counts too
+scope: namespace
+target_time: 600
+variables:
+  ns: [reports, billing]
+namespaces: ["{{ns}}"]
+setup: |
+  mk() {
+  kubectl apply -n {{ns}} -f - >/dev/null <<YAML
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: $1}
+  spec:
+    replicas: 1
+    selector: {matchLabels: {app: $1}}
+    template:
+      metadata: {labels: {app: $1}}
+      spec:
+        initContainers: [{name: prep, image: "$2", command: ["/bin/true"]}]
+        containers: [{name: main, image: "$3", command: ["sleep", "86400"]}]
+  YAML
+  }
+  mk exporter docker.io/library/nginx:1.19 docker.io/library/busybox:1.36
+  mk scheduler docker.io/library/busybox:1.36 docker.io/library/busybox:1.36
+  mk renderer docker.io/library/busybox:1.36 docker.io/library/httpd:2.4.46
+  kubectl wait --for=condition=Available deploy --all -n {{ns}} --timeout=180s >/dev/null
+  for i in docker.io/library/nginx:1.19 docker.io/library/busybox:1.36 docker.io/library/httpd:2.4.46; do trivy image -q --skip-db-update --severity CRITICAL "$i" >/dev/null 2>&1 || true; done
+task: |
+  **LL-1228 from Pret Zell:** same ticket for `{{ns}}`, and this time the auditors remind you that init containers run code too. Scale every
+  Deployment with a CRITICAL finding in any of its images, init containers included, to zero. Leave the others running.
+hints:
+  - "kubectl get deploy -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name}{\" \"}{.spec.template.spec.initContainers[*].image}{\" \"}{.spec.template.spec.containers[*].image}{\"\\n\"}{end}'"
+  - "A Deployment is in scope if any one of its images has a CRITICAL count above zero."
+checks:
+  - name: Every workload with a critical image is at zero, the rest run
+    explain: Init container images count.
+    node_cmd:
+      run: |
+        crit() { trivy image -q --skip-db-update --severity CRITICAL --format json "$1" 2>/dev/null | jq '[.Results[]?.Vulnerabilities[]?] | length'; }
+        for d in exporter scheduler renderer; do
+          imgs=$(kubectl get deploy $d -n {{ns}} -o jsonpath='{.spec.template.spec.initContainers[*].image} {.spec.template.spec.containers[*].image}' 2>/dev/null) || { echo "$d was deleted"; exit 1; }
+          bad=0
+          for i in $imgs; do n=$(crit $i); [ -n "$n" ] || { echo "cannot scan $i"; exit 1; }; [ "$n" -gt 0 ] && bad=1; done
+          if [ $bad = 1 ]; then
+            [ "$(kubectl get deploy $d -n {{ns}} -o jsonpath='{.spec.replicas}')" = 0 ] || { echo "$d has a CRITICAL image and still runs"; exit 1; }
+          else
+            [ "$(kubectl get deploy $d -n {{ns}} -o jsonpath='{.status.availableReplicas}')" = 1 ] || { echo "$d is clean but was stopped"; exit 1; }
+          fi
+        done
+solution:
+  imperative:
+    - "kubectl get deploy -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name}{\" \"}{.spec.template.spec.initContainers[*].image}{\" \"}{.spec.template.spec.containers[*].image}{\"\\n\"}{end}'"
+    - kubectl scale deploy/exporter deploy/renderer -n {{ns}} --replicas=0
+docs:
+  - title: Init containers
+    url: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+solve: |
+  crit() { trivy image -q --skip-db-update --severity CRITICAL --format json "$1" 2>/dev/null | jq '[.Results[]?.Vulnerabilities[]?] | length'; }
+  for d in exporter scheduler renderer; do
+    bad=0
+    for i in $(kubectl get deploy $d -n {{ns}} -o jsonpath='{.spec.template.spec.initContainers[*].image} {.spec.template.spec.containers[*].image}'); do [ "$(crit $i)" -gt 0 ] && bad=1; done
+    [ $bad = 1 ] && kubectl scale deploy/$d -n {{ns}} --replicas=0 >/dev/null
+  done
+  true

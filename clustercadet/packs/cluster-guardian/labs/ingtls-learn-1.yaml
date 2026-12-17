@@ -1,0 +1,35 @@
+id: ingtls-learn-1
+skill: ingress-tls
+kind: exercise
+title: A TLS Secret from files
+scope: namespace
+target_time: 150
+variables:
+  ns: [cc-learn-ingress-tls]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=learn.ladle.test" -keyout /root/cc-learn/learn.key -out /root/cc-learn/learn.crt 2>/dev/null
+  kubectl delete secret learn-tls -n {{ns}} --ignore-not-found >/dev/null
+task: |
+  Store `/root/cc-learn/learn.crt` and `/root/cc-learn/learn.key` as the TLS Secret `learn-tls` in `{{ns}}`. Look at its keys with
+  `kubectl get secret learn-tls -n {{ns}} -o jsonpath='{.data}'`.
+hints:
+  - "kubectl create secret tls learn-tls --cert=/root/cc-learn/learn.crt --key=/root/cc-learn/learn.key -n {{ns}}"
+checks:
+  - name: learn-tls holds the certificate
+    explain: Type kubernetes.io/tls, keys tls.crt and tls.key.
+    node_cmd:
+      run: |
+        [ "$(kubectl get secret learn-tls -n {{ns}} -o jsonpath={.type} 2>/dev/null)" = kubernetes.io/tls ] || { echo "no TLS Secret learn-tls"; exit 1; }
+        [ "$(kubectl get secret learn-tls -n {{ns}} -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256)" = "$(openssl x509 -in /root/cc-learn/learn.crt -noout -fingerprint -sha256)" ] || { echo "it holds another certificate"; exit 1; }
+solution:
+  imperative:
+    - kubectl create secret tls learn-tls --cert=/root/cc-learn/learn.crt --key=/root/cc-learn/learn.key -n {{ns}}
+docs:
+  - title: kubectl create secret tls
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_secret_tls/
+reset: |
+  rm -f /root/cc-learn/learn.crt /root/cc-learn/learn.key
+solve: |
+  kubectl create secret tls learn-tls --cert=/root/cc-learn/learn.crt --key=/root/cc-learn/learn.key -n {{ns}} >/dev/null

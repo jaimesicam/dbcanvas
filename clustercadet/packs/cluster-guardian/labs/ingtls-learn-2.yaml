@@ -1,0 +1,29 @@
+id: ingtls-learn-2
+skill: ingress-tls
+kind: exercise
+title: When does it expire?
+scope: node
+target_time: 150
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/enddate.txt
+  openssl req -x509 -newkey rsa:2048 -nodes -days 47 -subj "/CN=expiry.ladle.test" -keyout /root/cc-learn/expiry.key -out /root/cc-learn/expiry.crt 2>/dev/null
+task: |
+  Write the end date of `/root/cc-learn/expiry.crt`, exactly as `openssl x509 -enddate` prints it (`notAfter=...`), into
+  `/root/cc-learn/enddate.txt`.
+hints:
+  - "openssl x509 -in /root/cc-learn/expiry.crt -noout -enddate"
+checks:
+  - name: The end date
+    explain: "-enddate prints notAfter=<date>."
+    node_cmd:
+      run: '[ "$(head -1 /root/cc-learn/enddate.txt 2>/dev/null)" = "$(openssl x509 -in /root/cc-learn/expiry.crt -noout -enddate)" ] || { echo "not the end date"; exit 1; }'
+solution:
+  imperative:
+    - openssl x509 -in /root/cc-learn/expiry.crt -noout -enddate > /root/cc-learn/enddate.txt
+docs:
+  - title: openssl x509
+    url: https://docs.openssl.org/3.0/man1/openssl-x509/
+reset: |
+  rm -f /root/cc-learn/enddate.txt /root/cc-learn/expiry.crt /root/cc-learn/expiry.key
+solve: |
+  openssl x509 -in /root/cc-learn/expiry.crt -noout -enddate > /root/cc-learn/enddate.txt

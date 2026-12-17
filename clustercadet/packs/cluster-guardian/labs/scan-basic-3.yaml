@@ -1,0 +1,37 @@
+id: scan-basic-3
+skill: image-scanning
+title: A gate for the pipeline
+scope: node
+target_time: 300
+setup: |
+  for i in docker.io/library/nginx:1.19 docker.io/library/busybox:1.36; do trivy image -q --skip-db-update --severity CRITICAL "$i" >/dev/null 2>&1 || true; done
+  rm -f /root/gate.sh
+task: |
+  **LL-1223 from Ned Ing:** the release pipeline needs a gate. Write `/root/gate.sh` on {{control_plane}}: it takes an image as its only
+  argument, exits 1 if trivy finds any CRITICAL vulnerability in it, and exits 0 otherwise. Make it executable.
+hints:
+  - "trivy's --exit-code sets the exit status when something is found."
+  - "printf '#!/bin/sh\\nexec trivy image -q --exit-code 1 --severity CRITICAL \"$1\"\\n' > /root/gate.sh; chmod +x /root/gate.sh"
+checks:
+  - name: The gate stops nginx 1.19
+    explain: It has CRITICAL findings.
+    node_cmd:
+      run: |
+        [ -x /root/gate.sh ] || { echo "/root/gate.sh is missing or not executable"; exit 1; }
+        /root/gate.sh docker.io/library/nginx:1.19 >/dev/null 2>&1 && { echo "it let nginx:1.19 through"; exit 1; } || exit 0
+  - name: The gate passes busybox
+    explain: No CRITICAL findings, exit 0.
+    node_cmd:
+      run: /root/gate.sh docker.io/library/busybox:1.36 >/dev/null 2>&1 || { echo "it stopped busybox:1.36"; exit 1; }
+solution:
+  imperative:
+    - "printf '#!/bin/sh\\nexec trivy image -q --exit-code 1 --severity CRITICAL \"$1\"\\n' > /root/gate.sh"
+    - chmod +x /root/gate.sh
+docs:
+  - title: Others (exit code)
+    url: https://trivy.dev/latest/docs/configuration/others/
+reset: |
+  rm -f /root/gate.sh
+solve: |
+  printf '#!/bin/sh\nexec trivy image -q --skip-db-update --exit-code 1 --severity CRITICAL "$1"\n' > /root/gate.sh
+  chmod +x /root/gate.sh

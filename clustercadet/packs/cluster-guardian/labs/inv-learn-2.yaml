@@ -24,11 +24,11 @@ checks:
       run: '[ "$(tr -d "[:space:]" < /root/cc-learn/uid.txt 2>/dev/null)" = "$(kubectl get pod sleeper -n {{ns}} -o jsonpath={.metadata.uid})" ] || { echo "not the UID"; exit 1; }'
 solution:
   imperative:
-    - "ssh {{worker1}} 'cat /proc/$(pgrep -o cc-sleeper)/cgroup' | grep -o 'pod[0-9a-f_-]*' | head -1 | sed 's/^pod//; s/_/-/g' > /root/cc-learn/uid.txt"
+    - "ssh {{worker1}} 'cat /proc/$(pgrep -o cc-sleeper)/cgroup' | grep -oE 'pod[0-9a-f]{8}[-_][0-9a-f_-]+' | head -1 | sed 's/^pod//; s/_/-/g' > /root/cc-learn/uid.txt"
 docs:
   - title: About cgroup v2
     url: https://kubernetes.io/docs/concepts/architecture/cgroups/
 reset: |
   rm -f /root/cc-learn/uid.txt
 solve: |
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'cat /proc/$(pgrep -o cc-sleeper)/cgroup' | grep -o 'pod[0-9a-f_-]*' | head -1 | sed 's/^pod//; s/_/-/g' > /root/cc-learn/uid.txt
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'cat /proc/$(pgrep -o cc-sleeper)/cgroup' | grep -oE 'pod[0-9a-f]{8}[-_][0-9a-f_-]+' | head -1 | sed 's/^pod//; s/_/-/g' > /root/cc-learn/uid.txt

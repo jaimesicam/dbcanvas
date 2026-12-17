@@ -1,0 +1,50 @@
+id: baseimg-basic-1
+skill: base-images
+title: From Ubuntu to distroless
+scope: node
+target_time: 420
+setup: |
+  podman rmi -f localhost/web:slim localhost/web:fat >/dev/null 2>&1 || true
+  rm -rf /root/build/web; mkdir -p /root/build/web
+  c=$(podman create docker.io/library/busybox:1.36-musl cc-none) && podman cp $c:/bin/busybox /root/build/web/app && podman rm $c >/dev/null
+  cat > /root/build/web/Containerfile <<'CF'
+  FROM docker.io/library/ubuntu:24.04
+  COPY app /app
+  ENTRYPOINT ["/app", "httpd", "-f", "-p", "8080"]
+  CF
+  podman build -q -t localhost/web:fat /root/build/web >/dev/null
+  podman pull -q gcr.io/distroless/static-debian12 >/dev/null
+task: |
+  **LL-1231 from Ned Ing:** `/root/build/web` on {{control_plane}} builds `localhost/web:fat`: a 1 MB static binary on a whole Ubuntu. Change
+  the Containerfile to use `gcr.io/distroless/static-debian12` as its base and build it as `localhost/web:slim`. It must stay under 10 MB,
+  keep `/app` and the same entrypoint.
+hints:
+  - "podman images shows web:fat's size."
+  - "Replace the FROM line, then: podman build -t localhost/web:slim /root/build/web"
+checks:
+  - name: localhost/web:slim is under 10 MB
+    explain: Distroless static is about 2 MB, plus the binary.
+    node_cmd:
+      run: |
+        s=$(podman image inspect localhost/web:slim 2>/dev/null | jq '.[0].Size') || { echo "localhost/web:slim does not exist"; exit 1; }
+        [ -n "$s" ] && [ "$s" -lt 10000000 ] || { echo "it is $s bytes"; exit 1; }
+  - name: It holds /app, no shell, the same entrypoint
+    explain: Distroless has no /bin/sh.
+    node_cmd:
+      run: |
+        [ "$(podman image inspect localhost/web:slim | jq -c '.[0].Config.Entrypoint')" = '["/app","httpd","-f","-p","8080"]' ] || { echo "the entrypoint changed"; exit 1; }
+        c=$(podman create localhost/web:slim cc-none); m=$(podman mount $c)
+        ok=1; [ -x $m/app ] || { echo "/app is missing"; ok=0; }; [ -e $m/bin/sh ] && { echo "the image has a shell"; ok=0; }
+        podman umount $c >/dev/null; podman rm $c >/dev/null; [ $ok = 1 ]
+solution:
+  imperative:
+    - sed -i 's#^FROM .*#FROM gcr.io/distroless/static-debian12#' /root/build/web/Containerfile
+    - podman build -t localhost/web:slim /root/build/web
+docs:
+  - title: podman build
+    url: https://docs.podman.io/en/latest/markdown/podman-build.1.html
+reset: |
+  podman rmi -f localhost/web:slim localhost/web:fat >/dev/null 2>&1; rm -rf /root/build/web
+solve: |
+  sed -i 's#^FROM .*#FROM gcr.io/distroless/static-debian12#' /root/build/web/Containerfile
+  podman build -q -t localhost/web:slim /root/build/web >/dev/null

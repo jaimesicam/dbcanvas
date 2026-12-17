@@ -1,0 +1,37 @@
+id: baseimg-learn-1
+skill: base-images
+kind: exercise
+title: An image from scratch
+scope: node
+target_time: 240
+setup: |
+  podman rmi -f localhost/cc-learn:hello >/dev/null 2>&1 || true
+  rm -rf /root/cc-learn/img; mkdir -p /root/cc-learn/img; echo hello > /root/cc-learn/img/hello.txt
+task: |
+  In `/root/cc-learn/img` on {{control_plane}}, write a Containerfile that starts `FROM scratch` and copies `hello.txt` to `/hello.txt`.
+  Build it as `localhost/cc-learn:hello`, then compare its size with `podman images`.
+hints:
+  - "printf 'FROM scratch\\nCOPY hello.txt /hello.txt\\n' > /root/cc-learn/img/Containerfile"
+  - "podman build -t localhost/cc-learn:hello /root/cc-learn/img"
+checks:
+  - name: The image holds hello.txt and nothing else
+    explain: Scratch is empty; the image is a few bytes.
+    node_cmd:
+      run: |
+        podman image exists localhost/cc-learn:hello || { echo "localhost/cc-learn:hello does not exist"; exit 1; }
+        c=$(podman create localhost/cc-learn:hello cc-none); m=$(podman mount $c)
+        ok=0; [ "$(cat $m/hello.txt 2>/dev/null)" = hello ] && [ "$(find $m -type f | wc -l)" = 1 ] && ok=1
+        podman umount $c >/dev/null; podman rm $c >/dev/null
+        [ $ok = 1 ] || { echo "it should hold /hello.txt only"; exit 1; }
+solution:
+  imperative:
+    - "printf 'FROM scratch\\nCOPY hello.txt /hello.txt\\n' > /root/cc-learn/img/Containerfile"
+    - podman build -t localhost/cc-learn:hello /root/cc-learn/img
+docs:
+  - title: podman build
+    url: https://docs.podman.io/en/latest/markdown/podman-build.1.html
+reset: |
+  podman rmi -f localhost/cc-learn:hello >/dev/null 2>&1; rm -rf /root/cc-learn/img
+solve: |
+  printf 'FROM scratch\nCOPY hello.txt /hello.txt\n' > /root/cc-learn/img/Containerfile
+  podman build -q -t localhost/cc-learn:hello /root/cc-learn/img >/dev/null
