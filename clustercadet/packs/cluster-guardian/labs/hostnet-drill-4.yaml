@@ -1,0 +1,38 @@
+id: hostnet-drill-4
+skill: host-network
+kind: drill
+area: system
+title: "Which Services open node ports?"
+scope: namespace
+target_time: 40
+variables:
+  ns: ["orders", "refunds"]
+  a: ["admin-ui", "debug"]
+  b: ["metrics", "grafana"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create service nodeport {{a}} -n {{ns}} --tcp=80:80 >/dev/null
+  kubectl create service clusterip internal -n {{ns}} --tcp=80:80 >/dev/null
+  kubectl create service nodeport {{b}} -n {{ns}} --tcp=443:443 >/dev/null
+  rm -f /root/cc-drill-nodeports.txt
+task: |
+  Write the names of the Services in `{{ns}}` that open a port on every node into `/root/cc-drill-nodeports.txt`, one per line.
+hints: []
+checks:
+  - name: "The NodePort Services"
+    explain: "kubectl get svc -n {{ns}} -o jsonpath='{range .items[?(@.spec.type==\"NodePort\")]}{.metadata.name}{\"\\n\"}{end}'"
+    node_cmd:
+      run: |
+        want=$(printf '%s\n' {{a}} {{b}} | sort | tr '\n' ' ')
+        got=$(sed 's/[[:space:]]*$//' /root/cc-drill-nodeports.txt 2>/dev/null | grep . | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get svc -n {{ns}} -o jsonpath='{range .items[?(@.spec.type==\"NodePort\")]}{.metadata.name}{\"\\n\"}{end}' > /root/cc-drill-nodeports.txt"
+docs:
+  - title: "Service type NodePort"
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport
+reset: |
+  rm -f /root/cc-drill-nodeports.txt
+solve: |
+  kubectl get svc -n {{ns}} -o jsonpath='{range .items[?(@.spec.type=="NodePort")]}{.metadata.name}{"\n"}{end}' > /root/cc-drill-nodeports.txt

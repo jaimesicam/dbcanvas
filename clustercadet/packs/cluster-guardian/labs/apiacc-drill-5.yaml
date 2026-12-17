@@ -1,0 +1,29 @@
+id: apiacc-drill-5
+skill: api-access
+kind: drill
+area: hardening
+title: "Which authorizers?"
+scope: node
+target_time: 30
+setup: |
+  rm -f /root/cc-drill-authz.txt
+task: |
+  Write the value of the API server's `--authorization-mode` flag on {{control_plane}} (for example `Node,RBAC`) into `/root/cc-drill-authz.txt`.
+hints: []
+checks:
+  - name: "The value"
+    explain: "grep authorization-mode /etc/kubernetes/manifests/kube-apiserver.yaml"
+    node_cmd:
+      run: |
+        want=$(grep -o -- '--authorization-mode=[^ "]*' /etc/kubernetes/manifests/kube-apiserver.yaml | head -1 | cut -d= -f2)
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-drill-authz.txt 2>/dev/null)" = "$want" ] || { echo "not the value"; exit 1; }
+solution:
+  imperative:
+    - "grep -o -- '--authorization-mode=[^ ]*' /etc/kubernetes/manifests/kube-apiserver.yaml | cut -d= -f2 > /root/cc-drill-authz.txt"
+docs:
+  - title: "Authorization"
+    url: https://kubernetes.io/docs/reference/access-authn-authz/authorization/
+reset: |
+  rm -f /root/cc-drill-authz.txt
+solve: |
+  grep -o -- '--authorization-mode=[^ "]*' /etc/kubernetes/manifests/kube-apiserver.yaml | head -1 | cut -d= -f2 > /root/cc-drill-authz.txt

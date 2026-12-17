@@ -1,0 +1,31 @@
+id: hostos-drill-5
+skill: host-footprint
+kind: drill
+area: system
+title: "Whose file is it?"
+scope: node
+target_time: 30
+variables:
+  bin: ["/usr/bin/jq", "/usr/bin/curl", "/usr/sbin/sshd"]
+setup: |
+  rm -f /root/cc-drill-owner.txt
+task: |
+  Write the name of the package that installed `{{bin}}` on {{control_plane}} into `/root/cc-drill-owner.txt`.
+hints: []
+checks:
+  - name: "The package"
+    explain: "dpkg -S {{bin}}"
+    node_cmd:
+      run: |
+        want=$(dpkg -S {{bin}} 2>/dev/null | head -1 | cut -d: -f1)
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-drill-owner.txt 2>/dev/null)" = "$want" ] || { echo "not the package"; exit 1; }
+solution:
+  imperative:
+    - "dpkg -S {{bin}} | cut -d: -f1 > /root/cc-drill-owner.txt"
+docs:
+  - title: "dpkg"
+    url: https://man7.org/linux/man-pages/man1/dpkg.1.html
+reset: |
+  rm -f /root/cc-drill-owner.txt
+solve: |
+  dpkg -S {{bin}} | head -1 | cut -d: -f1 > /root/cc-drill-owner.txt

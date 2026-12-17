@@ -1,0 +1,37 @@
+id: tenant-learn-1
+skill: tenant-isolation
+kind: exercise
+title: How much is left?
+scope: namespace
+target_time: 150
+variables:
+  ns: [cc-learn-tenant-isolation]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/pods-used.txt
+  kubectl delete quota learn -n {{ns}} --ignore-not-found >/dev/null
+  kubectl delete pod -n {{ns}} --all --wait=true >/dev/null 2>&1
+  kubectl create quota learn -n {{ns}} --hard=pods=5 >/dev/null
+  for p in a b c; do kubectl run $p -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null; done
+  for i in $(seq 1 20); do [ "$(kubectl get quota learn -n {{ns}} -o jsonpath='{.status.used.pods}')" = 3 ] && break; sleep 2; done
+task: |
+  Write how many Pods the ResourceQuota `learn` in `{{ns}}` counts as used into `/root/cc-learn/pods-used.txt`.
+hints:
+  - "kubectl describe quota learn -n {{ns}}"
+checks:
+  - name: The used count
+    explain: describe quota shows Used against Hard.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/pods-used.txt 2>/dev/null)" = "$(kubectl get quota learn -n {{ns}} -o jsonpath={.status.used.pods})" ] || { echo "not the used count"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get quota learn -n {{ns}} -o jsonpath='{.status.used.pods}' > /root/cc-learn/pods-used.txt
+docs:
+  - title: Resource Quotas
+    url: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+reset: |
+  rm -f /root/cc-learn/pods-used.txt
+  kubectl delete pod a b c -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1
+  kubectl delete quota learn -n {{ns}} --ignore-not-found >/dev/null
+solve: |
+  kubectl get quota learn -n {{ns}} -o jsonpath='{.status.used.pods}' > /root/cc-learn/pods-used.txt

@@ -1,0 +1,35 @@
+id: ingtls-drill-3
+skill: ingress-tls
+kind: drill
+area: microservices
+title: "An Ingress with TLS, fast"
+scope: namespace
+target_time: 45
+variables:
+  ns: ["orders", "refunds"]
+namespaces: ["{{ns}}"]
+setup: |
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=drill.ladle.test" -keyout /root/cc-drill-i.key -out /root/cc-drill-i.crt 2>/dev/null
+  kubectl create secret tls drill-tls -n {{ns}} --cert=/root/cc-drill-i.crt --key=/root/cc-drill-i.key >/dev/null
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment web -n {{ns}} --port=80 >/dev/null
+task: |
+  Create an Ingress `web` in `{{ns}}` that sends `drill.ladle.test` to Service `web` port 80 and terminates TLS with Secret `drill-tls`.
+hints: []
+checks:
+  - name: "web serves drill.ladle.test with drill-tls"
+    explain: "kubectl create ingress web -n {{ns}} --rule='drill.ladle.test/*=web:80,tls=drill-tls'"
+    node_cmd:
+      run: |
+        v=$(kubectl get ingress web -n {{ns}} -o jsonpath='{.spec.tls[0].secretName} {.spec.tls[0].hosts[0]} {.spec.rules[0].host} {.spec.rules[0].http.paths[0].backend.service.name}' 2>/dev/null)
+        [ "$v" = "drill-tls drill.ladle.test drill.ladle.test web" ] || { echo "the Ingress has: ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl create ingress web -n {{ns}} --rule='drill.ladle.test/*=web:80,tls=drill-tls'"
+docs:
+  - title: "Ingress TLS"
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+reset: |
+  rm -f /root/cc-drill-i.crt /root/cc-drill-i.key
+solve: |
+  kubectl create ingress web -n {{ns}} --rule='drill.ladle.test/*=web:80,tls=drill-tls' >/dev/null

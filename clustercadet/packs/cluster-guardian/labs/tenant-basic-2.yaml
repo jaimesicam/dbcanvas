@@ -1,0 +1,55 @@
+id: tenant-basic-2
+skill: tenant-isolation
+title: Rejected by the quota
+scope: namespace
+target_time: 360
+variables:
+  ns: [initech, umbrella]
+  app: [billing, portal]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create quota team -n {{ns}} --hard=pods=6,requests.cpu=1,requests.memory=1Gi,limits.memory=2Gi >/dev/null
+  kubectl create deployment {{app}} -n {{ns}} --image=nginx:1.27 --replicas=2 >/dev/null
+task: |
+  **LL-1252 from Ned Ing:** tenant `{{ns}}` deployed `{{app}}`, but no Pod appears. Without changing the Deployment or the quota, make
+  the namespace give containers that set nothing a request of `100m` CPU and `64Mi` memory and a memory limit of `128Mi`, so both replicas
+  start.
+hints:
+  - "kubectl describe rs -n {{ns}} -l app={{app}}: the quota rejects Pods that do not state what it counts."
+  - "A LimitRange with type Container, defaultRequest {cpu: 100m, memory: 64Mi} and default {memory: 128Mi}."
+  - "The ReplicaSet retries on its own; delete it to hurry it up."
+checks:
+  - name: Containers get the defaults
+    explain: A LimitRange fills in requests and limits at admission.
+    node_cmd:
+      run: |
+        d=$(kubectl get limitrange -n {{ns}} -o jsonpath='{.items[*].spec.limits[?(@.type=="Container")].defaultRequest.cpu}/{.items[*].spec.limits[?(@.type=="Container")].defaultRequest.memory}/{.items[*].spec.limits[?(@.type=="Container")].default.memory}')
+        [ "$d" = "100m/64Mi/128Mi" ] || { echo "the defaults are: $d"; exit 1; }
+  - name: Both replicas run, nothing else changed
+    explain: The Deployment and the quota are as they were.
+    node_cmd:
+      run: |
+        kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
+        [ -z "$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].resources}' | tr -d '{}')" ] || { echo "the Deployment was changed"; exit 1; }
+        [ "$(kubectl get quota team -n {{ns}} -o jsonpath='{.spec.hard.requests\.cpu}')" = 1 ] || { echo "the quota was changed"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: LimitRange
+    metadata: {name: defaults}
+    spec:
+      limits:
+      - type: Container
+        defaultRequest: {cpu: 100m, memory: 64Mi}
+        default: {memory: 128Mi}
+  imperative:
+    - kubectl delete rs -n {{ns}} -l app={{app}}
+docs:
+  - title: Limit Ranges
+    url: https://kubernetes.io/docs/concepts/policy/limit-range/
+reset: |
+  kubectl delete deploy {{app}} -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1; :
+solve: |
+  printf 'apiVersion: v1\nkind: LimitRange\nmetadata: {name: defaults, namespace: {{ns}}}\nspec:\n  limits:\n  - type: Container\n    defaultRequest: {cpu: 100m, memory: 64Mi}\n    default: {memory: 128Mi}\n' | kubectl apply -f - >/dev/null
+  kubectl delete rs -n {{ns}} -l app={{app}} >/dev/null 2>&1
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=180s >/dev/null

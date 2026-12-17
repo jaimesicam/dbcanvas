@@ -1,0 +1,30 @@
+id: hostnet-drill-5
+skill: host-network
+kind: drill
+area: system
+title: "Drop a port, fast"
+scope: node
+target_time: 30
+variables:
+  port: ["7777", "8888"]
+setup: |
+  while iptables -D INPUT -p tcp --dport {{port}} -j DROP 2>/dev/null; do :; done
+task: |
+  On {{control_plane}}, drop incoming TCP traffic to port {{port}} with an iptables rule in the INPUT chain.
+hints: []
+checks:
+  - name: "The rule exists"
+    explain: "iptables -A INPUT -p tcp --dport {{port}} -j DROP"
+    node_cmd:
+      run: |
+        iptables -C INPUT -p tcp --dport {{port}} -j DROP 2>/dev/null || { echo "no such rule"; exit 1; }
+solution:
+  imperative:
+    - "iptables -A INPUT -p tcp --dport {{port}} -j DROP"
+docs:
+  - title: "iptables"
+    url: https://man7.org/linux/man-pages/man8/iptables.8.html
+reset: |
+  while iptables -D INPUT -p tcp --dport {{port}} -j DROP 2>/dev/null; do :; done
+solve: |
+  iptables -A INPUT -p tcp --dport {{port}} -j DROP

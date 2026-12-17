@@ -1,0 +1,29 @@
+id: nodeep-drill-5
+skill: node-endpoints
+kind: drill
+area: setup
+title: "The read-only port"
+scope: node
+target_time: 30
+setup: |
+  rm -f /root/cc-drill-10255.txt
+task: |
+  Write `yes` into `/root/cc-drill-10255.txt` if anything listens on TCP 10255 (the kubelet's old read-only port) on {{control_plane}}, `no` if not.
+hints: []
+checks:
+  - name: "The answer"
+    explain: "ss -tlnp | grep ':10255 '"
+    node_cmd:
+      run: |
+        if ss -tlnH | awk '{print $4}' | grep -q ':10255$'; then want=yes; else want=no; fi
+        [ "$(tr -d '[:space:]' < /root/cc-drill-10255.txt 2>/dev/null)" = $want ] || { echo "not the answer"; exit 1; }
+solution:
+  imperative:
+    - "ss -tlnp | grep -q ':10255 ' && echo yes > /root/cc-drill-10255.txt || echo no > /root/cc-drill-10255.txt"
+docs:
+  - title: "Kubelet authentication"
+    url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+reset: |
+  rm -f /root/cc-drill-10255.txt
+solve: |
+  if ss -tlnH | awk '{print $4}' | grep -q ':10255$'; then echo yes; else echo no; fi > /root/cc-drill-10255.txt

@@ -1,0 +1,30 @@
+id: manlint-drill-3
+skill: manifest-analysis
+kind: drill
+area: supply-chain
+title: "Not as root, fast"
+scope: node
+target_time: 45
+setup: |
+  mkdir -p /root/cc-drill
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: api}\nspec:\n  containers:\n  - name: api\n    image: busybox:1.36\n    command: [sleep, "3600"]\n' > /root/cc-drill/api.yaml
+task: |
+  Make `/root/cc-drill/api.yaml` pass kube-linter's `run-as-non-root` check. Keep the Pod's name, image and command.
+hints: []
+checks:
+  - name: "run-as-non-root passes"
+    explain: "kube-linter lint --do-not-auto-add-defaults --include run-as-non-root /root/cc-drill/api.yaml"
+    node_cmd:
+      run: |
+        cd /tmp && kube-linter lint --do-not-auto-add-defaults --include run-as-non-root /root/cc-drill/api.yaml >/dev/null 2>&1 || { echo "run-as-non-root still fails"; exit 1; }
+        grep -q 'image: *busybox:1.36' /root/cc-drill/api.yaml || { echo "the image changed"; exit 1; }
+solution:
+  imperative:
+    - "Add securityContext: {runAsNonRoot: true, runAsUser: 10001} to the container"
+docs:
+  - title: "kube-linter checks"
+    url: https://docs.kubelinter.io/#/generated/checks
+reset: |
+  rm -f /root/cc-drill/api.yaml
+solve: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: api}\nspec:\n  containers:\n  - name: api\n    image: busybox:1.36\n    command: [sleep, "3600"]\n    securityContext: {runAsNonRoot: true, runAsUser: 10001}\n' > /root/cc-drill/api.yaml

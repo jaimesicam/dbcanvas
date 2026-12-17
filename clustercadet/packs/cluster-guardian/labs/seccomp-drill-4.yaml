@@ -1,0 +1,33 @@
+id: seccomp-drill-4
+skill: seccomp
+kind: drill
+area: system
+title: "Which profile?"
+scope: namespace
+target_time: 30
+variables:
+  ns: ["orders", "refunds"]
+  t: ["RuntimeDefault", "Unconfined"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run p -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"securityContext":{"seccompProfile":{"type":"{{t}}"}}}}' -- sleep 86400 >/dev/null
+  rm -f /root/cc-drill-seccomp.txt
+task: |
+  Write the seccomp profile type Pod `p` in `{{ns}}` runs with (for example `Localhost`) into `/root/cc-drill-seccomp.txt`.
+hints: []
+checks:
+  - name: "The type"
+    explain: "kubectl get pod p -n {{ns}} -o jsonpath='{.spec.securityContext.seccompProfile.type}'"
+    node_cmd:
+      run: |
+        [ "$(tr -d '[:space:]' < /root/cc-drill-seccomp.txt 2>/dev/null)" = {{t}} ] || { echo "not the type"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pod p -n {{ns}} -o jsonpath='{.spec.securityContext.seccompProfile.type}' > /root/cc-drill-seccomp.txt"
+docs:
+  - title: "Seccomp"
+    url: https://kubernetes.io/docs/tutorials/security/seccomp/
+reset: |
+  rm -f /root/cc-drill-seccomp.txt
+solve: |
+  kubectl get pod p -n {{ns}} -o jsonpath='{.spec.securityContext.seccompProfile.type}' > /root/cc-drill-seccomp.txt

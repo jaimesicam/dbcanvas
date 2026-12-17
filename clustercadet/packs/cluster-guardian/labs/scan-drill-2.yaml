@@ -1,0 +1,33 @@
+id: scan-drill-2
+skill: image-scanning
+kind: drill
+area: supply-chain
+title: "Count the criticals"
+scope: node
+target_time: 60
+variables:
+  image: ["docker.io/library/nginx:1.19-alpine", "docker.io/library/httpd:2.4.46-alpine"]
+setup: |
+  trivy image -q --skip-db-update --severity CRITICAL "{{image}}" >/dev/null 2>&1 || true
+  rm -f /root/cc-drill-crit-count.txt
+task: |
+  Write the number of CRITICAL findings trivy reports for `{{image}}` into `/root/cc-drill-crit-count.txt`.
+hints: []
+checks:
+  - name: "The count"
+    explain: "trivy image -q --severity CRITICAL --format json {{image}} | jq '[.Results[]?.Vulnerabilities[]?] | length'"
+    node_cmd:
+      run: |
+        n=$(trivy image -q --skip-db-update --severity CRITICAL --format json "{{image}}" 2>/dev/null | jq '[.Results[]?.Vulnerabilities[]?] | length')
+        [ -n "$n" ] || { echo "trivy could not scan"; exit 1; }
+        [ "$(tr -d '[:space:]' < /root/cc-drill-crit-count.txt 2>/dev/null)" = "$n" ] || { echo "not the count"; exit 1; }
+solution:
+  imperative:
+    - "trivy image -q --severity CRITICAL --format json {{image}} | jq '[.Results[]?.Vulnerabilities[]?] | length' > /root/cc-drill-crit-count.txt"
+docs:
+  - title: "Filtering"
+    url: https://trivy.dev/latest/docs/configuration/filtering/
+reset: |
+  rm -f /root/cc-drill-crit-count.txt
+solve: |
+  trivy image -q --skip-db-update --severity CRITICAL --format json "{{image}}" | jq '[.Results[]?.Vulnerabilities[]?] | length' > /root/cc-drill-crit-count.txt

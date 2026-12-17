@@ -1,0 +1,32 @@
+id: sandbox-learn-1
+skill: runtime-sandbox
+kind: exercise
+title: Read a RuntimeClass
+scope: namespace
+target_time: 120
+variables:
+  ns: [cc-learn-runtime-sandbox]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/handler.txt
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: cc-learn-sandbox}\nhandler: runsc\n' | kubectl apply -f - >/dev/null
+task: |
+  Write the handler of the RuntimeClass `cc-learn-sandbox` into `/root/cc-learn/handler.txt`.
+hints:
+  - "kubectl get runtimeclass cc-learn-sandbox -o jsonpath='{.handler}'"
+checks:
+  - name: The handler
+    explain: The HANDLER column of kubectl get runtimeclass.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/handler.txt 2>/dev/null)" = runsc ] || { echo "not the handler"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get runtimeclass cc-learn-sandbox -o jsonpath='{.handler}' > /root/cc-learn/handler.txt
+docs:
+  - title: Runtime Class
+    url: https://kubernetes.io/docs/concepts/containers/runtime-class/
+reset: |
+  rm -f /root/cc-learn/handler.txt
+  kubectl delete runtimeclass cc-learn-sandbox --ignore-not-found >/dev/null
+solve: |
+  kubectl get runtimeclass cc-learn-sandbox -o jsonpath='{.handler}' > /root/cc-learn/handler.txt

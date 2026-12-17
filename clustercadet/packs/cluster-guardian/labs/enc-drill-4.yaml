@@ -1,0 +1,32 @@
+id: enc-drill-4
+skill: secrets-at-rest
+kind: drill
+area: microservices
+title: "A valid aescbc key?"
+scope: node
+target_time: 30
+variables:
+  n: ["32", "24"]
+setup: |
+  head -c {{n}} /dev/urandom | base64 > /root/cc-drill-key.txt; rm -f /root/cc-drill-valid.txt
+task: |
+  `/root/cc-drill-key.txt` holds a base64 key for an `aescbc` provider. Write `yes` into `/root/cc-drill-valid.txt` if it is a valid
+  32-byte key, `no` if it is not.
+hints: []
+checks:
+  - name: "The answer"
+    explain: "base64 -d /root/cc-drill-key.txt | wc -c"
+    node_cmd:
+      run: |
+        if [ "$(base64 -d /root/cc-drill-key.txt | wc -c)" = 32 ]; then want=yes; else want=no; fi
+        [ "$(tr -d '[:space:]' < /root/cc-drill-valid.txt 2>/dev/null)" = $want ] || { echo "not the answer"; exit 1; }
+solution:
+  imperative:
+    - "base64 -d /root/cc-drill-key.txt | wc -c"
+docs:
+  - title: "Encrypting confidential data at rest"
+    url: https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/
+reset: |
+  rm -f /root/cc-drill-key.txt /root/cc-drill-valid.txt
+solve: |
+  if [ "$(base64 -d /root/cc-drill-key.txt | wc -c)" = 32 ]; then echo yes; else echo no; fi > /root/cc-drill-valid.txt

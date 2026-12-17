@@ -1,0 +1,32 @@
+id: ingtls-drill-2
+skill: ingress-tls
+kind: drill
+area: microservices
+title: "Expiring soon?"
+scope: node
+target_time: 30
+variables:
+  days: ["10", "45"]
+setup: |
+  openssl req -x509 -newkey rsa:2048 -nodes -days {{days}} -subj "/CN=drill.ladle.test" -keyout /root/cc-drill.key -out /root/cc-drill.crt 2>/dev/null
+  rm -f /root/cc-drill-expiring.txt
+task: |
+  Write `yes` into `/root/cc-drill-expiring.txt` if `/root/cc-drill.crt` expires within 30 days, `no` if it does not.
+hints: []
+checks:
+  - name: "The answer"
+    explain: "openssl x509 -in /root/cc-drill.crt -noout -checkend 2592000 && echo no || echo yes"
+    node_cmd:
+      run: |
+        if openssl x509 -in /root/cc-drill.crt -noout -checkend 2592000 >/dev/null; then want=no; else want=yes; fi
+        [ "$(tr -d '[:space:]' < /root/cc-drill-expiring.txt 2>/dev/null)" = $want ] || { echo "not the answer"; exit 1; }
+solution:
+  imperative:
+    - "openssl x509 -in /root/cc-drill.crt -noout -checkend 2592000 && echo no > /root/cc-drill-expiring.txt || echo yes > /root/cc-drill-expiring.txt"
+docs:
+  - title: "TLS"
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+reset: |
+  rm -f /root/cc-drill.crt /root/cc-drill.key /root/cc-drill-expiring.txt
+solve: |
+  if openssl x509 -in /root/cc-drill.crt -noout -checkend 2592000 >/dev/null; then echo no; else echo yes; fi > /root/cc-drill-expiring.txt

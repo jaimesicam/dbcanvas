@@ -1,0 +1,55 @@
+id: sandbox-int-2
+skill: runtime-sandbox
+title: Stuck in Pending
+scope: cluster
+target_time: 420
+variables:
+  ns: [render, convert]
+  app: [thumbs, ocr]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: gvisor}\nhandler: runsc\nscheduling:\n  nodeSelector: {cc.sandbox/gvisor: "true"}\n' | kubectl apply -f - >/dev/null
+  kubectl label node {{worker1}} cc.sandbox/gvisor=true --overwrite >/dev/null
+  kubectl taint node {{worker1}} cc.sandbox/gvisor=true:NoSchedule --overwrite >/dev/null
+  kubectl create deployment {{app}} -n {{ns}} --image=busybox:1.36 --replicas=2 --dry-run=client -o json -- sleep 86400 | jq '.spec.template.spec.runtimeClassName="gvisor"' | kubectl apply -f - >/dev/null
+task: |
+  **LL-1245 from Ned Ing:** the Pods of `{{app}}` in `{{ns}}` use the RuntimeClass `gvisor` and stay Pending. Find out why and fix it in the
+  RuntimeClass, not in the Deployment. Both replicas must run on the sandbox node {{worker1}}.
+hints:
+  - "kubectl describe pod -n {{ns}} -l app={{app}}: read the scheduler's event."
+  - "{{worker1}} is tainted cc.sandbox/gvisor=true:NoSchedule; the RuntimeClass selects it but does not tolerate the taint."
+  - "Add scheduling.tolerations to the RuntimeClass (recreate it), then delete the Pending Pods so new ones are admitted with the toleration."
+checks:
+  - name: The fix is in the RuntimeClass
+    explain: The Deployment's Pod template still says only runtimeClassName.
+    node_cmd:
+      run: |
+        kubectl get runtimeclass gvisor -o jsonpath='{.scheduling.tolerations[*].key}' | grep -q 'cc.sandbox/gvisor' || { echo "the RuntimeClass has no toleration"; exit 1; }
+        [ -z "$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.tolerations}')" ] || { echo "the toleration was put in the Deployment"; exit 1; }
+  - name: Both replicas run on {{worker1}}
+    explain: Admitted again, the Pods carry the toleration.
+    node_cmd:
+      run: |
+        kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
+        n=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.nodeName}{" "}{end}')
+        [ "$n" = "{{worker1}} {{worker1}} " ] || { echo "the Pods run on: ${n:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl describe pod -n {{ns}} -l app={{app}}
+    - kubectl delete runtimeclass gvisor
+    - "printf 'apiVersion: node.k8s.io/v1\\nkind: RuntimeClass\\nmetadata: {name: gvisor}\\nhandler: runsc\\nscheduling:\\n  nodeSelector: {cc.sandbox/gvisor: \"true\"}\\n  tolerations:\\n  - {key: cc.sandbox/gvisor, operator: Exists, effect: NoSchedule}\\n' | kubectl apply -f -"
+    - kubectl delete pod -n {{ns}} -l app={{app}}
+docs:
+  - title: Taints and tolerations
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+reset: |
+  kubectl delete deploy {{app}} -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+  kubectl taint node {{worker1}} cc.sandbox/gvisor- >/dev/null 2>&1
+  kubectl label node {{worker1}} cc.sandbox/gvisor- >/dev/null 2>&1; :
+solve: |
+  kubectl delete runtimeclass gvisor >/dev/null
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: gvisor}\nhandler: runsc\nscheduling:\n  nodeSelector: {cc.sandbox/gvisor: "true"}\n  tolerations:\n  - {key: cc.sandbox/gvisor, operator: Exists, effect: NoSchedule}\n' | kubectl apply -f - >/dev/null
+  kubectl delete pod -n {{ns}} -l app={{app}} --wait=false >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=180s >/dev/null

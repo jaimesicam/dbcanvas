@@ -1,0 +1,45 @@
+id: immut-drill-4
+skill: immutable-containers
+kind: drill
+area: microservices
+title: "A writable /tmp, nothing else"
+scope: namespace
+target_time: 60
+variables:
+  ns: ["orders", "refunds"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl apply -n {{ns}} -f - >/dev/null <<'YAML'
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: web}
+  spec:
+    containers:
+    - name: web
+      image: busybox:1.36
+      command: [sh, -c, "echo ok > /tmp/ready && sleep 86400"]
+      securityContext: {readOnlyRootFilesystem: true}
+  YAML
+task: |
+  Pod `web` in `{{ns}}` keeps crashing: it writes to `/tmp` on a read-only root. Make it run with an `emptyDir` at `/tmp`, keeping the root read-only.
+hints: []
+checks:
+  - name: "web runs, read-only, with /tmp writable"
+    explain: "kubectl get pod web -n {{ns}} -o json | jq '.spec.volumes += [{\"name\":\"tmp\",\"emptyDir\":{}}] | .spec.containers[0].volumeMounts += [{\"name\":\"tmp\",\"mountPath\":\"/tmp\"}]' | kubectl replace --force -f -"
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/web -n {{ns}} --timeout=30s >/dev/null 2>&1 || { echo "web is not Ready"; exit 1; }
+        [ "$(kubectl get pod web -n {{ns}} -o jsonpath='{.spec.containers[0].securityContext.readOnlyRootFilesystem}')" = true ] || { echo "the root is not read-only"; exit 1; }
+        v=$(kubectl get pod web -n {{ns}} -o json | jq -r '.spec.containers[0].volumeMounts[]? | select(.mountPath=="/tmp") | .name')
+        [ -n "$v" ] && kubectl get pod web -n {{ns}} -o json | jq -e --arg v "$v" '.spec.volumes[] | select(.name==$v) | .emptyDir' >/dev/null || { echo "no emptyDir at /tmp"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pod web -n {{ns}} -o json | jq '.spec.volumes += [{\"name\":\"tmp\",\"emptyDir\":{}}] | .spec.containers[0].volumeMounts += [{\"name\":\"tmp\",\"mountPath\":\"/tmp\"}]' | kubectl replace --force -f -"
+docs:
+  - title: "emptyDir"
+    url: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+reset: |
+  kubectl delete pod web -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1
+solve: |
+  kubectl get pod web -n {{ns}} -o json | jq '.spec.volumes += [{"name":"tmp","emptyDir":{}}] | .spec.containers[0].volumeMounts += [{"name":"tmp","mountPath":"/tmp"}]' | kubectl replace --force -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/web -n {{ns}} --timeout=60s >/dev/null

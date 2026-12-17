@@ -1,0 +1,50 @@
+name: gvisor
+title: "gVisor (runsc and its containerd shim on every node, and a runsc runtime in containerd's configuration)"
+check: |
+  for n in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}'); do
+    c='command -v runsc >/dev/null && command -v containerd-shim-runsc-v1 >/dev/null && grep -q "runtimes.runsc" /etc/containerd/config.toml'
+    if [ "$n" = "$(hostname)" ]; then sh -c "$c" || exit 1
+    else ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n "$c" || exit 1; fi
+  done
+install: |
+  cat > /tmp/cc-gvisor-node.sh <<'NODE'
+  set -e
+  case "$(uname -m)" in x86_64|amd64) A=x86_64;; aarch64|arm64) A=aarch64;; *) echo "unsupported arch"; exit 1;; esac
+  U=https://storage.googleapis.com/gvisor/releases/release/latest/$A
+  if ! command -v runsc >/dev/null || ! command -v containerd-shim-runsc-v1 >/dev/null; then
+    d=$(mktemp -d)
+    for f in runsc containerd-shim-runsc-v1; do
+      curl -fsSL --retry 3 -o $d/$f $U/$f
+      curl -fsSL --retry 3 -o $d/$f.sha512 $U/$f.sha512
+    done
+    (cd $d && sha512sum -c runsc.sha512 containerd-shim-runsc-v1.sha512 >/dev/null)
+    install -m 755 $d/runsc $d/containerd-shim-runsc-v1 /usr/local/bin/
+    rm -rf $d
+  fi
+  cfg=/etc/containerd/config.toml
+  if ! grep -q 'runtimes.runsc' $cfg; then
+    if grep -qE '^version *= *3' $cfg; then
+      printf "\n[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]\n  runtime_type = 'io.containerd.runsc.v1'\n" >> $cfg
+    else
+      printf '\n[plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runsc]\n  runtime_type = "io.containerd.runsc.v1"\n' >> $cfg
+    fi
+    systemctl restart containerd
+  fi
+  NODE
+  me=$(hostname)
+  # Workers first, the control plane last: its restart briefly takes the API server's containers along.
+  for n in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}'); do
+    [ "$n" = "$me" ] && continue
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n bash -s < /tmp/cc-gvisor-node.sh
+  done
+  bash /tmp/cc-gvisor-node.sh
+  rm -f /tmp/cc-gvisor-node.sh
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+  kubectl wait --for=condition=Ready nodes --all --timeout=300s >/dev/null
+  for i in $(seq 1 60); do
+    [ -z "$(kubectl get pods -n kube-system --no-headers 2>/dev/null | grep -v -E 'Running|Completed')" ] && break
+    sleep 5
+  done
+docs:
+  - title: gVisor installation
+    url: https://gvisor.dev/docs/user_guide/install/

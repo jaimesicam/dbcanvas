@@ -1,0 +1,29 @@
+id: lpr-drill-4
+skill: least-privilege-rbac
+kind: drill
+area: hardening
+title: "Read nodes only"
+scope: cluster
+target_time: 45
+setup: |
+  kubectl delete clusterrole cc-drill-node-reader --ignore-not-found >/dev/null
+task: |
+  Create a ClusterRole `cc-drill-node-reader` that can get, list and watch nodes, and nothing else.
+hints: []
+checks:
+  - name: "cc-drill-node-reader reads nodes only"
+    explain: "kubectl create clusterrole cc-drill-node-reader --verb=get,list,watch --resource=nodes"
+    node_cmd:
+      run: |
+        r=$(kubectl get clusterrole cc-drill-node-reader -o json 2>/dev/null | jq -c '[.rules[] | {r: (.resources|sort), v: (.verbs|sort)}]')
+        [ "$r" = '[{"r":["nodes"],"v":["get","list","watch"]}]' ] || { echo "its rules are ${r:-missing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl create clusterrole cc-drill-node-reader --verb=get,list,watch --resource=nodes"
+docs:
+  - title: "RBAC"
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+reset: |
+  kubectl delete clusterrole cc-drill-node-reader --ignore-not-found >/dev/null
+solve: |
+  kubectl create clusterrole cc-drill-node-reader --verb=get,list,watch --resource=nodes >/dev/null

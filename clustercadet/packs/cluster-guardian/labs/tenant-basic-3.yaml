@@ -1,0 +1,37 @@
+id: tenant-basic-3
+skill: tenant-isolation
+title: A tenant's rights everywhere
+scope: cluster
+target_time: 300
+variables:
+  t: [hooli, stark]
+namespaces: ["{{t}}"]
+setup: |
+  kubectl create clusterrolebinding {{t}}-devs-{{instance}} --clusterrole=edit --group={{t}}-devs >/dev/null
+task: |
+  **LL-1253 from Pret Zell:** the group `{{t}}-devs` was meant to manage namespace `{{t}}`, but can edit every namespace. Fix it: they keep
+  `edit` in `{{t}}` and lose it everywhere else.
+hints:
+  - "kubectl get clusterrolebindings -o wide | grep {{t}}-devs"
+  - "Delete the ClusterRoleBinding and create a RoleBinding in {{t}} to the same ClusterRole."
+checks:
+  - name: "{{t}}-devs manage {{t}} only"
+    explain: A RoleBinding scopes edit to {{t}}.
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i create deployments -n {{t}} --as=x --as-group={{t}}-devs)" = yes ] || { echo "{{t}}-devs cannot manage {{t}}"; exit 1; }
+        for n in default kube-system; do
+          [ "$(kubectl auth can-i create deployments -n $n --as=x --as-group={{t}}-devs)" = no ] || { echo "{{t}}-devs can still manage $n"; exit 1; }
+        done
+solution:
+  imperative:
+    - kubectl delete clusterrolebinding {{t}}-devs-{{instance}}
+    - kubectl create rolebinding {{t}}-devs -n {{t}} --clusterrole=edit --group={{t}}-devs
+docs:
+  - title: RoleBinding and ClusterRoleBinding
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+reset: |
+  kubectl delete clusterrolebinding {{t}}-devs-{{instance}} --ignore-not-found >/dev/null; :
+solve: |
+  kubectl delete clusterrolebinding {{t}}-devs-{{instance}} >/dev/null
+  kubectl create rolebinding {{t}}-devs -n {{t}} --clusterrole=edit --group={{t}}-devs >/dev/null

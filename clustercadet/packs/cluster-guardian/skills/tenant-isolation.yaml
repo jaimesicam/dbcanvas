@@ -1,0 +1,135 @@
+id: tenant-isolation
+module: G21
+title: Tenant isolation
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: A namespace per tenant, with walls
+    story: >-
+      **LL-1251 from Pret Zell:** three customer teams will share this cluster. A namespace alone is only a
+      label on objects: give each tenant one that limits what runs, how much, who reaches it and who manages it.
+    minutes: 35
+    lesson:
+      - id: bundle
+        title: The tenant bundle
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A namespace isolates names, not workloads. A tenant gets real walls from five objects in it:
+              **Pod Security** labels on the namespace (what a Pod may do), a **ResourceQuota** (how much it
+              may use in total), a **LimitRange** (defaults and limits per container), a **default-deny
+              NetworkPolicy** (who may talk to it), and a **RoleBinding** (who manages it, and only there).
+            source: https://kubernetes.io/docs/concepts/security/multi-tenancy/
+          - kind: predict
+            q: "Two tenants have namespaces but nothing else. Can a Pod in one reach a Pod in the other?"
+            options: [Yes, Pod networking is flat by default, No, namespaces block traffic, Only through a Service]
+            answer: 0
+            why: Without NetworkPolicy, every Pod can reach every other.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+
+      - id: quota
+        title: Quota and defaults
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A ResourceQuota caps the sum of requests and limits, and object counts, in the namespace. Once
+              it caps CPU or memory, every new container must state them, or it is rejected: a LimitRange
+              with `defaultRequest` and `default` fills them in. `kubectl describe quota -n <ns>` shows used
+              against hard.
+            source: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+          - kind: annotated_yaml
+            text: |
+              apiVersion: v1
+              kind: LimitRange
+              metadata: {name: defaults}
+              spec:
+                limits:
+                - type: Container
+                  defaultRequest: {cpu: 100m, memory: 64Mi}
+                  default: {cpu: 500m, memory: 256Mi}
+            notes:
+              7: "Requests for containers that set none."
+              8: "Limits for containers that set none."
+            cover: [7]
+            source: https://kubernetes.io/docs/concepts/policy/limit-range/
+          - kind: exercise
+            lab: tenant-learn-1
+
+      - id: access
+        title: Who manages the tenant
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Grant the tenant's team rights with a **RoleBinding** in their namespace, to a ClusterRole such
+              as `edit` or `admin`: the rights apply in that namespace only. A ClusterRoleBinding to the same
+              ClusterRole would grant them in every namespace. Pod Security goes on the namespace as labels,
+              for example `pod-security.kubernetes.io/enforce=restricted`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+          - kind: quiz
+            questions:
+              - q: "A RoleBinding in namespace a refers to ClusterRole edit. Where do the rights apply?"
+                options: [Only in namespace a, In every namespace, Nowhere, a ClusterRole needs a ClusterRoleBinding]
+                answer: 0
+                why: A RoleBinding scopes whatever role it refers to to its own namespace.
+          - kind: exercise
+            lab: tenant-learn-2
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A quota caps requests.cpu and a Pod sets no requests. What happens?"
+                options: [It is rejected unless a LimitRange gives it defaults, It runs without limits, It waits in Pending]
+                answer: 0
+                why: Quota needs every container to state what it counts.
+          - kind: docs_hunt
+            items:
+              - q: Find the Multi-tenancy concept page.
+                accept: ["https://kubernetes.io/docs/concepts/security/multi-tenancy/"]
+                path: Concepts → Security → Multi-tenancy
+    concept_checks:
+      - q: Which object gives containers default requests in a namespace?
+        options: [LimitRange, ResourceQuota, PriorityClass]
+        answer: 0
+        why: LimitRange defaults; ResourceQuota totals.
+      - q: How do you give a team edit rights in its namespace only?
+        options: [A RoleBinding there to ClusterRole edit, A ClusterRoleBinding to edit, A label on the namespace]
+        answer: 0
+        why: The RoleBinding scopes the rights.
+    imperative:
+      - kubectl label ns <ns> pod-security.kubernetes.io/enforce=restricted
+      - kubectl create quota <q> -n <ns> --hard=pods=10,requests.cpu=2,requests.memory=2Gi
+      - kubectl create rolebinding <b> -n <ns> --clusterrole=edit --group=<g>
+    yaml: |
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: default-deny}
+      spec:
+        podSelector: {}
+        policyTypes: [Ingress, Egress]
+    know_by_heart:
+      - id: five
+        kind: field
+        prompt: "The five objects of a tenant bundle besides the namespace"
+        answer: "Pod Security labels, ResourceQuota, LimitRange, default-deny NetworkPolicy, RoleBinding"
+        source: https://kubernetes.io/docs/concepts/security/multi-tenancy/
+      - id: quota
+        kind: cloze
+        prompt: "kubectl create quota team -n a ____=pods=10,requests.cpu=2"
+        answer: "--hard"
+        source: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+    look_it_up:
+      - "Hierarchical namespaces and virtual clusters, for stronger tenant separation"
+    hook: "Labels, quota, limits, deny-all, RoleBinding: a namespace becomes a tenant."
+    labs:
+      guided: tenant-basic-1
+      gate: [tenant-basic-2, tenant-basic-3]
+    read_more:
+      - title: Multi-tenancy
+        url: https://kubernetes.io/docs/concepts/security/multi-tenancy/

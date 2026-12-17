@@ -1,0 +1,268 @@
+id: runtime-sandbox
+module: G21
+title: Sandboxed runtimes
+needs:
+  addons: [gvisor]
+  capabilities: [runtime.runsc, runtime.vm]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: A RuntimeClass for gVisor
+    story: >-
+      **LL-1241 from Pret Zell:** the data team wants to run customer-supplied plug-ins. A container shares
+      the node's kernel; one kernel bug and a plug-in owns the node. Run them in gVisor's sandbox instead.
+    minutes: 30
+    lesson:
+      - id: why
+        title: One kernel for everyone
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Every container on a node makes its system calls straight into the node's kernel. Namespaces
+              and cgroups limit what it sees, but a kernel bug reached from inside a container reaches
+              the host. gVisor puts a user-space kernel, the **Sentry**, between the container and the
+              node: the application's system calls land in gVisor, which serves most of them itself and
+              makes only a small, filtered set of calls to the real kernel. Its OCI runtime is `runsc`.
+            source: https://gvisor.dev/docs/
+          - kind: predict
+            q: "A Pod runs under gVisor and triggers a bug in the Linux kernel's handling of a rare system call. What is at risk first?"
+            options: [gVisor's own user-space kernel, The node's kernel, Every Pod on the node]
+            answer: 0
+            why: The call is served by the Sentry; the host kernel sees only gVisor's filtered calls.
+            source: https://gvisor.dev/docs/architecture_guide/security/
+
+      - id: runtimeclass
+        title: RuntimeClass
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Kubernetes chooses the runtime per Pod with a **RuntimeClass**: a cluster-scoped object whose
+              `handler` names a runtime configured in containerd on the nodes (here `runsc`). A Pod asks for
+              it with `spec.runtimeClassName`. The handler cannot be changed after creation; to fix it,
+              delete and recreate the RuntimeClass, then recreate the Pods that use it.
+            source: https://kubernetes.io/docs/concepts/containers/runtime-class/
+          - kind: annotated_yaml
+            text: |
+              apiVersion: node.k8s.io/v1
+              kind: RuntimeClass
+              metadata:
+                name: gvisor
+              handler: runsc
+              ---
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: plugin
+              spec:
+                runtimeClassName: gvisor
+                containers:
+                - name: c
+                  image: busybox:1.36
+                  command: [sleep, "86400"]
+            notes:
+              5: "The name of the runtime in containerd's configuration."
+              12: "The Pod opts in by the RuntimeClass's name."
+            cover: [5]
+            source: https://kubernetes.io/docs/concepts/containers/runtime-class/#usage
+          - kind: exercise
+            lab: sandbox-learn-1
+
+      - id: proof
+        title: Proving the sandbox
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Inside gVisor, `dmesg` shows gVisor's own boot messages ("Starting gVisor...") instead of the
+              node's kernel log, and `uname -r` reports gVisor's emulated kernel version. A Pod that asked
+              for a RuntimeClass that does not exist stays Pending with an event saying so; one whose
+              handler is not configured on the node fails to create its sandbox.
+            source: https://gvisor.dev/docs/user_guide/quick_start/kubernetes/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get runtimeclass
+            notice: The HANDLER column is what containerd must know.
+            source: https://kubernetes.io/docs/concepts/containers/runtime-class/
+          - kind: exercise
+            lab: sandbox-learn-2
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which field of a Pod chooses its runtime?"
+                options: [spec.runtimeClassName, "spec.containers[].runtime", metadata.annotations]
+                answer: 0
+                why: runtimeClassName names a RuntimeClass.
+              - q: "A RuntimeClass has the wrong handler. How do you fix it?"
+                options: [Delete it and create it again, kubectl edit the handler, Restart containerd]
+                answer: 0
+                why: The handler is immutable.
+          - kind: docs_hunt
+            items:
+              - q: Find the Runtime Class concept page.
+                accept: ["https://kubernetes.io/docs/concepts/containers/runtime-class/"]
+                path: Concepts → Containers → Runtime Class
+    concept_checks:
+      - q: What does a RuntimeClass's handler name?
+        options: [A runtime configured in containerd on the nodes, A container image, A node label]
+        answer: 0
+        why: The kubelet passes it to the CRI runtime.
+      - q: What does dmesg print inside a gVisor Pod?
+        options: [gVisor's own messages, The node's kernel log, Nothing, always]
+        answer: 0
+        why: gVisor serves the syslog call itself.
+    imperative:
+      - kubectl get runtimeclass
+      - kubectl exec <pod> -- dmesg
+      - kubectl get pod <p> -o jsonpath='{.spec.runtimeClassName}'
+    yaml: |
+      apiVersion: node.k8s.io/v1
+      kind: RuntimeClass
+      metadata: {name: gvisor}
+      handler: runsc
+    know_by_heart:
+      - id: handler
+        kind: cloze
+        prompt: "The gVisor RuntimeClass's handler: handler: ____"
+        answer: "runsc"
+        source: https://gvisor.dev/docs/user_guide/quick_start/kubernetes/
+      - id: field
+        kind: field
+        prompt: "The Pod field that selects a RuntimeClass"
+        answer: "spec.runtimeClassName"
+        source: https://kubernetes.io/docs/concepts/containers/runtime-class/#usage
+    look_it_up:
+      - "RuntimeClass overhead, which adds the sandbox's own CPU and memory to the Pod's requests"
+    hook: "RuntimeClass gvisor, handler runsc; Pods opt in with runtimeClassName; dmesg proves it."
+    labs:
+      guided: sandbox-basic-1
+      gate: [sandbox-basic-2, sandbox-basic-3]
+    read_more:
+      - title: Runtime Class
+        url: https://kubernetes.io/docs/concepts/containers/runtime-class/
+  intermediate:
+    title: Sandboxed Pods only on sandbox nodes
+    story: >-
+      **LL-1244 from Pret Zell:** we will keep the gVisor runtime on dedicated nodes. Sandboxed Pods must land
+      there and only there, and ordinary Pods must stay off them, without asking every team to add selectors.
+    minutes: 30
+    lesson:
+      - id: scheduling
+        title: RuntimeClass scheduling
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              When only some nodes have a runtime, a RuntimeClass can say where its Pods may run:
+              `scheduling.nodeSelector` is merged into every Pod that uses it, and
+              `scheduling.tolerations` is added to their tolerations. Label the sandbox nodes, taint them
+              so ordinary Pods stay away, and give the RuntimeClass the matching selector and toleration.
+              Teams only write `runtimeClassName`.
+            source: https://kubernetes.io/docs/concepts/containers/runtime-class/#scheduling
+          - kind: annotated_yaml
+            text: |
+              apiVersion: node.k8s.io/v1
+              kind: RuntimeClass
+              metadata:
+                name: gvisor
+              handler: runsc
+              scheduling:
+                nodeSelector:
+                  cc.sandbox/gvisor: "true"
+                tolerations:
+                - key: cc.sandbox/gvisor
+                  operator: Equal
+                  value: "true"
+                  effect: NoSchedule
+            notes:
+              8: "Added to the nodeSelector of every Pod that uses this RuntimeClass."
+              10: "Lets those Pods onto the tainted sandbox nodes."
+            cover: [8]
+            source: https://kubernetes.io/docs/concepts/containers/runtime-class/#scheduling
+          - kind: predict
+            q: "The sandbox node is labelled but not tainted. Where can an ordinary Pod land?"
+            options: [Anywhere, including the sandbox node, Only on other nodes, Nowhere]
+            answer: 0
+            why: The label attracts sandboxed Pods; only a taint repels the rest.
+            source: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+
+      - id: taints
+        title: Taints keep the rest away
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl label node <n> cc.sandbox/gvisor=true` marks a node; `kubectl taint node <n>
+              cc.sandbox/gvisor=true:NoSchedule` stops new Pods without a matching toleration; the effect
+              `NoExecute` also evicts the ones already running. `kubectl taint node <n> key-` removes it.
+            source: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+          - kind: quiz
+            questions:
+              - q: "Which taint effect also removes Pods already running without a toleration?"
+                options: [NoExecute, NoSchedule, PreferNoSchedule]
+                answer: 0
+                why: NoExecute evicts; NoSchedule only blocks new Pods.
+
+      - id: check
+        title: Checking where Pods land
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl get pods -o wide` shows each Pod's node. A sandboxed Pod stuck Pending usually means
+              the RuntimeClass's selector matches no node, or the node's taint is not tolerated: `kubectl
+              describe pod` names the reason in its events.
+            source: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+          - kind: exercise
+            lab: sandbox-learn-3
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where do you put the toleration so every sandboxed Pod gets it?"
+                options: [RuntimeClass scheduling.tolerations, Each Deployment, The node]
+                answer: 0
+                why: The RuntimeClass admission merges it into the Pod.
+          - kind: docs_hunt
+            items:
+              - q: Find the Runtime Class scheduling section.
+                accept: ["https://kubernetes.io/docs/concepts/containers/runtime-class/#scheduling"]
+                path: Concepts → Containers → Runtime Class → Scheduling
+    concept_checks:
+      - q: What does RuntimeClass scheduling.nodeSelector do?
+        options: [It is merged into every Pod using the RuntimeClass, It labels the nodes, It taints the nodes]
+        answer: 0
+        why: The admission controller adds it to the Pod's nodeSelector.
+    imperative:
+      - kubectl label node <n> cc.sandbox/gvisor=true
+      - kubectl taint node <n> cc.sandbox/gvisor=true:NoSchedule
+      - kubectl get pods -o wide
+    yaml: |
+      scheduling:
+        nodeSelector: {cc.sandbox/gvisor: "true"}
+        tolerations: [{key: cc.sandbox/gvisor, operator: Equal, value: "true", effect: NoSchedule}]
+    know_by_heart:
+      - id: sched
+        kind: field
+        prompt: "The two fields under a RuntimeClass's scheduling"
+        answer: "nodeSelector, tolerations"
+        source: https://kubernetes.io/docs/concepts/containers/runtime-class/#scheduling
+    look_it_up:
+      - "Taint effects: NoSchedule, PreferNoSchedule, NoExecute"
+    hook: "Label and taint the sandbox nodes; the RuntimeClass carries the selector and the toleration."
+    labs:
+      guided: sandbox-int-1
+      gate: [sandbox-int-2, sandbox-int-3]
+    read_more:
+      - title: Taints and tolerations
+        url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/

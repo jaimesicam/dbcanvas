@@ -1,0 +1,29 @@
+id: nodepriv-drill-4
+skill: node-privilege
+kind: drill
+area: system
+title: "Lock admin.conf, fast"
+scope: node
+target_time: 30
+setup: |
+  mkdir -p /root/.clustercadet; stat -c '%a' /etc/kubernetes/admin.conf > /root/.clustercadet/lab-{{instance}}-mode.txt
+  chmod 644 /etc/kubernetes/admin.conf
+task: |
+  Make `/etc/kubernetes/admin.conf` on {{control_plane}} readable and writable by root only.
+hints: []
+checks:
+  - name: "admin.conf is 600"
+    explain: "chmod 600 /etc/kubernetes/admin.conf"
+    node_cmd:
+      run: |
+        [ "$(stat -c %a /etc/kubernetes/admin.conf)" = 600 ] || { echo "it is $(stat -c %a /etc/kubernetes/admin.conf)"; exit 1; }
+solution:
+  imperative:
+    - "chmod 600 /etc/kubernetes/admin.conf"
+docs:
+  - title: "PKI certificates and requirements"
+    url: https://kubernetes.io/docs/setup/best-practices/certificates/
+reset: |
+  m=/root/.clustercadet/lab-{{instance}}-mode.txt; [ -f $m ] && chmod $(cat $m) /etc/kubernetes/admin.conf; rm -f $m
+solve: |
+  chmod 600 /etc/kubernetes/admin.conf

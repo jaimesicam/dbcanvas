@@ -1,0 +1,51 @@
+id: sandbox-basic-3
+skill: runtime-sandbox
+title: The sandbox that never starts
+scope: namespace
+target_time: 360
+variables:
+  ns: [uploads, scanner]
+  bad: [gvisor, runsc-v1]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: gvisor}\nhandler: {{bad}}\n' | kubectl apply -f - >/dev/null
+  kubectl run untrusted -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"runtimeClassName":"gvisor"}}' -- sleep 86400 >/dev/null
+task: |
+  **LL-1243 from Ned Ing:** Pod `untrusted` in `{{ns}}` never starts, although it asks for the RuntimeClass `gvisor`. The nodes' gVisor
+  runtime is called `runsc` in containerd. Fix the RuntimeClass and get `untrusted` running in gVisor (same name, image and command).
+hints:
+  - "kubectl describe pod untrusted -n {{ns}}: the event names the handler containerd does not know."
+  - "A RuntimeClass's handler cannot be edited: kubectl delete runtimeclass gvisor, then create it with handler: runsc."
+  - "A Pod's sandbox is created once: delete untrusted and run it again."
+checks:
+  - name: gvisor uses runsc
+    explain: The handler must name a runtime containerd has.
+    node_cmd:
+      run: '[ "$(kubectl get runtimeclass gvisor -o jsonpath={.handler} 2>/dev/null)" = runsc ] || { echo "the handler is $(kubectl get runtimeclass gvisor -o jsonpath={.handler} 2>/dev/null)"; exit 1; }'
+  - name: untrusted runs in gVisor
+    explain: Recreated after the fix, it starts in the sandbox.
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/untrusted -n {{ns}} --timeout=60s >/dev/null 2>&1 || { echo "untrusted is not running"; exit 1; }
+        [ "$(kubectl get pod untrusted -n {{ns}} -o jsonpath={.spec.runtimeClassName})" = gvisor ] || { echo "untrusted does not use gvisor"; exit 1; }
+        kubectl exec -n {{ns}} untrusted -- dmesg 2>/dev/null | grep -qi gvisor || { echo "untrusted is not in gVisor"; exit 1; }
+solution:
+  imperative:
+    - kubectl describe pod untrusted -n {{ns}}
+    - kubectl delete runtimeclass gvisor
+    - "printf 'apiVersion: node.k8s.io/v1\\nkind: RuntimeClass\\nmetadata: {name: gvisor}\\nhandler: runsc\\n' | kubectl apply -f -"
+    - kubectl delete pod untrusted -n {{ns}}
+    - "kubectl run untrusted -n {{ns}} --image=busybox:1.36 --overrides='{\"spec\":{\"runtimeClassName\":\"gvisor\"}}' -- sleep 86400"
+docs:
+  - title: Runtime Class
+    url: https://kubernetes.io/docs/concepts/containers/runtime-class/
+reset: |
+  kubectl delete pod untrusted -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+solve: |
+  kubectl delete runtimeclass gvisor >/dev/null
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: gvisor}\nhandler: runsc\n' | kubectl apply -f - >/dev/null
+  kubectl delete pod untrusted -n {{ns}} --wait=true >/dev/null
+  kubectl run untrusted -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"runtimeClassName":"gvisor"}}' -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/untrusted -n {{ns}} --timeout=180s >/dev/null

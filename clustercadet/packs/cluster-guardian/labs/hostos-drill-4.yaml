@@ -1,0 +1,33 @@
+id: hostos-drill-4
+skill: host-footprint
+kind: drill
+area: system
+title: "Mask it, fast"
+scope: node
+target_time: 30
+variables:
+  port: ["6969", "6970"]
+setup: |
+  printf '[Unit]\nDescription=Legacy TFTP\n[Socket]\nListenStream=127.0.0.1:{{port}}\nAccept=yes\n[Install]\nWantedBy=sockets.target\n' > /usr/lib/systemd/system/cc-drill-tftp.socket
+  printf '[Service]\nExecStart=/bin/cat\nStandardInput=socket\n' > /usr/lib/systemd/system/cc-drill-tftp@.service
+  systemctl daemon-reload
+task: |
+  Make sure nothing on {{control_plane}} can ever start `cc-drill-tftp.socket`.
+hints: []
+checks:
+  - name: "cc-drill-tftp.socket is masked"
+    explain: "systemctl mask cc-drill-tftp.socket"
+    node_cmd:
+      run: |
+        [ "$(systemctl is-enabled cc-drill-tftp.socket 2>/dev/null)" = masked ] || { echo "it is $(systemctl is-enabled cc-drill-tftp.socket 2>/dev/null)"; exit 1; }
+solution:
+  imperative:
+    - "systemctl mask cc-drill-tftp.socket"
+docs:
+  - title: "systemctl"
+    url: https://man7.org/linux/man-pages/man1/systemctl.1.html
+reset: |
+  systemctl unmask cc-drill-tftp.socket >/dev/null 2>&1; systemctl stop cc-drill-tftp.socket >/dev/null 2>&1
+  rm -f /usr/lib/systemd/system/cc-drill-tftp.socket /usr/lib/systemd/system/cc-drill-tftp@.service; systemctl daemon-reload
+solve: |
+  systemctl mask cc-drill-tftp.socket >/dev/null 2>&1

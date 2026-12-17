@@ -1,0 +1,30 @@
+id: verify-drill-4
+skill: binary-verify
+kind: drill
+area: supply-chain
+title: "A SHA-256, fast"
+scope: node
+target_time: 30
+variables:
+  bin: ["kubectl", "kubeadm"]
+setup: |
+  rm -f /root/cc-drill-sha256.txt
+task: |
+  Write the SHA-256 hash (only the hash) of `/usr/bin/{{bin}}` on {{control_plane}} into `/root/cc-drill-sha256.txt`.
+hints: []
+checks:
+  - name: "The hash"
+    explain: "sha256sum /usr/bin/{{bin}} | cut -d' ' -f1"
+    node_cmd:
+      run: |
+        [ "$(tr -d '[:space:]' < /root/cc-drill-sha256.txt 2>/dev/null)" = "$(sha256sum /usr/bin/{{bin}} | cut -d' ' -f1)" ] || { echo "not the hash"; exit 1; }
+solution:
+  imperative:
+    - "sha256sum /usr/bin/{{bin}} | cut -d' ' -f1 > /root/cc-drill-sha256.txt"
+docs:
+  - title: "sha256sum"
+    url: https://man7.org/linux/man-pages/man1/sha256sum.1.html
+reset: |
+  rm -f /root/cc-drill-sha256.txt
+solve: |
+  sha256sum /usr/bin/{{bin}} | cut -d' ' -f1 > /root/cc-drill-sha256.txt

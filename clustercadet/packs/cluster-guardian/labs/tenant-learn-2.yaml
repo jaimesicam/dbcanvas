@@ -1,0 +1,32 @@
+id: tenant-learn-2
+skill: tenant-isolation
+kind: exercise
+title: A RoleBinding for a group
+scope: namespace
+target_time: 150
+variables:
+  ns: [cc-learn-tenant-isolation]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete rolebinding readers -n {{ns}} --ignore-not-found >/dev/null
+task: |
+  Give the group `auditors` the ClusterRole `view` in `{{ns}}` only, with a RoleBinding named `readers`.
+hints:
+  - "kubectl create rolebinding readers -n {{ns}} --clusterrole=view --group=auditors"
+checks:
+  - name: auditors can read {{ns}}, not more
+    explain: The RoleBinding scopes view to {{ns}}.
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i list pods -n {{ns}} --as=x --as-group=auditors)" = yes ] || { echo "auditors cannot read {{ns}}"; exit 1; }
+        [ "$(kubectl auth can-i list pods -n default --as=x --as-group=auditors)" = no ] || { echo "auditors can read other namespaces"; exit 1; }
+solution:
+  imperative:
+    - kubectl create rolebinding readers -n {{ns}} --clusterrole=view --group=auditors
+docs:
+  - title: RoleBinding and ClusterRoleBinding
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+reset: |
+  kubectl delete rolebinding readers -n {{ns}} --ignore-not-found >/dev/null
+solve: |
+  kubectl create rolebinding readers -n {{ns}} --clusterrole=view --group=auditors >/dev/null

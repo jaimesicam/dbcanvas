@@ -1,0 +1,31 @@
+id: nodepriv-drill-5
+skill: node-privilege
+kind: drill
+area: system
+title: "Which key is open?"
+scope: node
+target_time: 40
+variables:
+  key: ["front-proxy-client.key", "apiserver-etcd-client.key"]
+setup: |
+  mkdir -p /root/.clustercadet; stat -c '%a' /etc/kubernetes/pki/{{key}} > /root/.clustercadet/lab-{{instance}}-mode.txt
+  chmod 644 /etc/kubernetes/pki/{{key}}; rm -f /root/cc-drill-openkey.txt
+task: |
+  One private key under `/etc/kubernetes/pki` on {{control_plane}} is readable by everyone. Write its full path into `/root/cc-drill-openkey.txt`.
+hints: []
+checks:
+  - name: "The key"
+    explain: "find /etc/kubernetes/pki -name '*.key' -perm /044"
+    node_cmd:
+      run: |
+        [ "$(tr -d '[:space:]' < /root/cc-drill-openkey.txt 2>/dev/null)" = /etc/kubernetes/pki/{{key}} ] || { echo "not the key"; exit 1; }
+solution:
+  imperative:
+    - "find /etc/kubernetes/pki -name '*.key' -perm /044 > /root/cc-drill-openkey.txt"
+docs:
+  - title: "Certificate paths"
+    url: https://kubernetes.io/docs/setup/best-practices/certificates/#certificate-paths
+reset: |
+  m=/root/.clustercadet/lab-{{instance}}-mode.txt; [ -f $m ] && chmod $(cat $m) /etc/kubernetes/pki/{{key}}; rm -f $m /root/cc-drill-openkey.txt
+solve: |
+  find /etc/kubernetes/pki -name '*.key' -perm /044 > /root/cc-drill-openkey.txt

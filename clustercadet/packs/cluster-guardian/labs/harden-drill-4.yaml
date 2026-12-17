@@ -1,0 +1,30 @@
+id: harden-drill-4
+skill: component-hardening
+kind: drill
+area: setup
+title: "Anonymous kubelet?"
+scope: node
+target_time: 30
+setup: |
+  rm -f /root/cc-drill-anon.txt
+task: |
+  Write `true` or `false` into `/root/cc-drill-anon.txt`: does the kubelet on {{control_plane}} allow anonymous requests?
+hints: []
+checks:
+  - name: "The answer"
+    explain: "grep -A1 anonymous /var/lib/kubelet/config.yaml"
+    node_cmd:
+      run: |
+        want=$(awk '/anonymous:/{a=1;next} a&&/enabled:/{print $2; exit}' /var/lib/kubelet/config.yaml)
+        [ -n "$want" ] || want=true
+        [ "$(tr -d '[:space:]' < /root/cc-drill-anon.txt 2>/dev/null)" = "$want" ] || { echo "not the answer"; exit 1; }
+solution:
+  imperative:
+    - "grep -A1 anonymous /var/lib/kubelet/config.yaml"
+docs:
+  - title: "Kubelet authentication"
+    url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+reset: |
+  rm -f /root/cc-drill-anon.txt
+solve: |
+  v=$(awk '/anonymous:/{a=1;next} a&&/enabled:/{print $2; exit}' /var/lib/kubelet/config.yaml); echo ${v:-true} > /root/cc-drill-anon.txt

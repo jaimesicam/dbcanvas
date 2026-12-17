@@ -1,0 +1,30 @@
+id: sign-drill-2
+skill: image-signing
+kind: drill
+area: supply-chain
+title: "A key pair, fast"
+scope: node
+target_time: 30
+setup: |
+  rm -rf /root/cc-drill-keys; mkdir -p /root/cc-drill-keys
+task: |
+  In `/root/cc-drill-keys`, create a cosign key pair protected by the password `cc-drill`.
+hints: []
+checks:
+  - name: "An encrypted key pair"
+    explain: "cd /root/cc-drill-keys && COSIGN_PASSWORD=cc-drill cosign generate-key-pair"
+    node_cmd:
+      run: |
+        [ -s /root/cc-drill-keys/cosign.pub ] || { echo "no cosign.pub"; exit 1; }
+        grep -q ENCRYPTED /root/cc-drill-keys/cosign.key 2>/dev/null || { echo "no encrypted cosign.key"; exit 1; }
+        COSIGN_PASSWORD=cc-drill cosign public-key --key /root/cc-drill-keys/cosign.key >/dev/null 2>&1 || { echo "the password is not cc-drill"; exit 1; }
+solution:
+  imperative:
+    - "cd /root/cc-drill-keys && COSIGN_PASSWORD=cc-drill cosign generate-key-pair"
+docs:
+  - title: "Signing containers"
+    url: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+reset: |
+  rm -rf /root/cc-drill-keys
+solve: |
+  cd /root/cc-drill-keys && COSIGN_PASSWORD=cc-drill cosign generate-key-pair >/dev/null 2>&1

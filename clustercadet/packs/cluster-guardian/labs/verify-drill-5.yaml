@@ -1,0 +1,33 @@
+id: verify-drill-5
+skill: binary-verify
+kind: drill
+area: supply-chain
+title: "Check one file against its hash"
+scope: node
+target_time: 30
+variables:
+  bad: ["yes", "no"]
+setup: |
+  sha512sum /usr/bin/kubectl | cut -d' ' -f1 > /root/cc-drill-kubectl.sha512
+  cp /usr/bin/kubectl /root/cc-drill-kubectl; [ {{bad}} = yes ] && printf x >> /root/cc-drill-kubectl
+  rm -f /root/cc-drill-result.txt
+task: |
+  Check `/root/cc-drill-kubectl` against the hash in `/root/cc-drill-kubectl.sha512` and write `OK` or `FAILED` into `/root/cc-drill-result.txt`.
+hints: []
+checks:
+  - name: "The result"
+    explain: "echo \"$(cat /root/cc-drill-kubectl.sha512)  /root/cc-drill-kubectl\" | sha512sum --check"
+    node_cmd:
+      run: |
+        if [ {{bad}} = yes ]; then want=FAILED; else want=OK; fi
+        [ "$(tr -d '[:space:]' < /root/cc-drill-result.txt 2>/dev/null)" = $want ] || { echo "not the result"; exit 1; }
+solution:
+  imperative:
+    - "echo \"$(cat /root/cc-drill-kubectl.sha512)  /root/cc-drill-kubectl\" | sha512sum --check"
+docs:
+  - title: "sha512sum"
+    url: https://man7.org/linux/man-pages/man1/sha512sum.1.html
+reset: |
+  rm -f /root/cc-drill-kubectl /root/cc-drill-kubectl.sha512 /root/cc-drill-result.txt
+solve: |
+  if echo "$(cat /root/cc-drill-kubectl.sha512)  /root/cc-drill-kubectl" | sha512sum --check --status; then echo OK; else echo FAILED; fi > /root/cc-drill-result.txt

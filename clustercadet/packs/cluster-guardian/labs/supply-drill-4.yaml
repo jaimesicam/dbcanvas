@@ -1,0 +1,31 @@
+id: supply-drill-4
+skill: supply-chain
+kind: drill
+area: supply-chain
+title: "Always pull, fast"
+scope: namespace
+target_time: 30
+variables:
+  ns: ["orders", "refunds"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+task: |
+  Make the Deployment `web` in `{{ns}}` pull its image every time a container starts.
+hints: []
+checks:
+  - name: "imagePullPolicy is Always"
+    explain: "kubectl patch deploy web -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/imagePullPolicy\",\"value\":\"Always\"}]'"
+    node_cmd:
+      run: |
+        [ "$(kubectl get deploy web -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].imagePullPolicy}')" = Always ] || { echo "it is not Always"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch deploy web -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/imagePullPolicy\",\"value\":\"Always\"}]'"
+docs:
+  - title: "Image pull policy"
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy
+reset: |
+  kubectl delete deployment web -n {{ns}} --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl patch deploy web -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/imagePullPolicy","value":"Always"}]' >/dev/null

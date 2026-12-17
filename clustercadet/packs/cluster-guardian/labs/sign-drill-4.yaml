@@ -1,0 +1,35 @@
+id: sign-drill-4
+skill: image-signing
+kind: drill
+area: supply-chain
+title: "Pin by digest, fast"
+scope: namespace
+target_time: 45
+variables:
+  ns: ["orders", "refunds"]
+namespaces: ["{{ns}}"]
+setup: |
+  R=localhost:5000
+  crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=d4-{{instance}} -t $R/drill{{instance}}/api:2.0 >/dev/null
+  kubectl create deployment api -n {{ns}} --image=$R/drill{{instance}}/api:2.0 -- sleep 86400 >/dev/null
+task: |
+  Pin the Deployment `api` in `{{ns}}` to the digest of `localhost:5000/drill{{instance}}/api:2.0`.
+hints: []
+checks:
+  - name: "api runs the digest"
+    explain: "kubectl set image deploy/api -n {{ns}} '*'=localhost:5000/drill{{instance}}/api@$(crane digest --insecure localhost:5000/drill{{instance}}/api:2.0)"
+    node_cmd:
+      run: |
+        d=$(crane digest --insecure localhost:5000/drill{{instance}}/api:2.0)
+        img=$(kubectl get deploy api -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+        [ "${img##*@}" = "$d" ] || { echo "the image is $img"; exit 1; }
+solution:
+  imperative:
+    - "kubectl set image deploy/api -n {{ns}} '*'=localhost:5000/drill{{instance}}/api@$(crane digest --insecure localhost:5000/drill{{instance}}/api:2.0)"
+docs:
+  - title: "Images"
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-names
+reset: |
+  kubectl delete deployment api -n {{ns}} --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl set image deploy/api -n {{ns}} '*'=localhost:5000/drill{{instance}}/api@$(crane digest --insecure localhost:5000/drill{{instance}}/api:2.0) >/dev/null

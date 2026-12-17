@@ -1,0 +1,32 @@
+id: sandbox-drill-2
+skill: runtime-sandbox
+kind: drill
+area: runtime
+title: Into the sandbox, fast
+scope: namespace
+target_time: 45
+variables:
+  ns: [cc-drill-sandbox]
+setup: |
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: cc-drill-gvisor}\nhandler: runsc\n' | kubectl apply -f - >/dev/null
+  kubectl delete pod box -n {{ns}} --ignore-not-found --wait=true >/dev/null 2>&1
+namespaces: ["{{ns}}"]
+task: |
+  Run a Pod `box` in `{{ns}}` (busybox:1.36, `sleep 3600`) with the RuntimeClass `cc-drill-gvisor`.
+hints: []
+checks:
+  - name: box uses cc-drill-gvisor
+    explain: "kubectl run box --image=busybox:1.36 --overrides='{\"spec\":{\"runtimeClassName\":\"cc-drill-gvisor\"}}' -- sleep 3600"
+    node_cmd:
+      run: '[ "$(kubectl get pod box -n {{ns}} -o jsonpath={.spec.runtimeClassName} 2>/dev/null)" = cc-drill-gvisor ] || { echo "box does not use cc-drill-gvisor"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl run box -n {{ns}} --image=busybox:1.36 --overrides='{\"spec\":{\"runtimeClassName\":\"cc-drill-gvisor\"}}' -- sleep 3600"
+docs:
+  - title: Runtime Class, usage
+    url: https://kubernetes.io/docs/concepts/containers/runtime-class/#usage
+reset: |
+  kubectl delete pod box -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1
+  kubectl delete runtimeclass cc-drill-gvisor --ignore-not-found >/dev/null
+solve: |
+  kubectl run box -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"runtimeClassName":"cc-drill-gvisor"}}' -- sleep 3600 >/dev/null

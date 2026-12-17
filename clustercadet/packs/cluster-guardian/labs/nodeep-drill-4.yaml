@@ -1,0 +1,30 @@
+id: nodeep-drill-4
+skill: node-endpoints
+kind: drill
+area: setup
+title: "Where does etcd take clients?"
+scope: node
+target_time: 40
+setup: |
+  rm -f /root/cc-drill-etcd.txt
+task: |
+  Write every local address etcd listens on for clients (port 2379) on {{control_plane}} into `/root/cc-drill-etcd.txt`, one per line.
+hints: []
+checks:
+  - name: "The addresses"
+    explain: "ss -tlnp | grep ':2379 '"
+    node_cmd:
+      run: |
+        want=$(ss -tlnH | awk '{print $4}' | grep ':2379$' | sed 's/:2379$//' | sort -u | tr '\n' ' ')
+        got=$(sed 's/[[:space:]]*$//; s/:2379$//' /root/cc-drill-etcd.txt 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "ss -tlnH | awk '{print $4}' | grep ':2379$' | sed 's/:2379$//' > /root/cc-drill-etcd.txt"
+docs:
+  - title: "Ports and protocols"
+    url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+reset: |
+  rm -f /root/cc-drill-etcd.txt
+solve: |
+  ss -tlnH | awk '{print $4}' | grep ':2379$' | sed 's/:2379$//' | sort -u > /root/cc-drill-etcd.txt

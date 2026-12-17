@@ -1,0 +1,33 @@
+id: manlint-drill-2
+skill: manifest-analysis
+kind: drill
+area: supply-chain
+title: "Read the score"
+scope: node
+target_time: 30
+variables:
+  extra: ["    securityContext: {privileged: true}\\n", "    securityContext: {runAsNonRoot: true, runAsUser: 10001, readOnlyRootFilesystem: true}\\n"]
+setup: |
+  mkdir -p /root/cc-drill; rm -f /root/cc-drill-score.txt
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: web}\nspec:\n  containers:\n  - name: web\n    image: nginx:1.27\n%b' "{{extra}}" > /root/cc-drill/pod.yaml
+task: |
+  Write the kubesec score of `/root/cc-drill/pod.yaml` into `/root/cc-drill-score.txt`.
+hints: []
+checks:
+  - name: "The score"
+    explain: "kubesec scan /root/cc-drill/pod.yaml | jq '.[0].score'"
+    node_cmd:
+      run: |
+        want=$(kubesec scan /root/cc-drill/pod.yaml 2>/dev/null | jq '.[0].score')
+        [ -n "$want" ] || { echo "kubesec could not scan"; exit 1; }
+        [ "$(tr -d '[:space:]' < /root/cc-drill-score.txt 2>/dev/null)" = "$want" ] || { echo "not the score"; exit 1; }
+solution:
+  imperative:
+    - "kubesec scan /root/cc-drill/pod.yaml | jq '.[0].score' > /root/cc-drill-score.txt"
+docs:
+  - title: "kubesec"
+    url: https://kubesec.io/
+reset: |
+  rm -f /root/cc-drill/pod.yaml /root/cc-drill-score.txt
+solve: |
+  kubesec scan /root/cc-drill/pod.yaml | jq '.[0].score' > /root/cc-drill-score.txt

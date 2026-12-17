@@ -1,0 +1,73 @@
+id: tenant-basic-1
+skill: tenant-isolation
+title: A namespace for a new customer
+scope: cluster
+target_time: 600
+variables:
+  t: [acme, globex]
+setup: |
+  kubectl delete namespace {{t}} --ignore-not-found --wait=true >/dev/null 2>&1
+task: |
+  **LL-1251 from Pret Zell:** set up tenant `{{t}}`: create namespace `{{t}}` with
+  - Pod Security enforcing `restricted`;
+  - a ResourceQuota `{{t}}-quota`: at most 10 Pods, `requests.cpu` 2, `requests.memory` 2Gi;
+  - a LimitRange `{{t}}-defaults` that gives containers requests of `100m` CPU and `64Mi` memory when they set none;
+  - a NetworkPolicy `default-deny` that denies all ingress and egress for every Pod;
+  - a RoleBinding `{{t}}-devs` that gives the group `{{t}}-devs` the ClusterRole `edit` in this namespace only.
+hints:
+  - "kubectl create ns {{t}}; kubectl label ns {{t}} pod-security.kubernetes.io/enforce=restricted"
+  - "kubectl create quota {{t}}-quota -n {{t}} --hard=pods=10,requests.cpu=2,requests.memory=2Gi; kubectl create rolebinding {{t}}-devs -n {{t}} --clusterrole=edit --group={{t}}-devs"
+  - "The LimitRange and the NetworkPolicy need YAML: a Container limit with defaultRequest, and podSelector {} with policyTypes [Ingress, Egress]."
+checks:
+  - name: Pod Security enforces restricted
+    explain: The label pod-security.kubernetes.io/enforce on the namespace.
+    node_cmd:
+      run: '[ "$(kubectl get ns {{t}} -o jsonpath="{.metadata.labels.pod-security\.kubernetes\.io/enforce}" 2>/dev/null)" = restricted ] || { echo "the namespace does not enforce restricted"; exit 1; }'
+  - name: The quota and the defaults
+    explain: ResourceQuota totals, LimitRange defaults.
+    node_cmd:
+      run: |
+        h=$(kubectl get resourcequota {{t}}-quota -n {{t}} -o jsonpath='{.spec.hard.pods}/{.spec.hard.requests\.cpu}/{.spec.hard.requests\.memory}' 2>/dev/null)
+        [ "$h" = "10/2/2Gi" ] || { echo "the quota is: ${h:-missing}"; exit 1; }
+        d=$(kubectl get limitrange {{t}}-defaults -n {{t}} -o jsonpath='{.spec.limits[?(@.type=="Container")].defaultRequest.cpu}/{.spec.limits[?(@.type=="Container")].defaultRequest.memory}' 2>/dev/null)
+        [ "$d" = "100m/64Mi" ] || { echo "the default requests are: ${d:-missing}"; exit 1; }
+  - name: Deny-all and the team's access
+    explain: podSelector {} with both policy types and no rules; edit through a RoleBinding.
+    node_cmd:
+      run: |
+        p=$(kubectl get networkpolicy default-deny -n {{t}} -o jsonpath='{.spec.podSelector}|{.spec.policyTypes}|{.spec.ingress}{.spec.egress}' 2>/dev/null)
+        case "$p" in '{}|'*Ingress*Egress*'|'|'{}|'*Egress*Ingress*'|') ;; *) echo "default-deny is not a deny-all for both directions: ${p:-missing}"; exit 1;; esac
+        [ "$(kubectl auth can-i create deployments -n {{t}} --as=x --as-group={{t}}-devs)" = yes ] || { echo "{{t}}-devs cannot manage {{t}}"; exit 1; }
+        [ "$(kubectl auth can-i create deployments -n default --as=x --as-group={{t}}-devs)" = no ] || { echo "{{t}}-devs can manage other namespaces"; exit 1; }
+solution:
+  imperative:
+    - kubectl create ns {{t}}
+    - kubectl label ns {{t}} pod-security.kubernetes.io/enforce=restricted
+    - kubectl create quota {{t}}-quota -n {{t}} --hard=pods=10,requests.cpu=2,requests.memory=2Gi
+    - kubectl create rolebinding {{t}}-devs -n {{t}} --clusterrole=edit --group={{t}}-devs
+  yaml: |
+    apiVersion: v1
+    kind: LimitRange
+    metadata: {name: {{t}}-defaults, namespace: {{t}}}
+    spec:
+      limits:
+      - type: Container
+        defaultRequest: {cpu: 100m, memory: 64Mi}
+    ---
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: default-deny, namespace: {{t}}}
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress, Egress]
+docs:
+  - title: Multi-tenancy
+    url: https://kubernetes.io/docs/concepts/security/multi-tenancy/
+reset: |
+  kubectl delete namespace {{t}} --ignore-not-found --wait=false >/dev/null 2>&1; :
+solve: |
+  kubectl create ns {{t}} >/dev/null
+  kubectl label ns {{t}} pod-security.kubernetes.io/enforce=restricted >/dev/null
+  kubectl create quota {{t}}-quota -n {{t}} --hard=pods=10,requests.cpu=2,requests.memory=2Gi >/dev/null
+  kubectl create rolebinding {{t}}-devs -n {{t}} --clusterrole=edit --group={{t}}-devs >/dev/null
+  printf 'apiVersion: v1\nkind: LimitRange\nmetadata: {name: {{t}}-defaults, namespace: {{t}}}\nspec:\n  limits:\n  - type: Container\n    defaultRequest: {cpu: 100m, memory: 64Mi}\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: default-deny, namespace: {{t}}}\nspec:\n  podSelector: {}\n  policyTypes: [Ingress, Egress]\n' | kubectl apply -f - >/dev/null

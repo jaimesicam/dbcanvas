@@ -1,0 +1,29 @@
+id: scan-drill-3
+skill: image-scanning
+kind: drill
+area: supply-chain
+title: "An SBOM, fast"
+scope: node
+target_time: 45
+setup: |
+  trivy image -q --skip-db-update docker.io/library/busybox:1.36 >/dev/null 2>&1 || true
+  rm -f /root/cc-drill-sbom.json
+task: |
+  Write a CycloneDX SBOM of `docker.io/library/busybox:1.36` into `/root/cc-drill-sbom.json`.
+hints: []
+checks:
+  - name: "A CycloneDX SBOM"
+    explain: "trivy image --format cyclonedx -o /root/cc-drill-sbom.json docker.io/library/busybox:1.36"
+    node_cmd:
+      run: |
+        [ "$(jq -r .bomFormat /root/cc-drill-sbom.json 2>/dev/null)" = CycloneDX ] || { echo "not a CycloneDX SBOM"; exit 1; }
+solution:
+  imperative:
+    - "trivy image --format cyclonedx -o /root/cc-drill-sbom.json docker.io/library/busybox:1.36"
+docs:
+  - title: "SBOM"
+    url: https://trivy.dev/latest/docs/supply-chain/sbom/
+reset: |
+  rm -f /root/cc-drill-sbom.json
+solve: |
+  trivy image -q --skip-db-update --format cyclonedx -o /root/cc-drill-sbom.json docker.io/library/busybox:1.36

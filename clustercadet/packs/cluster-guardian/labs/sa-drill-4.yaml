@@ -1,0 +1,37 @@
+id: sa-drill-4
+skill: serviceaccount-hygiene
+kind: drill
+area: microservices
+title: "A short-lived token"
+scope: namespace
+target_time: 40
+variables:
+  ns: ["orders", "refunds"]
+  sa: ["exporter", "reporter"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null; rm -f /root/cc-drill-token.txt
+task: |
+  Write a token for the ServiceAccount `{{sa}}` in `{{ns}}`, valid for 10 minutes, into `/root/cc-drill-token.txt`.
+hints: []
+checks:
+  - name: "The token is {{sa}}'s"
+    explain: "kubectl create token {{sa}} -n {{ns}} --duration=10m > /root/cc-drill-token.txt"
+    node_cmd:
+      run: |
+        S=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+        u=$(kubectl --kubeconfig=/dev/null --server=$S --certificate-authority=/etc/kubernetes/pki/ca.crt --token="$(tr -d '[:space:]' < /root/cc-drill-token.txt 2>/dev/null)" auth whoami -o jsonpath='{.status.userInfo.username}' 2>/dev/null)
+        [ "$u" = system:serviceaccount:{{ns}}:{{sa}} ] || { echo "the token is not {{sa}}'s, or not valid"; exit 1; }
+        p=$(cut -d. -f2 /root/cc-drill-token.txt | tr '_-' '/+'); while [ $(( ${#p} % 4 )) -ne 0 ]; do p="$p="; done
+        d=$(echo "$p" | base64 -d 2>/dev/null | jq '.exp - .iat')
+        [ -n "$d" ] && [ "$d" -le 660 ] || { echo "it lives ${d:-?} seconds"; exit 1; }
+solution:
+  imperative:
+    - "kubectl create token {{sa}} -n {{ns}} --duration=10m > /root/cc-drill-token.txt"
+docs:
+  - title: "kubectl create token"
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/
+reset: |
+  rm -f /root/cc-drill-token.txt
+solve: |
+  kubectl create token {{sa}} -n {{ns}} --duration=10m > /root/cc-drill-token.txt

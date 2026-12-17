@@ -1,0 +1,45 @@
+id: netsec-drill-4
+skill: network-isolation
+kind: drill
+area: setup
+title: "Only the frontend, fast"
+scope: namespace
+target_time: 60
+variables:
+  ns: ["orders", "refunds"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment api -n {{ns}} --image=nginx:1.27 >/dev/null
+task: |
+  Create a NetworkPolicy `api-from-frontend` in `{{ns}}`: Pods labelled `app=api` accept traffic only from Pods labelled `role=frontend`
+  in the same namespace, on TCP 80.
+hints: []
+checks:
+  - name: "api-from-frontend is right"
+    explain: "podSelector app=api; policyTypes [Ingress]; ingress from podSelector role=frontend, ports TCP 80"
+    node_cmd:
+      run: |
+        p=$(kubectl get networkpolicy api-from-frontend -n {{ns}} -o json 2>/dev/null) || { echo "no api-from-frontend"; exit 1; }
+        echo "$p" | jq -e '.spec.podSelector.matchLabels == {"app":"api"}' >/dev/null || { echo "it does not select app=api"; exit 1; }
+        echo "$p" | jq -e '(.spec.ingress|length)==1 and (.spec.ingress[0].from|length)==1 and .spec.ingress[0].from[0].podSelector.matchLabels=={"role":"frontend"} and (.spec.ingress[0].from[0].namespaceSelector==null)' >/dev/null || { echo "the source is not role=frontend Pods"; exit 1; }
+        echo "$p" | jq -e '.spec.ingress[0].ports==[{"port":80,"protocol":"TCP"}]' >/dev/null || { echo "the port is not TCP 80"; exit 1; }
+solution:
+  imperative:
+    - "kubectl apply -f - <<EOF (podSelector app=api, ingress from podSelector role=frontend, ports TCP 80)"
+docs:
+  - title: "Network Policies"
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+reset: |
+  kubectl delete networkpolicy api-from-frontend -n {{ns}} --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl apply -n {{ns}} -f - >/dev/null <<'YAML'
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: api-from-frontend}
+  spec:
+    podSelector: {matchLabels: {app: api}}
+    policyTypes: [Ingress]
+    ingress:
+    - from: [{podSelector: {matchLabels: {role: frontend}}}]
+      ports: [{port: 80, protocol: TCP}]
+  YAML

@@ -1,0 +1,34 @@
+id: baseimg-drill-4
+skill: base-images
+kind: drill
+area: supply-chain
+title: "Count the layers"
+scope: node
+target_time: 60
+variables:
+  n: ["2", "3"]
+setup: |
+  rm -rf /root/cc-drill-l; mkdir -p /root/cc-drill-l; rm -f /root/cc-drill-layers.txt
+  cd /root/cc-drill-l && for i in $(seq 1 {{n}}); do echo $i > f$i; done
+  { echo 'FROM docker.io/library/busybox:1.36'; for i in $(seq 1 {{n}}); do echo "COPY f$i /f$i"; done; } > Containerfile
+  podman build -q -t localhost/cc-drill-l:1 /root/cc-drill-l >/dev/null
+task: |
+  Write the number of layers of image `localhost/cc-drill-l:1` into `/root/cc-drill-layers.txt`.
+hints: []
+checks:
+  - name: "The layer count"
+    explain: "podman image inspect localhost/cc-drill-l:1 | jq '.[0].RootFS.Layers | length'"
+    node_cmd:
+      run: |
+        want=$(podman image inspect localhost/cc-drill-l:1 2>/dev/null | jq '.[0].RootFS.Layers | length')
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-drill-layers.txt 2>/dev/null)" = "$want" ] || { echo "not the count"; exit 1; }
+solution:
+  imperative:
+    - "podman image inspect localhost/cc-drill-l:1 | jq '.[0].RootFS.Layers | length' > /root/cc-drill-layers.txt"
+docs:
+  - title: "Images"
+    url: https://kubernetes.io/docs/concepts/containers/images/
+reset: |
+  podman rmi -f localhost/cc-drill-l:1 >/dev/null 2>&1; rm -rf /root/cc-drill-l /root/cc-drill-layers.txt
+solve: |
+  podman image inspect localhost/cc-drill-l:1 | jq '.[0].RootFS.Layers | length' > /root/cc-drill-layers.txt

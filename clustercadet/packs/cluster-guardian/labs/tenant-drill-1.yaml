@@ -1,0 +1,37 @@
+id: tenant-drill-1
+skill: tenant-isolation
+kind: drill
+area: microservices
+title: Deny-all, fast
+scope: namespace
+target_time: 45
+variables:
+  ns: [cc-drill-tenant]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete networkpolicy -n {{ns}} --all >/dev/null 2>&1; :
+task: |
+  In `{{ns}}`, create a NetworkPolicy `default-deny` that denies all ingress and egress for every Pod.
+hints: []
+checks:
+  - name: default-deny blocks both directions
+    explain: "podSelector: {} and policyTypes [Ingress, Egress], with no rules"
+    node_cmd:
+      run: |
+        p=$(kubectl get networkpolicy default-deny -n {{ns}} -o jsonpath='{.spec.podSelector}|{.spec.policyTypes}|{.spec.ingress}{.spec.egress}' 2>/dev/null)
+        case "$p" in '{}|'*Ingress*Egress*'|'|'{}|'*Egress*Ingress*'|') ;; *) echo "not a deny-all: ${p:-missing}"; exit 1;; esac
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: default-deny}
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress, Egress]
+docs:
+  - title: Network Policies, default policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-policies
+reset: |
+  kubectl delete networkpolicy default-deny -n {{ns}} --ignore-not-found >/dev/null
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: default-deny, namespace: {{ns}}}\nspec:\n  podSelector: {}\n  policyTypes: [Ingress, Egress]\n' | kubectl apply -f - >/dev/null

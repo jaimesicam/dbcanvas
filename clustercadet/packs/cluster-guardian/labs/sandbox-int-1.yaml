@@ -1,0 +1,59 @@
+id: sandbox-int-1
+skill: runtime-sandbox
+title: Sandboxed Pods to the sandbox node
+scope: cluster
+target_time: 420
+variables:
+  ns: [plugins, tenants]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: gvisor}\nhandler: runsc\n' | kubectl apply -f - >/dev/null
+  kubectl label node {{worker1}} cc.sandbox/gvisor=true --overwrite >/dev/null
+  kubectl taint node {{worker1}} cc.sandbox/gvisor=true:NoSchedule --overwrite >/dev/null
+task: |
+  **LL-1244 from Pret Zell:** {{worker1}} is now the sandbox node: it has the label `cc.sandbox/gvisor=true` and a taint
+  `cc.sandbox/gvisor=true:NoSchedule`. Change the RuntimeClass `gvisor` so every Pod that uses it lands on {{worker1}} and tolerates the
+  taint, without the Pods saying anything but `runtimeClassName: gvisor`. Prove it with a Pod `probe` in `{{ns}}` (busybox:1.36,
+  `sleep 86400`).
+hints:
+  - "RuntimeClass scheduling: nodeSelector {cc.sandbox/gvisor: \"true\"} and tolerations [{key: cc.sandbox/gvisor, operator: Equal, value: \"true\", effect: NoSchedule}]."
+  - "Apply the whole RuntimeClass again with handler: runsc and the scheduling block (or delete and recreate it)."
+  - "kubectl run probe -n {{ns}} --image=busybox:1.36 --overrides='{\"spec\":{\"runtimeClassName\":\"gvisor\"}}' -- sleep 86400"
+checks:
+  - name: gvisor carries the selector and the toleration
+    explain: scheduling.nodeSelector and scheduling.tolerations.
+    node_cmd:
+      run: |
+        [ "$(kubectl get runtimeclass gvisor -o jsonpath='{.scheduling.nodeSelector.cc\.sandbox/gvisor}')" = true ] || { echo "no nodeSelector cc.sandbox/gvisor=true"; exit 1; }
+        kubectl get runtimeclass gvisor -o jsonpath='{.scheduling.tolerations[*].key}' | grep -q 'cc.sandbox/gvisor' || { echo "no toleration for cc.sandbox/gvisor"; exit 1; }
+  - name: probe runs on {{worker1}} in gVisor
+    explain: The RuntimeClass admission merged the selector and the toleration into the Pod.
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/probe -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "probe is not running"; exit 1; }
+        [ "$(kubectl get pod probe -n {{ns}} -o jsonpath={.spec.nodeName})" = {{worker1}} ] || { echo "probe runs on $(kubectl get pod probe -n {{ns}} -o jsonpath={.spec.nodeName})"; exit 1; }
+        kubectl exec -n {{ns}} probe -- dmesg 2>/dev/null | grep -qi gvisor || { echo "probe is not in gVisor"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: node.k8s.io/v1
+    kind: RuntimeClass
+    metadata: {name: gvisor}
+    handler: runsc
+    scheduling:
+      nodeSelector: {cc.sandbox/gvisor: "true"}
+      tolerations:
+      - {key: cc.sandbox/gvisor, operator: Equal, value: "true", effect: NoSchedule}
+docs:
+  - title: Runtime Class, scheduling
+    url: https://kubernetes.io/docs/concepts/containers/runtime-class/#scheduling
+reset: |
+  kubectl delete pod probe -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+  kubectl taint node {{worker1}} cc.sandbox/gvisor- >/dev/null 2>&1
+  kubectl label node {{worker1}} cc.sandbox/gvisor- >/dev/null 2>&1; :
+solve: |
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: gvisor}\nhandler: runsc\nscheduling:\n  nodeSelector: {cc.sandbox/gvisor: "true"}\n  tolerations:\n  - {key: cc.sandbox/gvisor, operator: Equal, value: "true", effect: NoSchedule}\n' | kubectl apply -f - >/dev/null
+  kubectl run probe -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"runtimeClassName":"gvisor"}}' -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/probe -n {{ns}} --timeout=180s >/dev/null

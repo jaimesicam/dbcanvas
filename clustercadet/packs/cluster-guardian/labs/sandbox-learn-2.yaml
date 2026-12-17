@@ -1,0 +1,39 @@
+id: sandbox-learn-2
+skill: runtime-sandbox
+kind: exercise
+title: Two kernels, two logs
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-runtime-sandbox]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/sandboxed.txt
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: cc-learn-gvisor}\nhandler: runsc\n' | kubectl apply -f - >/dev/null
+  kubectl delete pod one two -n {{ns}} --ignore-not-found --wait=true >/dev/null 2>&1
+  kubectl run one -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null
+  kubectl run two -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"runtimeClassName":"cc-learn-gvisor"}}' -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/one pod/two -n {{ns}} --timeout=180s >/dev/null
+task: |
+  Pods `one` and `two` in `{{ns}}` look alike. Run `dmesg` in each and write the name of the one that runs in gVisor into
+  `/root/cc-learn/sandboxed.txt`.
+hints:
+  - "kubectl exec -n {{ns}} one -- dmesg | head -3, and the same for two."
+checks:
+  - name: The sandboxed Pod
+    explain: gVisor's dmesg starts with "Starting gVisor".
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/sandboxed.txt 2>/dev/null)" = two ] || { echo "not the sandboxed Pod"; exit 1; }'
+solution:
+  imperative:
+    - kubectl exec -n {{ns}} two -- dmesg | head -3
+    - echo two > /root/cc-learn/sandboxed.txt
+docs:
+  - title: gVisor on Kubernetes
+    url: https://gvisor.dev/docs/user_guide/quick_start/kubernetes/
+reset: |
+  rm -f /root/cc-learn/sandboxed.txt
+  kubectl delete pod one two -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1
+  kubectl delete runtimeclass cc-learn-gvisor --ignore-not-found >/dev/null
+solve: |
+  for p in one two; do kubectl exec -n {{ns}} $p -- dmesg 2>/dev/null | grep -qi gvisor && echo $p; done > /root/cc-learn/sandboxed.txt; :

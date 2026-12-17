@@ -1,0 +1,46 @@
+id: sandbox-basic-2
+skill: runtime-sandbox
+title: A Deployment into the sandbox
+scope: namespace
+target_time: 300
+variables:
+  ns: [reports, imports]
+  app: [pdf-render, csv-parser]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: gvisor}\nhandler: runsc\n' | kubectl apply -f - >/dev/null
+  kubectl create deployment {{app}} -n {{ns}} --image=busybox:1.36 --replicas=2 -- sleep 86400 >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1242 from Pret Zell:** `{{app}}` in `{{ns}}` parses files uploaded by customers. Make all its Pods run in the existing RuntimeClass
+  `gvisor`. Both replicas must be available afterwards.
+hints:
+  - "The field goes in the Pod template: spec.template.spec.runtimeClassName."
+  - "kubectl patch deploy {{app}} -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"runtimeClassName\":\"gvisor\"}}}}'"
+checks:
+  - name: Every {{app}} Pod uses gvisor
+    explain: The new ReplicaSet's Pods carry runtimeClassName gvisor.
+    node_cmd:
+      run: |
+        kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
+        r=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.runtimeClassName}{" "}{end}')
+        [ "$r" = "gvisor gvisor " ] || { echo "the running Pods' RuntimeClasses: ${r:-none}"; exit 1; }
+  - name: They really run in gVisor
+    explain: dmesg in a Pod is gVisor's.
+    node_cmd:
+      run: |
+        p=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+        kubectl exec -n {{ns}} $p -- dmesg 2>/dev/null | grep -qi gvisor || { echo "$p is not in gVisor"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch deploy {{app}} -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"runtimeClassName\":\"gvisor\"}}}}'"
+docs:
+  - title: Runtime Class, usage
+    url: https://kubernetes.io/docs/concepts/containers/runtime-class/#usage
+reset: |
+  kubectl delete deploy {{app}} -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+solve: |
+  kubectl patch deploy {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"runtimeClassName":"gvisor"}}}}' >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=180s >/dev/null
+  for i in $(seq 1 30); do [ "$(kubectl get pods -n {{ns}} -l app={{app}} --no-headers 2>/dev/null | wc -l)" = 2 ] && break; sleep 2; done; :

@@ -1,0 +1,39 @@
+id: lpr-drill-5
+skill: least-privilege-rbac
+kind: drill
+area: hardening
+title: "Who is admin here?"
+scope: namespace
+target_time: 45
+variables:
+  ns: ["orders", "refunds"]
+  a: ["owners", "team-lead"]
+  b: ["oncall", "platform"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create rolebinding {{a}} -n {{ns}} --clusterrole=admin --user=ana >/dev/null
+  kubectl create rolebinding readers -n {{ns}} --clusterrole=view --group=support >/dev/null
+  kubectl create rolebinding {{b}} -n {{ns}} --clusterrole=admin --group=ops >/dev/null
+  kubectl create rolebinding editors -n {{ns}} --clusterrole=edit --user=ben >/dev/null
+  rm -f /root/cc-drill-admins.txt
+task: |
+  Write the names of the RoleBindings in `{{ns}}` that grant the ClusterRole `admin` into `/root/cc-drill-admins.txt`, one per line.
+hints: []
+checks:
+  - name: "The admin bindings"
+    explain: "kubectl get rolebindings -n {{ns}} -o wide"
+    node_cmd:
+      run: |
+        want=$(printf '%s\n' {{a}} {{b}} | sort | tr '\n' ' ')
+        got=$(sed 's/[[:space:]]*$//' /root/cc-drill-admins.txt 2>/dev/null | grep . | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get rolebindings -n {{ns}} -o jsonpath='{range .items[?(@.roleRef.name==\"admin\")]}{.metadata.name}{\"\\n\"}{end}' > /root/cc-drill-admins.txt"
+docs:
+  - title: "RBAC"
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+reset: |
+  rm -f /root/cc-drill-admins.txt
+solve: |
+  kubectl get rolebindings -n {{ns}} -o jsonpath='{range .items[?(@.roleRef.name=="admin")]}{.metadata.name}{"\n"}{end}' > /root/cc-drill-admins.txt

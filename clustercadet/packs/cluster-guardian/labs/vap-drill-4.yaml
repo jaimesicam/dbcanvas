@@ -1,0 +1,45 @@
+id: vap-drill-4
+skill: admission-policies
+kind: drill
+area: supply-chain
+title: "Which policy fails open?"
+scope: cluster
+target_time: 40
+variables:
+  open: ["strict", "loose"]
+setup: |
+  for n in cc-drill-strict cc-drill-loose; do
+    if [ $n = cc-drill-{{open}} ]; then fp=Ignore; else fp=Fail; fi
+    kubectl apply -f - >/dev/null <<YAML
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: $n}
+  spec:
+    failurePolicy: $fp
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods]}
+    validations:
+    - expression: "true"
+  YAML
+  done
+  rm -f /root/cc-drill-open.txt
+task: |
+  Of the ValidatingAdmissionPolicies `cc-drill-strict` and `cc-drill-loose`, write the one that lets requests through when its check errors into `/root/cc-drill-open.txt`.
+hints: []
+checks:
+  - name: "The policy"
+    explain: "kubectl get validatingadmissionpolicy cc-drill-strict cc-drill-loose -o custom-columns=NAME:.metadata.name,FP:.spec.failurePolicy"
+    node_cmd:
+      run: |
+        [ "$(tr -d '[:space:]' < /root/cc-drill-open.txt 2>/dev/null)" = cc-drill-{{open}} ] || { echo "not the policy"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get validatingadmissionpolicy -o custom-columns=NAME:.metadata.name,FP:.spec.failurePolicy | grep Ignore"
+docs:
+  - title: "Failure policy"
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#failure-policy
+reset: |
+  kubectl delete validatingadmissionpolicy cc-drill-strict cc-drill-loose --ignore-not-found >/dev/null 2>&1; rm -f /root/cc-drill-open.txt
+solve: |
+  kubectl get validatingadmissionpolicy cc-drill-strict cc-drill-loose -o jsonpath='{range .items[?(@.spec.failurePolicy=="Ignore")]}{.metadata.name}{end}' > /root/cc-drill-open.txt

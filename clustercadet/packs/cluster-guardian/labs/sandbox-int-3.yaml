@@ -1,0 +1,61 @@
+id: sandbox-int-3
+skill: runtime-sandbox
+title: Ordinary Pods off the sandbox node
+scope: cluster
+target_time: 420
+variables:
+  ns: [web, api]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: gvisor}\nhandler: runsc\nscheduling:\n  nodeSelector: {cc.sandbox/gvisor: "true"}\n  tolerations:\n  - {key: cc.sandbox/gvisor, operator: Exists}\n' | kubectl apply -f - >/dev/null
+  kubectl label node {{worker1}} cc.sandbox/gvisor=true --overwrite >/dev/null
+  kubectl taint node {{worker1}} cc.sandbox/gvisor- >/dev/null 2>&1 || true
+  for p in cache-a cache-b; do
+    kubectl run $p -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"nodeName":"{{worker1}}"}}' -- sleep 86400 >/dev/null
+  done
+  kubectl wait --for=condition=Ready pod/cache-a pod/cache-b -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1246 from Pret Zell:** the sandbox node {{worker1}} is labelled for gVisor but runs ordinary Pods too, such as `cache-a` and `cache-b` in `{{ns}}`.
+  Keep every Pod that does not use the RuntimeClass `gvisor` off {{worker1}}, including the ones already there, while sandboxed Pods can
+  still land on it.
+hints:
+  - "kubectl get pods -n {{ns}} -o wide shows which ones run on {{worker1}}."
+  - "A taint with effect NoExecute also evicts running Pods without a toleration: kubectl taint node {{worker1}} cc.sandbox/gvisor=true:NoExecute"
+  - "The RuntimeClass already tolerates the key with operator Exists, whatever the effect."
+checks:
+  - name: No ordinary Pod on {{worker1}}
+    explain: A NoExecute taint evicts running Pods that do not tolerate it.
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do
+          n=$(kubectl get pods -n {{ns}} --field-selector=spec.nodeName={{worker1}} -o jsonpath='{range .items[?(@.spec.runtimeClassName!="gvisor")]}{.metadata.name}{" "}{end}')
+          [ -z "$n" ] && break; sleep 3
+        done
+        [ -z "$n" ] || { echo "still on {{worker1}}: $n"; exit 1; }
+        e=$(kubectl get nodes {{worker1}} -o jsonpath='{range .spec.taints[*]}{.key}={.effect}{" "}{end}')
+        echo "$e" | grep -q 'cc.sandbox/gvisor=NoExecute' || { echo "nothing keeps new ordinary Pods off {{worker1}} (taints: ${e:-none})"; exit 1; }
+  - name: A sandboxed Pod still lands there
+    explain: The RuntimeClass's toleration covers the taint.
+    node_cmd:
+      run: |
+        kubectl delete pod cc-check -n {{ns}} --ignore-not-found --wait=true >/dev/null 2>&1
+        kubectl run cc-check -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"runtimeClassName":"gvisor"}}' -- sleep 600 >/dev/null 2>&1
+        kubectl wait --for=condition=Ready pod/cc-check -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "a gvisor Pod does not start"; exit 1; }
+        n=$(kubectl get pod cc-check -n {{ns}} -o jsonpath={.spec.nodeName}); kubectl delete pod cc-check -n {{ns}} --wait=false >/dev/null 2>&1
+        [ "$n" = {{worker1}} ] || { echo "a gvisor Pod landed on $n"; exit 1; }
+solution:
+  imperative:
+    - kubectl taint node {{worker1}} cc.sandbox/gvisor=true:NoExecute
+    - kubectl get pods -n {{ns}} -o wide   # cache-a and cache-b are gone
+docs:
+  - title: Taints and tolerations
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+reset: |
+  kubectl delete pod cache-a cache-b -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+  kubectl taint node {{worker1}} cc.sandbox/gvisor- >/dev/null 2>&1
+  kubectl label node {{worker1}} cc.sandbox/gvisor- >/dev/null 2>&1; :
+solve: |
+  kubectl taint node {{worker1}} cc.sandbox/gvisor=true:NoExecute --overwrite >/dev/null
+  for i in $(seq 1 40); do [ -z "$(kubectl get pod cache-a cache-b -n {{ns}} --ignore-not-found -o name)" ] && break; sleep 3; done; :

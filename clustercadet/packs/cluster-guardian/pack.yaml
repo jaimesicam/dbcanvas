@@ -240,6 +240,14 @@ modules:
     docs:
       - title: Mutual TLS migration
         url: https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/
+  - code: G21
+    title: Sandboxes and multi-tenancy
+    area: microservices
+    requires: [G0]
+    skills: [tenant-isolation, runtime-sandbox]
+    docs:
+      - title: Runtime Class
+        url: https://kubernetes.io/docs/concepts/containers/runtime-class/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -287,6 +295,7 @@ track:
     - module: G27
     - module: G19
     - module: G22
+    - module: G21
     - {module: app-builder/A4, area: microservices}
     - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

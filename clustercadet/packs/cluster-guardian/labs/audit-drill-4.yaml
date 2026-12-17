@@ -1,0 +1,44 @@
+id: audit-drill-4
+skill: audit-logs
+kind: drill
+area: runtime
+title: "Which level wins?"
+scope: node
+target_time: 40
+variables:
+  first: ["None", "Request"]
+setup: |
+  rm -f /root/cc-drill-level.txt
+  cat > /root/cc-drill-policy.yaml <<'POL'
+  apiVersion: audit.k8s.io/v1
+  kind: Policy
+  rules:
+  - level: {{first}}
+    resources:
+    - group: ""
+      resources: [secrets, configmaps]
+  - level: Metadata
+    resources:
+    - group: ""
+      resources: [secrets]
+  - level: RequestResponse
+  POL
+task: |
+  With the audit policy `/root/cc-drill-policy.yaml`, at which level is a request on a Secret logged? Write it into `/root/cc-drill-level.txt`.
+hints: []
+checks:
+  - name: "The level"
+    explain: "The first rule that matches decides: here the first one."
+    node_cmd:
+      run: |
+        [ "$(tr -d '[:space:]' < /root/cc-drill-level.txt 2>/dev/null)" = {{first}} ] || { echo "not the level"; exit 1; }
+solution:
+  imperative:
+    - "echo {{first}} > /root/cc-drill-level.txt"
+docs:
+  - title: "Audit policy"
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+reset: |
+  rm -f /root/cc-drill-policy.yaml /root/cc-drill-level.txt
+solve: |
+  echo {{first}} > /root/cc-drill-level.txt
