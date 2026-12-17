@@ -9,7 +9,7 @@ variables:
   ns: [cc-drill-tenant]
 namespaces: ["{{ns}}"]
 setup: |
-  kubectl delete networkpolicy -n {{ns}} --all >/dev/null 2>&1; :
+  kubectl delete networkpolicy -n {{ns}} --all >/dev/null 2>&1 || true
 task: |
   In `{{ns}}`, create a NetworkPolicy `default-deny` that denies all ingress and egress for every Pod.
 hints: []

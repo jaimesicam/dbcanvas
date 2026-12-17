@@ -5,7 +5,7 @@ scope: node
 target_time: 480
 setup: |
   mkdir -p /root/.clustercadet
-  iptables -S INPUT | grep -c -- '^-A INPUT -i lo -j ACCEPT$' > /root/.clustercadet/lab-{{instance}}-lo; :
+  iptables -S INPUT | grep -c -- '^-A INPUT -i lo -j ACCEPT$' > /root/.clustercadet/lab-{{instance}}-lo || true
 task: |
   **LL-1195 from Pret Zell:** etcd on {{control_plane}} (ports 2379 and 2380) answers {{worker1}}. Add iptables rules on {{control_plane}}
   so that no other node reaches those ports, while the API server keeps working.

@@ -9,7 +9,7 @@ variables:
   ns: [cc-drill-tenant-psa]
 namespaces: ["{{ns}}"]
 setup: |
-  kubectl label ns {{ns}} pod-security.kubernetes.io/enforce- >/dev/null 2>&1; :
+  kubectl label ns {{ns}} pod-security.kubernetes.io/enforce- >/dev/null 2>&1 || true
 task: |
   Make namespace `{{ns}}` enforce the `restricted` Pod Security level.
 hints: []
@@ -25,6 +25,6 @@ docs:
   - title: Pod Security Admission
     url: https://kubernetes.io/docs/concepts/security/pod-security-admission/
 reset: |
-  kubectl label ns {{ns}} pod-security.kubernetes.io/enforce- >/dev/null 2>&1; :
+  kubectl label ns {{ns}} pod-security.kubernetes.io/enforce- >/dev/null 2>&1 || true
 solve: |
   kubectl label ns {{ns}} pod-security.kubernetes.io/enforce=restricted --overwrite >/dev/null
