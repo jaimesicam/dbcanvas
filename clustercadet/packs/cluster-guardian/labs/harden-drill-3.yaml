@@ -1,0 +1,29 @@
+id: harden-drill-3
+skill: component-hardening
+kind: drill
+area: setup
+title: The kubelet's authorization mode
+scope: node
+target_time: 45
+setup: |
+  rm -f /root/cc-drill-kubelet-authz.txt
+task: |
+  Write the kubelet's authorization mode on {{control_plane}}, from its configuration file, into `/root/cc-drill-kubelet-authz.txt`.
+hints: []
+checks:
+  - name: The mode
+    explain: "/var/lib/kubelet/config.yaml, authorization.mode."
+    node_cmd:
+      run: |
+        want=$(awk '/^authorization:/{f=1;next} f&&/^[^ ]/{f=0} f&&/mode:/{print $2; exit}' /var/lib/kubelet/config.yaml)
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-drill-kubelet-authz.txt 2>/dev/null)" = "$want" ] || { echo "not the mode"; exit 1; }
+solution:
+  imperative:
+    - grep -A3 '^authorization:' /var/lib/kubelet/config.yaml
+docs:
+  - title: Kubelet authentication and authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+reset: |
+  rm -f /root/cc-drill-kubelet-authz.txt
+solve: |
+  awk '/^authorization:/{f=1;next} f&&/^[^ ]/{f=0} f&&/mode:/{print $2; exit}' /var/lib/kubelet/config.yaml > /root/cc-drill-kubelet-authz.txt

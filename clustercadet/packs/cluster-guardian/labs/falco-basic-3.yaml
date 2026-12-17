@@ -1,0 +1,45 @@
+id: falco-basic-3
+skill: falco-runtime
+title: Shells in the shop
+scope: cluster
+target_time: 360
+variables:
+  ns: [shop, crm]
+  a: [cart, search]
+  b: [profile, checkout]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  for p in cart search profile checkout; do
+    kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+  sleep 3
+  kubectl exec -n {{ns}} {{a}} -- sh -c id >/dev/null
+  kubectl exec -n {{ns}} {{b}} -- sh -c 'cat /etc/hostname' >/dev/null
+  rm -f /root/falco-shells.txt
+task: |
+  **LL-1223 from Pret Zell:** Falco raised `CC shell spawned in container` for Pods in `{{ns}}`. List every Pod there that started a shell, as
+  `namespace/name`, one per line, in `/root/falco-shells.txt`.
+hints:
+  - "kubectl logs -n falco -l app=falco --tail=-1 --max-log-requests=10 | grep '^{' | jq -r 'select(.rule==\"CC shell spawned in container\") | .output_fields[\"container.id\"]' | sort -u"
+  - "Map each container ID to a Pod; several Falco Pods may report the same event, so deduplicate."
+checks:
+  - name: falco-shells.txt lists both Pods
+    explain: Two Pods started sh.
+    node_cmd:
+      run: |
+        want=$(printf '%s\n' {{ns}}/{{a}} {{ns}}/{{b}} | sort | tr '\n' ' ')
+        got=$(sed 's/[[:space:]]*$//' /root/falco-shells.txt 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl logs -n falco -l app=falco --tail=-1 --max-log-requests=10 | grep '^{' | jq -r 'select(.rule==\"CC shell spawned in container\") | .output_fields[\"container.id\"]' | sort -u"
+    - "kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.containerStatuses[0].containerID}{\"\\n\"}{end}'"
+docs:
+  - title: Supported fields
+    url: https://falco.org/docs/reference/rules/supported-fields/
+reset: |
+  rm -f /root/falco-shells.txt
+solve: |
+  printf '%s\n' {{ns}}/{{a}} {{ns}}/{{b}} > /root/falco-shells.txt

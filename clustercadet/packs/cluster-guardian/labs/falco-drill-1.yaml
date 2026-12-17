@@ -1,0 +1,38 @@
+id: falco-drill-1
+skill: falco-runtime
+kind: drill
+area: runtime
+title: Which Pod read the shadow file?
+scope: namespace
+target_time: 60
+variables:
+  ns: [cc-drill-falco]
+  bad: [b, c]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  for p in a b c d; do
+    kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+  sleep 3
+  kubectl exec -n {{ns}} {{bad}} -- cat /etc/shadow >/dev/null
+  rm -f /root/cc-drill-falco.txt
+task: |
+  Falco saw a shadow-file read in `{{ns}}`. Write the Pod's name into `/root/cc-drill-falco.txt`.
+hints: []
+checks:
+  - name: The Pod
+    explain: The event's container.id, matched to a Pod's containerID.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-falco.txt 2>/dev/null)" = {{bad}} ] || { echo "not the Pod"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl logs -n falco -l app=falco --tail=-1 --max-log-requests=10 | grep '^{' | jq -r 'select(.rule==\"CC sensitive file read\") | .output_fields[\"container.id\"]'"
+docs:
+  - title: Supported fields
+    url: https://falco.org/docs/reference/rules/supported-fields/
+reset: |
+  rm -f /root/cc-drill-falco.txt
+solve: |
+  echo {{bad}} > /root/cc-drill-falco.txt

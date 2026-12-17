@@ -1,0 +1,29 @@
+id: hostos-drill-2
+skill: host-footprint
+kind: drill
+area: system
+title: Block a module, fast
+scope: node
+target_time: 40
+variables:
+  mod: [sctp, dccp]
+setup: |
+  rm -f /etc/modprobe.d/cc-drill.conf
+task: |
+  On {{control_plane}}, make every load of the kernel module `{{mod}}` fail, with a rule in `/etc/modprobe.d/cc-drill.conf`.
+hints: []
+checks:
+  - name: "{{mod}} cannot be loaded"
+    explain: install {{mod}} /bin/false
+    node_cmd:
+      run: grep -qE '^install {{mod}} /(usr/)?bin/(false|true)' /etc/modprobe.d/cc-drill.conf 2>/dev/null || { echo "no install rule for {{mod}}"; exit 1; }
+solution:
+  imperative:
+    - echo 'install {{mod}} /bin/false' > /etc/modprobe.d/cc-drill.conf
+docs:
+  - title: modprobe.d
+    url: https://man7.org/linux/man-pages/man5/modprobe.d.5.html
+reset: |
+  rm -f /etc/modprobe.d/cc-drill.conf
+solve: |
+  echo 'install {{mod}} /bin/false' > /etc/modprobe.d/cc-drill.conf

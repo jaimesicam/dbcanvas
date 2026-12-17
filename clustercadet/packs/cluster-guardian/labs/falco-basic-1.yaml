@@ -1,0 +1,42 @@
+id: falco-basic-1
+skill: falco-runtime
+title: Who read the shadow file?
+scope: cluster
+target_time: 360
+variables:
+  ns: [shop, payroll]
+  bad: [web-b, web-c]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  for p in web-a web-b web-c web-d; do
+    kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+  sleep 3
+  kubectl exec -n {{ns}} {{bad}} -- cat /etc/shadow >/dev/null
+  rm -f /root/falco-shadow.txt
+task: |
+  **LL-1221 from Pret Zell:** Falco reported `CC sensitive file read` a moment ago, from namespace `{{ns}}`. Find the Pod that read the
+  file and write it as `namespace/name` into `/root/falco-shadow.txt`.
+hints:
+  - "kubectl logs -n falco -l app=falco --tail=-1 --max-log-requests=10 | grep '^{' | grep 'CC sensitive file read'"
+  - "Take container.id from output_fields, then grep for it in every Pod's .status.containerStatuses[*].containerID."
+  - "kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.status.containerStatuses[0].containerID}{\"\\n\"}{end}'"
+checks:
+  - name: falco-shadow.txt names the Pod
+    explain: The Pod whose container ID is in the event.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/falco-shadow.txt 2>/dev/null)" = "{{ns}}/{{bad}}" ] || { echo "it says: $(cat /root/falco-shadow.txt 2>/dev/null)"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl logs -n falco -l app=falco --tail=-1 --max-log-requests=10 | grep '^{' | jq -r 'select(.rule==\"CC sensitive file read\") | .output_fields[\"container.id\"]'"
+    - "kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.status.containerStatuses[0].containerID}{\"\\n\"}{end}' | grep <container id>"
+    - echo {{ns}}/{{bad}} > /root/falco-shadow.txt
+docs:
+  - title: Falco output formatting
+    url: https://falco.org/docs/concepts/outputs/formatting/
+reset: |
+  rm -f /root/falco-shadow.txt
+solve: |
+  echo {{ns}}/{{bad}} > /root/falco-shadow.txt

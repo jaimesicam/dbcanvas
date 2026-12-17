@@ -1,0 +1,74 @@
+id: supply-adv-3
+skill: supply-chain
+title: The API server did not come back
+scope: node
+target_time: 600
+setup: |
+  mkdir -p /root/.clustercadet /etc/kubernetes/imgpolicy
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  printf 'apiVersion: v1\nkind: Config\nclusters:\n- name: image-checker\n  cluster:\n    server: https://127.0.0.1:18443/image_policy\n    insecure-skip-tls-verify: true\nusers:\n- name: kube-apiserver\n  user: {}\ncontexts:\n- name: default\n  context: {cluster: image-checker, user: kube-apiserver}\ncurrent-context: default\n' > /etc/kubernetes/imgpolicy/kubeconfig.yaml
+  printf 'apiVersion: apiserver.config.k8s.io/v1\nkind: AdmissionConfiguration\nplugins:\n- name: ImagePolicyWebhook\n  configuration:\n    imagePolicy:\n      kubeConfigFile: /etc/kubernetes/imgpolicy/kubeconfig.yaml\n      allowTTL: 50\n      denyTTL: 50\n      retryBackoff: 500\n      defaultAllow: false\n' > /etc/kubernetes/imgpolicy/admission.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's/^\(    - --enable-admission-plugins=.*\)$/\1,ImagePolicyWebhook/' $m
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --admission-control-config-file=/etc/kubernetes/imgpolicy/admission.yaml#' $m
+  for i in $(seq 1 45); do crictl ps -q --name kube-apiserver | grep -qx "$old" || break; sleep 2; done
+task: |
+  **LL-1223 from Pret Zell:** a colleague switched on the image checker on {{control_plane}} and kubectl stopped answering. Find out
+  why from the API server's own logs and bring it back, keeping ImagePolicyWebhook enabled with
+  `/etc/kubernetes/imgpolicy/admission.yaml` and failing closed.
+hints:
+  - "crictl ps -a --name kube-apiserver, then crictl logs <the newest exited container>."
+  - "The file exists on the node but not in the container: add a hostPath volume and a volumeMount for /etc/kubernetes/imgpolicy."
+checks:
+  - name: The folder is mounted
+    explain: "Every path in the flags and the kubeconfig must exist inside the container."
+    node_cmd:
+      run: |
+        m=/etc/kubernetes/manifests/kube-apiserver.yaml
+        grep -q 'mountPath: /etc/kubernetes/imgpolicy' $m || { echo "/etc/kubernetes/imgpolicy is not mounted"; exit 1; }
+        grep -q -- '--admission-control-config-file=/etc/kubernetes/imgpolicy/admission.yaml' $m || { echo "the configuration flag was removed"; exit 1; }
+  - name: The running API server has the plugin and fails closed
+    explain: "With the checker unreachable and defaultAllow false, a new Pod is denied by the image policy webhook."
+    node_cmd:
+      run: |
+        for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+        kubectl get --raw=/readyz >/dev/null 2>&1 || { echo "the API server is not ready"; exit 1; }
+        ps -eo args | grep '^kube-apiserver' | grep -q 'enable-admission-plugins=[^ ]*ImagePolicyWebhook' || { echo "the running API server does not enable ImagePolicyWebhook"; exit 1; }
+        out=$(kubectl run cc-probe-$RANDOM -n default --image=nginx:1.27 --dry-run=server 2>&1) && { echo "a new Pod is admitted: the check does not fail closed"; exit 1; }
+        echo "$out" | grep -qi 'image policy' || { echo "the Pod is refused, but not by the image policy: $out"; exit 1; }
+solution:
+  imperative:
+    - crictl ps -a --name kube-apiserver; crictl logs <id>
+    - "add - {name: imgpolicy, mountPath: /etc/kubernetes/imgpolicy, readOnly: true} under volumeMounts and - {name: imgpolicy, hostPath: {path: /etc/kubernetes/imgpolicy}} under volumes"
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+  - title: ImagePolicyWebhook
+    url: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 45); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  rm -rf /etc/kubernetes/imgpolicy
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
+  kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
+solve: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: imgpolicy, mountPath: /etc/kubernetes/imgpolicy, readOnly: true}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: imgpolicy, hostPath: {path: /etc/kubernetes/imgpolicy, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 45); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done

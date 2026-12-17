@@ -1,0 +1,51 @@
+id: apiacc-adv-2
+skill: api-access
+title: Two requests, one of them greedy
+scope: cluster
+target_time: 360
+variables:
+  bad: [a, b]
+setup: |
+  d=/root/.clustercadet/csr-{{instance}}; rm -rf $d; mkdir -p $d
+  if [ {{bad}} = a ]; then sa="/CN=ops-helper/O=system:masters"; sb="/CN=ops-reader/O=ops"; else sa="/CN=ops-reader/O=ops"; sb="/CN=ops-helper/O=system:masters"; fi
+  for x in a b; do
+    eval s=\$s$x
+    openssl genrsa -out $d/$x.key 2048 2>/dev/null
+    openssl req -new -key $d/$x.key -subj "$s" -out $d/$x.csr
+    printf 'apiVersion: certificates.k8s.io/v1\nkind: CertificateSigningRequest\nmetadata: {name: access-{{instance}}-%s}\nspec:\n  request: %s\n  signerName: kubernetes.io/kube-apiserver-client\n  usages: [client auth]\n' $x "$(base64 -w0 $d/$x.csr)" | kubectl apply -f - >/dev/null
+  done
+task: |
+  **LL-1232 from Pret Zell:** two certificate requests are pending, `access-{{instance}}-a` and `access-{{instance}}-b`. One of them asks
+  for far more than read access. Read what each one requests, approve the harmless one and deny the other.
+hints:
+  - "kubectl get csr access-{{instance}}-a -o jsonpath='{.spec.request}' | base64 -d | openssl req -noout -subject"
+  - "O=system:masters is cluster-admin: kubectl certificate deny it, kubectl certificate approve the other."
+checks:
+  - name: The system:masters request is denied
+    explain: "Its O asks for the group that bypasses RBAC."
+    node_cmd:
+      run: |
+        c=$(kubectl get csr access-{{instance}}-{{bad}} -o jsonpath='{.status.conditions[*].type}' 2>/dev/null)
+        echo "$c" | grep -q Approved && { echo "the system:masters request was approved"; exit 1; }
+        echo "$c" | grep -q Denied || { echo "the system:masters request is not denied"; exit 1; }
+  - name: The harmless request is approved
+    explain: "CN=ops-reader, O=ops."
+    node_cmd:
+      run: |
+        g=$( [ {{bad}} = a ] && echo b || echo a )
+        kubectl get csr access-{{instance}}-$g -o jsonpath='{.status.conditions[*].type}' | grep -q Approved || { echo "access-{{instance}}-$g is not approved"; exit 1; }
+solution:
+  imperative:
+    - "for c in a b; do kubectl get csr access-{{instance}}-$c -o jsonpath='{.spec.request}' | base64 -d | openssl req -noout -subject; done"
+    - kubectl certificate deny access-{{instance}}-{{bad}}
+    - kubectl certificate approve access-{{instance}}-<the other>
+docs:
+  - title: Approval or rejection
+    url: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#approval-rejection
+reset: |
+  kubectl delete csr access-{{instance}}-a access-{{instance}}-b --ignore-not-found >/dev/null
+  rm -rf /root/.clustercadet/csr-{{instance}}
+solve: |
+  g=$( [ {{bad}} = a ] && echo b || echo a )
+  kubectl certificate deny access-{{instance}}-{{bad}} >/dev/null
+  kubectl certificate approve access-{{instance}}-$g >/dev/null

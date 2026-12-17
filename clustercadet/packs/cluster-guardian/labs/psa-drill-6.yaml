@@ -1,0 +1,26 @@
+id: psa-drill-6
+skill: pod-security
+kind: drill
+area: microservices
+title: Enforce restricted
+scope: namespace
+target_time: 30
+variables:
+  ns: [vault-ui, card-api]
+namespaces: ["{{ns}}"]
+task: |
+  Make the API server reject Pods in `{{ns}}` that break the `restricted` standard.
+hints: []
+checks:
+  - name: "{{ns}} enforces restricted"
+    explain: kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=restricted
+    node_cmd:
+      run: '[ "$(kubectl get ns {{ns}} -o jsonpath="{.metadata.labels.pod-security\.kubernetes\.io/enforce}")" = restricted ] || { echo "enforce is not restricted"; exit 1; }'
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=restricted
+docs:
+  - title: Pod Security Admission
+    url: https://kubernetes.io/docs/concepts/security/pod-security-admission/
+solve: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=restricted --overwrite >/dev/null

@@ -1,0 +1,29 @@
+id: nodeep-drill-2
+skill: node-endpoints
+kind: drill
+area: setup
+title: Where does the scheduler listen?
+scope: node
+target_time: 40
+setup: |
+  rm -f /root/cc-drill-bind.txt
+task: |
+  Write the address kube-scheduler on {{control_plane}} binds its secure port to (from its manifest) into `/root/cc-drill-bind.txt`.
+hints: []
+checks:
+  - name: The bind address
+    explain: "--bind-address in /etc/kubernetes/manifests/kube-scheduler.yaml"
+    node_cmd:
+      run: |
+        want=$(grep -o -- '--bind-address=[^ ]*' /etc/kubernetes/manifests/kube-scheduler.yaml | cut -d= -f2); want=${want:-0.0.0.0}
+        [ "$(tr -d '[:space:]' < /root/cc-drill-bind.txt 2>/dev/null)" = "$want" ] || { echo "not the address"; exit 1; }
+solution:
+  imperative:
+    - grep bind-address /etc/kubernetes/manifests/kube-scheduler.yaml
+docs:
+  - title: kube-scheduler
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
+reset: |
+  rm -f /root/cc-drill-bind.txt
+solve: |
+  a=$(grep -o -- '--bind-address=[^ ]*' /etc/kubernetes/manifests/kube-scheduler.yaml | cut -d= -f2); echo ${a:-0.0.0.0} > /root/cc-drill-bind.txt

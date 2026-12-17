@@ -1,0 +1,32 @@
+id: apiacc-drill-2
+skill: api-access
+kind: drill
+area: hardening
+title: Approve a request
+scope: node
+target_time: 30
+setup: |
+  d=$(mktemp -d)
+  openssl genrsa -out $d/k 2048 2>/dev/null
+  openssl req -new -key $d/k -subj "/CN=drill-{{instance}}/O=ops" -out $d/r
+  kubectl delete csr cc-drill-{{instance}} --ignore-not-found >/dev/null
+  printf 'apiVersion: certificates.k8s.io/v1\nkind: CertificateSigningRequest\nmetadata: {name: cc-drill-{{instance}}}\nspec:\n  request: %s\n  signerName: kubernetes.io/kube-apiserver-client\n  usages: [client auth]\n' "$(base64 -w0 $d/r)" | kubectl apply -f - >/dev/null
+  rm -rf $d
+task: |
+  Approve the pending certificate request `cc-drill-{{instance}}` (it asks for `CN=drill-{{instance}}, O=ops`).
+hints: []
+checks:
+  - name: Approved
+    explain: kubectl certificate approve cc-drill-{{instance}}
+    node_cmd:
+      run: kubectl get csr cc-drill-{{instance}} -o jsonpath='{.status.conditions[*].type}' | grep -q Approved || { echo "not approved"; exit 1; }
+solution:
+  imperative:
+    - kubectl certificate approve cc-drill-{{instance}}
+docs:
+  - title: Certificate signing requests
+    url: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/
+reset: |
+  kubectl delete csr cc-drill-{{instance}} --ignore-not-found >/dev/null
+solve: |
+  kubectl certificate approve cc-drill-{{instance}} >/dev/null

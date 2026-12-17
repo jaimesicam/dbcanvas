@@ -226,3 +226,152 @@ levels:
     read_more:
       - title: API server bypass risks
         url: https://kubernetes.io/docs/concepts/security/api-server-bypass-risks/
+  advanced:
+    title: A user certificate through a CertificateSigningRequest
+    story: >-
+      **LL-1231 from Pret Zell:** a contractor needs kubectl access to one namespace for a week. No shared
+      admin.conf, no long-lived token: give them their own certificate, signed by the cluster, and rights in
+      that namespace only.
+    minutes: 35
+    lesson:
+      - id: users
+        title: Kubernetes has no user objects
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              There is no `User` resource. A client certificate signed by the cluster CA authenticates
+              whoever holds it: the certificate's **CN** is the user name and each **O** is a group.
+              RBAC then decides what that name and those groups may do. So "creating a user" means
+              signing a certificate and binding a Role.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#x509-client-certificates
+          - kind: predict
+            q: "A certificate has CN=ana and O=system:masters. What can ana do?"
+            options: ["Everything, as system:masters is cluster-admin", "Nothing until a Role is bound", "Only read"]
+            answer: 0
+            why: The group comes from O, and system:masters bypasses RBAC.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#user-facing-roles
+
+      - id: csr
+        title: Key, request, CertificateSigningRequest
+        minutes: 10
+        blocks:
+          - kind: text
+            text: >-
+              The user's private key never leaves them: `openssl genrsa -out ana.key 2048`, then a request
+              `openssl req -new -key ana.key -subj "/CN=ana/O=dev" -out ana.csr`. The cluster signs it through
+              a **CertificateSigningRequest** object with `signerName: kubernetes.io/kube-apiserver-client`,
+              `usages: [client auth]` and, if you want it short-lived, `expirationSeconds`.
+              `kubectl certificate approve ana` signs it; the certificate appears in `.status.certificate`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#normal-user
+          - kind: annotated_yaml
+            text: |
+              apiVersion: certificates.k8s.io/v1
+              kind: CertificateSigningRequest
+              metadata:
+                name: ana
+              spec:
+                request: <base64 -w0 ana.csr>
+                signerName: kubernetes.io/kube-apiserver-client
+                expirationSeconds: 604800
+                usages:
+                - client auth
+            notes:
+              6: "The PEM request, base64 on one line."
+              7: "The signer for client certificates the API server accepts."
+              8: "One week; the signer may shorten it, never lengthen it."
+              10: "Client authentication only."
+            cover: [7]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/
+          - kind: exercise
+            lab: apiacc-learn-3
+
+      - id: approve
+        title: Approve with care
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Approving signs whatever the request says. Before `kubectl certificate approve`, decode it:
+              `kubectl get csr <name> -o jsonpath='{.spec.request}' | base64 -d | openssl req -noout -subject`.
+              A request for `O=system:masters` asks for cluster-admin; `kubectl certificate deny` refuses it.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#approval-rejection
+          - kind: quiz
+            questions:
+              - q: "Which command shows the subject a pending CSR asks for?"
+                options: ["kubectl get csr x -o jsonpath='{.spec.request}' | base64 -d | openssl req -noout -subject", "kubectl describe csr x | grep Subject only after approval", "openssl x509 -in x.csr"]
+                answer: 0
+                why: The request is a base64 PEM certificate request.
+
+      - id: kubeconfig
+        title: A kubeconfig for one namespace
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Fetch the certificate (`kubectl get csr ana -o jsonpath='{.status.certificate}' | base64 -d >
+              ana.crt`), then build the kubeconfig: `set-cluster` with the server and CA,
+              `set-credentials ana --client-certificate=ana.crt --client-key=ana.key --embed-certs`,
+              `set-context` with `--namespace`. A Role and RoleBinding in that namespace give the rights;
+              `kubectl auth can-i --as=ana` (or with the new kubeconfig) proves them.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#normal-user
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get csr
+            notice: Approved and Issued requests stay listed for a while; the certificates live with their owners.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where does the signed certificate appear after approval?"
+                options: [".status.certificate", ".spec.request", "A Secret in kube-system"]
+                answer: 0
+                why: The signer writes it to the CSR's status.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on issuing a certificate for a normal user.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#normal-user"]
+                path: Reference → API Access Control → Certificates and Certificate Signing Requests → Normal user
+    concept_checks:
+      - q: Which certificate field becomes the Kubernetes user name?
+        options: [CN, O, OU]
+        answer: 0
+        why: O fields become groups.
+      - q: Which signerName issues client certificates for the API server?
+        options: ["kubernetes.io/kube-apiserver-client", "kubernetes.io/kubelet-serving", "kubernetes.io/legacy-unknown"]
+        answer: 0
+        why: It is the signer for normal users.
+    imperative:
+      - openssl genrsa -out ana.key 2048
+      - openssl req -new -key ana.key -subj "/CN=ana/O=dev" -out ana.csr
+      - kubectl certificate approve ana
+      - kubectl get csr ana -o jsonpath='{.status.certificate}' | base64 -d > ana.crt
+    yaml: |
+      spec:
+        signerName: kubernetes.io/kube-apiserver-client
+        usages: [client auth]
+    know_by_heart:
+      - id: signer
+        kind: cloze
+        prompt: "signerName for a user's client certificate: kubernetes.io/____"
+        answer: "kube-apiserver-client"
+        source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#kubernetes-signers
+      - id: cn
+        kind: field
+        prompt: "The certificate fields for user name and groups"
+        answer: "CN, O"
+        source: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#x509-client-certificates
+    look_it_up:
+      - "kubeadm kubeconfig user, which does the same in one command with the CA key"
+    hook: "CN is the user, O the group; read the request before you approve; a Role for one namespace."
+    labs:
+      guided: apiacc-adv-1
+      gate: [apiacc-adv-2, apiacc-adv-3]
+    read_more:
+      - title: Certificates and Certificate Signing Requests
+        url: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/

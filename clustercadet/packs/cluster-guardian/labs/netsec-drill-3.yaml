@@ -1,0 +1,33 @@
+id: netsec-drill-3
+skill: network-isolation
+kind: drill
+area: setup
+title: Deny all ingress
+scope: namespace
+target_time: 45
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+task: |
+  Create a NetworkPolicy `deny-ingress` in `{{ns}}` that blocks all incoming traffic to every Pod there and leaves outgoing traffic alone.
+hints: []
+checks:
+  - name: deny-ingress selects all Pods, Ingress only, no rules
+    explain: "podSelector: {}, policyTypes: [Ingress], no ingress entries."
+    node_cmd:
+      run: |
+        p=$(kubectl get networkpolicy deny-ingress -n {{ns}} -o jsonpath='{.spec.podSelector}|{.spec.policyTypes}|{.spec.ingress}' 2>/dev/null) || { echo "no deny-ingress"; exit 1; }
+        [ "$p" = '{}|["Ingress"]|' ] || { echo "it is $p"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: deny-ingress, namespace: {{ns}}}
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress]
+docs:
+  - title: Default deny all ingress traffic
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-traffic
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: deny-ingress, namespace: {{ns}}}\nspec:\n  podSelector: {}\n  policyTypes: [Ingress]\n' | kubectl apply -f - >/dev/null

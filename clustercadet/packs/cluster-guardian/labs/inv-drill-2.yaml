@@ -1,0 +1,34 @@
+id: inv-drill-2
+skill: incident-investigation
+kind: drill
+area: runtime
+title: Who is cluster-admin?
+scope: namespace
+target_time: 45
+variables:
+  ns: [cc-drill-investigation]
+  sa: [deployer, syncer]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl create clusterrolebinding cc-drill-{{instance}} --clusterrole=cluster-admin --serviceaccount={{ns}}:{{sa}} >/dev/null
+  rm -f /root/cc-drill-admin.txt
+task: |
+  A ServiceAccount in `{{ns}}` is bound to cluster-admin. Write it as `namespace:name` into `/root/cc-drill-admin.txt`.
+hints: []
+checks:
+  - name: The ServiceAccount
+    explain: kubectl get clusterrolebindings -o wide | grep cluster-admin
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-admin.txt 2>/dev/null)" = "{{ns}}:{{sa}}" ] || { echo "not the ServiceAccount"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get clusterrolebindings -o wide | grep cluster-admin
+docs:
+  - title: Default roles and role bindings
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings
+reset: |
+  kubectl delete clusterrolebinding cc-drill-{{instance}} --ignore-not-found >/dev/null
+  rm -f /root/cc-drill-admin.txt
+solve: |
+  echo {{ns}}:{{sa}} > /root/cc-drill-admin.txt

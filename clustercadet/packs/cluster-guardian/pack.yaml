@@ -216,6 +216,14 @@ modules:
     docs:
       - title: Multi-stage builds
         url: https://docs.docker.com/build/building/multi-stage/
+  - code: G27
+    title: Falco
+    area: runtime
+    requires: [G0]
+    skills: [falco-runtime]
+    docs:
+      - title: Falco rules
+        url: https://falco.org/docs/concepts/rules/basic-elements/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -260,6 +268,7 @@ track:
     - module: G25
     - module: G24
     - module: G23
+    - module: G27
     - {module: app-builder/A4, area: microservices}
     - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

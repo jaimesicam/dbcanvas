@@ -1,0 +1,28 @@
+id: supply-drill-3
+skill: supply-chain
+kind: drill
+area: supply-chain
+title: No more latest
+scope: namespace
+target_time: 30
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment web -n {{ns}} --image=nginx >/dev/null
+task: |
+  The Deployment `web` in `{{ns}}` runs `nginx` with no tag. Make it run `nginx:1.27`.
+hints: []
+checks:
+  - name: web runs nginx:1.27
+    explain: kubectl set image deploy/web nginx=nginx:1.27
+    node_cmd:
+      run: 'case "$(kubectl get deploy web -n {{ns}} -o jsonpath={.spec.template.spec.containers[0].image})" in nginx:1.27|docker.io/library/nginx:1.27) ;; *) echo "the image is not nginx:1.27"; exit 1;; esac'
+solution:
+  imperative:
+    - kubectl set image deploy/web -n {{ns}} nginx=nginx:1.27
+docs:
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/
+solve: |
+  kubectl set image deploy/web -n {{ns}} nginx=nginx:1.27 >/dev/null

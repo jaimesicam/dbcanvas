@@ -1,0 +1,30 @@
+id: apiacc-drill-3
+skill: api-access
+kind: drill
+area: hardening
+title: Anonymous or not?
+scope: node
+target_time: 40
+setup: |
+  rm -f /root/cc-drill-anon.txt
+task: |
+  Write `true` or `false` into `/root/cc-drill-anon.txt`: does the API server on {{control_plane}} accept anonymous requests, by its flags
+  (a flag that is not set has its default)?
+hints: []
+checks:
+  - name: The answer
+    explain: "--anonymous-auth defaults to true."
+    node_cmd:
+      run: |
+        v=$(grep -o -- '--anonymous-auth=[a-z]*' /etc/kubernetes/manifests/kube-apiserver.yaml | cut -d= -f2); v=${v:-true}
+        [ "$(tr -d '[:space:]' < /root/cc-drill-anon.txt 2>/dev/null)" = "$v" ] || { echo "not the answer"; exit 1; }
+solution:
+  imperative:
+    - grep anonymous-auth /etc/kubernetes/manifests/kube-apiserver.yaml || echo "unset, so true"
+docs:
+  - title: Anonymous requests
+    url: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#anonymous-requests
+reset: |
+  rm -f /root/cc-drill-anon.txt
+solve: |
+  v=$(grep -o -- '--anonymous-auth=[a-z]*' /etc/kubernetes/manifests/kube-apiserver.yaml | cut -d= -f2); echo ${v:-true} > /root/cc-drill-anon.txt

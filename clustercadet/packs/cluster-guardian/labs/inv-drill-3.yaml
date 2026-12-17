@@ -1,0 +1,29 @@
+id: inv-drill-3
+skill: incident-investigation
+kind: drill
+area: runtime
+title: Contain, do not delete
+scope: namespace
+target_time: 30
+variables:
+  ns: [cc-drill-investigation]
+  app: [miner, beacon]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null
+task: |
+  The Deployment `{{app}}` in `{{ns}}` is compromised. Stop all its Pods but keep the Deployment for the investigation.
+hints: []
+checks:
+  - name: Zero replicas, Deployment kept
+    explain: kubectl scale deploy/{{app}} --replicas=0
+    node_cmd:
+      run: '[ "$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath={.spec.replicas} 2>/dev/null)" = 0 ] || { echo "it is not at 0 replicas, or was deleted"; exit 1; }'
+solution:
+  imperative:
+    - kubectl scale deploy/{{app}} -n {{ns}} --replicas=0
+docs:
+  - title: kubectl scale
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_scale/
+solve: |
+  kubectl scale deploy/{{app}} -n {{ns}} --replicas=0 >/dev/null

@@ -1,0 +1,32 @@
+id: runtime-drill-3
+skill: runtime-forensics
+kind: drill
+area: runtime
+title: Which node?
+scope: namespace
+target_time: 30
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run suspect -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/suspect -n {{ns}} --timeout=120s >/dev/null
+  rm -f /root/cc-drill-node.txt
+task: |
+  Write the node that Pod `suspect` in `{{ns}}` runs on into `/root/cc-drill-node.txt`.
+hints: []
+checks:
+  - name: The node
+    explain: kubectl get pod suspect -o jsonpath='{.spec.nodeName}'
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-node.txt 2>/dev/null)" = "$(kubectl get pod suspect -n {{ns}} -o jsonpath={.spec.nodeName})" ] || { echo "not the node"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get pod suspect -n {{ns}} -o jsonpath='{.spec.nodeName}' > /root/cc-drill-node.txt
+docs:
+  - title: JSONPath support
+    url: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+reset: |
+  rm -f /root/cc-drill-node.txt
+solve: |
+  kubectl get pod suspect -n {{ns}} -o jsonpath='{.spec.nodeName}' > /root/cc-drill-node.txt

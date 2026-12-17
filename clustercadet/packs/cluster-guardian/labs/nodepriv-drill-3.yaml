@@ -1,0 +1,33 @@
+id: nodepriv-drill-3
+skill: node-privilege
+kind: drill
+area: system
+title: Out of the sudo group
+scope: node
+target_time: 30
+variables:
+  user: [cc-temp, cc-intern]
+setup: |
+  id {{user}} >/dev/null 2>&1 || useradd -m -s /bin/bash {{user}}
+  usermod -aG sudo {{user}}
+task: |
+  Take `{{user}}` on {{control_plane}} out of the `sudo` group, keeping the account.
+hints: []
+checks:
+  - name: "{{user}} is not in sudo"
+    explain: gpasswd -d {{user}} sudo
+    node_cmd:
+      run: |
+        id {{user}} >/dev/null 2>&1 || { echo "the account was deleted"; exit 1; }
+        id -nG {{user}} | tr ' ' '\n' | grep -qx sudo && { echo "{{user}} is still in sudo"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - gpasswd -d {{user}} sudo
+docs:
+  - title: gpasswd
+    url: https://man7.org/linux/man-pages/man8/gpasswd.8.html
+reset: |
+  userdel -r {{user}} >/dev/null 2>&1 || true
+solve: |
+  gpasswd -d {{user}} sudo >/dev/null

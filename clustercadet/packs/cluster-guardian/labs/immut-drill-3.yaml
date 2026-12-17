@@ -1,0 +1,28 @@
+id: immut-drill-3
+skill: immutable-containers
+kind: drill
+area: runtime
+title: No privilege escalation
+scope: namespace
+target_time: 45
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment worker -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null
+task: |
+  Stop processes in the container of Deployment `worker` in `{{ns}}` from gaining more privileges than their parent.
+hints: []
+checks:
+  - name: allowPrivilegeEscalation is false
+    explain: "containers[0].securityContext.allowPrivilegeEscalation: false"
+    node_cmd:
+      run: '[ "$(kubectl get deploy worker -n {{ns}} -o jsonpath={.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation})" = false ] || { echo "it is not false"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl patch deploy worker -n {{ns}} --type=json -p '[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/securityContext\",\"value\":{\"allowPrivilegeEscalation\":false}}]'"
+docs:
+  - title: Configure a security context
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+solve: |
+  kubectl patch deploy worker -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/securityContext","value":{"allowPrivilegeEscalation":false}}]' >/dev/null

@@ -1,0 +1,31 @@
+id: falco-learn-1
+skill: falco-runtime
+kind: exercise
+title: Read the base rules
+scope: namespace
+target_time: 150
+variables:
+  ns: [cc-learn-falco-runtime]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/notice-rule.txt
+task: |
+  The base rules are in ConfigMap `falco-cc-rules` in namespace `falco`. Write the name of the rule whose priority is NOTICE into
+  `/root/cc-learn/notice-rule.txt`.
+hints:
+  - "kubectl get cm falco-cc-rules -n falco -o jsonpath='{.data.10-cc-rules\\.yaml}'"
+checks:
+  - name: The NOTICE rule
+    explain: Each rule has a priority line.
+    node_cmd:
+      run: '[ "$(sed "s/[[:space:]]*$//" /root/cc-learn/notice-rule.txt 2>/dev/null | head -1)" = "CC shell spawned in container" ] || { echo "not that rule"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl get cm falco-cc-rules -n falco -o yaml | grep -B6 'priority: NOTICE' | grep 'rule:'"
+docs:
+  - title: Falco rules, basic elements
+    url: https://falco.org/docs/concepts/rules/basic-elements/
+reset: |
+  rm -f /root/cc-learn/notice-rule.txt
+solve: |
+  echo "CC shell spawned in container" > /root/cc-learn/notice-rule.txt

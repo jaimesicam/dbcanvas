@@ -1,0 +1,40 @@
+id: falco-drill-2
+skill: falco-runtime
+kind: drill
+area: runtime
+title: Which rule fired?
+scope: namespace
+target_time: 60
+variables:
+  ns: [cc-drill-falco2]
+  act: ["touch /usr/bin/.cc-d", "sh -c id"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  for p in x; do
+    kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+  sleep 3
+  kubectl exec -n {{ns}} x -- {{act}} >/dev/null
+  rm -f /root/cc-drill-falco2.txt
+task: |
+  Pod `x` in `{{ns}}` set off a Falco rule. Write the rule's name into `/root/cc-drill-falco2.txt`.
+hints: []
+checks:
+  - name: The rule
+    explain: .rule of the event with x's container ID.
+    node_cmd:
+      run: |
+        case "{{act}}" in touch*) want="CC write below binary dir";; *) want="CC shell spawned in container";; esac
+        [ "$(sed 's/[[:space:]]*$//' /root/cc-drill-falco2.txt 2>/dev/null | head -1)" = "$want" ] || { echo "not the rule"; exit 1; }
+solution:
+  imperative:
+    - "kubectl logs -n falco -l app=falco --tail=-1 --max-log-requests=10 | grep '^{' | grep $(kubectl get pod x -n {{ns}} -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##' | cut -c1-12) | jq -r .rule"
+docs:
+  - title: Falco rules, basic elements
+    url: https://falco.org/docs/concepts/rules/basic-elements/
+reset: |
+  rm -f /root/cc-drill-falco2.txt
+solve: |
+  case "{{act}}" in touch*) echo "CC write below binary dir";; *) echo "CC shell spawned in container";; esac > /root/cc-drill-falco2.txt

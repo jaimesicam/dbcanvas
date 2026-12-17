@@ -1,0 +1,411 @@
+id: falco-runtime
+module: G27
+title: Falco
+needs:
+  addons: [falco]
+  capabilities: [kernel.btf]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Reading Falco's events
+    story: >-
+      **LL-1221 from Pret Zell:** we installed Falco last week and nobody reads it. This morning it shouted
+      about a shadow file. Find out which Pod, and what exactly it did.
+    minutes: 30
+    lesson:
+      - id: what
+        title: What Falco watches
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Falco runs on every node as a DaemonSet and watches system calls with eBPF: every file
+              opened, every program started, every connection. A **rule** is a condition on those
+              events; when it matches, Falco writes the rule's **output** with a **priority**
+              (EMERGENCY down to DEBUG). Here Falco writes JSON to stdout, so `kubectl logs` of its Pods
+              is the event stream.
+            source: https://falco.org/docs/concepts/rules/basic-elements/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get pods -n falco -o wide
+              - kubectl logs -n falco -l app=falco --tail=5 --max-log-requests=10
+            notice: One Falco Pod per node; each reports what happens on its node.
+            source: https://falco.org/docs/setup/kubernetes/
+          - kind: exercise
+            lab: falco-learn-1
+
+      - id: event
+        title: Anatomy of an event
+        minutes: 8
+        blocks:
+          - kind: annotated_yaml
+            text: |
+              {"hostname":"kube02","priority":"Warning","rule":"CC sensitive file read",
+               "time":"2026-12-17T01:02:03.456Z","tags":["cc","filesystem"],
+               "output":"Sensitive file read (file=/etc/shadow cmdline=cat /etc/shadow container_id=3f2a9c0d1b7e pod=web-7d9 ns=shop)",
+               "output_fields":{"container.id":"3f2a9c0d1b7e","fd.name":"/etc/shadow","proc.cmdline":"cat /etc/shadow"}}
+            notes:
+              1: "The node, the priority and the rule that matched."
+              3: "The rule's output, with its %fields filled in."
+              4: "The same fields, one by one: easy for jq."
+            cover: [1]
+            source: https://falco.org/docs/concepts/outputs/formatting/
+          - kind: text
+            text: >-
+              `jq -r 'select(.rule=="CC sensitive file read") | .output_fields["container.id"]'` pulls
+              one field from every matching event (skip Falco's own non-JSON start-up lines with
+              `grep '^{'`). The rule's output may name the Pod directly; when it does not, the container
+              ID always leads back to it.
+            source: https://jqlang.org/manual/
+
+      - id: map
+        title: From a container ID to a Pod
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Falco shows the first 12 characters of the container ID. Kubernetes keeps the whole ID
+              in `.status.containerStatuses[].containerID` as `containerd://<64 hex>`. List every
+              Pod with its container IDs and grep for the 12 characters:
+              `kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}
+              {" "}{.status.containerStatuses[*].containerID}{"\n"}{end}' | grep 3f2a9c0d1b7e`.
+            source: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-states
+          - kind: predict
+            q: "Falco reports container_id=host. Where did the event happen?"
+            options: [On the node itself, outside any container, In a Pod in kube-system, In Falco's own Pod]
+            answer: 0
+            why: host is Falco's name for processes outside containers.
+            source: https://falco.org/docs/reference/rules/supported-fields/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which part of a Falco rule decides how urgent its events are?"
+                options: [priority, output, tags]
+                answer: 0
+                why: Priority runs from EMERGENCY to DEBUG.
+              - q: "Which field leads from an event to the Pod in every case?"
+                options: [container.id, proc.name, evt.type]
+                answer: 0
+                why: The container ID is in the Pod's status.
+          - kind: docs_hunt
+            items:
+              - q: Find Falco's page on the basic elements of a rule.
+                accept: ["https://falco.org/docs/concepts/rules/basic-elements/"]
+                path: falco.org → Docs → Concepts → Rules → Basic Elements
+    concept_checks:
+      - q: Where does this cluster's Falco write its events?
+        options: [Its Pods' stdout, as JSON, A database, The API server's audit log]
+        answer: 0
+        why: kubectl logs of the DaemonSet's Pods is the stream.
+      - q: How many characters of the container ID does Falco show?
+        options: ["12", "64", "8"]
+        answer: 0
+        why: The short form, as crictl ps shows it.
+    imperative:
+      - kubectl logs -n falco -l app=falco --tail=-1 --max-log-requests=10 | grep '^{'
+      - "jq -r 'select(.rule==\"<rule>\") | .output_fields[\"container.id\"]'"
+      - "kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.containerStatuses[*].containerID}{\"\\n\"}{end}'"
+    yaml: |
+      {"priority":"Warning","rule":"CC sensitive file read","output_fields":{"container.id":"3f2a9c0d1b7e"}}
+    know_by_heart:
+      - id: parts
+        kind: field
+        prompt: "The parts of a Falco rule"
+        answer: "rule, desc, condition, output, priority"
+        source: https://falco.org/docs/concepts/rules/basic-elements/
+      - id: host
+        kind: cloze
+        prompt: "container.id of a process outside any container: ____"
+        answer: "host"
+        source: https://falco.org/docs/reference/rules/supported-fields/
+    look_it_up:
+      - "The list of Falco's supported fields (proc.*, fd.*, container.*, k8s.*)"
+    hook: "Rule, priority, container ID; the container ID always leads to the Pod."
+    labs:
+      guided: falco-basic-1
+      gate: [falco-basic-2, falco-basic-3]
+    read_more:
+      - title: Falco rules, basic elements
+        url: https://falco.org/docs/concepts/rules/basic-elements/
+  intermediate:
+    title: Writing your own rule
+    story: >-
+      **LL-1224 from Pret Zell:** the auditor wants an alert whenever someone runs curl inside a container,
+      and whenever a process reads a ServiceAccount token. Write the rules.
+    minutes: 35
+    lesson:
+      - id: rule
+        title: A rule from top to bottom
+        minutes: 9
+        blocks:
+          - kind: annotated_yaml
+            text: |
+              - rule: CC curl in container
+                desc: curl started inside a container.
+                condition: evt.type in (execve, execveat) and evt.dir = < and container.id != host and proc.name = curl
+                output: curl in container (cmdline=%proc.cmdline container_id=%container.id)
+                priority: WARNING
+                tags: [cc, network]
+            notes:
+              1: "The name: it appears as .rule in every event."
+              3: "execve returning (evt.dir = <) means a program has just started."
+              4: "%field is replaced with the event's value."
+              5: "One of EMERGENCY ALERT CRITICAL ERROR WARNING NOTICE INFORMATIONAL DEBUG."
+            cover: [3]
+            source: https://falco.org/docs/concepts/rules/basic-elements/
+          - kind: text
+            text: >-
+              Here the rules live in two ConfigMaps in namespace `falco`, mounted together into
+              `/etc/falco/rules.d`: `falco-cc-rules` (the base, file `10-cc-rules.yaml`) and
+              `falco-custom-rules` (yours, file `50-custom-rules.yaml`). Edit yours with `kubectl edit
+              cm falco-custom-rules -n falco`, then `kubectl rollout restart ds/falco -n falco` and
+              `kubectl rollout status ds/falco -n falco`. A rule with an error stops Falco from starting:
+              read the logs of a Pod that is not ready.
+            source: https://falco.org/docs/concepts/rules/basic-elements/
+          - kind: exercise
+            lab: falco-learn-2
+
+      - id: fields
+        title: Fields worth knowing
+        minutes: 7
+        blocks:
+          - kind: table
+            caption: The fields most rules use.
+            columns: [Field, Meaning]
+            rows:
+              - ["`evt.type`", "the system call: open, openat, execve, connect…"]
+              - ["`evt.is_open_read` / `evt.is_open_write`", "an open for reading / for writing"]
+              - ["`fd.name`, `fd.directory`", "the file's path, its directory"]
+              - ["`proc.name`, `proc.cmdline`", "the program, its whole command line"]
+              - ["`user.name`", "the user the process runs as"]
+              - ["`container.id`, `k8s.pod.name`, `k8s.ns.name`", "where it ran"]
+            source: https://falco.org/docs/reference/rules/supported-fields/
+          - kind: predict
+            q: "A condition says proc.name = curl. Does 'sh -c curl x' trigger it?"
+            options: [Yes, when curl itself starts, No, never, Only the sh]
+            answer: 0
+            why: curl is its own process; its execve matches.
+            source: https://falco.org/docs/concepts/rules/basic-elements/
+
+      - id: debug
+        title: When Falco will not start
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Falco validates every rules file at start-up. An unknown field, a missing quote or a
+              condition that is not a condition makes it exit; the DaemonSet's Pods then crash and
+              restart. `kubectl logs -n falco <pod> --previous` shows the error with the file and the
+              line. Fix the ConfigMap and restart again.
+            source: https://falco.org/docs/concepts/rules/basic-elements/
+          - kind: quiz
+            questions:
+              - q: "Falco Pods crash after your edit. Where is the reason?"
+                options: ["kubectl logs --previous of a Falco Pod", "kubectl get events in default", "The audit log"]
+                answer: 0
+                why: The crashed run's log names the rule error.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which condition matches a process that has just started?"
+                options: ["evt.type in (execve, execveat) and evt.dir = <", "evt.type = open", "proc.name exists"]
+                answer: 0
+                why: The return of execve is when the new program runs.
+          - kind: docs_hunt
+            items:
+              - q: Find Falco's list of supported fields.
+                accept: ["https://falco.org/docs/reference/rules/supported-fields/"]
+                path: falco.org → Docs → Reference → Rules → Supported Fields
+    concept_checks:
+      - q: What does %proc.cmdline do in an output?
+        options: [It is replaced with the command line of the process, It filters events, It sets the priority]
+        answer: 0
+        why: Outputs are templates of fields.
+      - q: What happens to Falco when a rules file has an error?
+        options: [It does not start, It skips that rule silently, It starts in safe mode]
+        answer: 0
+        why: Rules are validated at start-up.
+    imperative:
+      - kubectl edit cm falco-custom-rules -n falco
+      - kubectl rollout restart ds/falco -n falco && kubectl rollout status ds/falco -n falco
+      - kubectl logs -n falco <pod> --previous
+    yaml: |
+      - rule: CC curl in container
+        desc: curl started inside a container.
+        condition: evt.type in (execve, execveat) and evt.dir = < and container.id != host and proc.name = curl
+        output: curl in container (cmdline=%proc.cmdline container_id=%container.id)
+        priority: WARNING
+    know_by_heart:
+      - id: start
+        kind: cloze
+        prompt: "A program has just started: evt.type in (execve, execveat) and evt.dir = ____"
+        answer: "<"
+        source: https://falco.org/docs/reference/rules/supported-fields/
+      - id: prio
+        kind: field
+        prompt: "Falco priorities, highest first"
+        answer: "EMERGENCY ALERT CRITICAL ERROR WARNING NOTICE INFORMATIONAL DEBUG"
+        source: https://falco.org/docs/concepts/rules/basic-elements/
+    look_it_up:
+      - "Falco macros and lists, to reuse parts of conditions"
+    hook: "condition picks the events, output says what happened, priority says how bad."
+    labs:
+      guided: falco-int-1
+      gate: [falco-int-2, falco-int-3]
+    read_more:
+      - title: Supported fields
+        url: https://falco.org/docs/reference/rules/supported-fields/
+  advanced:
+    title: Tuning rules and outputs
+    story: >-
+      **LL-1227 from Pret Zell:** the shell alert fires all day for the debug team, the shadow-file alert does
+      not say what was run, and the auditor wants events in a file on the node. Tune Falco without touching
+      the base rules.
+    minutes: 35
+    lesson:
+      - id: override
+        title: Overriding a rule you do not own
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              Base rules get updated; edit them and your change is lost at the next update. Instead,
+              repeat the rule's name in a file loaded **later**, with only the parts you change and an
+              `override:` that says how: `replace` swaps the value, `append` adds to it. `output`,
+              `priority`, `desc` and `enabled` can be replaced; `condition` and `exceptions` can be
+              appended (or replaced).
+            source: https://falco.org/docs/concepts/rules/overriding/
+          - kind: annotated_yaml
+            text: |
+              - rule: CC sensitive file read
+                output: Shadow file read (cmdline=%proc.cmdline user=%user.name container_id=%container.id)
+                override:
+                  output: replace
+            notes:
+              1: "The same name as the base rule."
+              2: "Only the part you change."
+              4: "replace: this output instead of the base one."
+            cover: [4]
+            source: https://falco.org/docs/concepts/rules/overriding/
+          - kind: exercise
+            lab: falco-learn-3
+
+      - id: exceptions
+        title: Exceptions instead of longer conditions
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              An **exception** names fields and the value combinations that are allowed: `fields:
+              [k8s.ns.name, proc.name]` with `values: [[debug, sh]]` silences shells in namespace debug
+              only. Add one to a base rule with `exceptions:` and `override: {exceptions: append}`. It is
+              easier to read and review than `and not (...)` appended to the condition, which also works.
+            source: https://falco.org/docs/concepts/rules/exceptions/
+          - kind: annotated_yaml
+            text: |
+              - rule: CC shell spawned in container
+                exceptions:
+                  - name: debug_team
+                    fields: [k8s.ns.name]
+                    values: [[debug]]
+                override:
+                  exceptions: append
+            notes:
+              3: "A name for the exception."
+              4: "The fields compared…"
+              5: "…and the allowed values, one list per combination."
+              7: "append: add to the rule's exceptions, keep its condition."
+            cover: [7]
+            source: https://falco.org/docs/concepts/rules/exceptions/
+          - kind: predict
+            q: "The exception lists [[debug]] on k8s.ns.name. Does a shell in namespace debug-2 alert?"
+            options: ["Yes", "No"]
+            answer: 0
+            why: Values match exactly; debug-2 is not debug.
+            source: https://falco.org/docs/concepts/rules/exceptions/
+
+      - id: channels
+        title: Where events go
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `falco.yaml` turns output channels on and off: `stdout_output`, `file_output` (with
+              `filename` and `keep_alive`), `syslog_output`, `http_output`, `program_output`. More than
+              one can be on at once. `priority` there drops every event below a level. Here the settings
+              are the ConfigMap `falco-config`; `/var/log/falco` in the Falco Pod is the node's
+              `/var/log/falco`.
+            source: https://falco.org/docs/concepts/outputs/channels/
+          - kind: quiz
+            questions:
+              - q: "Which falco.yaml setting writes events to a file?"
+                options: ["file_output.enabled and file_output.filename", "log_stderr", "json_output"]
+                answer: 0
+                why: file_output is the file channel.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Why override a base rule instead of editing it?"
+                options: [Updates to the base file would undo your edit, Overrides run faster, Base rules are read-only on disk]
+                answer: 0
+                why: Your file is yours; the base is replaced on update.
+          - kind: docs_hunt
+            items:
+              - q: Find Falco's page on overriding rules.
+                accept: ["https://falco.org/docs/concepts/rules/overriding/"]
+                path: falco.org → Docs → Concepts → Rules → Overriding Rules
+    concept_checks:
+      - q: Which override keyword adds an exception to a base rule?
+        options: ["exceptions: append", "exceptions: replace", "condition: replace"]
+        answer: 0
+        why: append keeps the rule's own exceptions.
+      - q: Can two output channels be on at once?
+        options: ["Yes", "No"]
+        answer: 0
+        why: Each channel is enabled on its own.
+    imperative:
+      - kubectl edit cm falco-custom-rules -n falco
+      - kubectl edit cm falco-config -n falco
+      - ssh <node> tail /var/log/falco/events.log
+    yaml: |
+      - rule: CC shell spawned in container
+        exceptions:
+          - name: debug_team
+            fields: [k8s.ns.name]
+            values: [[debug]]
+        override:
+          exceptions: append
+    know_by_heart:
+      - id: override
+        kind: cloze
+        prompt: "Swap a base rule's output: override: {output: ____}"
+        answer: "replace"
+        source: https://falco.org/docs/concepts/rules/overriding/
+      - id: file
+        kind: field
+        prompt: "The falco.yaml keys that write events to a file"
+        answer: "file_output.enabled, file_output.filename"
+        source: https://falco.org/docs/concepts/outputs/channels/
+    look_it_up:
+      - "Falcosidekick, which forwards events to chat, queues and SIEMs"
+    hook: "Override, never edit; exceptions over conditions; channels in falco.yaml."
+    labs:
+      guided: falco-adv-1
+      gate: [falco-adv-2, falco-adv-3]
+    read_more:
+      - title: Overriding rules
+        url: https://falco.org/docs/concepts/rules/overriding/

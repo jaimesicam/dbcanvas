@@ -1,0 +1,74 @@
+id: falco-int-2
+skill: falco-runtime
+title: Who reads the token?
+scope: cluster
+target_time: 480
+variables:
+  ns: [ci, reports]
+namespaces: ["{{ns}}"]
+setup: |
+  bash /root/.clustercadet/falco-restore.sh
+  for p in runner; do
+    kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+task: |
+  **LL-1225 from Pret Zell:** add a rule `CC token read`, priority NOTICE, that fires when a process in a container opens a file under its
+  ServiceAccount token directory (`/var/run/secrets/kubernetes.io/serviceaccount/`). The output must show the file (`file=%fd.name`)
+  and the user (`user=%user.name`). Put it in `falco-custom-rules`, restart Falco, and test it with Pod `runner` in `{{ns}}`.
+hints:
+  - "The path is a symlink chain (..data, and /var/run may point to /run): match with fd.name contains /secrets/kubernetes.io/serviceaccount/"
+  - "evt.type in (open, openat, openat2) and evt.is_open_read = true and container.id != host and ..."
+  - "kubectl exec -n {{ns}} runner -- cat /var/run/secrets/kubernetes.io/serviceaccount/token"
+checks:
+  - name: Falco runs
+    explain: Every Falco Pod is ready.
+    node_cmd:
+      run: kubectl -n falco rollout status ds/falco --timeout=60s >/dev/null 2>&1 || { echo "Falco is not ready"; exit 1; }
+  - name: Reading the token raises a NOTICE with the file and the user
+    explain: The check reads the token in runner and reads the event back.
+    node_cmd:
+      run: |
+        cid() { kubectl get pod "$2" -n "$1" -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##' | cut -c1-12; }
+        ev() { kubectl logs -n falco -l app=falco --since=180s --tail=-1 --max-log-requests=10 2>/dev/null | grep '^{'; }
+        seen() { for i in 1 2 3 4 5 6 7 8 9 10; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
+        c=$(cid {{ns}} runner)
+        kubectl exec -n {{ns}} runner -- cat /var/run/secrets/kubernetes.io/serviceaccount/token >/dev/null 2>&1
+        seen "CC token read" "$c" || { echo "no CC token read event for runner"; exit 1; }
+        e=$(ev | grep -F '"rule":"CC token read"' | grep "$c" | tail -1)
+        echo "$e" | grep -q '"priority":"Notice"' || { echo "the priority is not NOTICE"; exit 1; }
+        echo "$e" | grep -q 'file=[^ ]*secrets/kubernetes.io/serviceaccount' || { echo "the output lacks file=<path>"; exit 1; }
+        echo "$e" | grep -q 'user=root' || { echo "the output lacks user=<name>"; exit 1; }
+solution:
+  yaml: |
+    - rule: CC token read
+      desc: A process read a ServiceAccount token.
+      condition: evt.type in (open, openat, openat2) and evt.is_open_read = true and container.id != host and fd.name contains /secrets/kubernetes.io/serviceaccount/
+      output: ServiceAccount token read (file=%fd.name user=%user.name cmdline=%proc.cmdline container_id=%container.id)
+      priority: NOTICE
+      tags: [cc, credentials]
+  imperative:
+    - kubectl edit cm falco-custom-rules -n falco
+    - kubectl rollout restart ds/falco -n falco && kubectl rollout status ds/falco -n falco
+docs:
+  - title: Supported fields
+    url: https://falco.org/docs/reference/rules/supported-fields/
+reset: |
+  bash /root/.clustercadet/falco-restore.sh
+solve: |
+  cat > /tmp/cc-rules-{{instance}}.yaml <<'CCRULES'
+  # Your rules and overrides go here. Falco loads this file after 10-cc-rules.yaml.
+  - list: cc_custom_placeholder
+    items: []
+  - rule: CC token read
+    desc: A process read a ServiceAccount token.
+    condition: evt.type in (open, openat, openat2) and evt.is_open_read = true and container.id != host and fd.name contains /secrets/kubernetes.io/serviceaccount/
+    output: ServiceAccount token read (file=%fd.name user=%user.name cmdline=%proc.cmdline container_id=%container.id)
+    priority: NOTICE
+    tags: [cc, credentials]
+  CCRULES
+  kubectl -n falco create configmap falco-custom-rules --from-file=50-custom-rules.yaml=/tmp/cc-rules-{{instance}}.yaml --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  rm -f /tmp/cc-rules-{{instance}}.yaml
+  kubectl -n falco rollout restart ds/falco >/dev/null
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  sleep 3

@@ -1,0 +1,26 @@
+id: sa-drill-2
+skill: serviceaccount-hygiene
+kind: drill
+area: hardening
+title: The default account mounts nothing
+scope: namespace
+target_time: 30
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+task: |
+  Stop the `default` ServiceAccount in `{{ns}}` from having its token mounted into Pods automatically.
+hints: []
+checks:
+  - name: default does not automount
+    explain: "automountServiceAccountToken: false on the ServiceAccount."
+    node_cmd:
+      run: '[ "$(kubectl get sa default -n {{ns}} -o jsonpath={.automountServiceAccountToken})" = false ] || { echo "it still automounts"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl patch sa default -n {{ns}} -p '{\"automountServiceAccountToken\":false}'"
+docs:
+  - title: Opt out of API credential automounting
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#opt-out-of-api-credential-automounting
+solve: |
+  kubectl patch sa default -n {{ns}} -p '{"automountServiceAccountToken":false}' >/dev/null

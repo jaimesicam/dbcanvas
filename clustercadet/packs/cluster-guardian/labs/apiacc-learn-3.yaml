@@ -1,0 +1,40 @@
+id: apiacc-learn-3
+skill: api-access
+kind: exercise
+title: What does this request ask for?
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-api-access]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/csr-subject.txt
+  d=$(mktemp -d)
+  openssl genrsa -out $d/k 2048 2>/dev/null
+  openssl req -new -key $d/k -subj "/CN=learner-{{instance}}/O=ops" -out $d/r
+  kubectl delete csr cc-learn-{{instance}} --ignore-not-found >/dev/null
+  printf 'apiVersion: certificates.k8s.io/v1\nkind: CertificateSigningRequest\nmetadata: {name: cc-learn-{{instance}}}\nspec:\n  request: %s\n  signerName: kubernetes.io/kube-apiserver-client\n  usages: [client auth]\n' "$(base64 -w0 $d/r)" | kubectl apply -f - >/dev/null
+  rm -rf $d
+task: |
+  Decode the pending CertificateSigningRequest `cc-learn-{{instance}}` and write the subject it asks for (as `openssl req -noout -subject`
+  prints it) into `/root/cc-learn/csr-subject.txt`. Do not approve it.
+hints:
+  - "kubectl get csr cc-learn-{{instance}} -o jsonpath='{.spec.request}' | base64 -d | openssl req -noout -subject"
+checks:
+  - name: The subject, and the request still pending
+    explain: "CN is the user it would sign, O the group."
+    node_cmd:
+      run: |
+        grep -q 'learner-{{instance}}' /root/cc-learn/csr-subject.txt 2>/dev/null && grep -q 'O *= *ops' /root/cc-learn/csr-subject.txt || { echo "not the subject"; exit 1; }
+        [ -z "$(kubectl get csr cc-learn-{{instance}} -o jsonpath='{.status.conditions}')" ] || { echo "the request was approved or denied"; exit 1; }
+solution:
+  imperative:
+    - kubectl get csr cc-learn-{{instance}} -o jsonpath='{.spec.request}' | base64 -d | openssl req -noout -subject > /root/cc-learn/csr-subject.txt
+docs:
+  - title: Certificate signing requests
+    url: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/
+reset: |
+  kubectl delete csr cc-learn-{{instance}} --ignore-not-found >/dev/null
+  rm -f /root/cc-learn/csr-subject.txt
+solve: |
+  kubectl get csr cc-learn-{{instance}} -o jsonpath='{.spec.request}' | base64 -d | openssl req -noout -subject > /root/cc-learn/csr-subject.txt

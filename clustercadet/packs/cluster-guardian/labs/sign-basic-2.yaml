@@ -36,4 +36,4 @@ docs:
 reset: |
   rm -rf /root/.clustercadet/sign-{{instance}} /root/release-keys /root/verified-tag.txt
 solve: |
-  for t in 2.0 2.1 2.2; do cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/api:$t >/dev/null 2>&1 && echo $t; done > /root/verified-tag.txt
+  for t in 2.0 2.1 2.2; do cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/api:$t >/dev/null 2>&1 && echo $t; done > /root/verified-tag.txt; :

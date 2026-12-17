@@ -1,0 +1,51 @@
+id: vap-drill-3
+skill: admission-policies
+kind: drill
+area: supply-chain
+title: Warn instead of deny
+scope: namespace
+target_time: 45
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl apply -f - >/dev/null <<YAML
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: cc-drill-replicas-{{instance}}}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments]}
+    validations:
+    - expression: "object.spec.replicas <= 5"
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: cc-drill-replicas-{{instance}}}
+  spec:
+    policyName: cc-drill-replicas-{{instance}}
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ns}}}}
+  YAML
+task: |
+  The binding `cc-drill-replicas-{{instance}}` rejects Deployments in `{{ns}}`. Make it only warn, without changing the policy.
+hints: []
+checks:
+  - name: The binding warns only
+    explain: "validationActions: [Warn]"
+    node_cmd:
+      run: '[ "$(kubectl get validatingadmissionpolicybinding cc-drill-replicas-{{instance}} -o jsonpath={.spec.validationActions})" = "[\"Warn\"]" ] || { echo "validationActions is $(kubectl get validatingadmissionpolicybinding cc-drill-replicas-{{instance}} -o jsonpath={.spec.validationActions})"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl patch validatingadmissionpolicybinding cc-drill-replicas-{{instance}} --type=merge -p '{\"spec\":{\"validationActions\":[\"Warn\"]}}'"
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+reset: |
+  kubectl delete validatingadmissionpolicybinding cc-drill-replicas-{{instance}} --ignore-not-found >/dev/null
+  kubectl delete validatingadmissionpolicy cc-drill-replicas-{{instance}} --ignore-not-found >/dev/null
+solve: |
+  kubectl patch validatingadmissionpolicybinding cc-drill-replicas-{{instance}} --type=merge -p '{"spec":{"validationActions":["Warn"]}}' >/dev/null

@@ -1,0 +1,29 @@
+id: hostnet-drill-2
+skill: host-network
+kind: drill
+area: system
+title: Off the host network
+scope: namespace
+target_time: 45
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment agent -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null
+  kubectl patch deploy agent -n {{ns}} -p '{"spec":{"template":{"spec":{"hostNetwork":true}}}}' >/dev/null
+task: |
+  Make the Deployment `agent` in `{{ns}}` run its Pods on the Pod network instead of the node's.
+hints: []
+checks:
+  - name: agent does not use the host network
+    explain: Remove hostNetwork from the Pod template.
+    node_cmd:
+      run: '[ "$(kubectl get deploy agent -n {{ns}} -o jsonpath={.spec.template.spec.hostNetwork})" != true ] || { echo "the template still sets hostNetwork"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl patch deploy agent -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/hostNetwork\"}]'"
+docs:
+  - title: Pod Security Standards
+    url: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+solve: |
+  kubectl patch deploy agent -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/template/spec/hostNetwork"}]' >/dev/null

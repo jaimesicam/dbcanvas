@@ -31,4 +31,4 @@ docs:
 reset: |
   rm -rf /root/.clustercadet/sign-{{instance}} /root/cc-drill.pub /root/cc-drill-signed.txt
 solve: |
-  for t in a b; do cosign verify --key /root/cc-drill.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/drill{{instance}}/app:$t >/dev/null 2>&1 && echo $t; done > /root/cc-drill-signed.txt
+  for t in a b; do cosign verify --key /root/cc-drill.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/drill{{instance}}/app:$t >/dev/null 2>&1 && echo $t; done > /root/cc-drill-signed.txt; :

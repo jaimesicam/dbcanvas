@@ -1,0 +1,140 @@
+name: falco
+title: "Falco (a DaemonSet in namespace falco, modern eBPF driver, JSON events on stdout; rules in ConfigMaps falco-cc-rules and falco-custom-rules, settings in ConfigMap falco-config; /root/.clustercadet/falco-restore.sh puts the defaults back)"
+check: |
+  test -x /root/.clustercadet/falco-restore.sh && kubectl -n falco rollout status ds/falco --timeout=10s >/dev/null 2>&1
+install: |
+  d=/root/.clustercadet/falco; mkdir -p $d
+  cat > $d/config.yaml <<'FALCOCFG'
+  apiVersion: v1
+  kind: ConfigMap
+  metadata: {name: falco-config, namespace: falco}
+  data:
+    falco.yaml: |
+      rules_files:
+        - /etc/falco/rules.d
+      engine:
+        kind: modern_ebpf
+        modern_ebpf:
+          cpus_for_each_buffer: 2
+          buf_size_preset: 4
+      priority: debug
+      json_output: true
+      json_include_output_property: true
+      json_include_tags_property: true
+      stdout_output:
+        enabled: true
+      file_output:
+        enabled: false
+        keep_alive: false
+        filename: /var/log/falco/events.log
+      syslog_output:
+        enabled: false
+      log_stderr: true
+      log_syslog: false
+      log_level: info
+      container_engines:
+        docker:
+          enabled: false
+        cri:
+          enabled: true
+          sockets: ["/run/containerd/containerd.sock"]
+      webserver:
+        enabled: true
+        listen_port: 8765
+        k8s_healthz_endpoint: /healthz
+  FALCOCFG
+  cat > $d/cc-rules.yaml <<'FALCORULES'
+  apiVersion: v1
+  kind: ConfigMap
+  metadata: {name: falco-cc-rules, namespace: falco}
+  data:
+    10-cc-rules.yaml: |
+      # Load meets Ladle's base rules. Change them by overriding in 50-custom-rules.yaml, not here.
+      - rule: CC sensitive file read
+        desc: A process in a container read /etc/shadow.
+        condition: evt.type in (open, openat, openat2) and evt.is_open_read = true and container.id != host and fd.name = /etc/shadow
+        output: Sensitive file read (file=%fd.name cmdline=%proc.cmdline container_id=%container.id pod=%k8s.pod.name ns=%k8s.ns.name)
+        priority: WARNING
+        tags: [cc, filesystem]
+      - rule: CC shell spawned in container
+        desc: A shell started inside a container.
+        condition: evt.type in (execve, execveat) and evt.dir = < and container.id != host and proc.name in (sh, bash, dash, ash)
+        output: Shell in container (cmdline=%proc.cmdline container_id=%container.id pod=%k8s.pod.name ns=%k8s.ns.name)
+        priority: NOTICE
+        tags: [cc, process]
+      - rule: CC write below binary dir
+        desc: A file was opened for writing in a binary directory inside a container.
+        condition: evt.type in (open, openat, openat2) and evt.is_open_write = true and container.id != host and fd.directory in (/bin, /usr/bin, /sbin, /usr/sbin)
+        output: Write below binary dir (file=%fd.name cmdline=%proc.cmdline container_id=%container.id pod=%k8s.pod.name ns=%k8s.ns.name)
+        priority: ERROR
+        tags: [cc, filesystem]
+  FALCORULES
+  cat > $d/custom-rules.yaml <<'FALCOCUSTOM'
+  apiVersion: v1
+  kind: ConfigMap
+  metadata: {name: falco-custom-rules, namespace: falco}
+  data:
+    50-custom-rules.yaml: |
+      # Your rules and overrides go here. Falco loads this file after 10-cc-rules.yaml.
+      - list: cc_custom_placeholder
+        items: []
+  FALCOCUSTOM
+  cat > $d/ds.yaml <<'FALCODS'
+  apiVersion: apps/v1
+  kind: DaemonSet
+  metadata: {name: falco, namespace: falco, labels: {app: falco}}
+  spec:
+    selector: {matchLabels: {app: falco}}
+    template:
+      metadata: {labels: {app: falco}}
+      spec:
+        tolerations: [{operator: Exists}]
+        containers:
+        - name: falco
+          image: docker.io/falcosecurity/falco:0.40.0
+          args: ["/usr/bin/falco", "-c", "/etc/falco/falco.yaml"]
+          env: [{name: HOST_ROOT, value: /host}]
+          securityContext: {privileged: true}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8765}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          volumeMounts:
+          - {name: config, mountPath: /etc/falco/falco.yaml, subPath: falco.yaml}
+          - {name: rules, mountPath: /etc/falco/rules.d}
+          - {name: proc, mountPath: /host/proc, readOnly: true}
+          - {name: etc, mountPath: /host/etc, readOnly: true}
+          - {name: containerd, mountPath: /host/run/containerd/containerd.sock}
+          - {name: logs, mountPath: /var/log/falco}
+        volumes:
+        - name: config
+          configMap: {name: falco-config}
+        - name: rules
+          projected:
+            sources:
+            - configMap: {name: falco-cc-rules}
+            - configMap: {name: falco-custom-rules}
+        - {name: proc, hostPath: {path: /proc}}
+        - {name: etc, hostPath: {path: /etc}}
+        - {name: containerd, hostPath: {path: /run/containerd/containerd.sock, type: Socket}}
+        - {name: logs, hostPath: {path: /var/log/falco, type: DirectoryOrCreate}}
+  FALCODS
+  cat > /root/.clustercadet/falco-restore.sh <<'FALCORESTORE'
+  #!/bin/bash
+  # Put Falco's settings and rules back to the add-on's defaults, and wait until every Falco Pod is ready.
+  d=/root/.clustercadet/falco
+  kubectl apply -f $d/config.yaml -f $d/cc-rules.yaml -f $d/custom-rules.yaml >/dev/null
+  kubectl apply -f $d/ds.yaml >/dev/null
+  kubectl -n falco rollout restart ds/falco >/dev/null
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  sleep 3
+  FALCORESTORE
+  chmod 755 /root/.clustercadet/falco-restore.sh
+  kubectl create namespace falco >/dev/null 2>&1 || true
+  kubectl label namespace falco pod-security.kubernetes.io/enforce=privileged --overwrite >/dev/null
+  kubectl apply -f $d/config.yaml -f $d/cc-rules.yaml -f $d/custom-rules.yaml -f $d/ds.yaml >/dev/null
+  kubectl -n falco rollout status ds/falco --timeout=600s >/dev/null
+docs:
+  - title: Deploy Falco as a DaemonSet
+    url: https://falco.org/docs/setup/kubernetes/

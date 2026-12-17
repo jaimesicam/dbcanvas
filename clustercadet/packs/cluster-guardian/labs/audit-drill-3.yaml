@@ -1,0 +1,35 @@
+id: audit-drill-3
+skill: audit-logs
+kind: drill
+area: runtime
+title: Who deleted it?
+scope: node
+target_time: 60
+variables:
+  who: [mallory, eve]
+  secret: [db-pass, api-token]
+setup: |
+  cat > /root/cc-drill-audit.log <<LOG
+  {"kind":"Event","level":"Metadata","verb":"get","user":{"username":"alice"},"objectRef":{"resource":"secrets","namespace":"shop","name":"{{secret}}"},"responseStatus":{"code":200}}
+  {"kind":"Event","level":"Metadata","verb":"delete","user":{"username":"bob"},"objectRef":{"resource":"secrets","namespace":"shop","name":"other"},"responseStatus":{"code":200}}
+  {"kind":"Event","level":"Metadata","verb":"delete","user":{"username":"{{who}}"},"objectRef":{"resource":"secrets","namespace":"shop","name":"{{secret}}"},"responseStatus":{"code":200}}
+  LOG
+  rm -f /root/cc-drill-who.txt
+task: |
+  From `/root/cc-drill-audit.log` on {{control_plane}}, write the user who deleted the Secret `{{secret}}` into `/root/cc-drill-who.txt`.
+hints: []
+checks:
+  - name: The user
+    explain: "jq -r 'select(.verb==\"delete\" and .objectRef.name==\"{{secret}}\") | .user.username'"
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-who.txt 2>/dev/null)" = {{who}} ] || { echo "not the user"; exit 1; }'
+solution:
+  imperative:
+    - "jq -r 'select(.verb==\"delete\" and .objectRef.name==\"{{secret}}\") | .user.username' /root/cc-drill-audit.log > /root/cc-drill-who.txt"
+docs:
+  - title: jq manual
+    url: https://jqlang.org/manual/
+reset: |
+  rm -f /root/cc-drill-audit.log /root/cc-drill-who.txt
+solve: |
+  jq -r 'select(.verb=="delete" and .objectRef.name=="{{secret}}") | .user.username' /root/cc-drill-audit.log > /root/cc-drill-who.txt

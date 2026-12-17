@@ -1,0 +1,81 @@
+id: falco-int-3
+skill: falco-runtime
+title: Falco will not start
+scope: cluster
+target_time: 480
+variables:
+  ns: [shop, wiki]
+namespaces: ["{{ns}}"]
+setup: |
+  bash /root/.clustercadet/falco-restore.sh
+  for p in app; do
+    kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+  cat > /tmp/cc-rules-{{instance}}.yaml <<'CCRULES'
+  # Your rules and overrides go here. Falco loads this file after 10-cc-rules.yaml.
+  - list: cc_custom_placeholder
+    items: []
+  - rule: CC package manager in container
+    desc: A package manager ran inside a container.
+    condition: evt.type in (execve, execveat) and evt.dir = < and container.id != host and proc.nmae in (apt, apt-get, dpkg)
+    output: Package manager in container (cmdline=%proc.cmdline container_id=%container.id)
+    priority: ERROR
+    tags: [cc, process]
+  CCRULES
+  kubectl -n falco create configmap falco-custom-rules --from-file=50-custom-rules.yaml=/tmp/cc-rules-{{instance}}.yaml --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  rm -f /tmp/cc-rules-{{instance}}.yaml
+  kubectl -n falco rollout restart ds/falco >/dev/null
+  sleep 20
+task: |
+  **LL-1226 from Ned Ing:** after a colleague added a rule for package managers, a Falco Pod keeps crashing. Make Falco run on every node
+  again, keeping the rule `CC package manager in container` working: it must fire when `dpkg` runs in Pod `app` in `{{ns}}`.
+hints:
+  - "kubectl get pods -n falco; kubectl logs -n falco <crashing pod> --previous"
+  - "The error names the rule and a field that does not exist."
+  - "Fix it with kubectl edit cm falco-custom-rules -n falco, then restart the DaemonSet and wait for the rollout."
+checks:
+  - name: Every Falco Pod is ready
+    explain: The rollout finishes once the rules load.
+    node_cmd:
+      run: |
+        kubectl -n falco rollout status ds/falco --timeout=90s >/dev/null 2>&1 || { echo "the Falco rollout is not finished"; exit 1; }
+        n=$(kubectl get ds falco -n falco -o jsonpath='{.status.desiredNumberScheduled}'); r=$(kubectl get ds falco -n falco -o jsonpath='{.status.numberReady}')
+        [ "$n" = "$r" ] || { echo "$r of $n Falco Pods are ready"; exit 1; }
+  - name: dpkg in a container raises the rule
+    explain: The fixed condition uses proc.name.
+    node_cmd:
+      run: |
+        cid() { kubectl get pod "$2" -n "$1" -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##' | cut -c1-12; }
+        ev() { kubectl logs -n falco -l app=falco --since=180s --tail=-1 --max-log-requests=10 2>/dev/null | grep '^{'; }
+        seen() { for i in 1 2 3 4 5 6 7 8 9 10; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
+        c=$(cid {{ns}} app)
+        kubectl exec -n {{ns}} app -- dpkg --version >/dev/null 2>&1
+        seen "CC package manager in container" "$c" || { echo "no CC package manager in container event for app"; exit 1; }
+solution:
+  imperative:
+    - kubectl logs -n falco <crashing pod> --previous
+    - kubectl edit cm falco-custom-rules -n falco   # proc.nmae -> proc.name
+    - kubectl rollout restart ds/falco -n falco && kubectl rollout status ds/falco -n falco
+docs:
+  - title: Falco rules, basic elements
+    url: https://falco.org/docs/concepts/rules/basic-elements/
+reset: |
+  bash /root/.clustercadet/falco-restore.sh
+solve: |
+  cat > /tmp/cc-rules-{{instance}}.yaml <<'CCRULES'
+  # Your rules and overrides go here. Falco loads this file after 10-cc-rules.yaml.
+  - list: cc_custom_placeholder
+    items: []
+  - rule: CC package manager in container
+    desc: A package manager ran inside a container.
+    condition: evt.type in (execve, execveat) and evt.dir = < and container.id != host and proc.name in (apt, apt-get, dpkg)
+    output: Package manager in container (cmdline=%proc.cmdline container_id=%container.id)
+    priority: ERROR
+    tags: [cc, process]
+  CCRULES
+  kubectl -n falco create configmap falco-custom-rules --from-file=50-custom-rules.yaml=/tmp/cc-rules-{{instance}}.yaml --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  rm -f /tmp/cc-rules-{{instance}}.yaml
+  kubectl -n falco rollout restart ds/falco >/dev/null
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  sleep 3

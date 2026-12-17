@@ -5,8 +5,8 @@ check: |
   command -v cosign >/dev/null && command -v crane >/dev/null || exit 1
   crane digest --insecure $R/base/busybox:1.36 >/dev/null 2>&1 || exit 1
   for n in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}'); do
-    if [ "$n" = "$(hostname)" ]; then sh -c "grep -q ' cc-registry.local' /etc/hosts && test -s /etc/containerd/certs.d/$R/hosts.toml" || exit 1
-    else ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n "grep -q ' cc-registry.local' /etc/hosts && test -s /etc/containerd/certs.d/$R/hosts.toml" || exit 1; fi
+    if [ "$n" = "$(hostname)" ]; then sh -c "grep -q ' cc-registry.local' /etc/hosts && test -s /etc/containerd/certs.d/$R/hosts.toml && test -e /etc/containerd/certs.d/.cc-transfer" || exit 1
+    else ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n "grep -q ' cc-registry.local' /etc/hosts && test -s /etc/containerd/certs.d/$R/hosts.toml && test -e /etc/containerd/certs.d/.cc-transfer" || exit 1; fi
   done
 install: |
   R=cc-registry.local:30500
@@ -56,10 +56,12 @@ install: |
   grep -q ' cc-registry.local' /etc/hosts || echo "$CP cc-registry.local" >> /etc/hosts
   mkdir -p /etc/containerd/certs.d/$R
   printf 'server = "http://$R"\n\n[host."http://$R"]\n  capabilities = ["pull", "resolve", "push"]\n  skip_verify = true\n' > /etc/containerd/certs.d/$R/hosts.toml
-  if [ -f /etc/containerd/config.toml ] && grep -q 'config_path = ""' /etc/containerd/config.toml; then
-    sed -i 's#config_path = ""#config_path = "/etc/containerd/certs.d"#' /etc/containerd/config.toml
+  # containerd 2 pulls through the transfer service, whose config_path is empty by default.
+  if [ -f /etc/containerd/config.toml ] && grep -qE "config_path = ['\"]{2}\$" /etc/containerd/config.toml; then
+    sed -i -E "s#config_path = ['\"]{2}\$#config_path = '/etc/containerd/certs.d'#" /etc/containerd/config.toml
     systemctl restart containerd
   fi
+  touch /etc/containerd/certs.d/.cc-transfer
   NODE
   for n in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}'); do
     if [ "$n" = "$(hostname)" ]; then bash /tmp/cc-registry-node.sh

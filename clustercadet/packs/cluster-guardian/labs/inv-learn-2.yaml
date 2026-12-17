@@ -9,7 +9,8 @@ variables:
 namespaces: ["{{ns}}"]
 setup: |
   mkdir -p /root/cc-learn; rm -f /root/cc-learn/uid.txt
-  kubectl run sleeper -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"nodeName":"{{worker1}}"}}' -- sh -c 'cp /bin/sleep /tmp/cc-sleeper; exec /tmp/cc-sleeper 86400' >/dev/null 2>&1 || true
+  kubectl delete pod sleeper -n {{ns}} --ignore-not-found --wait=true >/dev/null 2>&1
+  kubectl run sleeper -n {{ns}} --image=debian:12-slim --overrides='{"spec":{"nodeName":"{{worker1}}"}}' -- sh -c 'cp /bin/sleep /tmp/cc-sleeper; exec /tmp/cc-sleeper 86400' >/dev/null 2>&1 || true
   kubectl wait --for=condition=Ready pod/sleeper -n {{ns}} --timeout=120s >/dev/null
 task: |
   On {{worker1}}, a process named `cc-sleeper` runs. Read its cgroup and write the Pod UID it contains (with `-`, as Kubernetes prints it)

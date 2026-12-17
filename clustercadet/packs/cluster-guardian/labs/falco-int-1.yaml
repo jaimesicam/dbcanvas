@@ -1,0 +1,73 @@
+id: falco-int-1
+skill: falco-runtime
+title: An alert for curl
+scope: cluster
+target_time: 480
+variables:
+  ns: [shop, media]
+namespaces: ["{{ns}}"]
+setup: |
+  bash /root/.clustercadet/falco-restore.sh
+  for p in app; do
+    kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+task: |
+  **LL-1224 from Pret Zell:** add a Falco rule named `CC curl in container` that alerts, with priority WARNING, whenever `curl` starts inside a
+  container. Its output must include the command line (`%proc.cmdline`) and the container ID (`%container.id`). Put it in ConfigMap
+  `falco-custom-rules` in namespace `falco`, restart Falco, and check it fires for Pod `app` in `{{ns}}`.
+hints:
+  - "kubectl edit cm falco-custom-rules -n falco, and add a rule below the placeholder list."
+  - "condition: evt.type in (execve, execveat) and evt.dir = < and container.id != host and proc.name = curl"
+  - "kubectl rollout restart ds/falco -n falco; kubectl rollout status ds/falco -n falco; kubectl exec -n {{ns}} app -- curl -s -o /dev/null http://127.0.0.1/"
+checks:
+  - name: Falco runs with the new rule
+    explain: Every Falco Pod is ready.
+    node_cmd:
+      run: kubectl -n falco rollout status ds/falco --timeout=60s >/dev/null 2>&1 || { echo "Falco is not ready"; exit 1; }
+  - name: curl in a container raises a WARNING with the command line
+    explain: The check runs curl in app and reads the event back.
+    node_cmd:
+      run: |
+        cid() { kubectl get pod "$2" -n "$1" -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##' | cut -c1-12; }
+        ev() { kubectl logs -n falco -l app=falco --since=180s --tail=-1 --max-log-requests=10 2>/dev/null | grep '^{'; }
+        seen() { for i in 1 2 3 4 5 6 7 8 9 10; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
+        c=$(cid {{ns}} app)
+        kubectl exec -n {{ns}} app -- curl -s -o /dev/null http://127.0.0.1/ >/dev/null 2>&1
+        seen "CC curl in container" "$c" || { echo "no CC curl in container event for app"; exit 1; }
+        e=$(ev | grep -F '"rule":"CC curl in container"' | grep "$c" | tail -1)
+        echo "$e" | grep -q '"priority":"Warning"' || { echo "the priority is not WARNING"; exit 1; }
+        echo "$e" | grep -q 'curl -s -o /dev/null' || { echo "the output lacks the command line"; exit 1; }
+solution:
+  yaml: |
+    - rule: CC curl in container
+      desc: curl started inside a container.
+      condition: evt.type in (execve, execveat) and evt.dir = < and container.id != host and proc.name = curl
+      output: curl in container (cmdline=%proc.cmdline container_id=%container.id)
+      priority: WARNING
+      tags: [cc, network]
+  imperative:
+    - kubectl edit cm falco-custom-rules -n falco
+    - kubectl rollout restart ds/falco -n falco && kubectl rollout status ds/falco -n falco
+docs:
+  - title: Falco rules, basic elements
+    url: https://falco.org/docs/concepts/rules/basic-elements/
+reset: |
+  bash /root/.clustercadet/falco-restore.sh
+solve: |
+  cat > /tmp/cc-rules-{{instance}}.yaml <<'CCRULES'
+  # Your rules and overrides go here. Falco loads this file after 10-cc-rules.yaml.
+  - list: cc_custom_placeholder
+    items: []
+  - rule: CC curl in container
+    desc: curl started inside a container.
+    condition: evt.type in (execve, execveat) and evt.dir = < and container.id != host and proc.name = curl
+    output: curl in container (cmdline=%proc.cmdline container_id=%container.id)
+    priority: WARNING
+    tags: [cc, network]
+  CCRULES
+  kubectl -n falco create configmap falco-custom-rules --from-file=50-custom-rules.yaml=/tmp/cc-rules-{{instance}}.yaml --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  rm -f /tmp/cc-rules-{{instance}}.yaml
+  kubectl -n falco rollout restart ds/falco >/dev/null
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  sleep 3

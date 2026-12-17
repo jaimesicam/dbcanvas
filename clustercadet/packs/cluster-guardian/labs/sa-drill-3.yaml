@@ -1,0 +1,28 @@
+id: sa-drill-3
+skill: serviceaccount-hygiene
+kind: drill
+area: hardening
+title: One Deployment, no token
+scope: namespace
+target_time: 40
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+task: |
+  Stop the Pods of Deployment `web` in `{{ns}}` from mounting an API token, without changing any ServiceAccount.
+hints: []
+checks:
+  - name: The Pod template does not automount
+    explain: "spec.template.spec.automountServiceAccountToken: false"
+    node_cmd:
+      run: '[ "$(kubectl get deploy web -n {{ns}} -o jsonpath={.spec.template.spec.automountServiceAccountToken})" = false ] || { echo "the template still automounts"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl patch deploy web -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"automountServiceAccountToken\":false}}}}'"
+docs:
+  - title: Opt out of API credential automounting
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#opt-out-of-api-credential-automounting
+solve: |
+  kubectl patch deploy web -n {{ns}} -p '{"spec":{"template":{"spec":{"automountServiceAccountToken":false}}}}' >/dev/null

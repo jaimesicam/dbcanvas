@@ -1,0 +1,80 @@
+id: apiacc-adv-1
+skill: api-access
+title: A contractor of their own
+scope: cluster
+target_time: 720
+variables:
+  user: [ana, rafi]
+  ns: [payments, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/{{user}} /root/{{user}}.conf; mkdir -p /root/{{user}}
+  kubectl delete csr {{user}} --ignore-not-found >/dev/null
+task: |
+  **LL-1231 from Pret Zell:** give the contractor `{{user}}` their own access on {{control_plane}}: a private key and certificate signed by
+  the cluster through a CertificateSigningRequest named `{{user}}` (user name `{{user}}`), and a kubeconfig `/root/{{user}}.conf` with
+  the certificate and key embedded and `{{ns}}` as its default namespace. In `{{ns}}` only, `{{user}}` may manage Deployments and read
+  Pods; nothing anywhere else. Keep the key and certificate in `/root/{{user}}/`.
+hints:
+  - "openssl genrsa -out /root/{{user}}/{{user}}.key 2048; openssl req -new -key /root/{{user}}/{{user}}.key -subj /CN={{user}} -out /root/{{user}}/{{user}}.csr"
+  - "A CertificateSigningRequest with request: $(base64 -w0 /root/{{user}}/{{user}}.csr), signerName kubernetes.io/kube-apiserver-client, usages [client auth]; then kubectl certificate approve {{user}}."
+  - "kubectl get csr {{user}} -o jsonpath='{.status.certificate}' | base64 -d > /root/{{user}}/{{user}}.crt; kubectl config set-credentials {{user}} --client-certificate=... --client-key=... --embed-certs --kubeconfig=/root/{{user}}.conf"
+  - "kubectl create role {{user}} -n {{ns}} --verb=get,list,watch,create,update,patch,delete --resource=deployments; a second rule for pods: --verb=get,list,watch. Bind it to the user {{user}}."
+checks:
+  - name: The CSR was approved for the API server client signer
+    explain: "signerName kubernetes.io/kube-apiserver-client, approved and issued."
+    node_cmd:
+      run: |
+        [ "$(kubectl get csr {{user}} -o jsonpath='{.spec.signerName}' 2>/dev/null)" = kubernetes.io/kube-apiserver-client ] || { echo "no CSR {{user}} for kubernetes.io/kube-apiserver-client"; exit 1; }
+        kubectl get csr {{user}} -o jsonpath='{.status.conditions[*].type}' | grep -q Approved || { echo "the CSR is not approved"; exit 1; }
+        [ -n "$(kubectl get csr {{user}} -o jsonpath='{.status.certificate}')" ] || { echo "no certificate was issued"; exit 1; }
+  - name: The kubeconfig authenticates as {{user}} in {{ns}}
+    explain: "Embedded certificate and key; context namespace {{ns}}."
+    node_cmd:
+      run: |
+        k="kubectl --kubeconfig=/root/{{user}}.conf"
+        [ "$($k auth whoami -o jsonpath='{.status.userInfo.username}' 2>/dev/null)" = "{{user}}" ] || { echo "/root/{{user}}.conf does not authenticate as {{user}}"; exit 1; }
+        [ "$($k config view --minify -o jsonpath='{..namespace}')" = "{{ns}}" ] || { echo "its default namespace is not {{ns}}"; exit 1; }
+        $k config view --raw --minify -o jsonpath='{.users[0].user.client-key-data}' | grep -q . || { echo "the key is not embedded"; exit 1; }
+  - name: "Deployments and Pods in {{ns}}, nothing else"
+    explain: "A Role and RoleBinding in {{ns}}; no other bindings."
+    node_cmd:
+      run: |
+        k="kubectl --kubeconfig=/root/{{user}}.conf"
+        [ "$($k auth can-i create deployments -n {{ns}})" = yes ] && [ "$($k auth can-i list pods -n {{ns}})" = yes ] || { echo "{{user}} cannot manage Deployments and read Pods in {{ns}}"; exit 1; }
+        [ "$($k auth can-i delete pods -n {{ns}})" = no ] && [ "$($k auth can-i get secrets -n {{ns}})" = no ] || { echo "{{user}} can do more than asked in {{ns}}"; exit 1; }
+        [ "$($k auth can-i list pods -n default)" = no ] && [ "$($k auth can-i list nodes)" = no ] || { echo "{{user}} has rights outside {{ns}}"; exit 1; }
+solution:
+  imperative:
+    - openssl genrsa -out /root/{{user}}/{{user}}.key 2048
+    - openssl req -new -key /root/{{user}}/{{user}}.key -subj /CN={{user}} -out /root/{{user}}/{{user}}.csr
+    - "printf 'apiVersion: certificates.k8s.io/v1\\nkind: CertificateSigningRequest\\nmetadata: {name: {{user}}}\\nspec:\\n  request: %s\\n  signerName: kubernetes.io/kube-apiserver-client\\n  usages: [client auth]\\n' $(base64 -w0 /root/{{user}}/{{user}}.csr) | kubectl apply -f -"
+    - kubectl certificate approve {{user}}
+    - kubectl get csr {{user}} -o jsonpath='{.status.certificate}' | base64 -d > /root/{{user}}/{{user}}.crt
+    - "kubectl config set-cluster k --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt --embed-certs --kubeconfig=/root/{{user}}.conf"
+    - kubectl config set-credentials {{user}} --client-certificate=/root/{{user}}/{{user}}.crt --client-key=/root/{{user}}/{{user}}.key --embed-certs --kubeconfig=/root/{{user}}.conf
+    - kubectl config set-context {{user}} --cluster=k --user={{user}} --namespace={{ns}} --kubeconfig=/root/{{user}}.conf; kubectl config use-context {{user}} --kubeconfig=/root/{{user}}.conf
+    - kubectl create role {{user}} -n {{ns}} --verb=get,list,watch,create,update,patch,delete --resource=deployments
+    - "kubectl patch role {{user}} -n {{ns}} --type=json -p '[{\"op\":\"add\",\"path\":\"/rules/-\",\"value\":{\"apiGroups\":[\"\"],\"resources\":[\"pods\"],\"verbs\":[\"get\",\"list\",\"watch\"]}}]'"
+    - kubectl create rolebinding {{user}} -n {{ns}} --role={{user}} --user={{user}}
+docs:
+  - title: Issue a certificate for a normal user
+    url: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#normal-user
+reset: |
+  kubectl delete csr {{user}} --ignore-not-found >/dev/null
+  rm -rf /root/{{user}} /root/{{user}}.conf
+solve: |
+  d=/root/{{user}}; c=/root/{{user}}.conf
+  openssl genrsa -out $d/{{user}}.key 2048 2>/dev/null
+  openssl req -new -key $d/{{user}}.key -subj /CN={{user}} -out $d/{{user}}.csr
+  printf 'apiVersion: certificates.k8s.io/v1\nkind: CertificateSigningRequest\nmetadata: {name: {{user}}}\nspec:\n  request: %s\n  signerName: kubernetes.io/kube-apiserver-client\n  usages: [client auth]\n' "$(base64 -w0 $d/{{user}}.csr)" | kubectl apply -f - >/dev/null
+  kubectl certificate approve {{user}} >/dev/null
+  for i in $(seq 1 20); do [ -n "$(kubectl get csr {{user}} -o jsonpath='{.status.certificate}')" ] && break; sleep 1; done
+  kubectl get csr {{user}} -o jsonpath='{.status.certificate}' | base64 -d > $d/{{user}}.crt
+  kubectl config set-cluster k --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt --embed-certs --kubeconfig=$c >/dev/null
+  kubectl config set-credentials {{user}} --client-certificate=$d/{{user}}.crt --client-key=$d/{{user}}.key --embed-certs --kubeconfig=$c >/dev/null
+  kubectl config set-context {{user}} --cluster=k --user={{user}} --namespace={{ns}} --kubeconfig=$c >/dev/null
+  kubectl config use-context {{user}} --kubeconfig=$c >/dev/null
+  kubectl create role {{user}} -n {{ns}} --verb=get,list,watch,create,update,patch,delete --resource=deployments >/dev/null
+  kubectl patch role {{user}} -n {{ns}} --type=json -p '[{"op":"add","path":"/rules/-","value":{"apiGroups":[""],"resources":["pods"],"verbs":["get","list","watch"]}}]' >/dev/null
+  kubectl create rolebinding {{user}} -n {{ns}} --role={{user}} --user={{user}} >/dev/null

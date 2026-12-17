@@ -1,0 +1,31 @@
+id: hostnet-drill-3
+skill: host-network
+kind: drill
+area: system
+title: No hostPort
+scope: namespace
+target_time: 45
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment exporter -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl patch deploy exporter -n {{ns}} -p '{"spec":{"template":{"spec":{"containers":[{"name":"nginx","ports":[{"containerPort":80,"hostPort":9910}]}]}}}}' >/dev/null
+task: |
+  Stop the Deployment `exporter` in `{{ns}}` from opening port 9910 on its node; keep its container port 80.
+hints: []
+checks:
+  - name: No hostPort, container port 80 kept
+    explain: Remove hostPort from the container's port.
+    node_cmd:
+      run: |
+        p=$(kubectl get deploy exporter -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].ports[0].hostPort}|{.spec.template.spec.containers[0].ports[0].containerPort}')
+        [ "$p" = "|80" ] || { echo "the port is $p"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch deploy exporter -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/ports/0/hostPort\"}]'"
+docs:
+  - title: Service
+    url: https://kubernetes.io/docs/concepts/services-networking/service/
+solve: |
+  kubectl patch deploy exporter -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/template/spec/containers/0/ports/0/hostPort"}]' >/dev/null

@@ -1,0 +1,33 @@
+id: lpr-drill-3
+skill: least-privilege-rbac
+kind: drill
+area: hardening
+title: Can it delete Pods?
+scope: namespace
+target_time: 30
+variables:
+  ns: [orders, refunds]
+  role: [edit, view]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount bot -n {{ns}} >/dev/null
+  kubectl create rolebinding bot -n {{ns}} --clusterrole={{role}} --serviceaccount={{ns}}:bot >/dev/null
+  rm -f /root/cc-drill-cani.txt
+task: |
+  Write `yes` or `no` into `/root/cc-drill-cani.txt`: may the ServiceAccount `bot` in `{{ns}}` delete Pods there?
+hints: []
+checks:
+  - name: The answer
+    explain: kubectl auth can-i delete pods -n {{ns}} --as=system:serviceaccount:{{ns}}:bot
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-cani.txt 2>/dev/null)" = "$(kubectl auth can-i delete pods -n {{ns}} --as=system:serviceaccount:{{ns}}:bot)" ] || { echo "not the answer"; exit 1; }'
+solution:
+  imperative:
+    - kubectl auth can-i delete pods -n {{ns}} --as=system:serviceaccount:{{ns}}:bot > /root/cc-drill-cani.txt
+docs:
+  - title: Checking API access
+    url: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access
+reset: |
+  rm -f /root/cc-drill-cani.txt
+solve: |
+  kubectl auth can-i delete pods -n {{ns}} --as=system:serviceaccount:{{ns}}:bot > /root/cc-drill-cani.txt

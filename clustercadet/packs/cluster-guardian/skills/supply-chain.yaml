@@ -313,3 +313,184 @@ levels:
     read_more:
       - title: Pod Security Standards
         url: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+  advanced:
+    title: An outside image check with ImagePolicyWebhook
+    story: >-
+      **LL-1221 from Pret Zell:** the security team runs an image checker service and wants the API server to
+      ask it about every Pod. When the checker is down, nothing new may start.
+    minutes: 35
+    lesson:
+      - id: what
+        title: An admission plugin that asks someone else
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              **ImagePolicyWebhook** is an admission plugin built into the API server. For every Pod it
+              sends an `ImageReview` with the Pod's images to a backend over HTTPS and allows or denies
+              the Pod by the answer. It is off by default: you add it to
+              `--enable-admission-plugins` and give its configuration in the file named by
+              `--admission-control-config-file`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook
+          - kind: quiz
+            questions:
+              - q: "Which API server flag names the file holding the plugin's configuration?"
+                options: ["--admission-control-config-file", "--enable-admission-plugins", "--authorization-webhook-config-file"]
+                answer: 0
+                why: "--enable-admission-plugins only switches it on."
+
+      - id: config
+        title: The admission configuration
+        minutes: 8
+        blocks:
+          - kind: annotated_yaml
+            text: |
+              apiVersion: apiserver.config.k8s.io/v1
+              kind: AdmissionConfiguration
+              plugins:
+              - name: ImagePolicyWebhook
+                configuration:
+                  imagePolicy:
+                    kubeConfigFile: /etc/kubernetes/imgpolicy/kubeconfig.yaml
+                    allowTTL: 50
+                    denyTTL: 50
+                    retryBackoff: 500
+                    defaultAllow: false
+            notes:
+              7: "Where the backend is, written as a kubeconfig."
+              8: "Seconds an allow answer is cached."
+              9: "Seconds a deny answer is cached."
+              10: "Milliseconds between retries."
+              11: "What to do when the backend cannot be reached: false fails closed."
+            cover: [11]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#configuration-file-format
+          - kind: predict
+            q: "defaultAllow is true and the checker is down. What happens to a Pod with an unchecked image?"
+            options: [It is admitted, It is denied, It waits for the checker]
+            answer: 0
+            why: defaultAllow decides when there is no answer; true fails open.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook
+
+      - id: kubeconfig
+        title: The backend as a kubeconfig
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              The backend's address is written as a kubeconfig: the **cluster** is the checker
+              (`server:` its URL, `certificate-authority:` its CA), the **user** is the API server's
+              client certificate for it. Every path in it must exist inside the API server's container,
+              so the folder with both files needs a `hostPath` volume and a `volumeMount` in
+              `kube-apiserver.yaml`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#configuration-file-format
+          - kind: annotated_yaml
+            text: |
+              apiVersion: v1
+              kind: Config
+              clusters:
+              - name: image-checker
+                cluster:
+                  server: https://images.example.net:8443/image_policy
+                  certificate-authority: /etc/kubernetes/imgpolicy/checker-ca.crt
+              users:
+              - name: kube-apiserver
+                user:
+                  client-certificate: /etc/kubernetes/imgpolicy/apiserver-client.crt
+                  client-key: /etc/kubernetes/imgpolicy/apiserver-client.key
+            notes:
+              6: "The checker's URL."
+              7: "The CA that signed the checker's certificate."
+              11: "The API server's own identity to the checker."
+            cover: [6]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#configuration-file-format
+
+      - id: enable
+        title: Switching it on
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              In `/etc/kubernetes/manifests/kube-apiserver.yaml`: append `ImagePolicyWebhook` to
+              `--enable-admission-plugins=NodeRestriction`, add
+              `--admission-control-config-file=/etc/kubernetes/imgpolicy/admission.yaml`, and mount
+              `/etc/kubernetes/imgpolicy` read-only. The kubelet restarts the API server when the file
+              changes. The configuration is read only at start: after editing `admission.yaml` alone,
+              restart the API server (move the manifest out of the folder and back).
+            source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - grep -n -e admission -e imgpolicy /etc/kubernetes/manifests/kube-apiserver.yaml
+            notice: A kubeadm control plane enables NodeRestriction only.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#how-do-i-turn-on-an-admission-controller
+          - kind: predict
+            q: "The flag names /etc/kubernetes/imgpolicy/admission.yaml but there is no volume for that folder. What happens?"
+            options: [The API server exits at start, It runs without the plugin, It uses defaultAllow]
+            answer: 0
+            why: The file does not exist inside the container, so start-up fails.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+
+      - id: debug
+        title: When the API server does not come back
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              With the API server down, kubectl cannot help. On the control plane, `crictl ps -a --name
+              kube-apiserver` shows the exited containers and `crictl logs <id>` their last words; the
+              same logs are in `/var/log/pods/kube-system_kube-apiserver-*/`. A missing file says
+              `no such file or directory`; an unreachable checker shows in the API server's log as a
+              failed ImageReview call, and the Pod is denied or admitted by `defaultAllow`.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+          - kind: quiz
+            questions:
+              - q: "kubectl times out after you edited the API server manifest. Where do you read why?"
+                options: ["crictl logs of the exited kube-apiserver container", "kubectl logs -n kube-system", "journalctl -u containerd only"]
+                answer: 0
+                why: The kubectl path needs the API server; the runtime still has the logs.
+
+      - id: together
+        title: Putting it together
+        minutes: 2
+        blocks:
+          - kind: docs_hunt
+            items:
+              - q: Find the ImagePolicyWebhook section of the admission controllers reference.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook"]
+                path: Reference → API Access Control → Admission Controllers → ImagePolicyWebhook
+    concept_checks:
+      - q: What does defaultAllow false do when the backend is unreachable?
+        options: [Denies the Pod, Admits the Pod, Retries forever]
+        answer: 0
+        why: It fails closed.
+      - q: Which two API server flags enable ImagePolicyWebhook?
+        options: ["--enable-admission-plugins and --admission-control-config-file", "--authorization-mode and --authorization-webhook-config-file", "--admission-plugins and --image-policy"]
+        answer: 0
+        why: One switches it on, the other configures it.
+    imperative:
+      - grep enable-admission-plugins /etc/kubernetes/manifests/kube-apiserver.yaml
+      - crictl ps -a --name kube-apiserver; crictl logs <id>
+      - kubectl run probe --image=nginx --dry-run=server
+    yaml: |
+      - --enable-admission-plugins=NodeRestriction,ImagePolicyWebhook
+      - --admission-control-config-file=/etc/kubernetes/imgpolicy/admission.yaml
+    know_by_heart:
+      - id: plugin
+        kind: cloze
+        prompt: "Fail closed when the image checker is down: defaultAllow: ____"
+        answer: "false"
+        source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook
+      - id: kind
+        kind: cloze
+        prompt: "The kind of the admission configuration file: ____"
+        answer: "AdmissionConfiguration"
+        source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#configuration-file-format
+    look_it_up:
+      - "The ImageReview object the API server sends to the backend"
+    hook: "Plugin in the list, config file flag, a mount for the folder, defaultAllow false."
+    labs:
+      guided: supply-adv-1
+      gate: [supply-adv-2, supply-adv-3]
+    read_more:
+      - title: ImagePolicyWebhook
+        url: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook

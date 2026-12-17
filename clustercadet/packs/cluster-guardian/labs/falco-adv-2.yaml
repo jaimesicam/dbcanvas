@@ -1,0 +1,81 @@
+id: falco-adv-2
+skill: falco-runtime
+title: Quiet for the debug team only
+scope: cluster
+target_time: 540
+variables:
+  ns: [shop, billing]
+namespaces: ["{{ns}}", "{{ns}}-debug"]
+setup: |
+  bash /root/.clustercadet/falco-restore.sh
+  for p in app; do
+    kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+  for p in toolbox; do
+    kubectl run $p -n {{ns}}-debug --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}}-debug --timeout=180s >/dev/null
+  kubectl -n falco get cm falco-cc-rules -o jsonpath='{.data}' | sha256sum | cut -c1-64 > /root/.clustercadet-{{instance}}-base
+task: |
+  **LL-1228 from Pret Zell:** the debug team works in `{{ns}}-debug` and opens shells all day. Make `CC shell spawned in container`
+  ignore shells in that namespace only, with an exception, without editing `falco-cc-rules`. Shells in `{{ns}}` must still alert.
+hints:
+  - "exceptions: [{name: debug_team, fields: [k8s.ns.name], values: [[{{ns}}-debug]]}] with override: {exceptions: append}"
+  - "Restart Falco, then test: kubectl exec -n {{ns}}-debug toolbox -- sh -c id and kubectl exec -n {{ns}} app -- sh -c id"
+checks:
+  - name: The base rules are untouched
+    explain: The exception lives in your own file.
+    node_cmd:
+      run: |
+        [ "$(kubectl -n falco get cm falco-cc-rules -o jsonpath='{.data}' | sha256sum | cut -c1-64)" = "$(cat /root/.clustercadet-{{instance}}-base 2>/dev/null)" ] || { echo "falco-cc-rules was changed; override in falco-custom-rules instead"; exit 1; }
+  - name: Shells alert in {{ns}}, not in {{ns}}-debug
+    explain: The exception matches k8s.ns.name exactly.
+    node_cmd:
+      run: |
+        cid() { kubectl get pod "$2" -n "$1" -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##' | cut -c1-12; }
+        ev() { kubectl logs -n falco -l app=falco --since=180s --tail=-1 --max-log-requests=10 2>/dev/null | grep '^{'; }
+        seen() { for i in 1 2 3 4 5 6 7 8 9 10; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
+        d=$(cid {{ns}}-debug toolbox); p=$(cid {{ns}} app)
+        kubectl exec -n {{ns}}-debug toolbox -- sh -c id >/dev/null 2>&1
+        kubectl exec -n {{ns}} app -- sh -c id >/dev/null 2>&1
+        seen "CC shell spawned in container" "$p" || { echo "a shell in {{ns}} no longer alerts"; exit 1; }
+        sleep 2
+        ev | grep -F '"rule":"CC shell spawned in container"' | grep -q "$d" && { echo "a shell in {{ns}}-debug still alerts"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    - rule: CC shell spawned in container
+      exceptions:
+        - name: debug_team
+          fields: [k8s.ns.name]
+          values: [[{{ns}}-debug]]
+      override:
+        exceptions: append
+  imperative:
+    - kubectl edit cm falco-custom-rules -n falco
+    - kubectl rollout restart ds/falco -n falco && kubectl rollout status ds/falco -n falco
+docs:
+  - title: Rule exceptions
+    url: https://falco.org/docs/concepts/rules/exceptions/
+reset: |
+  bash /root/.clustercadet/falco-restore.sh
+  rm -f /root/.clustercadet-{{instance}}-base
+solve: |
+  cat > /tmp/cc-rules-{{instance}}.yaml <<'CCRULES'
+  # Your rules and overrides go here. Falco loads this file after 10-cc-rules.yaml.
+  - list: cc_custom_placeholder
+    items: []
+  - rule: CC shell spawned in container
+    exceptions:
+      - name: debug_team
+        fields: [k8s.ns.name]
+        values: [[{{ns}}-debug]]
+    override:
+      exceptions: append
+  CCRULES
+  kubectl -n falco create configmap falco-custom-rules --from-file=50-custom-rules.yaml=/tmp/cc-rules-{{instance}}.yaml --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  rm -f /tmp/cc-rules-{{instance}}.yaml
+  kubectl -n falco rollout restart ds/falco >/dev/null
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  sleep 3

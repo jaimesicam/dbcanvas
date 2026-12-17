@@ -40,4 +40,4 @@ solve: |
   for f in /root/review/*.yaml; do
     n=$(kubesec scan $f 2>/dev/null | awk '/"critical": \[$/{c=1;next} c&&/^ *\]/{c=0} c&&/"id"/{n++} END{print n+0}')
     [ "$n" -gt 0 ] && basename $f
-  done > /root/critical.txt
+  done > /root/critical.txt; :

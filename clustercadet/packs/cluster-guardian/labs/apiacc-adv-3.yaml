@@ -1,0 +1,72 @@
+id: apiacc-adv-3
+skill: api-access
+title: One hour, by group
+scope: cluster
+target_time: 720
+variables:
+  user: [mei, tomas]
+  team: [auditors, sre-oncall]
+  ns: [billing, reports]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/{{user}} /root/{{user}}.conf; mkdir -p /root/{{user}}
+  kubectl delete csr {{user}}-1h --ignore-not-found >/dev/null
+task: |
+  **LL-1233 from Pret Zell:** `{{user}}` from the `{{team}}` team needs to read everything in `{{ns}}` for one hour. Issue a client
+  certificate through a CSR named `{{user}}-1h` that is valid for one hour at most, with user `{{user}}` in group `{{team}}`, and write a
+  kubeconfig `/root/{{user}}.conf` with it embedded, defaulting to `{{ns}}`. Grant the read access to the **group**, not the user, with
+  the built-in `view` ClusterRole in `{{ns}}` only.
+hints:
+  - "openssl req -new -key /root/{{user}}/{{user}}.key -subj \"/CN={{user}}/O={{team}}\" -out /root/{{user}}/{{user}}.csr"
+  - "expirationSeconds: 3600 in the CSR spec."
+  - "kubectl create rolebinding {{team}}-view -n {{ns}} --clusterrole=view --group={{team}}"
+checks:
+  - name: The certificate lasts one hour at most
+    explain: "expirationSeconds: 3600 caps it."
+    node_cmd:
+      run: |
+        e=$(kubectl --kubeconfig=/root/{{user}}.conf config view --raw --minify -o jsonpath='{.users[0].user.client-certificate-data}' 2>/dev/null | base64 -d | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)
+        [ -n "$e" ] || { echo "no embedded certificate in /root/{{user}}.conf"; exit 1; }
+        left=$(( $(date -d "$e" +%s) - $(date +%s) ))
+        [ $left -le 3900 ] || { echo "the certificate is valid for $left more seconds"; exit 1; }
+  - name: It authenticates as {{user}} in group {{team}}
+    explain: "CN is the user, O the group."
+    node_cmd:
+      run: |
+        k="kubectl --kubeconfig=/root/{{user}}.conf"
+        [ "$($k auth whoami -o jsonpath='{.status.userInfo.username}' 2>/dev/null)" = "{{user}}" ] || { echo "it does not authenticate as {{user}}"; exit 1; }
+        $k auth whoami -o jsonpath='{.status.userInfo.groups}' | grep -q '"{{team}}"' || { echo "{{user}} is not in group {{team}}"; exit 1; }
+        [ "$($k config view --minify -o jsonpath='{..namespace}')" = "{{ns}}" ] || { echo "its default namespace is not {{ns}}"; exit 1; }
+  - name: The group can view {{ns}}, nothing else
+    explain: "A RoleBinding in {{ns}} to the group, with ClusterRole view."
+    node_cmd:
+      run: |
+        a="--as=cc-someone-else --as-group={{team}}"
+        [ "$(kubectl auth can-i list deployments -n {{ns}} $a)" = yes ] || { echo "the group cannot read {{ns}}"; exit 1; }
+        [ "$(kubectl auth can-i create deployments -n {{ns}} $a)" = no ] && [ "$(kubectl auth can-i list pods -n default $a)" = no ] || { echo "the group can do more than view {{ns}}"; exit 1; }
+solution:
+  imperative:
+    - openssl genrsa -out /root/{{user}}/{{user}}.key 2048
+    - openssl req -new -key /root/{{user}}/{{user}}.key -subj "/CN={{user}}/O={{team}}" -out /root/{{user}}/{{user}}.csr
+    - "a CSR {{user}}-1h with expirationSeconds: 3600, signerName kubernetes.io/kube-apiserver-client, usages [client auth]; kubectl certificate approve {{user}}-1h"
+    - kubectl create rolebinding {{team}}-view -n {{ns}} --clusterrole=view --group={{team}}
+    - build /root/{{user}}.conf with set-cluster, set-credentials --embed-certs, set-context --namespace={{ns}}, use-context
+docs:
+  - title: Certificate signing requests
+    url: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/
+reset: |
+  kubectl delete csr {{user}}-1h --ignore-not-found >/dev/null
+  rm -rf /root/{{user}} /root/{{user}}.conf
+solve: |
+  d=/root/{{user}}; c=/root/{{user}}.conf
+  openssl genrsa -out $d/{{user}}.key 2048 2>/dev/null
+  openssl req -new -key $d/{{user}}.key -subj "/CN={{user}}/O={{team}}" -out $d/{{user}}.csr
+  printf 'apiVersion: certificates.k8s.io/v1\nkind: CertificateSigningRequest\nmetadata: {name: {{user}}-1h}\nspec:\n  request: %s\n  signerName: kubernetes.io/kube-apiserver-client\n  expirationSeconds: 3600\n  usages: [client auth]\n' "$(base64 -w0 $d/{{user}}.csr)" | kubectl apply -f - >/dev/null
+  kubectl certificate approve {{user}}-1h >/dev/null
+  for i in $(seq 1 20); do [ -n "$(kubectl get csr {{user}}-1h -o jsonpath='{.status.certificate}')" ] && break; sleep 1; done
+  kubectl get csr {{user}}-1h -o jsonpath='{.status.certificate}' | base64 -d > $d/{{user}}.crt
+  kubectl config set-cluster k --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt --embed-certs --kubeconfig=$c >/dev/null
+  kubectl config set-credentials {{user}} --client-certificate=$d/{{user}}.crt --client-key=$d/{{user}}.key --embed-certs --kubeconfig=$c >/dev/null
+  kubectl config set-context {{user}} --cluster=k --user={{user}} --namespace={{ns}} --kubeconfig=$c >/dev/null
+  kubectl config use-context {{user}} --kubeconfig=$c >/dev/null
+  kubectl create rolebinding {{team}}-view -n {{ns}} --clusterrole=view --group={{team}} >/dev/null

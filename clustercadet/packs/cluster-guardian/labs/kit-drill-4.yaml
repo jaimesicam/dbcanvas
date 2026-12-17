@@ -1,0 +1,27 @@
+id: kit-drill-4
+skill: working-kit
+kind: drill
+area: setup
+title: A node's IP, by jsonpath
+scope: node
+target_time: 40
+setup: |
+  rm -f /root/cc-drill-ip.txt
+task: |
+  Write the InternalIP of node `{{worker1}}` into `/root/cc-drill-ip.txt`, using kubectl.
+hints: []
+checks:
+  - name: The InternalIP of {{worker1}}
+    explain: "kubectl get node {{worker1}} -o jsonpath='{.status.addresses[?(@.type==\"InternalIP\")].address}'"
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-ip.txt 2>/dev/null)" = "$(kubectl get node {{worker1}} -o jsonpath="{.status.addresses[?(@.type==\"InternalIP\")].address}")" ] || { echo "not the InternalIP"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl get node {{worker1}} -o jsonpath='{.status.addresses[?(@.type==\"InternalIP\")].address}' > /root/cc-drill-ip.txt"
+docs:
+  - title: JSONPath support
+    url: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+reset: |
+  rm -f /root/cc-drill-ip.txt
+solve: |
+  kubectl get node {{worker1}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}' > /root/cc-drill-ip.txt

@@ -1,0 +1,46 @@
+id: falco-basic-2
+skill: falco-runtime
+title: Which rule, how bad?
+scope: cluster
+target_time: 300
+variables:
+  ns: [ledger, intranet]
+  pod: [api-1, api-2]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  for p in api-1 api-2 api-3; do
+    kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+  sleep 3
+  kubectl exec -n {{ns}} api-3 -- cat /etc/shadow >/dev/null
+  kubectl exec -n {{ns}} {{pod}} -- touch /usr/bin/.cc-{{instance}}
+  rm -f /root/falco-rule.txt /root/falco-priority.txt
+task: |
+  **LL-1222 from Pret Zell:** Pod `{{pod}}` in `{{ns}}` set off a Falco alert. Write the name of the rule into `/root/falco-rule.txt`
+  and its priority into `/root/falco-priority.txt`.
+hints:
+  - "Find the Pod's container ID: kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].containerID}'"
+  - "grep the Falco logs for its first 12 characters; .rule and .priority are in the event."
+checks:
+  - name: The rule
+    explain: The event for that container.
+    node_cmd:
+      run: '[ "$(sed "s/[[:space:]]*$//" /root/falco-rule.txt 2>/dev/null | head -1)" = "CC write below binary dir" ] || { echo "not the rule"; exit 1; }'
+  - name: The priority
+    explain: ERROR (Falco prints it as Error).
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/falco-priority.txt 2>/dev/null | tr a-z A-Z)" = ERROR ] || { echo "not the priority"; exit 1; }'
+solution:
+  imperative:
+    - "c=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##' | cut -c1-12)"
+    - "kubectl logs -n falco -l app=falco --tail=-1 --max-log-requests=10 | grep '^{' | grep $c | jq -r '.rule + \" / \" + .priority'"
+docs:
+  - title: Falco rules, basic elements
+    url: https://falco.org/docs/concepts/rules/basic-elements/
+reset: |
+  rm -f /root/falco-rule.txt /root/falco-priority.txt
+solve: |
+  echo "CC write below binary dir" > /root/falco-rule.txt
+  echo ERROR > /root/falco-priority.txt

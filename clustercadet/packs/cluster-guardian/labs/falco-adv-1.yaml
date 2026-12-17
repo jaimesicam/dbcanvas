@@ -1,0 +1,72 @@
+id: falco-adv-1
+skill: falco-runtime
+title: A better shadow alert
+scope: cluster
+target_time: 480
+variables:
+  ns: [payroll, hr]
+namespaces: ["{{ns}}"]
+setup: |
+  bash /root/.clustercadet/falco-restore.sh
+  for p in app; do
+    kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+  kubectl -n falco get cm falco-cc-rules -o jsonpath='{.data}' | sha256sum | cut -c1-64 > /root/.clustercadet-{{instance}}-base
+task: |
+  **LL-1227 from Pret Zell:** the output of the base rule `CC sensitive file read` must start with `Shadow file read` and show the command
+  line (`cmdline=%proc.cmdline`) and the user (`user=%user.name`). Do not edit `falco-cc-rules`: override the rule in
+  `falco-custom-rules`. Restart Falco and check it with Pod `app` in `{{ns}}`.
+hints:
+  - "Repeat the rule's name with only an output: and override: {output: replace}."
+  - "kubectl rollout restart ds/falco -n falco; then kubectl exec -n {{ns}} app -- cat /etc/shadow"
+checks:
+  - name: The base rules are untouched
+    explain: Overrides live in your own file.
+    node_cmd:
+      run: |
+        [ "$(kubectl -n falco get cm falco-cc-rules -o jsonpath='{.data}' | sha256sum | cut -c1-64)" = "$(cat /root/.clustercadet-{{instance}}-base 2>/dev/null)" ] || { echo "falco-cc-rules was changed; override in falco-custom-rules instead"; exit 1; }
+  - name: The event has the new output
+    explain: "override: {output: replace}."
+    node_cmd:
+      run: |
+        cid() { kubectl get pod "$2" -n "$1" -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##' | cut -c1-12; }
+        ev() { kubectl logs -n falco -l app=falco --since=180s --tail=-1 --max-log-requests=10 2>/dev/null | grep '^{'; }
+        seen() { for i in 1 2 3 4 5 6 7 8 9 10; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
+        c=$(cid {{ns}} app)
+        kubectl exec -n {{ns}} app -- cat /etc/shadow >/dev/null 2>&1
+        seen "CC sensitive file read" "$c" || { echo "no CC sensitive file read event for app"; exit 1; }
+        e=$(ev | grep -F '"rule":"CC sensitive file read"' | grep "$c" | tail -1)
+        echo "$e" | grep -q '"output":"[^"]*Shadow file read' || { echo "the output does not start with Shadow file read"; exit 1; }
+        echo "$e" | grep -q 'cmdline=cat /etc/shadow' || { echo "the output lacks cmdline="; exit 1; }
+        echo "$e" | grep -q 'user=root' || { echo "the output lacks user="; exit 1; }
+solution:
+  yaml: |
+    - rule: CC sensitive file read
+      output: Shadow file read (cmdline=%proc.cmdline user=%user.name container_id=%container.id)
+      override:
+        output: replace
+  imperative:
+    - kubectl edit cm falco-custom-rules -n falco
+    - kubectl rollout restart ds/falco -n falco && kubectl rollout status ds/falco -n falco
+docs:
+  - title: Overriding rules
+    url: https://falco.org/docs/concepts/rules/overriding/
+reset: |
+  bash /root/.clustercadet/falco-restore.sh
+  rm -f /root/.clustercadet-{{instance}}-base
+solve: |
+  cat > /tmp/cc-rules-{{instance}}.yaml <<'CCRULES'
+  # Your rules and overrides go here. Falco loads this file after 10-cc-rules.yaml.
+  - list: cc_custom_placeholder
+    items: []
+  - rule: CC sensitive file read
+    output: Shadow file read (cmdline=%proc.cmdline user=%user.name container_id=%container.id)
+    override:
+      output: replace
+  CCRULES
+  kubectl -n falco create configmap falco-custom-rules --from-file=50-custom-rules.yaml=/tmp/cc-rules-{{instance}}.yaml --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  rm -f /tmp/cc-rules-{{instance}}.yaml
+  kubectl -n falco rollout restart ds/falco >/dev/null
+  kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  sleep 3
