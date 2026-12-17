@@ -7,7 +7,7 @@ variables:
   ns: [payments, ledger]
 namespaces: ["{{ns}}"]
 setup: |
-  R=cc-registry.local:30500; K=/root/.clustercadet/sign-{{instance}}
+  R=localhost:5000; K=/root/.clustercadet/sign-{{instance}}
   rm -rf $K /root/release-keys; mkdir -p $K/release /root/release-keys
   (cd $K/release && COSIGN_PASSWORD=cc cosign generate-key-pair >/dev/null 2>&1)
   cp $K/release/cosign.pub /root/release-keys/release.pub
@@ -17,18 +17,18 @@ setup: |
   kubectl create deployment api -n {{ns}} --image=$R/lab{{instance}}/api:1.0 -- sleep 86400 >/dev/null
   kubectl rollout status deploy/api -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-1264 from Pret Zell:** the Deployment `api` in `{{ns}}` runs `cc-registry.local:30500/lab{{instance}}/api:1.0` by tag. Verify that
+  **LL-1264 from Pret Zell:** the Deployment `api` in `{{ns}}` runs `localhost:5000/lab{{instance}}/api:1.0` by tag. Verify that
   tag with the release key `/root/release-keys/release.pub` and pin the Deployment to the exact digest that verified. It must stay available.
 hints:
-  - "cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/api:1.0 | jq -r '.[0].critical.image.\"docker-manifest-digest\"'"
-  - "kubectl set image deploy/api -n {{ns}} busybox=cc-registry.local:30500/lab{{instance}}/api@<digest>"
+  - "cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/api:1.0 | jq -r '.[0].critical.image.\"docker-manifest-digest\"'"
+  - "kubectl set image deploy/api -n {{ns}} busybox=localhost:5000/lab{{instance}}/api@<digest>"
 checks:
   - name: api runs the verified digest
     explain: The image ends in @<the digest cosign verified>.
     node_cmd:
       run: |
         img=$(kubectl get deploy api -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
-        [ "$img" = "cc-registry.local:30500/lab{{instance}}/api@$(cat /root/.clustercadet/sign-{{instance}}/digest)" ] || { echo "the image is $img"; exit 1; }
+        [ "$img" = "localhost:5000/lab{{instance}}/api@$(cat /root/.clustercadet/sign-{{instance}}/digest)" ] || { echo "the image is $img"; exit 1; }
         cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true "$img" >/dev/null 2>&1 || { echo "that reference does not verify"; exit 1; }
   - name: api is available
     explain: The nodes pull the pinned image from the registry.
@@ -36,14 +36,14 @@ checks:
       run: kubectl rollout status deploy/api -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "api is not available"; exit 1; }
 solution:
   imperative:
-    - "D=$(cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/api:1.0 | jq -r '.[0].critical.image.\"docker-manifest-digest\"')"
-    - kubectl set image deploy/api -n {{ns}} busybox=cc-registry.local:30500/lab{{instance}}/api@$D
+    - "D=$(cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/api:1.0 | jq -r '.[0].critical.image.\"docker-manifest-digest\"')"
+    - kubectl set image deploy/api -n {{ns}} busybox=localhost:5000/lab{{instance}}/api@$D
 docs:
   - title: Verifying signatures
     url: https://docs.sigstore.dev/cosign/verifying/verify/
 reset: |
   rm -rf /root/.clustercadet/sign-{{instance}} /root/release-keys
 solve: |
-  D=$(cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/api:1.0 2>/dev/null | jq -r '.[0].critical.image."docker-manifest-digest"')
-  kubectl set image deploy/api -n {{ns}} busybox=cc-registry.local:30500/lab{{instance}}/api@$D >/dev/null
+  D=$(cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/api:1.0 2>/dev/null | jq -r '.[0].critical.image."docker-manifest-digest"')
+  kubectl set image deploy/api -n {{ns}} busybox=localhost:5000/lab{{instance}}/api@$D >/dev/null
   kubectl rollout status deploy/api -n {{ns}} --timeout=120s >/dev/null

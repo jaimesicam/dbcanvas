@@ -4,16 +4,16 @@ title: The first release key
 scope: node
 target_time: 360
 setup: |
-  R=cc-registry.local:30500
+  R=localhost:5000
   crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=b1-{{instance}} -t $R/lab{{instance}}/web:1.0 >/dev/null
   rm -rf /root/signing
 task: |
   **LL-1261 from Pret Zell:** create the release key pair in `/root/signing` on {{control_plane}}, with a password, and sign the image
-  `cc-registry.local:30500/lab{{instance}}/web:1.0` by its digest. Anyone with `/root/signing/cosign.pub` must be able to verify it.
+  `localhost:5000/lab{{instance}}/web:1.0` by its digest. Anyone with `/root/signing/cosign.pub` must be able to verify it.
 hints:
   - "mkdir -p /root/signing && cd /root/signing && COSIGN_PASSWORD=<pw> cosign generate-key-pair"
-  - "D=$(crane digest --insecure cc-registry.local:30500/lab{{instance}}/web:1.0)"
-  - "COSIGN_PASSWORD=<pw> cosign sign --key /root/signing/cosign.key --allow-http-registry --tlog-upload=false --yes cc-registry.local:30500/lab{{instance}}/web@$D"
+  - "D=$(crane digest --insecure localhost:5000/lab{{instance}}/web:1.0)"
+  - "COSIGN_PASSWORD=<pw> cosign sign --key /root/signing/cosign.key --allow-http-registry --tlog-upload=false --yes localhost:5000/lab{{instance}}/web@$D"
 checks:
   - name: The key pair exists and the private key is protected
     explain: cosign writes an encrypted cosign.key with mode 600, and cosign.pub.
@@ -25,19 +25,19 @@ checks:
   - name: web:1.0 verifies with cosign.pub
     explain: A signature by the matching private key is in the registry.
     node_cmd:
-      run: cosign verify --key /root/signing/cosign.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/web:1.0 >/dev/null 2>&1 || { echo "cosign verify fails"; exit 1; }
+      run: cosign verify --key /root/signing/cosign.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/web:1.0 >/dev/null 2>&1 || { echo "cosign verify fails"; exit 1; }
 solution:
   imperative:
     - mkdir -p /root/signing && cd /root/signing && COSIGN_PASSWORD=<pw> cosign generate-key-pair
-    - D=$(crane digest --insecure cc-registry.local:30500/lab{{instance}}/web:1.0)
-    - COSIGN_PASSWORD=<pw> cosign sign --key cosign.key --allow-http-registry --tlog-upload=false --yes cc-registry.local:30500/lab{{instance}}/web@$D
-    - cosign verify --key cosign.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/web:1.0
+    - D=$(crane digest --insecure localhost:5000/lab{{instance}}/web:1.0)
+    - COSIGN_PASSWORD=<pw> cosign sign --key cosign.key --allow-http-registry --tlog-upload=false --yes localhost:5000/lab{{instance}}/web@$D
+    - cosign verify --key cosign.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/web:1.0
 docs:
   - title: Signing with self-managed keys
     url: https://docs.sigstore.dev/cosign/key_management/signing_with_self-managed_keys/
 reset: |
   rm -rf /root/signing
 solve: |
-  R=cc-registry.local:30500
+  R=localhost:5000
   mkdir -p /root/signing && cd /root/signing && COSIGN_PASSWORD=solve cosign generate-key-pair >/dev/null 2>&1
   COSIGN_PASSWORD=solve cosign sign --key /root/signing/cosign.key --allow-http-registry --tlog-upload=false --yes $R/lab{{instance}}/web@$(crane digest --insecure $R/lab{{instance}}/web:1.0) >/dev/null 2>&1

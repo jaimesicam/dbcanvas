@@ -8,13 +8,13 @@ target_time: 60
 variables:
   good: ["a", "b"]
 setup: |
-  R=cc-registry.local:30500; K=/root/.clustercadet/sign-{{instance}}
+  R=localhost:5000; K=/root/.clustercadet/sign-{{instance}}
   rm -rf $K; mkdir -p $K; rm -f /root/cc-drill-signed.txt
   (cd $K && COSIGN_PASSWORD=cc cosign generate-key-pair >/dev/null 2>&1); cp $K/cosign.pub /root/cc-drill.pub
   for t in a b; do crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=d1-{{instance}}-$t -t $R/drill{{instance}}/app:$t >/dev/null; done
   COSIGN_PASSWORD=cc cosign sign --key $K/cosign.key --allow-http-registry --tlog-upload=false --yes $R/drill{{instance}}/app@$(crane digest --insecure $R/drill{{instance}}/app:{{good}}) >/dev/null 2>&1
 task: |
-  Of the tags `a` and `b` of `cc-registry.local:30500/drill{{instance}}/app`, write the one that verifies with `/root/cc-drill.pub`
+  Of the tags `a` and `b` of `localhost:5000/drill{{instance}}/app`, write the one that verifies with `/root/cc-drill.pub`
   into `/root/cc-drill-signed.txt`.
 hints: []
 checks:
@@ -24,11 +24,11 @@ checks:
       run: '[ "$(tr -d "[:space:]" < /root/cc-drill-signed.txt 2>/dev/null)" = {{good}} ] || { echo "not the signed tag"; exit 1; }'
 solution:
   imperative:
-    - "for t in a b; do cosign verify --key /root/cc-drill.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/drill{{instance}}/app:$t >/dev/null 2>&1 && echo $t; done > /root/cc-drill-signed.txt"
+    - "for t in a b; do cosign verify --key /root/cc-drill.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/drill{{instance}}/app:$t >/dev/null 2>&1 && echo $t; done > /root/cc-drill-signed.txt"
 docs:
   - title: Verifying signatures
     url: https://docs.sigstore.dev/cosign/verifying/verify/
 reset: |
   rm -rf /root/.clustercadet/sign-{{instance}} /root/cc-drill.pub /root/cc-drill-signed.txt
 solve: |
-  for t in a b; do cosign verify --key /root/cc-drill.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/drill{{instance}}/app:$t >/dev/null 2>&1 && echo $t; done > /root/cc-drill-signed.txt; :
+  for t in a b; do cosign verify --key /root/cc-drill.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/drill{{instance}}/app:$t >/dev/null 2>&1 && echo $t; done > /root/cc-drill-signed.txt; :

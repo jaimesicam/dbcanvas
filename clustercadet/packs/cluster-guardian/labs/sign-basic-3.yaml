@@ -6,13 +6,13 @@ target_time: 300
 variables:
   approver: [qa, security]
 setup: |
-  R=cc-registry.local:30500; K=/root/release-keys
+  R=localhost:5000; K=/root/release-keys
   rm -rf $K; mkdir -p $K; echo "rk-{{instance}}" > $K/password.txt; chmod 600 $K/password.txt
   (cd $K && COSIGN_PASSWORD=rk-{{instance}} cosign generate-key-pair >/dev/null 2>&1)
   crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=b3-{{instance}} -t $R/lab{{instance}}/ui:3.0 >/dev/null
   COSIGN_PASSWORD=rk-{{instance}} cosign sign --key $K/cosign.key --allow-http-registry --tlog-upload=false --yes $R/lab{{instance}}/ui@$(crane digest --insecure $R/lab{{instance}}/ui:3.0) >/dev/null 2>&1
 task: |
-  **LL-1263 from Pret Zell:** `cc-registry.local:30500/lab{{instance}}/ui:3.0` is signed, but the deploy pipeline only accepts images whose
+  **LL-1263 from Pret Zell:** `localhost:5000/lab{{instance}}/ui:3.0` is signed, but the deploy pipeline only accepts images whose
   signature says who approved them. Sign it again with the release key in `/root/release-keys` (password in `password.txt`), with the
   annotation `approved-by={{approver}}`.
 hints:
@@ -22,16 +22,16 @@ checks:
   - name: A signature carries approved-by={{approver}}
     explain: "cosign verify -a only accepts signatures with that annotation."
     node_cmd:
-      run: cosign verify --key /root/release-keys/cosign.pub -a approved-by={{approver}} --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/lab{{instance}}/ui:3.0 >/dev/null 2>&1 || { echo "no signature with approved-by={{approver}}"; exit 1; }
+      run: cosign verify --key /root/release-keys/cosign.pub -a approved-by={{approver}} --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/ui:3.0 >/dev/null 2>&1 || { echo "no signature with approved-by={{approver}}"; exit 1; }
 solution:
   imperative:
-    - D=$(crane digest --insecure cc-registry.local:30500/lab{{instance}}/ui:3.0)
-    - COSIGN_PASSWORD=$(cat /root/release-keys/password.txt) cosign sign --key /root/release-keys/cosign.key -a approved-by={{approver}} --allow-http-registry --tlog-upload=false --yes cc-registry.local:30500/lab{{instance}}/ui@$D
+    - D=$(crane digest --insecure localhost:5000/lab{{instance}}/ui:3.0)
+    - COSIGN_PASSWORD=$(cat /root/release-keys/password.txt) cosign sign --key /root/release-keys/cosign.key -a approved-by={{approver}} --allow-http-registry --tlog-upload=false --yes localhost:5000/lab{{instance}}/ui@$D
 docs:
   - title: Signing containers
     url: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
 reset: |
   rm -rf /root/release-keys
 solve: |
-  R=cc-registry.local:30500
+  R=localhost:5000
   COSIGN_PASSWORD=$(cat /root/release-keys/password.txt) cosign sign --key /root/release-keys/cosign.key -a approved-by={{approver}} --allow-http-registry --tlog-upload=false --yes $R/lab{{instance}}/ui@$(crane digest --insecure $R/lab{{instance}}/ui:3.0) >/dev/null 2>&1

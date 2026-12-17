@@ -23,7 +23,7 @@ levels:
               digest. cosign signs the digest of an image with a private key and stores the signature in
               the same registry, next to the image, as a tag named `sha256-<digest>.sig`. Anyone with the
               public key can check it; nobody without the private key can forge it. The registry in this
-              lab is `cc-registry.local:30500`, over plain HTTP, so every cosign command here carries
+              lab is `localhost:5000`, over plain HTTP, so every cosign command here carries
               `--allow-http-registry`.
             source: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
           - kind: predict
@@ -68,9 +68,9 @@ levels:
             source: https://docs.sigstore.dev/cosign/verifying/verify/
           - kind: annotated_yaml
             text: |
-              D=$(crane digest --insecure cc-registry.local:30500/shop/web:1.0)
-              COSIGN_PASSWORD=$PW cosign sign --key cosign.key --allow-http-registry --tlog-upload=false --yes cc-registry.local:30500/shop/web@$D
-              cosign verify --key cosign.pub --allow-http-registry --insecure-ignore-tlog=true cc-registry.local:30500/shop/web:1.0
+              D=$(crane digest --insecure localhost:5000/shop/web:1.0)
+              COSIGN_PASSWORD=$PW cosign sign --key cosign.key --allow-http-registry --tlog-upload=false --yes localhost:5000/shop/web@$D
+              cosign verify --key cosign.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/shop/web:1.0
             notes:
               1: "The digest of what the tag points at now."
               2: "Sign that digest; --yes skips the confirmation prompt."
@@ -187,9 +187,9 @@ levels:
             text: |
               validations:
               - expression: >-
-                  object.spec.containers.all(c, c.image.startsWith('cc-registry.local:30500/')
+                  object.spec.containers.all(c, c.image.startsWith('localhost:5000/')
                   && c.image.contains('@sha256:'))
-                message: images must come from cc-registry.local:30500, by digest
+                message: images must come from localhost:5000, by digest
             notes:
               1: "Every rule is a CEL expression on the object."
               2: "all(): every container must pass."
@@ -227,7 +227,7 @@ levels:
       - "cosign verify --key release.pub --allow-http-registry --insecure-ignore-tlog=true <image> | jq -r '.[0].critical.image.\"docker-manifest-digest\"'"
       - kubectl set image deploy/<d> <c>=<repo>@<digest>
     yaml: |
-      image: cc-registry.local:30500/payments/api@sha256:<verified digest>
+      image: localhost:5000/payments/api@sha256:<verified digest>
     know_by_heart:
       - id: field
         kind: field
