@@ -69,6 +69,8 @@ type Action struct {
 	Site  string `json:"site,omitempty"`
 	Stage string `json:"stage,omitempty"`
 	Seq   string `json:"seq,omitempty"`
+	// Checks limits a check to these checks (1-based), for "Check this step"; empty runs them all.
+	Checks []int `json:"checks,omitempty"`
 }
 
 // Result is the state of one action, resent by DBCanvas until acknowledged.

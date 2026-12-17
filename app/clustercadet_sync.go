@@ -40,6 +40,8 @@ type ccAction struct {
 	Site  string `json:"site,omitempty"`
 	Stage string `json:"stage,omitempty"`
 	Seq   string `json:"seq,omitempty"`
+	// Checks limits a check to these checks (1-based), for "Check this step".
+	Checks []int `json:"checks,omitempty"`
 }
 
 // ccResult is the state of one action, sent until the app acknowledges it.
@@ -546,7 +548,21 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 			res.Error = "that lab is no longer on the cluster"
 			break
 		}
-		checks, err := a.ccRunChecks(ctx, nodes, l, inst)
+		run := l
+		if len(act.Checks) > 0 {
+			// "Check this step": only the step's checks, in their own order.
+			sub := *l
+			sub.Checks = nil
+			for _, n := range act.Checks {
+				if n >= 1 && n <= len(l.Checks) {
+					sub.Checks = append(sub.Checks, l.Checks[n-1])
+				}
+			}
+			if len(sub.Checks) > 0 {
+				run = &sub
+			}
+		}
+		checks, err := a.ccRunChecks(ctx, nodes, run, inst)
 		if err != nil {
 			res.Error = err.Error()
 			break
@@ -559,7 +575,7 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 			}
 		}
 		// A story site that passes is read for its evidence before it is reset.
-		if res.OK && inst.Site != "" {
+		if res.OK && inst.Site != "" && len(act.Checks) == 0 {
 			res.Evidence = a.clusterCadetEvidence(ctx, cp, set, cl, inst)
 		}
 	case "reset":

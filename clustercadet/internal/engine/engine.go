@@ -446,7 +446,19 @@ func (e *Engine) result(r Result) {
 			return
 		}
 		l.Checking = false
-		if len(r.Checks) > 0 {
+		stepOnly := len(act.Checks) > 0
+		if stepOnly {
+			// Only the step's checks ran: update those, keep the others as they were.
+			byName := map[string]CheckResult{}
+			for _, c := range r.Checks {
+				byName[c.Name] = c
+			}
+			for i := range l.Checks {
+				if c, ok := byName[l.Checks[i].Name]; ok {
+					l.Checks[i] = c
+				}
+			}
+		} else if len(r.Checks) > 0 {
 			l.Checks = r.Checks
 		}
 		if r.Error != "" && len(r.Checks) == 0 {
@@ -457,8 +469,12 @@ func (e *Engine) result(r Result) {
 		if r.OK && r.Evidence != nil {
 			l.Evidence = r.Evidence
 		}
-		if r.OK {
+		if r.OK && !stepOnly {
 			e.labPassed(l)
+		} else if stepOnly {
+			if f := failedNames(r.Checks); len(f) > 0 {
+				e.event("lab_check", map[string]any{"lab": l.Lab, "skill": l.Skill, "level": l.Level, "kind": l.Kind, "ok": false, "failed": f, "step": l.Step})
+			}
 		} else if !l.passive {
 			e.event("lab_check", map[string]any{"lab": l.Lab, "skill": l.Skill, "level": l.Level, "kind": l.Kind, "ok": false, "failed": stepFailed(l, r.Checks), "step": l.Step})
 		}
@@ -1215,6 +1231,10 @@ func (e *Engine) labCheck(step int) error {
 	}
 	l.Checking, l.passive, l.lastCheck, l.Step = true, false, e.now(), step
 	l.checkAction = e.ask("check", l.Lab, l.ID, 0)
+	if step > 0 {
+		// "Check this step" runs only the step's checks; the lab still passes only on a full check.
+		e.pending[l.checkAction].Checks = append([]int(nil), l.View.Steps[step-1].Checks...)
+	}
 	return nil
 }
 
