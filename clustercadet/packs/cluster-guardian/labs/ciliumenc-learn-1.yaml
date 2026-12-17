@@ -1,0 +1,30 @@
+id: ciliumenc-learn-1
+skill: cilium-encryption
+kind: exercise
+title: What does Cilium encrypt now?
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/cilium-enc.txt
+task: |
+  Run `cilium-dbg encrypt status` in a Cilium agent and write the encryption type it reports (for example `Disabled` or `Wireguard`) into
+  `/root/cc-learn/cilium-enc.txt`.
+hints:
+  - "kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg encrypt status"
+checks:
+  - name: The encryption type
+    explain: The value after "Encryption:".
+    node_cmd:
+      run: |
+        want=$(kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg encrypt status 2>/dev/null | sed -n 's/^Encryption: *//p' | awk '{print $1}')
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-learn/cilium-enc.txt 2>/dev/null)" = "$want" ] || { echo "not the type"; exit 1; }
+solution:
+  imperative:
+    - "kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg encrypt status | sed -n 's/^Encryption: *//p' | awk '{print $1}' > /root/cc-learn/cilium-enc.txt"
+docs:
+  - title: WireGuard transparent encryption
+    url: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+reset: |
+  rm -f /root/cc-learn/cilium-enc.txt
+solve: |
+  kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg encrypt status | sed -n 's/^Encryption: *//p' | awk '{print $1}' > /root/cc-learn/cilium-enc.txt

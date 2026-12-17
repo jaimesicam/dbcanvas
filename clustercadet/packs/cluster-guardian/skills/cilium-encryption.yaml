@@ -1,0 +1,140 @@
+id: cilium-encryption
+module: G22
+title: Transparent encryption with Cilium
+needs:
+  capabilities: [cni.cilium]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  advanced:
+    title: Cilium WireGuard, Pods and nodes
+    story: >-
+      **LL-1251 from Pret Zell:** the new cluster runs Cilium, and the auditors want the same promise as on the
+      Calico clusters: nothing between nodes in plain text. Turn on Cilium's transparent encryption, prove
+      it, and extend it to traffic between the nodes themselves.
+    minutes: 35
+    lesson:
+      - id: what
+        title: What Cilium encrypts
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Cilium can encrypt traffic between nodes with WireGuard or IPsec, with no change to the
+              Pods: that is why it is called transparent. With WireGuard, each agent creates an interface
+              `cilium_wg0`, publishes its public key on its CiliumNode object, and sends Pod traffic for
+              other nodes through the tunnel. By default only Pod traffic is encrypted; `nodeEncryption`
+              adds traffic from the nodes themselves (host processes, hostNetwork Pods).
+            source: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+          - kind: quiz
+            questions:
+              - q: "Which traffic does Cilium's WireGuard encryption cover by default?"
+                options: [Pod traffic between nodes, All traffic including the nodes' own, Only traffic to Services]
+                answer: 0
+                why: "Node-to-node traffic needs encryption.nodeEncryption=true as well."
+
+      - id: enable
+        title: Turning it on
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              Cilium's settings are Helm values. On a cluster installed with the Cilium CLI, change them
+              with `cilium upgrade --reuse-values --set ...`, keeping the installed version, then wait for
+              `cilium status --wait`. The agents restart one by one; connections in flight are re-routed
+              through the tunnel.
+            source: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+          - kind: annotated_yaml
+            text: |
+              V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/.*:v\{0,1\}//; s/@.*//')
+              cilium upgrade --version "$V" --reuse-values \
+                --set encryption.enabled=true --set encryption.type=wireguard
+              cilium status --wait
+            notes:
+              1: "The version the agents run, so the upgrade changes settings only."
+              2: "Keep every value set at install time..."
+              3: "...and add WireGuard encryption."
+              4: "Wait until every agent is back and healthy."
+            cover: [3]
+            source: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+          - kind: exercise
+            lab: ciliumenc-learn-1
+
+      - id: verify
+        title: Proving it
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Three checks. `cilium-dbg encrypt status` inside an agent prints `Encryption: Wireguard`
+              and the number of peers. Every CiliumNode carries the annotation
+              `network.cilium.io/wg-pub-key`. And on each node `ip link show cilium_wg0` exists. A node
+              with no key, or a peer count lower than the other nodes, is not encrypting.
+            source: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg encrypt status"
+            notice: With encryption off, the type reads Disabled.
+            source: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+          - kind: predict
+            q: "3 nodes have WireGuard on. How many peers should each agent report?"
+            options: ["2", "3", "1"]
+            answer: 0
+            why: Every other node is a peer; a node is not its own peer.
+            source: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+
+      - id: together
+        title: Putting it together
+        minutes: 6
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which Helm value adds the nodes' own traffic to the encryption?"
+                options: [encryption.nodeEncryption, encryption.type, encryption.strictMode]
+                answer: 0
+                why: nodeEncryption extends WireGuard to host traffic.
+          - kind: docs_hunt
+            items:
+              - q: Find Cilium's WireGuard transparent encryption page.
+                accept: ["https://docs.cilium.io/en/stable/security/network/encryption-wireguard/"]
+                path: docs.cilium.io → Security → Network → Transparent Encryption → WireGuard
+    concept_checks:
+      - q: How do you change a setting on a cluster installed with the Cilium CLI?
+        options: ["cilium upgrade --reuse-values --set ...", "kubectl edit cm cilium-config only", "reinstall Cilium"]
+        answer: 0
+        why: Helm values are changed by an upgrade that keeps the others.
+      - q: Which annotation holds a node's WireGuard public key?
+        options: ["network.cilium.io/wg-pub-key", "projectcalico.org/WireguardPublicKey", "cilium.io/key"]
+        answer: 0
+        why: Cilium publishes it on the CiliumNode.
+    imperative:
+      - cilium upgrade --version <v> --reuse-values --set encryption.enabled=true --set encryption.type=wireguard
+      - kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg encrypt status
+      - "kubectl get ciliumnodes -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.annotations.network\\.cilium\\.io/wg-pub-key}{\"\\n\"}{end}'"
+    yaml: |
+      encryption:
+        enabled: true
+        type: wireguard
+        nodeEncryption: true
+    know_by_heart:
+      - id: iface
+        kind: cloze
+        prompt: "The WireGuard interface Cilium creates on each node: ____"
+        answer: "cilium_wg0"
+        source: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+      - id: type
+        kind: cloze
+        prompt: "--set encryption.type=____"
+        answer: "wireguard"
+        source: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+    look_it_up:
+      - "encryption.strictMode, which drops unencrypted Pod traffic between nodes"
+      - "IPsec transparent encryption, the other type"
+    hook: "upgrade --reuse-values with encryption on; then encrypt status, the key on every CiliumNode and cilium_wg0 on every node."
+    labs:
+      guided: ciliumenc-adv-1
+      gate: [ciliumenc-adv-2, ciliumenc-adv-3]
+    read_more:
+      - title: WireGuard transparent encryption
+        url: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/

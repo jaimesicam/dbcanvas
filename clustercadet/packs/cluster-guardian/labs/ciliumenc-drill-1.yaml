@@ -1,0 +1,29 @@
+id: ciliumenc-drill-1
+skill: cilium-encryption
+kind: drill
+area: microservices
+title: Count the WireGuard keys
+scope: node
+target_time: 40
+setup: |
+  rm -f /root/cc-drill-wgkeys.txt
+task: |
+  Write how many CiliumNodes publish a WireGuard public key into `/root/cc-drill-wgkeys.txt`.
+hints: []
+checks:
+  - name: The count
+    explain: "kubectl get ciliumnodes -o jsonpath over .metadata.annotations.network\\.cilium\\.io/wg-pub-key, then grep -c ."
+    node_cmd:
+      run: |
+        want=$(kubectl get ciliumnodes -o jsonpath='{range .items[*]}{.metadata.annotations.network\.cilium\.io/wg-pub-key}{"\n"}{end}' | grep -c .)
+        [ "$(tr -d '[:space:]' < /root/cc-drill-wgkeys.txt 2>/dev/null)" = "$want" ] || { echo "not the count"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get ciliumnodes -o jsonpath='{range .items[*]}{.metadata.annotations.network\\.cilium\\.io/wg-pub-key}{\"\\n\"}{end}' | grep -c . > /root/cc-drill-wgkeys.txt"
+docs:
+  - title: WireGuard transparent encryption
+    url: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+reset: |
+  rm -f /root/cc-drill-wgkeys.txt
+solve: |
+  kubectl get ciliumnodes -o jsonpath='{range .items[*]}{.metadata.annotations.network\.cilium\.io/wg-pub-key}{"\n"}{end}' | grep -c . > /root/cc-drill-wgkeys.txt; :

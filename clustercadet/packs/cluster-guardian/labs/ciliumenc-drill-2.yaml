@@ -1,0 +1,31 @@
+id: ciliumenc-drill-2
+skill: cilium-encryption
+kind: drill
+area: microservices
+title: Is Cilium encrypting?
+scope: node
+target_time: 30
+setup: |
+  rm -f /root/cc-drill-cenc.txt
+task: |
+  Write `yes` into `/root/cc-drill-cenc.txt` if Cilium's transparent encryption is on, `no` if it is off.
+hints: []
+checks:
+  - name: The answer
+    explain: "cilium-config's enable-wireguard (or enable-ipsec) is true when it is on."
+    node_cmd:
+      run: |
+        c=$(kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.enable-wireguard}{.data.enable-ipsec}')
+        case "$c" in *true*) want=yes;; *) want=no;; esac
+        [ "$(tr -d '[:space:]' < /root/cc-drill-cenc.txt 2>/dev/null)" = "$want" ] || { echo "wrong"; exit 1; }
+solution:
+  imperative:
+    - kubectl -n kube-system get cm cilium-config -o yaml | grep -E 'enable-(wireguard|ipsec)'
+docs:
+  - title: WireGuard transparent encryption
+    url: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
+reset: |
+  rm -f /root/cc-drill-cenc.txt
+solve: |
+  c=$(kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.enable-wireguard}{.data.enable-ipsec}')
+  case "$c" in *true*) echo yes;; *) echo no;; esac > /root/cc-drill-cenc.txt

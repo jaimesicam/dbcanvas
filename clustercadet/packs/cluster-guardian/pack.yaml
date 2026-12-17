@@ -236,7 +236,7 @@ modules:
     title: Pod-to-Pod encryption
     area: microservices
     requires: [G0]
-    skills: [mesh-mtls, node-encryption]
+    skills: [mesh-mtls, node-encryption, cilium-encryption]
     docs:
       - title: Mutual TLS migration
         url: https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/
