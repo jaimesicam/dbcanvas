@@ -95,7 +95,7 @@ reset: |
   kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
   # wait for the controller manager and the Calico API server; a crash-looping controller manager
   # (it cannot decode objects while keys change) is restarted by restarting the kubelet
-  cm() { kubectl -n kube-system get pods -l component=kube-controller-manager -o jsonpath='{.items[*].status.containerStatuses[0].ready}' 2>/dev/null | grep -q true; }
+  cm() { r=$(kubectl -n kube-system get pods -l tier=control-plane -o jsonpath='{.items[*].status.containerStatuses[0].ready}' 2>/dev/null); [ -n "$r" ] && ! echo "$r" | grep -q false; }
   for i in $(seq 1 30); do cm && break; sleep 3; done
   cm || { systemctl restart kubelet; for i in $(seq 1 40); do cm && break; sleep 3; done; }
   for i in $(seq 1 60); do r=$(kubectl -n calico-system get pods -l apiserver=true -o jsonpath='{.items[*].status.containerStatuses[0].ready}' 2>/dev/null); [ -n "$r" ] && ! echo "$r" | grep -q false && break; sleep 3; done

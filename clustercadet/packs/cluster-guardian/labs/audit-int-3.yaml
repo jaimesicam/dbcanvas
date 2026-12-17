@@ -82,9 +82,9 @@ reset: |
   # the Calico API server can be left with a dead ConfigMap informer after an API server restart
   kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
   kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
-  # the controller manager exits when it loses its lease while the API server restarts; restarting
+  # the controller manager and scheduler exit when they lose their lease while the API server restarts; restarting
   # the kubelet clears its crash-loop back-off
-  cm() { kubectl -n kube-system get pods -l component=kube-controller-manager -o jsonpath='{.items[*].status.containerStatuses[0].ready}' 2>/dev/null | grep -q true; }
+  cm() { r=$(kubectl -n kube-system get pods -l tier=control-plane -o jsonpath='{.items[*].status.containerStatuses[0].ready}' 2>/dev/null); [ -n "$r" ] && ! echo "$r" | grep -q false; }
   for i in $(seq 1 20); do cm && break; sleep 3; done
   cm || { systemctl restart kubelet; for i in $(seq 1 40); do cm && break; sleep 3; done; }
 solve: |
