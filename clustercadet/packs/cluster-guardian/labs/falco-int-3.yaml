@@ -48,10 +48,10 @@ checks:
       run: |
         cid() { kubectl get pod "$2" -n "$1" -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##' | cut -c1-12; }
         ev() { kubectl logs -n falco -l app=falco --since=180s --tail=-1 --max-log-requests=10 2>/dev/null | grep '^{'; }
-        seen() { for i in 1 2 3 4 5 6 7 8 9 10; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
+        seen() { for i in 1 2 3; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
         c=$(cid {{ns}} app)
         ok=
-        for t in 1 2 3 4 5 6; do
+        for t in 1 2 3; do
           kubectl exec -n {{ns}} app -- dpkg --version >/dev/null 2>&1
           seen "CC package manager in container" "$c" && { ok=1; break; }
         done
