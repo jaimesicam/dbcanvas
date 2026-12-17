@@ -49,7 +49,7 @@ install: |
   metadata: {name: falco-cc-rules, namespace: falco}
   data:
     10-cc-rules.yaml: |
-      # Load meets Ladle's base rules. Change them by overriding in 50-custom-rules.yaml, not here.
+      # The labs' base rules. Change them by overriding in 50-custom-rules.yaml, not here.
       - rule: CC sensitive file read
         desc: A process in a container read /etc/shadow.
         condition: evt.type in (open, openat, openat2) and evt.is_open_read = true and container.id != host and fd.name = /etc/shadow
