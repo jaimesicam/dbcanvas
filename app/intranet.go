@@ -932,8 +932,8 @@ type designFrame struct {
 	// nodes are NotReady; "prepared" installs everything and runs nothing, leaving
 	// `kubeadm init` and every join to the person at the console.
 	KubeadmStage string `json:"kubeadmStage"`
-	// KubeadmCNI is the pod network a ready cluster gets: "" (calico) or "flannel". Calico
-	// enforces NetworkPolicy; Flannel does not.
+	// KubeadmCNI is the pod network a ready cluster gets: "" (calico), "flannel" or "cilium".
+	// Calico and Cilium enforce NetworkPolicy; Flannel does not.
 	KubeadmCNI string `json:"kubeadmCni"`
 }
 

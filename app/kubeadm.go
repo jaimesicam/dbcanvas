@@ -65,6 +65,9 @@ const (
 	// The pod networks a ready cluster can get, pinned so a deploy is the same next week.
 	kubeadmCalicoVersion  = "v3.33.0"
 	kubeadmFlannelVersion = "v0.28.10"
+	// Cilium is installed with its CLI (pinned too); the CLI renders the Helm chart of kubeadmCiliumVersion.
+	kubeadmCiliumVersion    = "1.19.4"
+	kubeadmCiliumCLIVersion = "v0.20.3"
 	// kubeadmMinMinor is the oldest minor whose kubeadm reads kubeadm.k8s.io/v1beta4, the API
 	// the configuration is written in.
 	kubeadmMinMinor = 31
@@ -98,6 +101,17 @@ func kubeadmStage(f designFrame) string {
 	return f.KubeadmStage
 }
 
+// kubeadmCNIVersion is the release DBCanvas installs for a pod network.
+func kubeadmCNIVersion(cni string) string {
+	switch cni {
+	case "flannel":
+		return kubeadmFlannelVersion
+	case "cilium":
+		return kubeadmCiliumVersion
+	}
+	return kubeadmCalicoVersion
+}
+
 // kubeadmCNI is the frame's pod network with the default spelled out.
 func kubeadmCNI(f designFrame) string {
 	if f.KubeadmCNI == "" {
@@ -108,7 +122,7 @@ func kubeadmCNI(f designFrame) string {
 
 var (
 	kubeadmStages = []string{"ready", "initialized", "prepared"}
-	kubeadmCNIs   = []string{"calico", "flannel"}
+	kubeadmCNIs   = []string{"calico", "flannel", "cilium"}
 )
 
 func kubeadmOneOf(list []string, v string) bool {
@@ -447,7 +461,7 @@ $JOIN
 `
 
 // kubeadmCNIScript installs the pod network from the control plane. Env: CNI, VER (the CNI's
-// release), POD_CIDR, REACH (the Intranet's address on the stack network), ENCAP (VXLAN when the
+// release), CLI (the Cilium CLI's release), POD_CIDR, REACH (the Intranet's address on the stack network), ENCAP (VXLAN when the
 // cluster has members that run as VMs).
 //
 // Both networks carry pod traffic over the interface they pick on each node, by default the one
@@ -475,6 +489,25 @@ calico)
     | kubectl apply -f - >/dev/null
   kubectl patch installation default --type=merge \
     -p '{"spec":{"calicoNetwork":{"nodeAddressAutodetectionV4":{"kubernetes":"NodeInternalIP"}}}}' >/dev/null
+  ;;
+cilium)
+  # The CLI installs the chart of $VER with kube-proxy kept (no replacement) and VXLAN between
+  # nodes, which needs no routes on the stack network and works for container and VM members alike.
+  case "$(uname -m)" in x86_64|amd64) A=amd64;; aarch64|arm64) A=arm64;; *) echo "unsupported arch" >&2; exit 1;; esac
+  if ! command -v cilium >/dev/null; then
+    d=$(mktemp -d)
+    curl -fsSL --retry 3 -o $d/c.tgz "https://github.com/cilium/cilium-cli/releases/download/$CLI/cilium-linux-$A.tar.gz"
+    curl -fsSL --retry 3 -o $d/c.tgz.sha256sum "https://github.com/cilium/cilium-cli/releases/download/$CLI/cilium-linux-$A.tar.gz.sha256sum"
+    (cd $d && sed "s# .*# c.tgz#" c.tgz.sha256sum | sha256sum -c - >/dev/null)
+    tar xzf $d/c.tgz -C /usr/local/bin cilium
+    rm -rf $d
+  fi
+  cilium install --version "$VER" \
+    --set ipam.mode=kubernetes \
+    --set routingMode=tunnel --set tunnelProtocol=vxlan \
+    --set kubeProxyReplacement=false \
+    --set operator.replicas=1 >/dev/null
+  cilium status --wait --wait-duration 10m >/dev/null
   ;;
 flannel)
   REACHARG=""
@@ -841,13 +874,10 @@ func (a *App) kubeadmProvision(st Stack, frame designFrame, doc designDoc, build
 		if joining {
 			total = len(kubeadmMembers(frame, doc))
 		} else {
-			cniVer := kubeadmCalicoVersion
-			if cni == "flannel" {
-				cniVer = kubeadmFlannelVersion
-			}
+			cniVer := kubeadmCNIVersion(cni)
 			cpProg.phase("Installing "+cni+" "+cniVer, 80)
 			_, reach, _ := a.intranetEndpoint(ctx, st.ID)
-			cniEnv := []string{"CNI=" + cni, "VER=" + cniVer, "POD_CIDR=" + kubeadmPodCIDR, "REACH=" + reach}
+			cniEnv := []string{"CNI=" + cni, "VER=" + cniVer, "CLI=" + kubeadmCiliumCLIVersion, "POD_CIDR=" + kubeadmPodCIDR, "REACH=" + reach}
 			if kubeadmHasVM(st, frame, doc) {
 				cniEnv = append(cniEnv, "ENCAP=VXLAN")
 			}

@@ -37,6 +37,12 @@ type releaseNote struct {
 var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.4",
+		Date:    "2026-12-17",
+		Title:   "Kubeadm clusters with Cilium",
+		Body:    "A ready Kubeadm cluster can now get Cilium as its pod network, beside Calico and Flannel: Cilium 1.19.4 installed with its CLI, VXLAN between nodes and kube-proxy kept, so NetworkPolicy and CiliumNetworkPolicy are enforced on container and VM members alike. Pick it under Pod network in the frame, kubeadmCni: cilium in a stack file.",
+	},
+	{
+		Version: "0.1.4",
 		Date:    "2026-12-14",
 		Title:   "MongoDB Diagnosis: diagnostic data, logs and statements read together",
 		Body:    "FTDC Summary is now MongoDB Diagnosis: diagnostic.data, the logs and the recorded statements read together, without findings on a healthy cluster. Findings name their statement and where its time went, the log says how a process ended, and new rules cover a host's cache overcommitted, one shard doing all the work, locks, pinned history and delayed members. Headroom, forecasts, a cluster map, marks and a Markdown report.",

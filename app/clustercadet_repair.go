@@ -100,6 +100,7 @@ const ccResetNodeScript = `kubeadm reset -f >/dev/null 2>&1 || true
 rm -rf /etc/cni/net.d/* /root/.kube/config ` + ccBaselineDir + `
 iptables -F 2>/dev/null; iptables -t nat -F 2>/dev/null; iptables -t mangle -F 2>/dev/null; iptables -X 2>/dev/null
 ip link delete vxlan.calico 2>/dev/null; ip link delete flannel.1 2>/dev/null; ip link delete cni0 2>/dev/null
+for l in cilium_host cilium_net cilium_vxlan; do ip link delete $l 2>/dev/null; done; rm -rf /var/run/cilium /sys/fs/bpf/tc 2>/dev/null
 systemctl restart containerd
 echo "reset $(hostname)"
 `
@@ -228,16 +229,13 @@ func (a *App) clusterCadetReinit(ctx context.Context, st Stack, nodeID string, n
 		}
 	}
 	cni := kubeadmCNI(f)
-	cniVer := kubeadmCalicoVersion
-	if cni == "flannel" {
-		cniVer = kubeadmFlannelVersion
-	}
+	cniVer := kubeadmCNIVersion(cni)
 	_, reach, _ := a.intranetEndpoint(ctx, st.ID)
-	env := []string{"CNI=" + cni, "VER=" + cniVer, "POD_CIDR=" + kubeadmPodCIDR, "REACH=" + reach}
+	env := []string{"CNI=" + cni, "VER=" + cniVer, "CLI=" + kubeadmCiliumCLIVersion, "POD_CIDR=" + kubeadmPodCIDR, "REACH=" + reach}
 	if kubeadmHasVM(st, f, doc) {
 		env = append(env, "ENCAP=VXLAN")
 	}
-	if _, err := a.ccExec(ctx, cp, kubeadmCNIScript, env, 5*time.Minute); err != nil {
+	if _, err := a.ccExec(ctx, cp, kubeadmCNIScript, env, 12*time.Minute); err != nil {
 		return fail("installing %s: %v", cni, err)
 	}
 	if len(nodes) == 1 {

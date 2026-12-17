@@ -484,7 +484,8 @@ export const HELP = {
     'kubeadm init and the joins are yours.',
   kubeadmCni:
     'The pod network a ready cluster gets. Calico enforces NetworkPolicy; Flannel carries the traffic but ' +
-    'ignores NetworkPolicy, so a policy you apply under Flannel is accepted and does nothing.',
+    'ignores NetworkPolicy, so a policy you apply under Flannel is accepted and does nothing. Cilium is eBPF-based: ' +
+    'it enforces NetworkPolicy and its own CiliumNetworkPolicy, and can encrypt traffic between nodes.',
   k3sVersion:
     'The k3s build the Kubernetes nodes run. Pin it when an operator you are testing only supports certain ' +
     'Kubernetes versions; otherwise take the default.',

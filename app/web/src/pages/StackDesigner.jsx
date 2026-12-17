@@ -13472,6 +13472,7 @@ export function KubeadmFrameForm({ frame: f, frameNodes, patchFrame, deleteFrame
           <select className={`${inputCls} ${lock}`} value={f.kubeadmCni || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { kubeadmCni: e.target.value })}>
             <option value="">Calico — enforces NetworkPolicy</option>
             <option value="flannel">Flannel — does not enforce NetworkPolicy</option>
+            <option value="cilium">Cilium — eBPF, enforces NetworkPolicy and CiliumNetworkPolicy</option>
           </select>
         </Field>
       )}
