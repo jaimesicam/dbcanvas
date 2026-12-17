@@ -563,6 +563,7 @@ var capabilityNames = map[string]string{
 	"kernel.btf":       "nodes with eBPF and BTF (the VM-node template)",
 	"kernel.wireguard": "nodes with WireGuard in the kernel",
 	"runtime.runsc":    "nodes that can run gVisor (the VM-node template)",
+	"runtime.vm":       "virtual machine nodes, each with its own kernel (the VM-node template)",
 	"cni.calico":       "a cluster with the Calico pod network",
 	"cni.cilium":       "a cluster with the Cilium pod network",
 }

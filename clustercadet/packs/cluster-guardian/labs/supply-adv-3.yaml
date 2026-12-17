@@ -36,7 +36,7 @@ checks:
         kubectl get --raw=/readyz >/dev/null 2>&1 || { echo "the API server is not ready"; exit 1; }
         ps -eo args | grep '^kube-apiserver' | grep -q 'enable-admission-plugins=[^ ]*ImagePolicyWebhook' || { echo "the running API server does not enable ImagePolicyWebhook"; exit 1; }
         out=$(kubectl run cc-probe-$RANDOM -n default --image=nginx:1.27 --dry-run=server 2>&1) && { echo "a new Pod is admitted: the check does not fail closed"; exit 1; }
-        echo "$out" | grep -qi 'image policy' || { echo "the Pod is refused, but not by the image policy: $out"; exit 1; }
+        echo "$out" | grep -qiE 'image.policy' || { echo "the Pod is refused, but not by the image policy: $out"; exit 1; }
 solution:
   imperative:
     - crictl ps -a --name kube-apiserver; crictl logs <id>

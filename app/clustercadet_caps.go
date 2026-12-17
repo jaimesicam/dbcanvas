@@ -79,7 +79,8 @@ func (a *App) clusterCadetCapabilities(stackID int64, nodes []clusterCadetNode, 
 
 // clusterCadetProbeCaps runs the probe on every node; a capability is kept when every node
 // reports it. gVisor is offered on VM nodes only: in a container node, runsc's sandbox
-// would nest in the node's own, which DBCanvas does not support.
+// would nest in the node's own, which DBCanvas does not support. runtime.vm marks a cluster
+// whose nodes all have their own kernel (Falco's eBPF probe needs one it supports).
 func (a *App) clusterCadetProbeCaps(nodes []clusterCadetNode) []string {
 	count := map[string]int{}
 	vms := 0
@@ -113,7 +114,7 @@ func (a *App) clusterCadetProbeCaps(nodes []clusterCadetNode) []string {
 		}
 	}
 	if vms == len(nodes) {
-		caps = append(caps, "runtime.runsc")
+		caps = append(caps, "runtime.runsc", "runtime.vm")
 	}
 	sort.Strings(caps)
 	return caps

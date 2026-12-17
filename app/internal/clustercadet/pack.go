@@ -122,6 +122,7 @@ var Capabilities = map[string]string{
 	"kernel.btf":       "eBPF with BTF in the nodes' kernel",
 	"kernel.wireguard": "WireGuard in the nodes' kernel",
 	"runtime.runsc":    "nodes that can run gVisor (runsc)",
+	"runtime.vm":       "nodes that are virtual machines, each with its own kernel",
 	"cni.calico":       "the Calico pod network",
 	"cni.cilium":       "the Cilium pod network",
 }

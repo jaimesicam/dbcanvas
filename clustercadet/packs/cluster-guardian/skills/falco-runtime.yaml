@@ -3,7 +3,7 @@ module: G27
 title: Falco
 needs:
   addons: [falco]
-  capabilities: [kernel.btf]
+  capabilities: [kernel.btf, runtime.vm]
 docs_version: "1.36"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
