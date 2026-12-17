@@ -1,0 +1,36 @@
+id: wg-int-2
+skill: node-encryption
+title: The keys, for the audit
+scope: cluster
+target_time: 240
+setup: |
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":true}}' >/dev/null
+  for i in $(seq 1 60); do
+    [ "$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.annotations.projectcalico\.org/WireguardPublicKey}{"|"}{end}' | tr "|" "\n" | grep -c .)" = "$(kubectl get nodes --no-headers | wc -l)" ] && break; sleep 3
+  done
+  rm -f /root/wg-keys.txt
+task: |
+  **LL-1245 from Pret Zell:** WireGuard is on. For the audit, write one line per node into `/root/wg-keys.txt` on {{control_plane}}:
+  the node name, a space, and its WireGuard public key.
+hints:
+  - "The key is the node annotation projectcalico.org/WireguardPublicKey."
+  - "kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.annotations.projectcalico\\.org/WireguardPublicKey}{\"\\n\"}{end}'"
+checks:
+  - name: wg-keys.txt lists every node's key
+    explain: One "name key" line per node.
+    node_cmd:
+      run: |
+        want=$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.annotations.projectcalico\.org/WireguardPublicKey}{"\n"}{end}' | sort | tr -s ' ')
+        got=$(sed 's/[[:space:]]*$//' /root/wg-keys.txt 2>/dev/null | grep . | tr -s ' \t' '  ' | sort)
+        [ -n "$got" ] && [ "$got" = "$want" ] || { echo "the list does not match the nodes' keys"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.annotations.projectcalico\\.org/WireguardPublicKey}{\"\\n\"}{end}' > /root/wg-keys.txt"
+docs:
+  - title: Encrypt in-cluster pod traffic
+    url: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+reset: |
+  rm -f /root/wg-keys.txt
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":false}}' >/dev/null 2>&1 || :
+solve: |
+  kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.annotations.projectcalico\.org/WireguardPublicKey}{"\n"}{end}' > /root/wg-keys.txt

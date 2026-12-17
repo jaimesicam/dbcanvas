@@ -1,0 +1,48 @@
+id: wg-int-1
+skill: node-encryption
+title: Encrypt every node
+scope: cluster
+target_time: 300
+setup: |
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":false}}' >/dev/null 2>&1 || :
+  for i in $(seq 1 30); do kubectl get nodes -o yaml | grep -q WireguardPublicKey || break; sleep 2; done
+task: |
+  **LL-1244 from Pret Zell:** turn on Calico's WireGuard encryption for the whole cluster, and make sure every node takes part: each has
+  a published public key and a `wireguard.cali` interface.
+hints:
+  - "kubectl patch felixconfiguration default --type merge -p '{\"spec\":{\"wireguardEnabled\":true}}'"
+  - "kubectl get nodes -o custom-columns='NAME:.metadata.name,KEY:.metadata.annotations.projectcalico\\.org/WireguardPublicKey'"
+  - "On each node: ip link show wireguard.cali (on the control plane run it locally; ssh to the workers)."
+checks:
+  - name: WireGuard is on in Felix
+    explain: FelixConfiguration default has wireguardEnabled true.
+    node_cmd:
+      run: '[ "$(kubectl get felixconfiguration default -o jsonpath={.spec.wireguardEnabled})" = true ] || { echo "wireguardEnabled is not true"; exit 1; }'
+  - name: Every node publishes a key and has wireguard.cali
+    explain: Felix creates both on every node within seconds.
+    node_cmd:
+      run: |
+        onnode() { n=$1; shift; if [ "$n" = "$(hostname)" ]; then bash -c "$*"; else ssh -o BatchMode=yes -o StrictHostKeyChecking=no "$n" "$*"; fi; }
+        for n in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}'); do
+          ok=
+          for i in $(seq 1 20); do
+            k=$(kubectl get node $n -o jsonpath='{.metadata.annotations.projectcalico\.org/WireguardPublicKey}')
+            [ -n "$k" ] && onnode $n ip link show wireguard.cali >/dev/null 2>&1 && { ok=1; break; }; sleep 3
+          done
+          [ -n "$ok" ] || { echo "$n has no WireGuard key or no wireguard.cali"; exit 1; }
+        done
+solution:
+  imperative:
+    - "kubectl patch felixconfiguration default --type merge -p '{\"spec\":{\"wireguardEnabled\":true}}'"
+    - kubectl get nodes -o yaml | grep -i wireguard
+    - ip link show wireguard.cali; ssh {{worker1}} ip link show wireguard.cali
+docs:
+  - title: Encrypt in-cluster pod traffic
+    url: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+reset: |
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":false}}' >/dev/null 2>&1 || :
+solve: |
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":true}}' >/dev/null
+  for i in $(seq 1 60); do
+    [ "$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.annotations.projectcalico\.org/WireguardPublicKey}{"|"}{end}' | tr "|" "\n" | grep -c .)" = "$(kubectl get nodes --no-headers | wc -l)" ] && break; sleep 3
+  done

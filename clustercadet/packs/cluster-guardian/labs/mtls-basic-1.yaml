@@ -1,0 +1,53 @@
+id: mtls-basic-1
+skill: mesh-mtls
+title: Into the mesh
+scope: namespace
+target_time: 360
+variables:
+  ns: [payments, billing]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment web -n {{ns}} --port=80 >/dev/null
+  kubectl create deployment client -n {{ns}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl rollout status deploy/web -n {{ns}} --timeout=180s >/dev/null; kubectl rollout status deploy/client -n {{ns}} --timeout=180s >/dev/null
+task: |
+  **LL-1241 from Pret Zell:** put every workload in `{{ns}}` into the Istio mesh: new and existing Pods must run the `istio-proxy` sidecar.
+  `client` must still reach `http://web` afterwards.
+hints:
+  - "kubectl label namespace {{ns}} istio-injection=enabled"
+  - "Existing Pods keep running without a sidecar: kubectl rollout restart deploy -n {{ns}}, then rollout status."
+checks:
+  - name: "{{ns}} is labelled for injection"
+    explain: New Pods there get the sidecar.
+    node_cmd:
+      run: '[ "$(kubectl get ns {{ns}} -o jsonpath={.metadata.labels.istio-injection})" = enabled ] || { echo "the namespace is not labelled istio-injection=enabled"; exit 1; }'
+  - name: Every Pod runs istio-proxy
+    explain: Restarted Pods are injected.
+    node_cmd:
+      run: |
+        for p in $(kubectl get pods -n {{ns}} --field-selector=status.phase=Running -o name); do
+          kubectl get -n {{ns}} $p -o jsonpath='{.spec.containers[*].name} {.spec.initContainers[*].name}' | grep -qw istio-proxy || { echo "$p has no sidecar"; exit 1; }
+        done
+        [ -n "$(kubectl get pods -n {{ns}} -o name)" ] || { echo "no Pods in {{ns}}"; exit 1; }
+  - name: client still reaches web
+    explain: The sidecars carry the call over mutual TLS.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6; do
+          c=$(kubectl exec -n {{ns}} deploy/client -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "client gets $c from web"; exit 1
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} istio-injection=enabled
+    - kubectl rollout restart deploy -n {{ns}}
+    - kubectl rollout status deploy/web -n {{ns}}
+docs:
+  - title: Sidecar injection
+    url: https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/
+solve: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+  kubectl rollout restart deploy -n {{ns}} >/dev/null
+  kubectl rollout status deploy/web -n {{ns}} --timeout=240s >/dev/null; kubectl rollout status deploy/client -n {{ns}} --timeout=240s >/dev/null

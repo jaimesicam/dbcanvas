@@ -1,0 +1,60 @@
+id: mtls-basic-2
+skill: mesh-mtls
+title: No more plain text
+scope: namespace
+target_time: 300
+variables:
+  ns: [payments, ledger]
+namespaces: ["{{ns}}", "{{ns}}-legacy"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment web -n {{ns}} --port=80 >/dev/null
+  kubectl create deployment client -n {{ns}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl create deployment outsider -n {{ns}}-legacy --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl rollout status deploy/web -n {{ns}} --timeout=240s >/dev/null; kubectl rollout status deploy/client -n {{ns}} --timeout=240s >/dev/null
+  kubectl rollout status deploy/outsider -n {{ns}}-legacy --timeout=180s >/dev/null
+task: |
+  **LL-1242 from Pret Zell:** `{{ns}}` is in the mesh, but `outsider` in `{{ns}}-legacy` (no sidecar) still calls `http://web.{{ns}}` in plain
+  text. Make every workload in `{{ns}}` accept mutual TLS only. `client`, inside the mesh, must keep working.
+hints:
+  - "kubectl get peerauthentication -A: is there one yet?"
+  - "A PeerAuthentication named default in {{ns}} with spec.mtls.mode STRICT."
+  - "Test: kubectl exec -n {{ns}}-legacy deploy/outsider -- curl -s -m 5 -o /dev/null -w '%{http_code}' http://web.{{ns}}"
+checks:
+  - name: A STRICT PeerAuthentication covers {{ns}}
+    explain: Namespace-wide, no selector.
+    node_cmd:
+      run: |
+        kubectl get peerauthentication -n {{ns}} -o jsonpath='{range .items[*]}{.spec.selector}|{.spec.mtls.mode}{"\n"}{end}' | grep -qx '|STRICT' || { echo "no namespace-wide STRICT PeerAuthentication in {{ns}}"; exit 1; }
+  - name: The plain-text caller is refused
+    explain: outsider has no sidecar; web's sidecar resets its connection.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}}-legacy deploy/outsider -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web.{{ns}} 2>/dev/null)
+          [ "$c" != 200 ] && exit 0; sleep 3
+        done
+        echo "outsider still gets 200"; exit 1
+  - name: The meshed client still gets 200
+    explain: Sidecar to sidecar is mutual TLS.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6; do
+          c=$(kubectl exec -n {{ns}} deploy/client -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "client gets $c"; exit 1
+solution:
+  yaml: |
+    apiVersion: security.istio.io/v1
+    kind: PeerAuthentication
+    metadata: {name: default, namespace: {{ns}}}
+    spec:
+      mtls: {mode: STRICT}
+docs:
+  - title: PeerAuthentication
+    url: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+solve: |
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: default, namespace: {{ns}}}\nspec:\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null
+  sleep 5

@@ -1,0 +1,156 @@
+id: mesh-mtls
+module: G22
+title: Mutual TLS with a service mesh
+needs:
+  addons: [istio]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Sidecars and STRICT mutual TLS
+    story: >-
+      **LL-1241 from Pret Zell:** the payment services talk to each other in plain text, and anything in the
+      cluster can call them. Put them in the mesh, make them accept only mutual TLS, and prove that a
+      plain-text caller is turned away.
+    minutes: 30
+    lesson:
+      - id: why
+        title: Plain text inside the cluster
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Pod-to-Pod traffic is unencrypted by default: anyone who can capture packets on a node, or
+              any Pod that can reach a Service, sees or sends plain HTTP. A service mesh such as Istio puts
+              a proxy (the **sidecar**, a container named `istio-proxy`) next to each application
+              container. The sidecars encrypt the traffic between them with **mutual TLS**: both sides
+              present a certificate that istiod issued for their ServiceAccount, so each side knows who
+              the other is.
+            source: https://istio.io/latest/docs/concepts/security/#mutual-tls-authentication
+          - kind: predict
+            q: "Two Pods both have Istio sidecars. Which certificate identifies the caller?"
+            options: [One istiod issued for the caller's ServiceAccount, The node's kubelet certificate, The cluster CA's own certificate]
+            answer: 0
+            why: Istio identities are built from the ServiceAccount (spiffe://cluster.local/ns/<ns>/sa/<sa>).
+            source: https://istio.io/latest/docs/concepts/security/#istio-identity
+
+      - id: inject
+        title: Getting the sidecar in
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Label a namespace `istio-injection=enabled` and istiod's mutating webhook adds the sidecar
+              to every **new** Pod there. Pods that already run keep running without it, so restart the
+              workloads: `kubectl rollout restart deploy -n <ns>`. A meshed Pod shows `2/2` ready, and
+              `kubectl get pod <p> -o jsonpath='{.spec.containers[*].name}'` lists `istio-proxy`.
+            source: https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get namespaces -L istio-injection
+            notice: The ISTIO-INJECTION column shows which namespaces get sidecars.
+            source: https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/
+          - kind: exercise
+            lab: mtls-learn-1
+
+      - id: strict
+        title: PERMISSIVE and STRICT
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              By default a sidecar accepts both mutual TLS and plain text (**PERMISSIVE**), so callers
+              outside the mesh keep working while you migrate. A `PeerAuthentication` with
+              `mtls.mode: STRICT` makes the sidecars refuse plain text. In a namespace it covers that
+              namespace; with a `selector` only the matching workloads; in `istio-system` the whole mesh.
+              The most specific one wins.
+            source: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+          - kind: annotated_yaml
+            text: |
+              apiVersion: security.istio.io/v1
+              kind: PeerAuthentication
+              metadata: {name: default, namespace: payments}
+              spec:
+                mtls:
+                  mode: STRICT
+            notes:
+              3: "In a namespace: every workload there. Add spec.selector.matchLabels to narrow it."
+              6: "STRICT refuses plain text; PERMISSIVE accepts both."
+            cover: [6]
+            source: https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/
+          - kind: exercise
+            lab: mtls-learn-2
+
+      - id: prove
+        title: Proving it
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              Test from both sides. A meshed client calling `http://web.payments` gets an answer: its
+              sidecar upgrades the call to mutual TLS. A client in a namespace without injection sends
+              plain text; with STRICT, the server's sidecar resets the connection, so `curl` fails with
+              exit code 56 and HTTP code `000`.
+            source: https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/
+          - kind: quiz
+            questions:
+              - q: "A plain-text client calls a STRICT workload. What does curl report?"
+                options: ["A reset connection, HTTP code 000", "HTTP 403", "HTTP 200 over plain text"]
+                answer: 0
+                why: The sidecar drops the connection before any HTTP.
+
+      - id: together
+        title: Putting it together
+        minutes: 3
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "You label a namespace istio-injection=enabled. Which Pods get a sidecar?"
+                options: [Pods created after the label, Every Pod at once, Only Pods with a Service]
+                answer: 0
+                why: Injection happens when the Pod is created; restart the rest.
+          - kind: docs_hunt
+            items:
+              - q: Find the PeerAuthentication reference.
+                accept: ["https://istio.io/latest/docs/reference/config/security/peer_authentication/"]
+                path: istio.io → Reference → Configuration → Security → PeerAuthentication
+    concept_checks:
+      - q: Which mode lets a sidecar accept plain text and mutual TLS?
+        options: [PERMISSIVE, STRICT, DISABLE only]
+        answer: 0
+        why: PERMISSIVE is the default, for migration.
+      - q: Where does a PeerAuthentication apply mesh-wide?
+        options: [In istio-system (the root namespace), In default, In kube-system]
+        answer: 0
+        why: The root namespace holds mesh-wide policy.
+    imperative:
+      - kubectl label namespace <ns> istio-injection=enabled
+      - kubectl rollout restart deploy -n <ns>
+      - kubectl get peerauthentication -A
+    yaml: |
+      apiVersion: security.istio.io/v1
+      kind: PeerAuthentication
+      metadata: {name: default, namespace: payments}
+      spec:
+        mtls: {mode: STRICT}
+    know_by_heart:
+      - id: label
+        kind: cloze
+        prompt: "The namespace label that turns on sidecar injection: istio-injection=____"
+        answer: "enabled"
+        source: https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/
+      - id: mode
+        kind: cloze
+        prompt: "PeerAuthentication: spec.mtls.mode: ____ refuses plain text"
+        answer: "STRICT"
+        source: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+    look_it_up:
+      - "istioctl x describe pod <p>, which says which PeerAuthentication applies to a Pod"
+    hook: "Label, restart, STRICT, then prove plain text is refused."
+    labs:
+      guided: mtls-basic-1
+      gate: [mtls-basic-2, mtls-basic-3]
+    read_more:
+      - title: Mutual TLS migration
+        url: https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/

@@ -1,0 +1,368 @@
+id: apparmor
+module: G19
+title: AppArmor
+needs:
+  capabilities: [kernel.apparmor, runtime.vm]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Loading a profile and using it
+    story: >-
+      **LL-1241 from Pret Zell:** the report generator only reads. If someone breaks into it, it should not be
+      able to write a single file. The security team wrote an AppArmor profile; load it and run the Pod under it.
+    minutes: 30
+    lesson:
+      - id: what
+        title: What AppArmor does
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              AppArmor is a Linux security module: the kernel checks every file access, network use and
+              capability of a confined process against a **profile**. A profile is loaded into the kernel
+              of each node with `apparmor_parser`; `aa-status` lists the loaded ones, each in **enforce**
+              mode (violations are blocked and logged) or **complain** mode (only logged). Kubernetes
+              does not load profiles: it only asks the runtime to start a container under one that is
+              already loaded on that node.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "ssh {{worker1}} aa-status | head -20"
+            notice: The count of profiles in enforce mode comes first; cri-containerd.apparmor.d is the runtime's default for containers.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+          - kind: exercise
+            lab: apparmor-learn-1
+
+      - id: profile
+        title: A deny-write profile
+        minutes: 8
+        blocks:
+          - kind: annotated_yaml
+            text: |
+              #include <tunables/global>
+              profile k8s-deny-write flags=(attach_disconnected) {
+                #include <abstractions/base>
+                file,
+                deny /** w,
+              }
+            notes:
+              2: "The name Pods refer to, and the flag containers need."
+              3: "The basics every program needs (libraries, locale)."
+              4: "Allow file access in general..."
+              5: "...but deny writing anywhere. A deny rule always wins."
+            cover: [5]
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+          - kind: text
+            text: >-
+              Save it under `/etc/apparmor.d/` on the node and load it with `apparmor_parser -r -W
+              /etc/apparmor.d/k8s-deny-write`: `-r` replaces a loaded profile of the same name, `-W` also
+              writes the compiled cache. `apparmor_parser -R <file>` unloads it. Files in /etc/apparmor.d are
+              loaded again at boot.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+          - kind: exercise
+            lab: apparmor-learn-2
+
+      - id: pod
+        title: Running a Pod under a profile
+        minutes: 8
+        blocks:
+          - kind: annotated_yaml
+            text: |
+              apiVersion: v1
+              kind: Pod
+              metadata: {name: reports}
+              spec:
+                nodeName: kube02
+                securityContext:
+                  appArmorProfile:
+                    type: Localhost
+                    localhostProfile: k8s-deny-write
+                containers:
+                - name: c
+                  image: busybox:1.36
+                  command: [sleep, "86400"]
+            notes:
+              5: "A node where the profile is loaded."
+              7: "Since 1.30 a field; the old annotation is deprecated."
+              8: "Localhost: a profile loaded on the node; RuntimeDefault and Unconfined are the others."
+              9: "The name inside the profile, not the file name."
+            cover: [8, 9]
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/#securing-a-pod
+          - kind: predict
+            q: "The Pod above runs. What does kubectl exec reports -- touch /tmp/x print?"
+            options: ["Permission denied", "Nothing, it works", "Read-only file system"]
+            answer: 0
+            why: The profile denies every write, /tmp included; AppArmor answers EACCES.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which command loads or replaces a profile from a file?"
+                options: ["apparmor_parser -r <file>", "aa-status <file>", "kubectl apply -f <file>"]
+                answer: 0
+                why: Kubernetes never loads profiles; apparmor_parser does, on each node.
+              - q: "Where in a Pod do you name a Localhost profile?"
+                options: ["securityContext.appArmorProfile.localhostProfile", "metadata.labels.apparmor", "spec.runtimeClassName"]
+                answer: 0
+                why: The field can be set on the Pod or on one container.
+          - kind: docs_hunt
+            items:
+              - q: Find the tutorial on restricting a container's access with AppArmor.
+                accept: ["https://kubernetes.io/docs/tutorials/security/apparmor/"]
+                path: Tutorials → Security → Restrict a Container's Access to Resources with AppArmor
+    concept_checks:
+      - q: Who loads an AppArmor profile onto a node?
+        options: [An administrator or a tool on the node, with apparmor_parser, The kubelet from the Pod spec, The API server]
+        answer: 0
+        why: Kubernetes only refers to profiles that are already loaded.
+      - q: What does enforce mode do that complain mode does not?
+        options: [Blocks the violation, Logs the violation, Loads the profile at boot]
+        answer: 0
+        why: Both log; only enforce blocks.
+    imperative:
+      - ssh <node> aa-status
+      - ssh <node> apparmor_parser -r -W /etc/apparmor.d/<file>
+      - ssh <node> apparmor_parser -R /etc/apparmor.d/<file>
+    yaml: |
+      securityContext:
+        appArmorProfile:
+          type: Localhost
+          localhostProfile: k8s-deny-write
+    know_by_heart:
+      - id: type
+        kind: field
+        prompt: "The appArmorProfile type for a profile loaded on the node"
+        answer: "Localhost"
+        source: https://kubernetes.io/docs/tutorials/security/apparmor/
+      - id: load
+        kind: cloze
+        prompt: "Load or replace a profile: apparmor_parser ____ /etc/apparmor.d/k8s-deny-write"
+        answer: "-r"
+        source: https://kubernetes.io/docs/tutorials/security/apparmor/
+    look_it_up:
+      - "The apparmor_parser flags -C (complain mode) and -W (write cache)"
+    hook: "Load on the node with apparmor_parser, name it in appArmorProfile, check with aa-status."
+    labs:
+      guided: apparmor-basic-1
+      gate: [apparmor-basic-2, apparmor-basic-3]
+    read_more:
+      - title: Restrict a container's access with AppArmor
+        url: https://kubernetes.io/docs/tutorials/security/apparmor/
+  intermediate:
+    title: Writing a profile from its denials
+    story: >-
+      **LL-1244 from Pret Zell:** the deny-write profile broke the image cache: it must write its temporary
+      files, but nothing else. Read what AppArmor denied and write a profile that lets the app run.
+    minutes: 30
+    lesson:
+      - id: denials
+        title: Reading the denials
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Every blocked access is logged by the kernel as an `apparmor="DENIED"` audit line, with the
+              `operation`, the `profile`, the `name` of the file and the `requested_mask` (`w`, `c` for
+              create, `r`, `x`). Read them on the node where the container runs: `journalctl -k | grep
+              DENIED` or `dmesg | grep DENIED`. In complain mode the same lines say `ALLOWED`.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+          - kind: annotated_yaml
+            text: |
+              audit: type=1400 audit(1734400000.123:88): apparmor="DENIED" operation="mknod"
+                profile="k8s-deny-write" name="/tmp/cache/ready" pid=4123 comm="sh"
+                requested_mask="c" denied_mask="c" fsuid=0 ouid=0
+            notes:
+              1: "DENIED in enforce mode; the operation the program tried."
+              2: "Which profile blocked it, and the file."
+              3: "c is create; w is write."
+            cover: [2]
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+          - kind: exercise
+            lab: apparmor-learn-3
+
+      - id: allow
+        title: Denying less
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A `deny` rule wins over any allow rule, so you cannot carve an exception out of `deny /**
+              w`. Deny the places that matter instead: system directories, the root home, the service
+              account token. A profile that allows `file,` but denies `/{bin,sbin,usr,etc,lib,root,var}/** w`
+              lets an app write in /tmp while protecting the rest. Reload with `apparmor_parser -r`, and
+              restart the Pod: a running container keeps the profile it started with only until it is
+              replaced.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+          - kind: predict
+            q: "A profile has 'deny /** w,' and '/tmp/** rw,'. Can the program write /tmp/x?"
+            options: ["No, deny wins", "Yes, the more specific rule wins", "Only in complain mode"]
+            answer: 0
+            why: AppArmor deny rules cannot be overridden by allow rules.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+
+      - id: errors
+        title: A profile that does not load
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `apparmor_parser` stops at the first syntax error and prints the file and line: a rule
+              without its trailing comma is the classic one. Until the file loads, the profile is not in
+              the kernel, and a Pod that names it cannot start: `kubectl describe pod` shows the container
+              stuck in `CreateContainerError` with a message that the profile is not found.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+          - kind: quiz
+            questions:
+              - q: "Which part of a DENIED line names the file?"
+                options: ["name=", "comm=", "profile="]
+                answer: 0
+                why: comm is the program, profile the profile.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where do you read a container's AppArmor denials?"
+                options: ["On the node it runs on, in the kernel log", "kubectl logs", "The API server audit log"]
+                answer: 0
+                why: The kernel logs them on that node.
+          - kind: docs_hunt
+            items:
+              - q: Find the section of the AppArmor tutorial on securing a Pod.
+                accept: ["https://kubernetes.io/docs/tutorials/security/apparmor/#securing-a-pod"]
+                path: Tutorials → Security → AppArmor → Securing a Pod
+    concept_checks:
+      - q: Can an allow rule override a deny rule in AppArmor?
+        options: ["No", "Yes, if it is more specific", "Only in complain mode"]
+        answer: 0
+        why: Deny always wins.
+    imperative:
+      - "ssh <node> 'journalctl -k --since -10min | grep DENIED'"
+      - ssh <node> apparmor_parser -r -W /etc/apparmor.d/<file>
+    yaml: |
+      profile k8s-protect-system flags=(attach_disconnected) {
+        #include <abstractions/base>
+        file,
+        deny /{bin,sbin,usr,etc,lib,root,var}/** w,
+      }
+    know_by_heart:
+      - id: denied
+        kind: cloze
+        prompt: "The word to grep for in the kernel log: apparmor=\"____\""
+        answer: "DENIED"
+        source: https://kubernetes.io/docs/tutorials/security/apparmor/
+    look_it_up:
+      - "aa-logprof, which builds a profile from logged events"
+    hook: "DENIED lines name the profile and the file; deny less, reload, restart the Pod."
+    labs:
+      guided: apparmor-int-1
+      gate: [apparmor-int-2, apparmor-int-3]
+    read_more:
+      - title: Restrict a container's access with AppArmor
+        url: https://kubernetes.io/docs/tutorials/security/apparmor/
+  advanced:
+    title: Profiles on every node
+    story: >-
+      **LL-1247 from Pret Zell:** half the replicas of the report generator never start, and after last
+      week's profile change the running ones still write where they should not. Make every node and every Pod
+      agree on the profile.
+    minutes: 35
+    lesson:
+      - id: everynode
+        title: Every node that can run the Pod
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              The scheduler knows nothing of AppArmor: a Pod can land on any node it fits, loaded profile or
+              not. On a node without the profile the container cannot be created. Either load the profile
+              on every node that can run the Pod (a loop over `kubectl get nodes`, or a DaemonSet that loads
+              profiles), or label the nodes that have it and give the Pod a `nodeSelector` for that label.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/#setting-up-nodes-with-profiles
+          - kind: predict
+            q: "A Deployment with two replicas names a profile loaded only on kube02. The second replica lands on kube03. What happens?"
+            options: ["It is created but its container never starts", "The scheduler moves it to kube02", "It runs unconfined"]
+            answer: 0
+            why: Kubernetes never falls back to unconfined.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+
+      - id: missing
+        title: What a missing profile looks like
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl get pods` shows the Pod not ready; `kubectl describe pod` shows the container
+              waiting with reason `CreateContainerError` and a message that the AppArmor profile is not
+              found, and the events repeat it. Nothing else breaks: the Pod waits until the profile is
+              loaded on its node, and starts on the next retry.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+          - kind: exercise
+            lab: apparmor-learn-4
+
+      - id: update
+        title: Changing a loaded profile
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Editing the file changes nothing until it is loaded again with `apparmor_parser -r` on
+              every node. Running containers switch to the replaced profile, but restart the workload
+              anyway (`kubectl rollout restart`) so you test it from a clean start.
+            source: https://kubernetes.io/docs/tutorials/security/apparmor/
+          - kind: quiz
+            questions:
+              - q: "You fix a profile file on all nodes. What is still missing?"
+                options: ["apparmor_parser -r on every node", "kubectl apply of the profile", "Nothing"]
+                answer: 0
+                why: The kernel holds the profile it loaded.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "How do you keep Pods off nodes without the profile?"
+                options: ["Label those that have it and use a nodeSelector", "Set type: RuntimeDefault", "Add a toleration"]
+                answer: 0
+                why: The scheduler only knows labels.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on setting up nodes with profiles.
+                accept: ["https://kubernetes.io/docs/tutorials/security/apparmor/#setting-up-nodes-with-profiles"]
+                path: Tutorials → Security → AppArmor → Setting up nodes with profiles
+    concept_checks:
+      - q: Does the scheduler avoid nodes without a Pod's AppArmor profile?
+        options: ["No", "Yes", "Only for Localhost profiles"]
+        answer: 0
+        why: It does not know about profiles; use labels and a nodeSelector.
+    imperative:
+      - "for n in $(kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o name | cut -d/ -f2); do scp <file> $n:/etc/apparmor.d/; ssh $n apparmor_parser -r /etc/apparmor.d/<file>; done"
+      - kubectl label node <node> apparmor.cc/k8s-deny-write=loaded
+    yaml: |
+      nodeSelector:
+        apparmor.cc/k8s-deny-write: loaded
+    know_by_heart:
+      - id: reason
+        kind: field
+        prompt: "The waiting reason of a container whose AppArmor profile is not loaded"
+        answer: "CreateContainerError"
+        source: https://kubernetes.io/docs/tutorials/security/apparmor/
+    look_it_up:
+      - "A DaemonSet that loads AppArmor profiles on every node"
+    hook: "Every node that can run the Pod has the profile, or the Pod can only go where it is."
+    labs:
+      guided: apparmor-adv-1
+      gate: [apparmor-adv-2, apparmor-adv-3]
+    read_more:
+      - title: Setting up nodes with profiles
+        url: https://kubernetes.io/docs/tutorials/security/apparmor/#setting-up-nodes-with-profiles

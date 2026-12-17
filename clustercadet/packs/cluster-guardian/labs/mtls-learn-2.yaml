@@ -1,0 +1,33 @@
+id: mtls-learn-2
+skill: mesh-mtls
+kind: exercise
+title: Read a PeerAuthentication
+scope: namespace
+target_time: 120
+variables:
+  ns: [cc-learn-mesh-mtls]
+  mode: [PERMISSIVE, STRICT]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/mode.txt
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: default, namespace: {{ns}}}\nspec:\n  mtls: {mode: {{mode}}}\n' | kubectl apply -f - >/dev/null
+task: |
+  Write the mutual TLS mode of the PeerAuthentication `default` in `{{ns}}` into `/root/cc-learn/mode.txt`.
+hints:
+  - "kubectl get peerauthentication default -n {{ns}} -o jsonpath='{.spec.mtls.mode}'"
+checks:
+  - name: The mode
+    explain: spec.mtls.mode.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/mode.txt 2>/dev/null)" = {{mode}} ] || { echo "not the mode"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get peerauthentication default -n {{ns}} -o jsonpath='{.spec.mtls.mode}' > /root/cc-learn/mode.txt
+docs:
+  - title: PeerAuthentication
+    url: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+reset: |
+  rm -f /root/cc-learn/mode.txt
+  kubectl delete peerauthentication default -n {{ns}} --ignore-not-found >/dev/null
+solve: |
+  kubectl get peerauthentication default -n {{ns}} -o jsonpath='{.spec.mtls.mode}' > /root/cc-learn/mode.txt

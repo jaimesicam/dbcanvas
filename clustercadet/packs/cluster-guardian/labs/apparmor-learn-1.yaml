@@ -1,0 +1,30 @@
+id: apparmor-learn-1
+skill: apparmor
+kind: exercise
+title: How many in enforce mode
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/enforce.txt
+task: |
+  Write the number of AppArmor profiles in enforce mode on {{worker1}}, as `aa-status` counts them, into `/root/cc-learn/enforce.txt` on
+  {{control_plane}}.
+hints:
+  - "ssh {{worker1}} aa-status: the line 'N profiles are in enforce mode.'"
+checks:
+  - name: The count
+    explain: "aa-status --enforced prints just the number."
+    node_cmd:
+      run: |
+        want=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} aa-status --enforced 2>/dev/null)
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-learn/enforce.txt 2>/dev/null)" = "$want" ] || { echo "not the count"; exit 1; }
+solution:
+  imperative:
+    - ssh {{worker1}} aa-status --enforced > /root/cc-learn/enforce.txt
+docs:
+  - title: Restrict a container's access with AppArmor
+    url: https://kubernetes.io/docs/tutorials/security/apparmor/
+reset: |
+  rm -f /root/cc-learn/enforce.txt
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} aa-status --enforced > /root/cc-learn/enforce.txt

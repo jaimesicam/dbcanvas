@@ -224,6 +224,22 @@ modules:
     docs:
       - title: Falco rules
         url: https://falco.org/docs/concepts/rules/basic-elements/
+  - code: G19
+    title: AppArmor
+    area: hardening
+    requires: [G0]
+    skills: [apparmor]
+    docs:
+      - title: Restrict a container's access with AppArmor
+        url: https://kubernetes.io/docs/tutorials/security/apparmor/
+  - code: G22
+    title: Pod-to-Pod encryption
+    area: microservices
+    requires: [G0]
+    skills: [mesh-mtls, node-encryption]
+    docs:
+      - title: Mutual TLS migration
+        url: https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -269,6 +285,8 @@ track:
     - module: G24
     - module: G23
     - module: G27
+    - module: G19
+    - module: G22
     - {module: app-builder/A4, area: microservices}
     - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

@@ -1,0 +1,28 @@
+id: mtls-drill-2
+skill: mesh-mtls
+kind: drill
+area: microservices
+title: Inject, fast
+scope: namespace
+target_time: 40
+variables:
+  ns: [cc-drill-mesh]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection- >/dev/null 2>&1 || :
+task: |
+  Make new Pods in `{{ns}}` get the Istio sidecar.
+hints: []
+checks:
+  - name: "{{ns}} is labelled for injection"
+    explain: kubectl label namespace {{ns}} istio-injection=enabled
+    node_cmd:
+      run: '[ "$(kubectl get ns {{ns}} -o jsonpath={.metadata.labels.istio-injection})" = enabled ] || { echo "not labelled"; exit 1; }'
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} istio-injection=enabled
+docs:
+  - title: Sidecar injection
+    url: https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/
+solve: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null

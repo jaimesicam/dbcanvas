@@ -1,0 +1,28 @@
+id: apparmor-learn-2
+skill: apparmor
+kind: exercise
+title: Load a profile
+scope: node
+target_time: 180
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'apparmor_parser -R /etc/apparmor.d/cc-learn-readonly >/dev/null 2>&1; printf "#include <tunables/global>\nprofile cc-learn-readonly flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  deny /** w,\n}\n" > /etc/apparmor.d/cc-learn-readonly'
+task: |
+  The profile file `/etc/apparmor.d/cc-learn-readonly` is on {{worker1}} but not loaded. Load it in enforce mode, and check with `aa-status`.
+hints:
+  - "ssh {{worker1}} apparmor_parser -r -W /etc/apparmor.d/cc-learn-readonly"
+checks:
+  - name: cc-learn-readonly is in enforce mode
+    explain: "apparmor_parser -r loads it; without -C it enforces."
+    node_cmd:
+      run: |
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'aa-status 2>/dev/null | sed -n "/in enforce mode/,/in complain mode/p" | grep -qw cc-learn-readonly' || { echo "cc-learn-readonly is not in enforce mode"; exit 1; }
+solution:
+  imperative:
+    - ssh {{worker1}} apparmor_parser -r -W /etc/apparmor.d/cc-learn-readonly
+docs:
+  - title: Restrict a container's access with AppArmor
+    url: https://kubernetes.io/docs/tutorials/security/apparmor/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'apparmor_parser -R /etc/apparmor.d/cc-learn-readonly >/dev/null 2>&1; rm -f /etc/apparmor.d/cc-learn-readonly' || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} apparmor_parser -r -W /etc/apparmor.d/cc-learn-readonly

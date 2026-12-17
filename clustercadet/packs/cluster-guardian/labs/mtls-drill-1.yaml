@@ -1,0 +1,33 @@
+id: mtls-drill-1
+skill: mesh-mtls
+kind: drill
+area: microservices
+title: STRICT, fast
+scope: namespace
+target_time: 45
+variables:
+  ns: [cc-drill-mtls]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+task: |
+  Make every workload in `{{ns}}` accept mutual TLS only.
+hints: []
+checks:
+  - name: A namespace-wide STRICT PeerAuthentication
+    explain: "PeerAuthentication in {{ns}}, no selector, spec.mtls.mode: STRICT"
+    node_cmd:
+      run: |
+        kubectl get peerauthentication -n {{ns}} -o jsonpath='{range .items[*]}{.spec.selector}|{.spec.mtls.mode}{"\n"}{end}' | grep -qx '|STRICT' || { echo "none yet"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: security.istio.io/v1
+    kind: PeerAuthentication
+    metadata: {name: default, namespace: {{ns}}}
+    spec:
+      mtls: {mode: STRICT}
+docs:
+  - title: PeerAuthentication
+    url: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+solve: |
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: default, namespace: {{ns}}}\nspec:\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null

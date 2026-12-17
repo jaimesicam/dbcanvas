@@ -1,0 +1,34 @@
+id: mtls-learn-1
+skill: mesh-mtls
+kind: exercise
+title: Which Pods have a sidecar?
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-mesh-mtls]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/meshed.txt
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+  kubectl run in-mesh -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  kubectl run off-mesh -n {{ns}} --image=nginx:1.27 --labels=sidecar.istio.io/inject=false >/dev/null 2>&1 || true
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+task: |
+  Write the names of the Pods in `{{ns}}` that run the `istio-proxy` sidecar into `/root/cc-learn/meshed.txt`, one per line.
+hints:
+  - "kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[*].name} {.spec.initContainers[*].name}{\"\\n\"}{end}'"
+checks:
+  - name: The meshed Pods
+    explain: in-mesh is injected; off-mesh opted out with the label sidecar.istio.io/inject=false.
+    node_cmd:
+      run: '[ "$(sed "s/[[:space:]]*$//" /root/cc-learn/meshed.txt 2>/dev/null | grep . | sort | tr "\n" " ")" = "in-mesh " ] || { echo "not the list"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[*].name} {.spec.initContainers[*].name}{\"\\n\"}{end}' | grep istio-proxy | cut -d' ' -f1 > /root/cc-learn/meshed.txt"
+docs:
+  - title: Sidecar injection
+    url: https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/
+reset: |
+  rm -f /root/cc-learn/meshed.txt
+solve: |
+  kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[*].name} {.spec.initContainers[*].name}{"\n"}{end}' | grep istio-proxy | cut -d' ' -f1 > /root/cc-learn/meshed.txt; :

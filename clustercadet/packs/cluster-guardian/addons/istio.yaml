@@ -1,0 +1,28 @@
+name: istio
+title: "Istio (istiod only, minimal profile, small resources; istioctl in /usr/local/bin)"
+check: |
+  command -v istioctl >/dev/null 2>&1 || exit 1
+  kubectl -n istio-system rollout status deploy/istiod --timeout=10s >/dev/null 2>&1
+install: |
+  case "$(uname -m)" in aarch64|arm64) A=arm64;; *) A=amd64;; esac
+  if ! command -v istioctl >/dev/null 2>&1; then
+    V=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/istio/istio/releases/latest | sed 's#.*/##')
+    [ -n "$V" ] || { echo "cannot find the latest Istio release"; exit 1; }
+    d=$(mktemp -d)
+    curl -fsSL --retry 3 -o $d/i.tgz https://github.com/istio/istio/releases/download/$V/istioctl-$V-linux-$A.tar.gz
+    tar -xzf $d/i.tgz -C $d
+    install -m 0755 $d/istioctl /usr/local/bin/istioctl
+    rm -rf $d
+  fi
+  # istiod alone, one small replica; sidecars ask for little, so three small nodes have room.
+  istioctl install -y --set profile=minimal \
+    --set values.pilot.autoscaleEnabled=false \
+    --set values.pilot.resources.requests.cpu=50m \
+    --set values.pilot.resources.requests.memory=256Mi \
+    --set values.global.proxy.resources.requests.cpu=10m \
+    --set values.global.proxy.resources.requests.memory=40Mi \
+    --set values.global.proxy.resources.limits.memory=256Mi >/dev/null
+  kubectl -n istio-system rollout status deploy/istiod --timeout=300s >/dev/null
+docs:
+  - title: Install with istioctl
+    url: https://istio.io/latest/docs/setup/install/istioctl/

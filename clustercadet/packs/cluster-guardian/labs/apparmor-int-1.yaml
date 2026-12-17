@@ -1,0 +1,84 @@
+id: apparmor-int-1
+skill: apparmor
+title: The cache that cannot write
+scope: namespace
+target_time: 540
+variables:
+  ns: [images, thumbs]
+namespaces: ["{{ns}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile k8s-deny-write flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  deny /** w,\n}\n" > /etc/apparmor.d/k8s-deny-write && apparmor_parser -r -W /etc/apparmor.d/k8s-deny-write; apparmor_parser -R /etc/apparmor.d/k8s-protect-system >/dev/null 2>&1; rm -f /etc/apparmor.d/k8s-protect-system'
+  kubectl apply -n {{ns}} -f - >/dev/null <<YAML
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: imgcache}
+  spec:
+    replicas: 1
+    selector: {matchLabels: {app: imgcache}}
+    template:
+      metadata: {labels: {app: imgcache}}
+      spec:
+        nodeSelector: {kubernetes.io/hostname: {{worker1}}}
+        securityContext:
+          appArmorProfile: {type: Localhost, localhostProfile: k8s-deny-write}
+        containers:
+        - name: c
+          image: busybox:1.36
+          command: [sh, -c, "mkdir -p /tmp/cache && echo ok > /tmp/cache/ready && sleep 86400"]
+  YAML
+  rm -f /root/denied.txt
+task: |
+  **LL-1244 from Pret Zell:** `imgcache` in `{{ns}}` keeps crashing under `k8s-deny-write` on {{worker1}}. Find in {{worker1}}'s kernel log the
+  path AppArmor denied, and write it into `/root/denied.txt` on {{control_plane}}. Then write a profile `k8s-protect-system` in
+  `/etc/apparmor.d/` on {{worker1}} that allows writing in /tmp but denies writes to /bin, /sbin, /usr, /etc, /lib, /root and /var, load
+  it, and run `imgcache` under it.
+hints:
+  - "ssh {{worker1}} 'journalctl -k --since -15min | grep DENIED | grep k8s-deny-write | tail -3' (or dmesg | grep DENIED)"
+  - "Profile body: #include <abstractions/base>, file, and deny /{bin,sbin,usr,etc,lib,root,var}/** w, (with flags=(attach_disconnected))."
+  - "kubectl patch the Deployment's appArmorProfile.localhostProfile to k8s-protect-system."
+checks:
+  - name: denied.txt names the path
+    explain: The DENIED line's name= field.
+    node_cmd:
+      run: grep -q '/tmp/cache' /root/denied.txt 2>/dev/null || { echo "denied.txt does not name /tmp/cache"; exit 1; }
+  - name: k8s-protect-system is loaded in enforce mode on {{worker1}}
+    explain: Written to /etc/apparmor.d and loaded with apparmor_parser -r.
+    node_cmd:
+      run: |
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'aa-status 2>/dev/null | sed -n "/in enforce mode/,/in complain mode/p" | grep -qw k8s-protect-system && test -f /etc/apparmor.d/k8s-protect-system' || { echo "k8s-protect-system is not loaded in enforce mode from /etc/apparmor.d"; exit 1; }
+  - name: imgcache runs, writes /tmp and nothing in /etc
+    explain: The new profile denies only the system directories.
+    node_cmd:
+      run: |
+        kubectl rollout status deploy/imgcache -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "imgcache is not available"; exit 1; }
+        p=$(kubectl get deploy imgcache -n {{ns}} -o jsonpath='{.spec.template.spec.securityContext.appArmorProfile.localhostProfile}{.spec.template.spec.containers[0].securityContext.appArmorProfile.localhostProfile}')
+        [ "$p" = k8s-protect-system ] || { echo "imgcache runs under '$p'"; exit 1; }
+        pod=$(kubectl get pods -n {{ns}} -l app=imgcache --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+        kubectl exec -n {{ns}} $pod -- touch /tmp/cc-probe >/dev/null 2>&1 || { echo "imgcache cannot write /tmp"; exit 1; }
+        kubectl exec -n {{ns}} $pod -- touch /etc/cc-probe >/dev/null 2>&1 && { echo "imgcache can write /etc"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - "ssh {{worker1}} 'journalctl -k --since -15min | grep DENIED | tail -3'"
+    - echo /tmp/cache/ > /root/denied.txt
+    - "kubectl patch deploy imgcache -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"securityContext\":{\"appArmorProfile\":{\"type\":\"Localhost\",\"localhostProfile\":\"k8s-protect-system\"}}}}}}'"
+  yaml: |
+    #include <tunables/global>
+    profile k8s-protect-system flags=(attach_disconnected) {
+      #include <abstractions/base>
+      file,
+      deny /{bin,sbin,usr,etc,lib,root,var}/** w,
+    }
+docs:
+  - title: Restrict a container's access with AppArmor
+    url: https://kubernetes.io/docs/tutorials/security/apparmor/
+reset: |
+  kubectl delete deploy imgcache -n {{ns}} --ignore-not-found --wait=true >/dev/null 2>&1
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'for p in k8s-deny-write k8s-protect-system; do apparmor_parser -R /etc/apparmor.d/$p >/dev/null 2>&1; rm -f /etc/apparmor.d/$p; done' || true
+  rm -f /root/denied.txt
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "journalctl -k --since -30min 2>/dev/null | grep DENIED | grep -o 'name=\"/tmp/cache[^\"]*\"' | tail -1" > /root/denied.txt
+  grep -q /tmp/cache /root/denied.txt || echo /tmp/cache/ > /root/denied.txt
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile k8s-protect-system flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  deny /{bin,sbin,usr,etc,lib,root,var}/** w,\n}\n" > /etc/apparmor.d/k8s-protect-system && apparmor_parser -r -W /etc/apparmor.d/k8s-protect-system'
+  kubectl patch deploy imgcache -n {{ns}} -p '{"spec":{"template":{"spec":{"securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"k8s-protect-system"}}}}}}' >/dev/null
+  kubectl rollout status deploy/imgcache -n {{ns}} --timeout=120s >/dev/null

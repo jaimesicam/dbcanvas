@@ -1,0 +1,62 @@
+id: mtls-basic-3
+skill: mesh-mtls
+title: STRICT for one workload
+scope: namespace
+target_time: 360
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}", "{{ns}}-legacy"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment web -n {{ns}} --port=80 >/dev/null
+  kubectl create deployment client -n {{ns}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl create deployment outsider -n {{ns}}-legacy --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl create deployment catalog -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment catalog -n {{ns}} --port=80 >/dev/null
+  kubectl rollout status deploy/web -n {{ns}} --timeout=240s >/dev/null; kubectl rollout status deploy/client -n {{ns}} --timeout=240s >/dev/null; kubectl rollout status deploy/catalog -n {{ns}} --timeout=240s >/dev/null
+  kubectl rollout status deploy/outsider -n {{ns}}-legacy --timeout=180s >/dev/null
+task: |
+  **LL-1243 from Pret Zell:** in `{{ns}}`, `web` handles card data and must accept mutual TLS only. `catalog` must stay reachable by the
+  old `outsider` in `{{ns}}-legacy`, which has no sidecar. Limit STRICT to `web`.
+hints:
+  - "A PeerAuthentication with spec.selector.matchLabels {app: web} applies to web only."
+  - "Check both: from outsider, http://web.{{ns}} must fail and http://catalog.{{ns}} must answer 200."
+checks:
+  - name: The plain-text caller is refused by web
+    explain: The workload PeerAuthentication is STRICT.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}}-legacy deploy/outsider -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web.{{ns}} 2>/dev/null)
+          [ "$c" != 200 ] && exit 0; sleep 3
+        done
+        echo "outsider still gets 200 from web"; exit 1
+  - name: catalog still answers plain text
+    explain: Only web is covered; the namespace stays PERMISSIVE.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6; do
+          c=$(kubectl exec -n {{ns}}-legacy deploy/outsider -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://catalog.{{ns}} 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "outsider gets $c from catalog"; exit 1
+  - name: The rule is scoped to web
+    explain: spec.selector names app web.
+    node_cmd:
+      run: |
+        kubectl get peerauthentication -n {{ns}} -o jsonpath='{range .items[*]}{.spec.selector.matchLabels.app}|{.spec.mtls.mode}{"\n"}{end}' | grep -qx 'web|STRICT' || { echo "no STRICT PeerAuthentication selecting app=web"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: security.istio.io/v1
+    kind: PeerAuthentication
+    metadata: {name: web-strict, namespace: {{ns}}}
+    spec:
+      selector: {matchLabels: {app: web}}
+      mtls: {mode: STRICT}
+docs:
+  - title: PeerAuthentication
+    url: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+solve: |
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: web-strict, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: web}}\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null
+  sleep 5

@@ -1,0 +1,32 @@
+id: wg-learn-1
+skill: node-encryption
+kind: exercise
+title: The interface WireGuard adds
+scope: node
+target_time: 120
+setup: |
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":true}}' >/dev/null
+  for i in $(seq 1 60); do
+    [ "$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.annotations.projectcalico\.org/WireguardPublicKey}{"|"}{end}' | tr "|" "\n" | grep -c .)" = "$(kubectl get nodes --no-headers | wc -l)" ] && break; sleep 3
+  done
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/wg-if.txt
+task: |
+  WireGuard is on. On {{control_plane}}, write the name of the WireGuard interface Calico created into `/root/cc-learn/wg-if.txt`.
+hints:
+  - "ip -br link show type wireguard"
+checks:
+  - name: The interface name
+    explain: Calico calls it wireguard.cali.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/wg-if.txt 2>/dev/null)" = wireguard.cali ] || { echo "not the interface"; exit 1; }'
+solution:
+  imperative:
+    - ip -br link show type wireguard | cut -d' ' -f1 > /root/cc-learn/wg-if.txt
+docs:
+  - title: Encrypt in-cluster pod traffic
+    url: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+reset: |
+  rm -f /root/cc-learn/wg-if.txt
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":false}}' >/dev/null 2>&1 || :
+solve: |
+  ip -br link show type wireguard | awk '{print $1}' | head -1 > /root/cc-learn/wg-if.txt

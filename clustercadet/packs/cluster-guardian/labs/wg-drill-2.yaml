@@ -1,0 +1,32 @@
+id: wg-drill-2
+skill: node-encryption
+kind: drill
+area: microservices
+title: One node's key, fast
+scope: cluster
+target_time: 45
+setup: |
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":true}}' >/dev/null
+  for i in $(seq 1 60); do
+    [ "$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.annotations.projectcalico\.org/WireguardPublicKey}{"|"}{end}' | tr "|" "\n" | grep -c .)" = "$(kubectl get nodes --no-headers | wc -l)" ] && break; sleep 3
+  done
+  rm -f /root/cc-drill-wgkey.txt
+task: |
+  Write {{worker1}}'s WireGuard public key (only the key) into `/root/cc-drill-wgkey.txt`.
+hints: []
+checks:
+  - name: The key
+    explain: The node annotation projectcalico.org/WireguardPublicKey.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-wgkey.txt 2>/dev/null)" = "$(kubectl get node {{worker1}} -o jsonpath={.metadata.annotations.projectcalico\\.org/WireguardPublicKey})" ] && [ -s /root/cc-drill-wgkey.txt ] || { echo "not the key"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get node {{worker1}} -o jsonpath='{.metadata.annotations.projectcalico\.org/WireguardPublicKey}' > /root/cc-drill-wgkey.txt
+docs:
+  - title: Encrypt in-cluster pod traffic
+    url: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+reset: |
+  rm -f /root/cc-drill-wgkey.txt
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":false}}' >/dev/null 2>&1 || :
+solve: |
+  kubectl get node {{worker1}} -o jsonpath='{.metadata.annotations.projectcalico\.org/WireguardPublicKey}' > /root/cc-drill-wgkey.txt

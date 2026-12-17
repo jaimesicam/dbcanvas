@@ -1,0 +1,27 @@
+id: wg-drill-1
+skill: node-encryption
+kind: drill
+area: microservices
+title: WireGuard on, fast
+scope: cluster
+target_time: 40
+setup: |
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":false}}' >/dev/null 2>&1 || :
+task: |
+  Turn on Calico's WireGuard encryption for the cluster.
+hints: []
+checks:
+  - name: wireguardEnabled is true
+    explain: "kubectl patch felixconfiguration default --type merge -p '{\"spec\":{\"wireguardEnabled\":true}}'"
+    node_cmd:
+      run: '[ "$(kubectl get felixconfiguration default -o jsonpath={.spec.wireguardEnabled})" = true ] || { echo "not on"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl patch felixconfiguration default --type merge -p '{\"spec\":{\"wireguardEnabled\":true}}'"
+docs:
+  - title: Encrypt in-cluster pod traffic
+    url: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+reset: |
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":false}}' >/dev/null 2>&1 || :
+solve: |
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":true}}' >/dev/null

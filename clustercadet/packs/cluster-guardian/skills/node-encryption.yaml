@@ -1,0 +1,141 @@
+id: node-encryption
+module: G22
+title: Encrypting node-to-node traffic with WireGuard
+needs:
+  capabilities: [kernel.wireguard, cni.calico]
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  intermediate:
+    title: Calico WireGuard
+    story: >-
+      **LL-1244 from Pret Zell:** the auditors want every packet between Pods on different nodes encrypted,
+      including workloads that will never join a mesh. Turn on Calico's WireGuard encryption, prove it is
+      active on every node, and keep it working.
+    minutes: 30
+    lesson:
+      - id: what
+        title: Encryption below the Pods
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A mesh encrypts what its sidecars carry. WireGuard works one layer down: Calico creates a
+              kernel interface `wireguard.cali` on each node and sends Pod traffic that leaves the node
+              through it, encrypted, to the peer node. Applications change nothing and need no sidecar.
+              Each node generates a key pair; Calico publishes the public key as the node annotation
+              `projectcalico.org/WireguardPublicKey`, and the peers use it. It needs WireGuard in every
+              node's kernel.
+            source: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+          - kind: predict
+            q: "Two Pods on the same node talk to each other. Does Calico's WireGuard encrypt it?"
+            options: ["No, only traffic between nodes", "Yes, all Pod traffic", "Only if both have sidecars"]
+            answer: 0
+            why: Same-node traffic never leaves the host, so it does not cross wireguard.cali.
+            source: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+
+      - id: enable
+        title: Turning it on
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              WireGuard is a FelixConfiguration setting. On a cluster where the Calico API server runs,
+              kubectl manages it directly:
+              `kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":true}}'`.
+              Felix on each node then creates the interface and publishes the key, within a few seconds.
+              `wireguardEnabled: false` turns it off again.
+            source: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+          - kind: annotated_yaml
+            text: |
+              apiVersion: projectcalico.org/v3
+              kind: FelixConfiguration
+              metadata: {name: default}
+              spec:
+                wireguardEnabled: true
+                wireguardListeningPort: 51820
+            notes:
+              3: "The cluster-wide settings are the one named default."
+              5: "Every node creates wireguard.cali and a key pair."
+              6: "The UDP port peers send to; the default is 51820."
+            cover: [5]
+            source: https://docs.tigera.io/calico/latest/reference/resources/felixconfig
+          - kind: exercise
+            lab: wg-learn-1
+
+      - id: verify
+        title: Is it on, everywhere?
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Three places to look. The setting: `kubectl get felixconfiguration default -o
+              jsonpath='{.spec.wireguardEnabled}'`. Each node's key: `kubectl get node <n> -o yaml | grep
+              -i wireguard`; a node without the annotation is not encrypting. The interface, on each node:
+              `ip link show wireguard.cali`. Peers reach each other on UDP 51820, so a host firewall that
+              drops that port breaks Pod traffic between those nodes.
+            source: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get nodes -o custom-columns='NAME:.metadata.name,KEY:.metadata.annotations.projectcalico\\.org/WireguardPublicKey'"
+            notice: An empty KEY means WireGuard is off, or not working, on that node.
+            source: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+          - kind: quiz
+            questions:
+              - q: "WireGuard is enabled, but Pods on node A cannot reach Pods on node B. What is a likely cause?"
+                options: ["A firewall drops UDP 51820 between them", "The Pods have no sidecar", "kube-proxy is in IPVS mode"]
+                answer: 0
+                why: Encrypted Pod traffic travels as WireGuard UDP between the nodes.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which node annotation carries a node's WireGuard public key?"
+                options: ["projectcalico.org/WireguardPublicKey", "node.kubernetes.io/wireguard", "calico/wg-key"]
+                answer: 0
+                why: Felix writes it when the interface comes up.
+          - kind: docs_hunt
+            items:
+              - q: Find Calico's page on encrypting in-cluster Pod traffic.
+                accept: ["https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic"]
+                path: docs.tigera.io → Calico → Network policy → Encrypt in-cluster pod traffic
+    concept_checks:
+      - q: Which resource turns Calico's WireGuard on?
+        options: [FelixConfiguration default, A NetworkPolicy, The kube-proxy ConfigMap]
+        answer: 0
+        why: wireguardEnabled is a Felix setting.
+      - q: What is the name of the interface Calico creates?
+        options: [wireguard.cali, wg0, cali-wg]
+        answer: 0
+        why: Calico names it wireguard.cali.
+    imperative:
+      - "kubectl patch felixconfiguration default --type merge -p '{\"spec\":{\"wireguardEnabled\":true}}'"
+      - kubectl get node <n> -o yaml | grep -i wireguard
+      - ip link show wireguard.cali
+    yaml: |
+      spec:
+        wireguardEnabled: true
+    know_by_heart:
+      - id: port
+        kind: cloze
+        prompt: "Calico's WireGuard UDP port, by default: ____"
+        answer: "51820"
+        source: https://docs.tigera.io/calico/latest/reference/resources/felixconfig
+      - id: field
+        kind: cloze
+        prompt: "FelixConfiguration spec field that turns WireGuard on: ____: true"
+        answer: "wireguardEnabled"
+        source: https://docs.tigera.io/calico/latest/reference/resources/felixconfig
+    look_it_up:
+      - "Cilium's transparent encryption (WireGuard or IPsec), on clusters that run Cilium"
+    hook: "Patch Felix, then check the setting, every node's key and every node's interface."
+    labs:
+      guided: wg-int-1
+      gate: [wg-int-2, wg-int-3]
+    read_more:
+      - title: Encrypt in-cluster pod traffic
+        url: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
