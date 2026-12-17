@@ -30,10 +30,12 @@ checks:
         f=/root/cc-learn/enc-rotate.yaml
         o=$(grep -oE 'name: *key[0-9]+' $f | tr -d ' ' | tr '\n' ' ')
         [ "$o" = "name:key2 name:key1 " ] || { echo "keys in order: $o"; exit 1; }
-        old=$(sed -n '/name: *key1/{n;s/.*secret: *//p}' /root/cc-learn/.enc-rotate.orig)
-        now=$(sed -n '/name: *key1/{n;s/.*secret: *//p}' $f | tr -d '"')
-        [ "$old" = "$now" ] || { echo "key1's value changed"; exit 1; }
-        n=$(sed -n '/name: *key2/{n;s/.*secret: *//p}' $f | tr -d '"' | base64 -d 2>/dev/null | wc -c)
+        # Block style (secret on the line after name) and flow style ({name: k, secret: v}) both count.
+        val() { tr '\n' ' ' < "$1" | grep -oE "name: *\"?$2\"? *,? *secret: *\"?[A-Za-z0-9+/=]+" | head -1 | sed -E 's/.*secret: *"?//'; }
+        old=$(val /root/cc-learn/.enc-rotate.orig key1)
+        now=$(val $f key1)
+        [ -n "$now" ] && [ "$old" = "$now" ] || { echo "key1's value changed"; exit 1; }
+        n=$(val $f key2 | base64 -d 2>/dev/null | wc -c)
         [ "$n" = 32 ] || { echo "key2 decodes to $n bytes"; exit 1; }
 solution:
   yaml: |

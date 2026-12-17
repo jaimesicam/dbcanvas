@@ -370,9 +370,10 @@ levels:
             text: >-
               Container escapes often start by creating new namespaces (`unshare`, `clone` with
               namespace flags, `setns`) or mounting file systems (`mount`). A workload that never
-              needs them can deny them outright. Test with busybox: `unshare -U true` and
-              `mount -t tmpfs none /mnt` should fail inside the confined container, while ordinary
-              commands work.
+              needs them can deny them outright. Test with busybox: `unshare -U true` should fail
+              inside the confined container while ordinary commands work. Compare with an unconfined
+              Pod on the same node, where it succeeds, so you know the profile, not something else,
+              stopped it (`mount` fails in any Pod without CAP_SYS_ADMIN, so it proves nothing).
             source: https://man7.org/linux/man-pages/man2/unshare.2.html
           - kind: annotated_yaml
             text: |

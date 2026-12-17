@@ -342,10 +342,25 @@ type LabFile struct {
 		YAML       string   `yaml:"yaml" json:"yaml"`
 		Tip        string   `yaml:"tip" json:"tip"`
 	} `yaml:"solution" json:"solution"`
-	Docs  []Link `yaml:"docs" json:"docs"`
-	Reset string `yaml:"reset" json:"reset"`
+	Docs []Link `yaml:"docs" json:"docs"`
+	// Steps split a guided lab's task into the sub-steps its checks test. Each step names
+	// its checks by their 1-based number in checks:, as the lab page numbers them; a check
+	// belongs to at most one step, and checks in no step are shown after the steps.
+	Steps []LabStep `yaml:"steps" json:"steps,omitempty"`
+	Reset string    `yaml:"reset" json:"reset"`
 	// Solve is the reference solution as a script, run by the self-test (never shown).
 	Solve string `yaml:"solve" json:"solve"`
+}
+
+// AreaNone is the area of a module that counts in no area of the track: no Friday-rush
+// tickets, no share of practice (G0 Working kit, which every module requires). The skill map
+// shows it in a lane of its own, before the track's areas.
+const AreaNone = "none"
+
+// LabStep is one sub-step of a lab: a title and the checks (1-based) that test it.
+type LabStep struct {
+	Title  string `yaml:"title" json:"title"`
+	Checks []int  `yaml:"checks" json:"checks"`
 }
 
 // AddonFile is addons/<name>.yaml: something a skill needs on the cluster, installed by
@@ -511,6 +526,51 @@ func readYAML(path string, v any) error {
 	return nil
 }
 
+// splitOptionRe matches an unquoted option that starts like the second half of a sentence:
+// in a flow list, "[Yes, until it expires, No]" is three options, not two.
+var splitOptionRe = regexp.MustCompile(`^(which|until|since|and|but|so|with|including|outside|next|never|always|only|when|then|because|unless|while)\b`)
+
+// lintOptions reads a content file as YAML nodes and checks every `options` list: each option
+// must be a plain string (an unquoted Yes or 10250 decodes as a bool or a number), and a list has
+// 2 to 5 options. An unquoted comma inside a flow list splits one option into several, which this
+// catches through the count, or through the answer that no longer fits.
+func lintOptions(path string) []string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var root yaml.Node
+	if yaml.Unmarshal(b, &root) != nil {
+		return nil
+	}
+	var probs []string
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		if n.Kind == yaml.MappingNode {
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k, v := n.Content[i], n.Content[i+1]
+				if k.Value == "options" && v.Kind == yaml.SequenceNode {
+					if len(v.Content) < 2 || len(v.Content) > 5 {
+						probs = append(probs, fmt.Sprintf("line %d: %d options; a question needs 2 to 5 (quote an option that contains a comma)", v.Line, len(v.Content)))
+					}
+					for j, o := range v.Content {
+						if o.Kind != yaml.ScalarNode || o.Tag != "!!str" {
+							probs = append(probs, fmt.Sprintf("line %d: option %q is not a plain string; quote it", o.Line, o.Value))
+						} else if j > 0 && v.Style&yaml.FlowStyle != 0 && o.Style == 0 && splitOptionRe.MatchString(o.Value) {
+							probs = append(probs, fmt.Sprintf("line %d: option %q looks like the rest of the option before it, split at a comma; quote the whole option", o.Line, o.Value))
+						}
+					}
+				}
+			}
+		}
+		for _, c := range n.Content {
+			walk(c)
+		}
+	}
+	walk(&root)
+	return probs
+}
+
 func loadPack(dir string) (*Pack, []error) {
 	p := &Pack{Dir: dir, Labs: map[string]*LabFile{}, Addons: map[string]*AddonFile{}, svg: map[string]string{}}
 	if err := readYAML(filepath.Join(dir, "pack.yaml"), &p.File); err != nil {
@@ -538,6 +598,9 @@ func loadPack(dir string) (*Pack, []error) {
 			fail("%v", err)
 			continue
 		}
+		for _, pr := range lintOptions(sf) {
+			fail("%s: %s", filepath.Base(sf), pr)
+		}
 		if s.ID+".yaml" != filepath.Base(sf) {
 			fail("skill file %s has id %q", filepath.Base(sf), s.ID)
 		}
@@ -550,6 +613,9 @@ func loadPack(dir string) (*Pack, []error) {
 		if err := readYAML(lf, l); err != nil {
 			fail("%v", err)
 			continue
+		}
+		for _, pr := range lintOptions(lf) {
+			fail("%s: %s", filepath.Base(lf), pr)
 		}
 		if l.ID+".yaml" != filepath.Base(lf) {
 			fail("lab file %s has id %q", filepath.Base(lf), l.ID)
@@ -677,7 +743,7 @@ func checkPack(p *Pack) []string {
 			bad("track %s: pass_mark is a percent from 50 to 100", t.ID)
 		}
 		for _, m := range p.File.Modules {
-			if !areas[m.Area] {
+			if !areas[m.Area] && m.Area != AreaNone {
 				bad("module %s: area %q is not one of the track's", m.Code, m.Area)
 			}
 		}
@@ -1153,6 +1219,21 @@ func checkLab(p *Pack, id string, l *LabFile, skills map[string]*SkillFile, bad 
 	default:
 		bad("%s: kind is exercise or drill, or left out", where)
 	}
+	owner := map[int]int{}
+	for si, st := range l.Steps {
+		if strings.TrimSpace(st.Title) == "" || len(st.Checks) == 0 {
+			bad("%s: step %d needs a title and at least one check", where, si+1)
+		}
+		for _, n := range st.Checks {
+			if n < 1 || n > len(l.Checks) {
+				bad("%s: step %d names check %d, which does not exist", where, si+1, n)
+			} else if o, ok := owner[n]; ok {
+				bad("%s: check %d is in step %d and step %d", where, n, o+1, si+1)
+			} else {
+				owner[n] = si
+			}
+		}
+	}
 	for i, c := range l.Checks {
 		if l.Kind != "" && strings.TrimSpace(c.Explain) == "" {
 			bad("%s: check %d needs an explain", where, i+1)
@@ -1259,7 +1340,7 @@ func crossCheck(p *Pack, packs map[string]*Pack) []error {
 				if tm.Area != "" {
 					area = tm.Area
 				}
-				if m.Code == code && !areas[area] {
+				if m.Code == code && !areas[area] && area != AreaNone {
 					bad("track %s: module %s is in area %q, which the track does not have (set area: on the track's entry)", t.ID, g, area)
 				}
 			}

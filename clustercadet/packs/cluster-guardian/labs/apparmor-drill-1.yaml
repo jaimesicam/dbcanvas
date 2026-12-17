@@ -1,5 +1,5 @@
 id: apparmor-drill-1
-skill: apparmor
+skill: apparmor-profiles
 kind: drill
 area: hardening
 title: Load it, fast

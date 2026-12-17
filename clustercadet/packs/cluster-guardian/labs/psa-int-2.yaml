@@ -6,6 +6,9 @@ target_time: 300
 variables:
   ns: [shop, orders]
 namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  kubectl get namespaces -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.labels.pod-security\.kubernetes\.io/warn}{"\n"}{end}' > /root/.clustercadet/lab-{{instance}}-warn
 task: |
   **LL-905 from Pret Zell:** before anything is enforced, every team should see warnings. Make every namespace
   in the cluster warn about Pods that break `baseline`, except the three namespaces Kubernetes itself runs
@@ -28,13 +31,17 @@ checks:
         done
 solution:
   imperative:
-    - kubectl label namespace --all pod-security.kubernetes.io/warn=baseline
+    - kubectl label namespace --all pod-security.kubernetes.io/warn=baseline --overwrite
     - kubectl label namespace kube-system kube-public kube-node-lease pod-security.kubernetes.io/warn-
 docs:
   - title: Apply Pod Security Standards at the cluster level
     url: https://kubernetes.io/docs/tutorials/security/cluster-level-pss/
 reset: |
+  # Put back the warn labels the namespaces had before the lab.
   kubectl label namespace --all pod-security.kubernetes.io/warn- >/dev/null 2>&1 || true
+  f=/root/.clustercadet/lab-{{instance}}-warn
+  [ -f $f ] && while IFS='=' read -r n v; do [ -n "$v" ] && kubectl label namespace "$n" pod-security.kubernetes.io/warn="$v" --overwrite >/dev/null 2>&1; done < $f
+  rm -f $f; :
 solve: |
   kubectl label namespace --all pod-security.kubernetes.io/warn=baseline --overwrite >/dev/null
   kubectl label namespace kube-system kube-public kube-node-lease pod-security.kubernetes.io/warn- >/dev/null

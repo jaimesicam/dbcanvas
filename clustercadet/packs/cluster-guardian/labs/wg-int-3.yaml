@@ -4,6 +4,7 @@ title: One node left in plain text
 scope: cluster
 target_time: 480
 setup: |
+  mkdir -p /root/.clustercadet; [ -f /root/.clustercadet/lab-{{instance}}-wg ] || kubectl get felixconfiguration default -o jsonpath='{.spec.wireguardEnabled}' > /root/.clustercadet/lab-{{instance}}-wg 2>/dev/null
   kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":true}}' >/dev/null
   printf 'apiVersion: projectcalico.org/v3\nkind: FelixConfiguration\nmetadata: {name: node.{{worker1}}}\nspec:\n  wireguardEnabled: false\n' | kubectl apply -f - >/dev/null
   for i in $(seq 1 60); do
@@ -40,6 +41,9 @@ docs:
     url: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
 reset: |
   kubectl delete felixconfiguration node.{{worker1}} --ignore-not-found >/dev/null 2>&1 || :
-  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":false}}' >/dev/null 2>&1 || :
+  # Put WireGuard back the way it was before the lab.
+  w=$(cat /root/.clustercadet/lab-{{instance}}-wg 2>/dev/null); [ "$w" = true ] || w=false
+  kubectl patch felixconfiguration default --type merge -p "{\"spec\":{\"wireguardEnabled\":$w}}" >/dev/null 2>&1 || :
+  rm -f /root/.clustercadet/lab-{{instance}}-wg
 solve: |
   kubectl delete felixconfiguration node.{{worker1}} --ignore-not-found >/dev/null

@@ -43,6 +43,11 @@ solution:
 docs:
   - title: Organizing cluster access using kubeconfig files
     url: https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/
+steps:
+  - title: "Build /root/oncall.conf for the oncall ServiceAccount, defaulting to {{ns}}"
+    checks: [1]
+  - title: "Check it can do no more than view {{ns}}"
+    checks: [2]
 reset: |
   rm -f /root/oncall.conf
 solve: |

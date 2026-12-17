@@ -19,7 +19,8 @@ setup: |
   kubectl create rolebinding d -n {{ns}} --role=star --user=di >/dev/null
 task: |
   **LL-1049 from Pret Zell:** list every RoleBinding in `{{ns}}` whose Role allows `get` on Secrets (directly or through
-  a wildcard), one binding name per line, into `/root/{{file}}` on {{control_plane}}.
+  a wildcard), one binding name per line, into `/root/{{file}}` on {{control_plane}}. This ticket is about the verb `get` only:
+  leave out a binding whose Role only has `list`, although `list` returns the Secrets' contents too and deserves its own ticket.
 hints:
   - "For each binding, look up its Role's rules: a rule matches if resources has secrets or *, and verbs has get or *."
   - "Or ask the API server per subject: kubectl auth can-i get secrets -n {{ns}} --as=<user>"

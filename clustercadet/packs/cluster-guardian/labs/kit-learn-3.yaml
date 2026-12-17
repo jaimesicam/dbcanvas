@@ -11,7 +11,7 @@ task: |
   `/root/cc-learn-etcd-image.txt`.
 hints:
   - "crictl ps --name etcd shows its image id; crictl inspect <id> shows the full name."
-  - "crictl inspect -o go-template --template '{{.status.image.image}}' $(crictl ps -q --name etcd)"
+  - "crictl inspect $(crictl ps -q --name etcd) | jq -r .status.image.image"
 checks:
   - name: The etcd image
     explain: crictl talks to containerd directly, so it works even when the API server does not.

@@ -6,7 +6,7 @@ requires: [foundations, cluster-operator, app-builder]
 modules:
   - code: G0
     title: Working kit
-    area: setup
+    area: none
     requires: [foundations/W1]
     skills: [working-kit]
     docs:
@@ -228,7 +228,7 @@ modules:
     title: AppArmor
     area: hardening
     requires: [G0]
-    skills: [apparmor]
+    skills: [apparmor-profiles]
     docs:
       - title: Restrict a container's access with AppArmor
         url: https://kubernetes.io/docs/tutorials/security/apparmor/

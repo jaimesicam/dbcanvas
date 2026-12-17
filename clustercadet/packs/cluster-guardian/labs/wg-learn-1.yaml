@@ -5,6 +5,7 @@ title: The interface WireGuard adds
 scope: node
 target_time: 120
 setup: |
+  mkdir -p /root/.clustercadet; [ -f /root/.clustercadet/lab-{{instance}}-wg ] || kubectl get felixconfiguration default -o jsonpath='{.spec.wireguardEnabled}' > /root/.clustercadet/lab-{{instance}}-wg 2>/dev/null
   kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":true}}' >/dev/null
   for i in $(seq 1 60); do
     [ "$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.annotations.projectcalico\.org/WireguardPublicKey}{"|"}{end}' | tr "|" "\n" | grep -c .)" = "$(kubectl get nodes --no-headers | wc -l)" ] && break; sleep 3
@@ -27,6 +28,9 @@ docs:
     url: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
 reset: |
   rm -f /root/cc-learn/wg-if.txt
-  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":false}}' >/dev/null 2>&1 || :
+  # Put WireGuard back the way it was before the lab.
+  w=$(cat /root/.clustercadet/lab-{{instance}}-wg 2>/dev/null); [ "$w" = true ] || w=false
+  kubectl patch felixconfiguration default --type merge -p "{\"spec\":{\"wireguardEnabled\":$w}}" >/dev/null 2>&1 || :
+  rm -f /root/.clustercadet/lab-{{instance}}-wg
 solve: |
   ip -br link show type wireguard | awk '{print $1}' | head -1 > /root/cc-learn/wg-if.txt

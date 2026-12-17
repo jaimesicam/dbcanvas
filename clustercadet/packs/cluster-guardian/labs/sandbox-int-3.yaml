@@ -19,6 +19,10 @@ task: |
   **LL-1246 from Pret Zell:** the sandbox node {{worker1}} is labelled for gVisor but runs ordinary Pods too, such as `cache-a` and `cache-b` in `{{ns}}`.
   Keep every Pod that does not use the RuntimeClass `gvisor` off {{worker1}}, including the ones already there, while sandboxed Pods can
   still land on it.
+
+  **Careful:** a `NoExecute` taint evicts every Pod on {{worker1}}, in every namespace, that does not tolerate it, and a bare Pod that is
+  evicted does not come back. Before you taint, list what runs there:
+  `kubectl get pods -A -o wide --field-selector spec.nodeName={{worker1}}`. The reset removes the taint again.
 hints:
   - "kubectl get pods -n {{ns}} -o wide shows which ones run on {{worker1}}."
   - "A taint with effect NoExecute also evicts running Pods without a toleration: kubectl taint node {{worker1}} cc.sandbox/gvisor=true:NoExecute"

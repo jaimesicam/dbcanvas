@@ -295,7 +295,7 @@ levels:
         answer: 0
         why: warn shows a warning to the user, audit records an annotation in the audit log.
       - q: A namespace enforces restricted. Which Pod is rejected?
-        options: [One without runAsNonRoot and a seccomp profile, One that runs as user 1000 with RuntimeDefault, all capabilities dropped and no privilege escalation, Neither]
+        options: ["One without runAsNonRoot and a seccomp profile", "One that runs as user 1000 with RuntimeDefault, all capabilities dropped and no privilege escalation", "Neither"]
         answer: 0
         why: restricted requires non-root, no escalation, all capabilities dropped and a seccomp profile.
       - q: How do you see which running Pods a stricter standard would reject, without enforcing it?
@@ -419,8 +419,8 @@ levels:
           - kind: terminal_step
             safe: true
             commands:
-              - kubectl label namespace --all pod-security.kubernetes.io/warn=baseline --dry-run=server --overwrite | head -5
-            notice: With --dry-run=server, nothing changes; it lists the namespaces it would label, with a warning for each one whose running Pods break baseline.
+              - kubectl label namespace --all pod-security.kubernetes.io/enforce=baseline --dry-run=server --overwrite 2>&1 | head -8
+            notice: With --dry-run=server, nothing changes. Only an enforce label makes Pod Security admission check the Pods already running, so this prints a warning for each namespace whose Pods would break baseline; a warn label prints none.
             source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_label/
           - kind: callout
             style: trap
@@ -558,7 +558,7 @@ levels:
         answer: 0
         why: Baseline forbids hostPath; use emptyDir or a PVC.
     imperative:
-      - kubectl label namespace --all pod-security.kubernetes.io/warn=baseline
+      - kubectl label namespace --all pod-security.kubernetes.io/warn=baseline --overwrite
       - kubectl label namespace kube-system pod-security.kubernetes.io/warn-
       - kubectl describe rs -l app=<app> -n <ns>
     yaml: |
@@ -576,8 +576,8 @@ levels:
       - id: all
         kind: command
         prompt: Make every namespace warn on baseline
-        answer: kubectl label namespace --all pod-security.kubernetes.io/warn=baseline
-        accept: ["kubectl label ns --all pod-security.kubernetes.io/warn=baseline", "kubectl label namespaces --all pod-security.kubernetes.io/warn=baseline"]
+        answer: kubectl label namespace --all pod-security.kubernetes.io/warn=baseline --overwrite
+        accept: ["kubectl label ns --all pod-security.kubernetes.io/warn=baseline --overwrite", "kubectl label namespaces --all pod-security.kubernetes.io/warn=baseline --overwrite", "kubectl label namespace --all --overwrite pod-security.kubernetes.io/warn=baseline", "kubectl label namespace --all pod-security.kubernetes.io/warn=baseline"]
         source: https://kubernetes.io/docs/tutorials/security/cluster-level-pss/
       - id: remove
         kind: cloze

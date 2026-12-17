@@ -495,6 +495,9 @@ func (e *Engine) drillDone(l *labRun, ok bool) {
 	if ok {
 		r.Secs = l.Secs
 		r.Best = l.Best == 0 || l.Secs < l.Best
+	} else if e.prog.Labs[l.Lab] == nil {
+		// A drill given up before any pass is tried but never done: weak spots put it first.
+		e.prog.Labs[l.Lab] = &LabProgress{Count: 1}
 	}
 	d.Results = append(d.Results, r)
 }

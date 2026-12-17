@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Terminal · Cluster Cadet</title>
+<script src="theme.js"></script>
 <link rel="stylesheet" href="vendor/xterm/xterm.css">
 <style>
   html, body { margin: 0; height: 100%; background: #141228; color: #ecebf5; font: 13px system-ui, sans-serif; }
@@ -12,6 +13,9 @@
   #bar button { font: inherit; font-size: 12px; color: #cfcbe6; background: transparent; border: 1px solid #3a3666; border-radius: 7px; padding: 4px 10px; cursor: pointer; }
   #term { position: absolute; top: 36px; left: 0; right: 0; bottom: 0; padding: 4px; }
   #gone { padding: 24px; display: none; }
+  :root[data-theme="light"] #bar { background: #ece8fb; }
+  :root[data-theme="light"] #bar .t { color: #1f1d2b; }
+  :root[data-theme="light"] #bar button { color: #4b32c4; border-color: #d6d3e2; }
 </style>
 </head>
 <body>

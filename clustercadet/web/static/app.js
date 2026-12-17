@@ -345,7 +345,9 @@ function pageMap (v) {
   for (const m of t.modules) (byArea[m.area] = byArea[m.area] || []).push(m);
   const sel = S.selModule && t.modules.find((m) => m.id === S.selModule);
   let lanes = '';
-  for (const a of t.areas) {
+  // A module in area "none" (the working kit) counts in no area: it gets a lane of its own first.
+  const lanesOf = (byArea.none ? [{ id: 'none', title: 'Before the areas', none: true }] : []).concat(t.areas);
+  for (const a of lanesOf) {
     const ms = byArea[a.id] || [];
     // Modules in the same column of one lane stack.
     const used = {};
@@ -358,7 +360,7 @@ function pageMap (v) {
         <span class="dots">${LEVELS.map((l) => `<span class="lv ${m.levels[l]}" title="${LEVEL_NAME[l]}: ${STATUS_NAME[m.levels[l]] || m.levels[l]}"></span>`).join('')}</span></button>`;
     }).join('');
     const h2 = Math.max(1, ...Object.values(used).map((n) => n + 1)) * ROW_H + ROW_PAD;
-    lanes += `<div class="lane" data-area="${h(a.id)}"><div class="lane-title">${h(a.title)}<small>${a.mastered}/${a.total} mastered</small></div><div class="lane-cells" style="height:${h2}px;min-width:${(Math.max(0, ...ms.map((m) => m.col)) + 1) * COL_W}px">${chips}</div></div>`;
+    lanes += `<div class="lane" data-area="${h(a.id)}"><div class="lane-title">${h(a.title)}${a.none ? '<small>counts in no area</small>' : `<small>${a.mastered}/${a.total} mastered</small>`}</div><div class="lane-cells" style="height:${h2}px;min-width:${(Math.max(0, ...ms.map((m) => m.col)) + 1) * COL_W}px">${chips}</div></div>`;
   }
   const legend = `<div class="legend"><span class="key ready">Ready</span><span class="key progress">In progress</span><span class="key done">Mastered</span><span class="key locked">${LOCK}Locked</span>
     <span class="sep"></span><span>Dots: Basic · Intermediate · Advanced</span>
@@ -768,6 +770,30 @@ function guidedView (v, s, level, L, st) {
   return html + '</div>';
 }
 
+// labSteps shows a lab's task as its sub-steps, each with the checks that test it and its
+// own Check button; checks in no step follow under "Also checked".
+function labSteps (l, v2) {
+  const checks = l.checks || [];
+  const why = (i) => (v2.explains || [])[i];
+  const guided = l.kind === 'guided';
+  const inStep = new Set();
+  let html = '<h3 style="margin-top:14px">Steps</h3><ol class="lsteps">';
+  v2.steps.forEach((st, si) => {
+    const cs = (st.checks || []).filter((n) => n >= 1 && n <= checks.length);
+    cs.forEach((n) => inStep.add(n));
+    const done = cs.length && cs.every((n) => checks[n - 1].ok);
+    const tried = cs.some((n) => checks[n - 1].detail);
+    const asked = l.step === si + 1;
+    html += `<li class="lstep ${done ? 'ok' : tried ? 'bad' : ''}"><div class="row spread"><strong>${done ? '✓ ' : ''}${md(st.title)}</strong>
+      <button class="tiny ${done ? 'ghost' : ''}" data-act="lab-check" data-step="${si + 1}" ${l.checking ? 'disabled' : ''}>${l.checking && asked ? '<span class="spinner"></span> Checking…' : 'Check this step'}</button></div>
+      <ul class="checks">${cs.map((n) => checkStep(checks[n - 1], why(n - 1), guided && !!checks[n - 1].detail)).join('')}</ul></li>`;
+  });
+  html += '</ol>';
+  const rest = checks.map((c, i) => [c, i]).filter(([, i]) => !inStep.has(i + 1));
+  if (rest.length) html += `<h3 style="margin-top:10px">Also checked</h3><ul class="checks">${rest.map(([c, i]) => checkStep(c, why(i), guided && !!c.detail)).join('')}</ul>`;
+  return html;
+}
+
 function nodeButtons (v) {
   return (v.nodes || []).map((n) => `<button data-term="${h(n.nodeId)}" data-host="${h(n.host)}" title="Open a root terminal on ${h(n.host)}">⌨ ${h(n.host)}${n.role === 'control-plane' ? ' (control plane)' : ''}</button>`).join('');
 }
@@ -790,7 +816,7 @@ function labPanel (v) {
   if (l.state === 'ready') {
     html += `<div class="task" style="margin:12px 0">${taskHTML(v2.task)}</div>`;
     html += `<div class="row">${nodeButtons(v)}</div>${window.parent === window ? '<p class="tiny muted">Terminals open when Cluster Cadet is opened from DBCanvas (the node menu, Open).</p>' : ''}`;
-    html += `<h3 style="margin-top:14px">${l.kind === 'guided' ? 'Steps' : 'Checks'}</h3><ol class="checks steps">${(l.checks || []).map((c, i) => checkStep(c, (v2.explains || [])[i], l.kind === 'guided' && !!c.detail)).join('')}</ol>`;
+    html += (v2.steps || []).length ? labSteps(l, v2) : `<h3 style="margin-top:14px">${l.kind === 'guided' ? 'Steps' : 'Checks'}</h3><ol class="checks steps">${(l.checks || []).map((c, i) => checkStep(c, (v2.explains || [])[i], l.kind === 'guided' && !!c.detail)).join('')}</ol>`;
     const shown = S.hints[l.id] || [];
     html += shown.map((x, i) => `<div class="hint" style="margin-top:8px"><strong>Hint ${i + 1}:</strong> ${md(x)}</div>`).join('');
     html += `<div class="row" style="margin-top:14px"><button class="primary" data-act="lab-check" ${l.checking ? 'disabled' : ''}>${l.checking ? '<span class="spinner"></span> Checking…' : 'Check'}</button>
@@ -944,6 +970,16 @@ function doneView (v, s, level, L, st) {
 
 // ---------------------------------------------------------------- reviews
 
+// levelNotes lists the notes the learner pinned to a level's lesson sections, shown again
+// with that level's review cards.
+function levelNotes (v, skill, level) {
+  const ls = v.lessons?.[skill + '|' + level];
+  const secs = S.idx.skills[skill]?.levels?.[level]?.lesson || [];
+  const notes = secs.map((x) => [x, ls?.sections?.[x.id]?.note]).filter(([, n]) => n);
+  if (!notes.length) return '';
+  return `<div class="rnotes"><div class="tiny muted">Your notes on this level</div>${notes.map(([x, n]) => `<div class="lnote"><strong>${h(x.title)}:</strong> ${h(n)}</div>`).join('')}</div>`;
+}
+
 function pageReviews (v) {
   const r = v.review;
   let html = '<div class="grid g2"><div class="card">';
@@ -954,7 +990,7 @@ function pageReviews (v) {
     html += '<div class="okbox"><strong>Reviews done.</strong> The misses come back sooner.</div><p><button data-act="review-close">Close</button></p>';
   } else {
     const s = S.idx.skills[r.skill];
-    html += `<div class="tiny muted">${h(s?.title || '')} (${h(r.level)})</div>${cardForm('review', r, 'review-answer')}`;
+    html += `<div class="tiny muted">${h(s?.title || '')} (${h(r.level)})</div>${cardForm('review', r, 'review-answer')}${levelNotes(v, r.skill, r.level)}`;
   }
   html += feedback(v, 'review') + '</div>';
   html += `<div class="card"><h3>Labs due</h3>${(v.today?.dueLabs || []).length ? v.today.dueLabs.map((d) => `<div class="skill-row"><span class="small">${h(d.text)}</span><button data-act="lab-start" data-skill="${h(d.skill)}" data-level="${d.level}" data-kind="review">Start</button></div>`).join('') : '<p class="small muted">None today.</p>'}</div></div>`;
@@ -1044,7 +1080,7 @@ document.addEventListener('click', async (ev) => {
       : { title: 'Submit this ticket?', body: 'Your work on the cluster is checked now, as it stands, and you cannot come back to it. The result shows in the debrief at the end of the rush.', ok: 'Submit and check', cancel: 'Keep working' })) return;
     if (d.act === 'gate-start' || d.act === 'test-out') S.conceptAnswer = null;
     const lab = S.view?.lab;
-    const r = await act({ do: d.act, skill: d.skill, level: d.level, kind: d.kind });
+    const r = await act({ do: d.act, skill: d.skill, level: d.level, kind: d.kind, step: +d.step || 0 });
     // A passed guided lab opens the gate: the page follows the level there, off a pinned stage.
     if (d.act === 'lab-close' && r && lab && lab.kind === 'guided' && lab.state === 'passed' && S.route.page === 'skill' && S.route.stage === 'guided') location.hash = skillURL(lab.skill, lab.level).slice(1);
     if (d.act === 'ex-hint' && r?.hint) {

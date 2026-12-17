@@ -113,6 +113,14 @@ type LabView struct {
 	// Explains say why each check matters and its usual cause, in the checks' order.
 	Explains []string `json:"explains,omitempty"`
 	Kind     string   `json:"kind,omitempty"`
+	// Steps split the task into sub-steps, each naming its checks by 1-based number.
+	Steps []LabStep `json:"steps,omitempty"`
+}
+
+// LabStep is one sub-step of a lab and the checks (1-based) that test it.
+type LabStep struct {
+	Title  string `json:"title"`
+	Checks []int  `json:"checks"`
 }
 
 // Solution is a lab's reference answer, shown in the debrief.

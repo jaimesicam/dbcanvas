@@ -116,6 +116,9 @@ type labRun struct {
 	checkAction string
 	lastCheck   time.Time
 	passive     bool
+	// Step is the sub-step (1-based) the learner asked to check, 0 for the whole lab; a failed
+	// step check records only that step's checks as failed.
+	Step int `json:"step,omitempty"`
 }
 
 type gateRun struct {
@@ -457,7 +460,7 @@ func (e *Engine) result(r Result) {
 		if r.OK {
 			e.labPassed(l)
 		} else if !l.passive {
-			e.event("lab_check", map[string]any{"lab": l.Lab, "skill": l.Skill, "level": l.Level, "kind": l.Kind, "ok": false, "failed": failedNames(r.Checks)})
+			e.event("lab_check", map[string]any{"lab": l.Lab, "skill": l.Skill, "level": l.Level, "kind": l.Kind, "ok": false, "failed": stepFailed(l, r.Checks), "step": l.Step})
 		}
 	case "repair":
 		rp := e.repair
@@ -577,6 +580,8 @@ type Move struct {
 	// Goal and Motion are the settings move's values.
 	Goal   int    `json:"goal"`
 	Motion string `json:"motion"`
+	// Step is the lab sub-step "Check this step" names (1-based), 0 for the whole lab.
+	Step int `json:"step"`
 	// The story's moves name a mode, a story, a book, a site, a finding or a storm.
 	Mode  string `json:"mode"`
 	Story string `json:"story"`
@@ -612,7 +617,7 @@ func (e *Engine) Act(m Move) (any, error) {
 	case "lab-start":
 		return nil, e.labStart(m.Skill, m.Level, firstNonEmpty(m.Kind, "guided"))
 	case "lab-check":
-		return nil, e.labCheck()
+		return nil, e.labCheck(m.Step)
 	case "lab-hint":
 		return e.labHint()
 	case "lab-giveup":
@@ -870,7 +875,7 @@ func (e *Engine) practised(skill, level string) {
 	e.prog.touch(e.day())
 	e.prog.count(e.day())
 	if s := e.ix.skills[skill]; s != nil {
-		if a := e.ix.area[s.Module]; a != "" {
+		if a := e.ix.area[s.Module]; a != "" && a != AreaNone {
 			e.prog.Areas[a]++
 		}
 	}
@@ -1194,7 +1199,7 @@ func (e *Engine) labFinished() bool {
 	return l == nil || l.State == "passed" || l.State == "failed" || l.State == "error" || l.State == "blocked"
 }
 
-func (e *Engine) labCheck() error {
+func (e *Engine) labCheck(step int) error {
 	l := e.lab
 	if l == nil || l.State != "ready" {
 		return errors.New("no lab is ready to check")
@@ -1205,9 +1210,27 @@ func (e *Engine) labCheck() error {
 	if l.Checking && !l.passive {
 		return nil
 	}
-	l.Checking, l.passive, l.lastCheck = true, false, e.now()
+	if l.View == nil || step < 0 || step > len(l.View.Steps) {
+		step = 0
+	}
+	l.Checking, l.passive, l.lastCheck, l.Step = true, false, e.now(), step
 	l.checkAction = e.ask("check", l.Lab, l.ID, 0)
 	return nil
+}
+
+// stepFailed is the names of the failed checks a lab's check counts against the learner:
+// all of them, or only those of the step "Check this step" named.
+func stepFailed(l *labRun, cs []CheckResult) []string {
+	if l.Step == 0 || l.View == nil || l.Step > len(l.View.Steps) {
+		return failedNames(cs)
+	}
+	var out []string
+	for _, n := range l.View.Steps[l.Step-1].Checks {
+		if n >= 1 && n <= len(cs) && !cs[n-1].OK {
+			out = append(out, cs[n-1].Name)
+		}
+	}
+	return out
 }
 
 func (e *Engine) labHint() (any, error) {

@@ -1,5 +1,5 @@
 id: apparmor-basic-1
-skill: apparmor
+skill: apparmor-profiles
 title: Load it, then use it
 scope: namespace
 target_time: 420

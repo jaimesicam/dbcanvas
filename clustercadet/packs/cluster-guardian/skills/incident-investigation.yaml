@@ -149,7 +149,7 @@ levels:
             source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cp/
           - kind: predict
             q: "You delete a compromised Pod of a Deployment. Is the dropped file in the new Pod?"
-            options: [No, it starts from the image, Yes, Only if the node is the same]
+            options: ["No, it starts from the image", "Yes", "Only if the node is the same"]
             answer: 0
             why: Container filesystems are not kept, unless the file was on a volume.
             source: https://kubernetes.io/docs/concepts/storage/volumes/

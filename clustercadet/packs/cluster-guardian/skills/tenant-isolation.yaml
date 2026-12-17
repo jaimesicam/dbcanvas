@@ -24,7 +24,7 @@ levels:
             source: https://kubernetes.io/docs/concepts/security/multi-tenancy/
           - kind: predict
             q: "Two tenants have namespaces but nothing else. Can a Pod in one reach a Pod in the other?"
-            options: [Yes, Pod networking is flat by default, No, namespaces block traffic, Only through a Service]
+            options: ["Yes, Pod networking is flat by default", "No, namespaces block traffic", "Only through a Service"]
             answer: 0
             why: Without NetworkPolicy, every Pod can reach every other.
             source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
@@ -72,7 +72,7 @@ levels:
           - kind: quiz
             questions:
               - q: "A RoleBinding in namespace a refers to ClusterRole edit. Where do the rights apply?"
-                options: [Only in namespace a, In every namespace, Nowhere, a ClusterRole needs a ClusterRoleBinding]
+                options: ["Only in namespace a", "In every namespace", "Nowhere, a ClusterRole needs a ClusterRoleBinding"]
                 answer: 0
                 why: A RoleBinding scopes whatever role it refers to to its own namespace.
           - kind: exercise

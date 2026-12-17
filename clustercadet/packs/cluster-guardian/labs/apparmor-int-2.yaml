@@ -1,5 +1,5 @@
 id: apparmor-int-2
-skill: apparmor
+skill: apparmor-profiles
 title: Who denied what
 scope: namespace
 target_time: 360

@@ -28,11 +28,11 @@ checks:
         [ "$got" = "{{ns}}-batch/worker {{ns}}/cache " ] || { echo "it names: ${got:-nothing}"; exit 1; }
 solution:
   imperative:
-    - "kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.spec.containers[*].image}{\"\\n\"}{end}' | grep -E ' [^ :]+$| [^ ]+:latest$'"
+    - "for n in {{ns}} {{ns}}-batch; do kubectl get pods -n $n -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.spec.containers[*].image}{\"\\n\"}{end}'; done | grep -E ' [^ :]+$| [^ ]+:latest$' | cut -d' ' -f1 > /root/{{file}}"
 docs:
   - title: Image names
     url: https://kubernetes.io/docs/concepts/containers/images/#image-names
 reset: |
   rm -f /root/{{file}}
 solve: |
-  printf '{{ns}}/cache\n{{ns}}-batch/worker\n' > /root/{{file}}
+  for n in {{ns}} {{ns}}-batch; do kubectl get pods -n $n -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.spec.containers[*].image}{"\n"}{end}'; done | grep -E ' [^ :]+$| [^ ]+:latest$' | cut -d' ' -f1 > /root/{{file}}

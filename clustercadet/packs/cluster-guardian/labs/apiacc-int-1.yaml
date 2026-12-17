@@ -2,29 +2,69 @@ id: apiacc-int-1
 skill: api-access
 title: The API server on a NodePort
 scope: cluster
-target_time: 240
+target_time: 300
+variables:
+  ns: [ops-tools, platform]
+namespaces: ["{{ns}}"]
 setup: |
-  kubectl patch svc kubernetes -n default -p '{"spec":{"type":"NodePort"}}' >/dev/null
+  CP=$(kubectl get node {{control_plane}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+  kubectl apply -f - >/dev/null <<YAML
+  apiVersion: v1
+  kind: Service
+  metadata: {name: api-external, namespace: {{ns}}}
+  spec:
+    type: NodePort
+    ports: [{name: https, port: 443, targetPort: 6443, protocol: TCP}]
+  ---
+  apiVersion: discovery.k8s.io/v1
+  kind: EndpointSlice
+  metadata:
+    name: api-external-1
+    namespace: {{ns}}
+    labels: {kubernetes.io/service-name: api-external}
+  addressType: IPv4
+  ports: [{name: https, port: 6443, protocol: TCP}]
+  endpoints: [{addresses: ["$CP"]}]
+  YAML
+  mkdir -p /root/.clustercadet
+  kubectl get svc api-external -n {{ns}} -o jsonpath='{.spec.ports[0].nodePort}' > /root/.clustercadet/lab-{{instance}}-np
 task: |
-  **LL-1154 from Pret Zell:** the API server answers on a high port of every node. Find out why and make sure it is reachable only
-  as before: the Service `kubernetes` in `default` back to `ClusterIP`.
+  **LL-1154 from Pret Zell:** the API server answers on a high port of every node, past the firewall rules written for 6443. Find the
+  Service responsible and close that path. The Service `kubernetes` in `default` must stay exactly as it is.
 hints:
-  - "kubectl get svc -A | grep NodePort"
-  - "kubectl patch svc kubernetes -n default -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+  - "kubectl get svc -A | grep NodePort lists every Service with a node port."
+  - "A Service with no selector forwards to whatever its EndpointSlice lists: kubectl get endpointslices -A -o wide | grep 6443"
+  - "Delete that Service and its EndpointSlice (kubectl delete svc,endpointslice -n <ns> ...)."
 checks:
-  - name: kubernetes is a ClusterIP Service again
-    explain: "As a NodePort, kube-proxy opens it on every node's address."
+  - name: No node port leads to the API server
+    explain: "Only the kubernetes Service may point at 6443, and it is ClusterIP."
     node_cmd:
       run: |
-        t=$(kubectl get svc kubernetes -n default -o jsonpath='{.spec.type}/{.spec.ports[0].nodePort}')
-        [ "$t" = "ClusterIP/" ] || { echo "kubernetes is $t"; exit 1; }
+        np=$(cat /root/.clustercadet/lab-{{instance}}-np 2>/dev/null)
+        W=$(kubectl get node {{worker1}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+        [ -n "$np" ] && curl -sk -m 5 -o /dev/null https://$W:$np/version && { echo "https://$W:$np still answers"; exit 1; }
+        for s in $(kubectl get endpointslices -A -o jsonpath='{range .items[?(@.ports[0].port==6443)]}{.metadata.namespace}/{.metadata.labels.kubernetes\.io/service-name}{"\n"}{end}' | sort -u); do
+          [ "$s" = default/kubernetes ] && continue
+          t=$(kubectl get svc -n ${s%/*} ${s#*/} -o jsonpath='{.spec.type}' 2>/dev/null)
+          case "$t" in NodePort|LoadBalancer) echo "$s is a $t to the API server"; exit 1;; esac
+        done
+        exit 0
+  - name: kubernetes is untouched
+    explain: Pods reach the API server through it.
+    node_cmd:
+      run: '[ "$(kubectl get svc kubernetes -n default -o jsonpath={.spec.type})" = ClusterIP ] || { echo "kubernetes is no longer ClusterIP"; exit 1; }'
 solution:
   imperative:
-    - "kubectl patch svc kubernetes -n default -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+    - kubectl get endpointslices -A -o wide | grep 6443
+    - kubectl delete svc api-external -n {{ns}}
+    - kubectl delete endpointslice api-external-1 -n {{ns}}
 docs:
   - title: API server bypass risks
     url: https://kubernetes.io/docs/concepts/security/api-server-bypass-risks/
 reset: |
-  kubectl patch svc kubernetes -n default --type=json -p '[{"op":"replace","path":"/spec/type","value":"ClusterIP"},{"op":"remove","path":"/spec/ports/0/nodePort"}]' >/dev/null 2>&1 || kubectl patch svc kubernetes -n default -p '{"spec":{"type":"ClusterIP"}}' >/dev/null 2>&1 || true
+  kubectl delete svc api-external -n {{ns}} --ignore-not-found >/dev/null 2>&1
+  kubectl delete endpointslice api-external-1 -n {{ns}} --ignore-not-found >/dev/null 2>&1
+  rm -f /root/.clustercadet/lab-{{instance}}-np
 solve: |
-  kubectl patch svc kubernetes -n default --type=json -p '[{"op":"replace","path":"/spec/type","value":"ClusterIP"},{"op":"remove","path":"/spec/ports/0/nodePort"}]' >/dev/null 2>&1 || kubectl patch svc kubernetes -n default -p '{"spec":{"type":"ClusterIP"}}' >/dev/null
+  kubectl delete svc api-external -n {{ns}} --ignore-not-found >/dev/null
+  kubectl delete endpointslice api-external-1 -n {{ns}} --ignore-not-found >/dev/null

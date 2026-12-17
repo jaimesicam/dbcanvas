@@ -1,5 +1,5 @@
 id: apparmor-int-1
-skill: apparmor
+skill: apparmor-profiles
 title: The cache that cannot write
 scope: namespace
 target_time: 540

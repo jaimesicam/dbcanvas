@@ -1,5 +1,5 @@
 id: apparmor-learn-2
-skill: apparmor
+skill: apparmor-profiles
 kind: exercise
 title: Load a profile
 scope: node

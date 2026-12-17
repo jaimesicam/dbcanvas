@@ -50,6 +50,10 @@ task: |
   replicas than that, and a binding `param-replicas-test` for namespaces labelled `env=test` that reads the ConfigMap
   from the Deployment's own namespace. A test namespace without the ConfigMap (such as `{{ns}}-new`) must reject
   every Deployment until its team sets a limit.
+
+  *Lab fixture, kept for the labs that follow:* a policy `clustercadet-configmap-params` that matches nothing (it works around a
+  Kubernetes 1.36 bug where params stop being found once the last ConfigMap-param policy is deleted), and a ClusterRole
+  `clustercadet-policy-params` that lets Calico's API server read ConfigMaps, which it needs while any such policy exists.
 hints:
   - "Policy: paramKind {apiVersion: v1, kind: ConfigMap}; expression object.spec.replicas <= int(params.data.maxReplicas)."
   - "Binding: paramRef {name: replica-limits, parameterNotFoundAction: Deny} with no namespace, so the request's own namespace is used; namespaceSelector env: test."

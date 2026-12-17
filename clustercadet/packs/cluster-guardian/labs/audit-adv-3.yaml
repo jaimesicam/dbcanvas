@@ -33,7 +33,7 @@ checks:
     node_cmd:
       run: |
         m=/etc/kubernetes/manifests/kube-apiserver.yaml
-        for f in audit-log-maxage=10 audit-log-maxbackup=3 audit-log-maxsize=20; do grep -q -- "--$f\$" $m || { echo "the manifest has no --$f"; exit 1; }; done
+        for f in audit-log-maxage=10 audit-log-maxbackup=3 audit-log-maxsize=20; do grep -qE -- "--${f%=*}=[\"']?${f#*=}[\"']?\$" $m || { echo "the manifest has no --$f"; exit 1; }; done
   - name: Only ResponseComplete is logged, and everything still is
     explain: "omitStages: [RequestReceived, ResponseStarted]; the Metadata rule must stay, or nothing is logged at all."
     node_cmd:

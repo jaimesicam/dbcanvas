@@ -1,5 +1,5 @@
 id: apparmor-basic-3
-skill: apparmor
+skill: apparmor-profiles
 title: The profile it cannot find
 scope: namespace
 target_time: 360

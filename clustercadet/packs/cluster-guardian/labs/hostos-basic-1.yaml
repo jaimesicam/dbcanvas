@@ -32,6 +32,11 @@ solution:
 docs:
   - title: systemctl
     url: https://man7.org/linux/man-pages/man1/systemctl.1.html
+steps:
+  - title: "Find what holds port 21 and close it now"
+    checks: [1]
+  - title: "Make sure it stays closed after a reboot"
+    checks: [2]
 reset: |
   systemctl disable --now legacy-ftp.socket >/dev/null 2>&1; systemctl unmask legacy-ftp.socket >/dev/null 2>&1
   rm -f /etc/systemd/system/legacy-ftp.socket /etc/systemd/system/legacy-ftp@.service; systemctl daemon-reload

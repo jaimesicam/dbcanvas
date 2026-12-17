@@ -145,7 +145,7 @@ levels:
             source: https://man7.org/linux/man-pages/man8/iptables-extensions.8.html
           - kind: predict
             q: "You add only 'iptables -A INPUT -p tcp --dport 2379 ! -s <node IP> -j DROP'. What happens to the API server?"
-            options: [It loses etcd, since its packets come from 127.0.0.1, Nothing, It gets faster]
+            options: ["It loses etcd, since its packets come from 127.0.0.1", "Nothing", "It gets faster"]
             answer: 0
             why: Loopback traffic has source 127.0.0.1, which is not the node IP.
             source: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/ha-topology/
@@ -176,7 +176,7 @@ levels:
           - kind: quiz
             questions:
               - q: "Which port range does etcd use on a kubeadm control plane?"
-                options: [2379-2380, 10250, 30000-32767]
+                options: ["2379-2380", "10250", "30000-32767"]
                 answer: 0
                 why: Client 2379, peer 2380.
 

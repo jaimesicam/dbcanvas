@@ -6,7 +6,8 @@ target_time: 360
 variables:
   user: [ana, ben]
 setup: |
-  id {{user}} >/dev/null 2>&1 || useradd -m -s /bin/bash {{user}}
+  mkdir -p /root/.clustercadet
+  id {{user}} >/dev/null 2>&1 || { useradd -m -s /bin/bash {{user}} && touch /root/.clustercadet/lab-{{instance}}-made-user; }
   mkdir -p /home/{{user}}/.kube /opt/backup-{{instance}}
   cp /etc/kubernetes/admin.conf /home/{{user}}/.kube/config; chown -R {{user}} /home/{{user}}/.kube
   cp /etc/kubernetes/admin.conf /opt/backup-{{instance}}/cluster-old.yaml
@@ -43,7 +44,9 @@ docs:
     url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/
 reset: |
   rm -rf /opt/backup-{{instance}} /tmp/k.yaml /root/admin-copies.txt
-  userdel -r {{user}} >/dev/null 2>&1 || true
+  # Remove the user only if the lab made it; otherwise only the copy it planted.
+  if [ -f /root/.clustercadet/lab-{{instance}}-made-user ]; then userdel -r {{user}} >/dev/null 2>&1; else rm -f /home/{{user}}/.kube/config; fi
+  rm -f /root/.clustercadet/lab-{{instance}}-made-user; :
 solve: |
   c=$(grep client-certificate-data /etc/kubernetes/admin.conf | awk '{print $2}' | cut -c1-80)
   grep -rlF "$c" /home /opt /tmp 2>/dev/null > /root/admin-copies.txt

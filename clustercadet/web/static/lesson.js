@@ -110,7 +110,7 @@ function lessonView (s, level, L, open, st) {
   html += `<nav class="toc" aria-label="Sections"><div class="tiny muted toc-h">Sections</div><ol>${secs.map((x, i) => {
     const xs = ls.sections?.[x.id] || {}
     const mark = xs.done ? '<span class="ok-text">✓</span>' : xs.skipped ? '<span class="muted">–</span>' : `<span class="muted">${i + 1}</span>`
-    return `<li class="${ls.last === x.id ? 'cur' : ''}"><a href="#" data-goto-sec="${h(x.id)}">${mark}<span>${h(x.title)}</span>${x.minutes ? `<em>${x.minutes}′</em>` : ''}</a></li>`
+    return `<li class="${ls.last === x.id ? 'cur' : ''}"><a href="#" data-goto-sec="${h(x.id)}">${mark}<span>${h(x.title)}</span>${xs.note ? `<span class="toc-note" title="${h(xs.note)}" aria-label="Has a note">✎</span>` : ''}${x.minutes ? `<em>${x.minutes}′</em>` : ''}</a></li>`
   }).join('')}</ol>
   <div class="tiny muted toc-keys"><span class="kbd">J</span> <span class="kbd">K</span> next / previous · <span class="kbd">Ctrl</span>+<span class="kbd">\`</span> terminal</div></nav>`
   // Sections.

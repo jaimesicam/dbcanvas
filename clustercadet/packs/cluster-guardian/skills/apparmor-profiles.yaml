@@ -1,4 +1,4 @@
-id: apparmor
+id: apparmor-profiles
 module: G19
 title: AppArmor
 needs:
@@ -120,7 +120,7 @@ levels:
                 path: Tutorials → Security → Restrict a Container's Access to Resources with AppArmor
     concept_checks:
       - q: Who loads an AppArmor profile onto a node?
-        options: [An administrator or a tool on the node, with apparmor_parser, The kubelet from the Pod spec, The API server]
+        options: ["An administrator or a tool on the node, with apparmor_parser", "The kubelet from the Pod spec", "The API server"]
         answer: 0
         why: Kubernetes only refers to profiles that are already loaded.
       - q: What does enforce mode do that complain mode does not?
@@ -197,9 +197,9 @@ levels:
               A `deny` rule wins over any allow rule, so you cannot carve an exception out of `deny /**
               w`. Deny the places that matter instead: system directories, the root home, the service
               account token. A profile that allows `file,` but denies `/{bin,sbin,usr,etc,lib,root,var}/** w`
-              lets an app write in /tmp while protecting the rest. Reload with `apparmor_parser -r`, and
-              restart the Pod: a running container keeps the profile it started with only until it is
-              replaced.
+              lets an app write in /tmp while protecting the rest. Reload with `apparmor_parser -r`: a
+              running container switches to the reloaded profile, but a Pod switched to a different
+              profile name needs a new Pod, so restart the workload.
             source: https://kubernetes.io/docs/tutorials/security/apparmor/
           - kind: predict
             q: "A profile has 'deny /** w,' and '/tmp/** rw,'. Can the program write /tmp/x?"

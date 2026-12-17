@@ -18,6 +18,9 @@ setup: |
 task: |
   From the Pod `probe` in `{{ns}}`, read `http://169.254.169.254/latest/meta-data/instance-id`. Then block that address for every
   Pod in `{{ns}}` with `learn-no-metadata`, keeping all other egress.
+
+  *Lab fixture:* the "metadata service" and the partner gateways are simulated by small nginx Pods on the host network in namespace
+  `cc-metadata-sim`, listening on addresses added to each worker's loopback. They stay in place for the other labs that use them.
 hints:
   - "kubectl exec probe -n {{ns}} -- curl -s -m 3 http://169.254.169.254/latest/meta-data/instance-id"
   - "egress: [{to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]}]"

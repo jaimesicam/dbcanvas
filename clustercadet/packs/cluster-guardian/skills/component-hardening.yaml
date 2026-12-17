@@ -406,10 +406,10 @@ levels:
             source: https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md
           - kind: quiz
             questions:
-              - q: "/var/lib/etcd has mode 755. Who can read etcd's data?"
-                options: [Every user on the node, Only root, Only the etcd process]
+              - q: "/var/lib/etcd has mode 755; etcd made member/ 700 inside it. What can another user on the node do?"
+                options: ["List /var/lib/etcd, but not read the data in member/", "Read every key in etcd", "Nothing at all"]
                 answer: 0
-                why: 755 lets everyone list and read; 700 keeps it to the owner.
+                why: 755 lets everyone list the folder; etcd's own 700 on member/ still guards the data. The benchmark wants 700 on the folder too, so a later mistake inside cannot expose it.
 
       - id: etcd
         title: etcd only answers to clients it knows

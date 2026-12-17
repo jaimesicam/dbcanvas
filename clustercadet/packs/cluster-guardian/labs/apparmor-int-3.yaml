@@ -1,5 +1,5 @@
 id: apparmor-int-3
-skill: apparmor
+skill: apparmor-profiles
 title: The profile that does not load
 scope: namespace
 target_time: 420

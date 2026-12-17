@@ -91,7 +91,7 @@ levels:
           - kind: quiz
             questions:
               - q: "Where does cosign store the signature?"
-                options: [In the registry, next to the image, In the image's layers, On the node]
+                options: ["In the registry, next to the image", "In the image's layers", "On the node"]
                 answer: 0
                 why: As a sha256-<digest>.sig tag in the same repository.
           - kind: docs_hunt
@@ -191,10 +191,10 @@ levels:
                   && c.image.contains('@sha256:'))
                 message: images must come from localhost:5000, by digest
             notes:
-              1: "Every rule is a CEL expression on the object."
-              2: "all(): every container must pass."
-              3: "The digest makes the image immutable."
-            cover: [3]
+              2: "Every rule is a CEL expression on the object."
+              3: "all(): every container must come from the registry..."
+              4: "...and name its image by digest, which makes it immutable."
+            cover: [4]
             source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
           - kind: quiz
             questions:

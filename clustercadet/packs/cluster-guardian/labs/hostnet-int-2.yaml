@@ -4,7 +4,8 @@ title: etcd for the control plane only
 scope: node
 target_time: 480
 setup: |
-  iptables -S INPUT >/dev/null
+  mkdir -p /root/.clustercadet
+  iptables -S INPUT | grep -c -- '^-A INPUT -i lo -j ACCEPT$' > /root/.clustercadet/lab-{{instance}}-lo; :
 task: |
   **LL-1195 from Pret Zell:** etcd on {{control_plane}} (ports 2379 and 2380) answers {{worker1}}. Add iptables rules on {{control_plane}}
   so that no other node reaches those ports, while the API server keeps working.
@@ -39,7 +40,10 @@ docs:
 reset: |
   clr() { iptables -S INPUT | grep -E -- "--dports? ([0-9,]*,)?$1(,|[^0-9]|\$)" | sed "s/^-A /-D /" | while read -r r; do eval iptables $r; done; }
   clr 2379; clr 2380
-  iptables -D INPUT -i lo -j ACCEPT >/dev/null 2>&1 || true
+  # Remove only the loopback rules the lab added; keep as many as there were before.
+  f=/root/.clustercadet/lab-{{instance}}-lo; keep=$(cat $f 2>/dev/null || echo 0)
+  while [ "$(iptables -S INPUT | grep -c -- '^-A INPUT -i lo -j ACCEPT$')" -gt "${keep:-0}" ]; do iptables -D INPUT -i lo -j ACCEPT || break; done
+  rm -f $f; :
 solve: |
   ip() { kubectl get node $1 -o jsonpath="{.status.addresses[?(@.type==\"InternalIP\")].address}"; }
   C=$(ip {{control_plane}})

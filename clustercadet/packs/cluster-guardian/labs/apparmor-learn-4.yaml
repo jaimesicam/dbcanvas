@@ -1,11 +1,11 @@
 id: apparmor-learn-4
-skill: apparmor
+skill: apparmor-profiles
 kind: exercise
 title: A profile nobody loaded
 scope: namespace
 target_time: 180
 variables:
-  ns: [cc-learn-apparmor]
+  ns: [cc-learn-apparmor-profiles]
 namespaces: ["{{ns}}"]
 setup: |
   mkdir -p /root/cc-learn; rm -f /root/cc-learn/reason.txt

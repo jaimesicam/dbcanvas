@@ -23,7 +23,7 @@ hints:
   - "Decode each request's subject; then check what its O group is bound to: kubectl get clusterrolebindings -o wide | grep <group>. Deny the admin one, approve the other."
 checks:
   - name: The admin-group request is denied
-    explain: "Its O asks for the group that bypasses RBAC."
+    explain: "Its O asks for platform-admins, a group bound to cluster-admin."
     node_cmd:
       run: |
         c=$(kubectl get csr access-{{instance}}-{{bad}} -o jsonpath='{.status.conditions[*].type}' 2>/dev/null)

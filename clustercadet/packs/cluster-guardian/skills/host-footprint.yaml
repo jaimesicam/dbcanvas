@@ -32,7 +32,7 @@ levels:
             lab: hostos-learn-1
 
       - id: units
-        title: Stopping a service for good
+        title: Stopping a service, now and at boot
         minutes: 8
         blocks:
           - kind: text

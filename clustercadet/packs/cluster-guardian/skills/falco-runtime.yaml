@@ -74,7 +74,7 @@ levels:
             source: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-states
           - kind: predict
             q: "Falco reports container_id=host. Where did the event happen?"
-            options: [On the node itself, outside any container, In a Pod in kube-system, In Falco's own Pod]
+            options: ["On the node itself, outside any container", "In a Pod in kube-system", "In Falco's own Pod"]
             answer: 0
             why: host is Falco's name for processes outside containers.
             source: https://falco.org/docs/reference/rules/supported-fields/
@@ -100,7 +100,7 @@ levels:
                 path: falco.org → Docs → Concepts → Rules → Basic Elements
     concept_checks:
       - q: Where does this cluster's Falco write its events?
-        options: [Its Pods' stdout, as JSON, A database, The API server's audit log]
+        options: ["Its Pods' stdout, as JSON", "A database", "The API server's audit log"]
         answer: 0
         why: kubectl logs of the DaemonSet's Pods is the stream.
       - q: How many characters of the container ID does Falco show?
@@ -188,7 +188,7 @@ levels:
             source: https://falco.org/docs/reference/rules/supported-fields/
           - kind: predict
             q: "A condition says proc.name = curl. Does 'sh -c curl x' trigger it?"
-            options: [Yes, when curl itself starts, No, never, Only the sh]
+            options: ["Yes, when curl itself starts", "No, never", "Only the sh"]
             answer: 0
             why: curl is its own process; its execve matches.
             source: https://falco.org/docs/concepts/rules/basic-elements/

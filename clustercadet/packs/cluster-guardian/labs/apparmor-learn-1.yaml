@@ -1,5 +1,5 @@
 id: apparmor-learn-1
-skill: apparmor
+skill: apparmor-profiles
 kind: exercise
 title: How many in enforce mode
 scope: node

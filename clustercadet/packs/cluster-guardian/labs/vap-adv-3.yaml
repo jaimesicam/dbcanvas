@@ -45,6 +45,10 @@ task: |
   `maxReplicas`) in its own namespace; a namespace without one has no limit. Write a policy `team-replicas`
   and a binding `team-replicas` for Deployments that apply this to every namespace. `{{ns}}-a` allows 2 today;
   `{{ns}}-b` has no ConfigMap.
+
+  *Lab fixture, kept for the labs that follow:* a policy `clustercadet-configmap-params` that matches nothing (it works around a
+  Kubernetes 1.36 bug where params stop being found once the last ConfigMap-param policy is deleted), and a ClusterRole
+  `clustercadet-policy-params` that lets Calico's API server read ConfigMaps, which it needs while any such policy exists.
 hints:
   - "paramKind ConfigMap; expression object.spec.replicas <= int(params.data.maxReplicas)."
   - "Binding paramRef: name team-limits, no namespace (the request's own), parameterNotFoundAction: Allow."

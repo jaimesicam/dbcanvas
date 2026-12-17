@@ -30,8 +30,11 @@ checks:
           kubectl rollout status deployment/$d -n {{ns}} --timeout=25s >/dev/null 2>&1 || { echo "$d is not available"; exit 1; }
           [ "$(kubectl get deployment $d -n {{ns}} -o jsonpath='{.status.updatedReplicas}')" = 1 ] || { echo "$d has no Pod from its current spec"; exit 1; }
         done
-        o=$(kubectl label --dry-run=server --overwrite namespace {{ns}} pod-security.kubernetes.io/enforce=restricted 2>&1)
-        echo "$o" | grep -qi warning && { echo "Pods still violate restricted: $(echo "$o" | head -2)"; exit 1; }
+        # Pods already running are never evicted, so test each template itself: a Pod made from it
+        # must be admitted by the namespace's restricted level.
+        for d in settle portal; do
+          o=$(kubectl get deployment $d -n {{ns}} -o json | jq '{apiVersion: "v1", kind: "Pod", metadata: {name: "cc-probe-\(.metadata.name)", namespace: .metadata.namespace}, spec: .spec.template.spec}' | kubectl apply --dry-run=server -f - 2>&1) || { echo "$d's Pod template breaks restricted: $(echo "$o" | head -1 | cut -c1-200)"; exit 1; }
+        done
         exit 0
 solution:
   yaml: |

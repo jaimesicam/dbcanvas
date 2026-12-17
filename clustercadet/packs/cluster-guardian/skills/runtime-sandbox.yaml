@@ -115,7 +115,7 @@ levels:
         answer: 0
         why: The kubelet passes it to the CRI runtime.
       - q: What does dmesg print inside a gVisor Pod?
-        options: [gVisor's own messages, The node's kernel log, Nothing, always]
+        options: ["gVisor's own messages", "The node's kernel log", "Nothing, always"]
         answer: 0
         why: gVisor serves the syslog call itself.
     imperative:
@@ -188,7 +188,7 @@ levels:
             source: https://kubernetes.io/docs/concepts/containers/runtime-class/#scheduling
           - kind: predict
             q: "The sandbox node is labelled but not tainted. Where can an ordinary Pod land?"
-            options: [Anywhere, including the sandbox node, Only on other nodes, Nowhere]
+            options: ["Anywhere, including the sandbox node", "Only on other nodes", "Nowhere"]
             answer: 0
             why: The label attracts sandboxed Pods; only a taint repels the rest.
             source: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/

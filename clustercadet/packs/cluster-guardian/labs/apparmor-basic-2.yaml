@@ -1,5 +1,5 @@
 id: apparmor-basic-2
-skill: apparmor
+skill: apparmor-profiles
 title: Complain is not enforce
 scope: node
 target_time: 300

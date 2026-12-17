@@ -26,7 +26,8 @@ checks:
     explain: secretbox takes exactly 32 bytes.
     node_cmd:
       run: |
-        n=$(sed -n '/name: *box1/{n;s/.*secret: *//p}' /root/cc-learn/enc-move.yaml | tr -d '"' | base64 -d 2>/dev/null | wc -c)
+        val() { tr '\n' ' ' < "$1" | grep -oE "name: *\"?$2\"? *,? *secret: *\"?[A-Za-z0-9+/=]+" | head -1 | sed -E 's/.*secret: *"?//'; }
+        n=$(val /root/cc-learn/enc-move.yaml box1 | base64 -d 2>/dev/null | wc -c)
         [ "$n" = 32 ] || { echo "box1 decodes to $n bytes"; exit 1; }
 solution:
   yaml: |

@@ -97,7 +97,7 @@ levels:
           - kind: quiz
             questions:
               - q: "nginx crashes after you set readOnlyRootFilesystem. Where do you look first?"
-                options: [kubectl logs, which names the path it could not write, kubectl get events only, The node's kernel log]
+                options: ["kubectl logs, which names the path it could not write", "kubectl get events only", "The node's kernel log"]
                 answer: 0
                 why: Programs report the failed write; mount an emptyDir there.
               - q: "Data in an emptyDir after the Pod is deleted is"

@@ -359,7 +359,7 @@ levels:
       - q: Why put the contractor's rule first?
         options: [The first matching rule wins, Rules are sorted by level, It is faster]
         answer: 0
-        why: A later Metadata rule would never be reached for that user's reads.
+        why: "Placed after a broader Metadata rule, the contractor's Request rule would never be reached: the Metadata rule matches first."
     imperative:
       - "grep '\"subresource\":\"exec\"' /var/log/kubernetes/audit/audit.log"
       - "grep -o '\"userAgent\":\"[^\"]*' /var/log/kubernetes/audit/audit.log | sort | uniq -c"

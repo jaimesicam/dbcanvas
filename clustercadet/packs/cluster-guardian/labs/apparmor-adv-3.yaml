@@ -1,5 +1,5 @@
 id: apparmor-adv-3
-skill: apparmor
+skill: apparmor-profiles
 title: The change nobody loaded
 scope: namespace
 target_time: 420

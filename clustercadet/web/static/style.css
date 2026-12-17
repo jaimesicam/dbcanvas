@@ -620,3 +620,43 @@ pre.watch { min-height: 60px; margin: 8px 0; }
 .search .sres { max-height: 50vh; overflow: auto; margin: 10px 0; display: flex; flex-direction: column; gap: 2px; }
 .search .sr { justify-content: flex-start; text-align: left; border-color: transparent; font-size: 14px; display: block; }
 .search .sr:hover, .search .sr:focus { background: var(--brand-soft); }
+
+/* lab sub-steps, and notes in the contents and at review */
+.lsteps { list-style: none; padding: 0; margin: 0; counter-reset: ls; }
+.lsteps > li { counter-increment: ls; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-top: 8px; }
+.lsteps > li > .row strong::before { content: counter(ls) ". "; color: var(--muted); font-weight: 600; }
+.lsteps > li.ok { border-color: var(--ok); background: var(--ok-soft); }
+.lsteps > li.bad { border-color: var(--bad); }
+.lsteps .checks { margin-top: 4px; }
+.toc-note { color: var(--brand); font-size: 12px; flex: none; }
+.rnotes { margin-top: 12px; }
+
+/* Dark: follows DBCanvas's theme (theme.js sets data-theme on <html>). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f0e17; --panel: #18172a; --ink: #e8e6f3; --muted: #a29fba; --faint: #57536f;
+  --line: #2a2840; --line2: #3a3756; --soft: #22213a;
+  --brand: #8b74ff; --brand-ink: #b3a4ff; --brand-soft: #262046;
+  --ok: #4fc08d; --ok-soft: #12291f; --warn: #e3a94b; --warn-soft: #2c2314; --bad: #f06a82; --bad-soft: #2e161c;
+  --info: #7aa7f0; --gold: #e0b84a;
+}
+:root[data-theme="dark"] body { background: linear-gradient(180deg, #1a1733 0, var(--bg) 260px) no-repeat, var(--bg); }
+:root[data-theme="dark"] .top { background: #0f0e17cc; }
+:root[data-theme="dark"] input[type=text], :root[data-theme="dark"] select, :root[data-theme="dark"] textarea { background: var(--soft); color: var(--ink); }
+:root[data-theme="dark"] .status-tag.in_progress { background: #172238; }
+:root[data-theme="dark"] .status-tag.fluent { background: #2a2414; }
+:root[data-theme="dark"] .streaks span.s1 { background: #172238; }
+:root[data-theme="dark"] .tabs button[aria-pressed="true"], :root[data-theme="dark"] .seg button[aria-pressed="true"] { color: var(--bg); }
+:root[data-theme="dark"] .ticket { background: #1d1b33; }
+:root[data-theme="dark"] .figure { background: var(--panel); }
+:root[data-theme="dark"] .scene { background: #141327; }
+:root[data-theme="dark"] .scene .box rect { fill: #1d1c33; }
+:root[data-theme="dark"] .scene .box.control rect { fill: #241f45; }
+:root[data-theme="dark"] .scene .box.node rect { fill: #1c1c2b; }
+:root[data-theme="dark"] .scene .box.pod rect { fill: #13291f; stroke: #2f6b50; }
+:root[data-theme="dark"] .scene .box.data rect { fill: #2a2214; stroke: #7a6234; }
+:root[data-theme="dark"] .hint, :root[data-theme="dark"] .lnote { background: #2a2414; color: var(--ink); }
+:root[data-theme="dark"] .tstep, :root[data-theme="dark"] .fedit { background: #1b1a30; }
+:root[data-theme="dark"] .exer { background: linear-gradient(180deg, var(--brand-soft), var(--panel) 70px); }
+:root[data-theme="dark"] #toast, :root[data-theme="dark"] .gl-pop { background: #2e2a52; color: #fff; }
+:root[data-theme="dark"] .dlg-back { background: #00000099; }

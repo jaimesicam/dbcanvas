@@ -105,6 +105,9 @@ func (e *Engine) examCandidates() map[string][]examCandidate {
 			continue
 		}
 		area := e.ix.area[m.ID]
+		if area == AreaNone {
+			continue
+		}
 		for _, sid := range m.Skills {
 			s := e.ix.skills[sid]
 			if s == nil {

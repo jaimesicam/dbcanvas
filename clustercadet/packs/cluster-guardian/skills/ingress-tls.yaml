@@ -80,7 +80,7 @@ levels:
             source: https://docs.openssl.org/3.0/man1/openssl-s_client/
           - kind: predict
             q: "curl -k shows the right page, but openssl s_client shows CN=TRAEFIK DEFAULT CERT. Is TLS set up?"
-            options: [No, the Ingress's certificate is not used, "Yes, the page loads", Only for curl]
+            options: ["No, the Ingress's certificate is not used", "Yes, the page loads", "Only for curl"]
             answer: 0
             why: -k hides the wrong certificate; the served one must be yours.
             source: https://doc.traefik.io/traefik/https/tls/
@@ -92,7 +92,7 @@ levels:
           - kind: quiz
             questions:
               - q: "The Ingress is in shop, the TLS Secret in default. Which certificate is served?"
-                options: [The controller's default one, The Secret's, None, the connection fails]
+                options: ["The controller's default one", "The Secret's", "None, the connection fails"]
                 answer: 0
                 why: An Ingress can only use Secrets in its own namespace.
           - kind: docs_hunt

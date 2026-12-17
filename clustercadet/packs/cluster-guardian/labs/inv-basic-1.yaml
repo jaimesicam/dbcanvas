@@ -41,6 +41,11 @@ solution:
 docs:
   - title: kubectl logs
     url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+steps:
+  - title: "Find the Deployment whose Pods call {{ip}} and record it"
+    checks: [1]
+  - title: "Contain it: no Pod runs, the Deployment stays"
+    checks: [2]
 reset: |
   rm -f /root/incident.txt
 solve: |

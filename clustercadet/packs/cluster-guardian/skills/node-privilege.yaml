@@ -164,14 +164,18 @@ levels:
             text: >-
               A copy has the same `client-certificate-data` as the original. `grep -rl` that
               certificate's first characters under `/home`, `/root`, `/tmp` and `/opt` finds copies by
-              content, whatever their name. Delete them; if one may have leaked, the certificate stays
-              valid until it expires, so renew it (`kubeadm certs renew admin.conf`).
+              content, whatever their name. Delete them. If one may have leaked, deleting is not enough:
+              Kubernetes cannot revoke a client certificate, and renewing admin.conf issues a new one
+              without invalidating the old. The leaked certificate works until it expires, unless you
+              rotate the cluster CA or, since kubeadm 1.29 (admin.conf's user is in the group
+              `kubeadm:cluster-admins`), delete the ClusterRoleBinding that grants that group
+              cluster-admin and give the people who need it their own credentials.
             source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/
           - kind: predict
             q: "You delete a leaked copy of admin.conf. Can whoever took it still use it?"
-            options: [Yes, until the certificate expires or is renewed with a new key, No, Only from the node]
+            options: ["Yes, until it expires", "No", "Only from the node"]
             answer: 0
-            why: A client certificate cannot be revoked by deleting a file.
+            why: Deleting a copy revokes nothing, and neither does renewing; only expiry, a new CA, or removing its group's binding ends it.
             source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/
 
       - id: keys

@@ -124,7 +124,7 @@ levels:
   intermediate:
     title: Reaching the API server
     story: >-
-      **LL-1154 from Pret Zell:** the API server answers on a NodePort, and one ServiceAccount token was
+      **LL-1154 from Pret Zell:** the API server answers on a NodePort of every node, and one ServiceAccount token was
       found on a laptop. Close the extra path and find out what that token can still do.
     minutes: 30
     lesson:
@@ -135,14 +135,19 @@ levels:
           - kind: text
             text: >-
               The Service `kubernetes` in `default` points at the API server for Pods
-              (`10.96.0.1:443`). It must stay `ClusterIP`: as a NodePort, the API server answers on
-              every node's address on that port too, past any firewall rule written for 6443.
+              (`10.96.0.1:443`). It is `ClusterIP`, and the API server puts it back that way if
+              someone changes it. But any other Service can reach the API server too: a Service with
+              no selector forwards to whatever its EndpointSlice lists, and an EndpointSlice can list
+              the control plane's address on 6443. As a NodePort, such a Service makes the API server
+              answer on every node's address, past any firewall rule written for 6443. Look for
+              EndpointSlices that point at port 6443 and own up to every Service that uses one.
             source: https://kubernetes.io/docs/concepts/security/api-server-bypass-risks/
           - kind: terminal_step
             safe: true
             commands:
               - kubectl get svc kubernetes -n default -o wide
-            notice: TYPE must be ClusterIP.
+              - kubectl get endpointslices -A -o wide | grep 6443
+            notice: "kubernetes must be ClusterIP, and its slice the only one on 6443."
             source: https://kubernetes.io/docs/concepts/services-networking/service/
           - kind: exercise
             lab: apiacc-learn-2
@@ -160,10 +165,10 @@ levels:
               its bindings grant.
             source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_whoami/
           - kind: predict
-            q: "A leaked token belongs to a ServiceAccount bound to view. You delete only the Pod that used it. Can the token still list Pods?"
-            options: [Yes, until it expires or its account or bindings change, No, Only from inside the cluster]
+            q: "A token made with kubectl create token leaks. Its ServiceAccount is bound to view. You delete the Pod that runs as that account. Can the token still list Pods?"
+            options: ["Yes, until it expires or its account or bindings change", "No", "Only from inside the cluster"]
             answer: 0
-            why: Deleting the Pod invalidates bound tokens of that Pod only; long-lived Secret tokens live on.
+            why: A kubectl create token token is bound to no Pod; only a token mounted into a Pod dies with it.
             source: https://kubernetes.io/docs/concepts/security/service-accounts/#bound-service-account-tokens
 
       - id: everyone
@@ -190,7 +195,7 @@ levels:
         blocks:
           - kind: quiz
             questions:
-              - q: "kubectl get svc kubernetes shows NodePort 443:31443. What is exposed?"
+              - q: "kubectl get svc -A shows api-external NodePort 443:31443, and its EndpointSlice lists the control plane on 6443. What is exposed?"
                 options: [The API server on every node at 31443, Nothing new, Only the control plane]
                 answer: 0
                 why: kube-proxy opens NodePorts on all nodes.
@@ -206,7 +211,8 @@ levels:
         why: Any other type exposes the API server on more addresses.
     imperative:
       - "kubectl --token=<t> --server=https://<cp>:6443 --certificate-authority=/etc/kubernetes/pki/ca.crt auth whoami"
-      - "kubectl patch svc kubernetes -n default -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+      - kubectl get endpointslices -A -o wide | grep 6443
+      - kubectl delete svc <name> -n <ns>
     yaml: |
       # kubectl get svc kubernetes -n default
       spec:
@@ -219,7 +225,7 @@ levels:
         source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_whoami/
     look_it_up:
       - "The API server's --bind-address and --advertise-address"
-    hook: "kubernetes stays ClusterIP; whoami and can-i tell what a token is worth."
+    hook: "Only the kubernetes Service may lead to 6443; whoami and can-i tell what a token is worth."
     labs:
       guided: apiacc-int-1
       gate: [apiacc-int-2, apiacc-int-3]

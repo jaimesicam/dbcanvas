@@ -131,7 +131,7 @@ levels:
                 answer: 0
                 why: Deleting the Pod or the ReplicaSet lets the Deployment recreate it.
               - q: "Port 443 in /proc/net/tcp is written as"
-                options: [01BB, 0443, 1BB0]
+                options: ["01BB", "0443", "1BB0"]
                 answer: 0
                 why: 443 in hex is 1BB, padded to four digits.
           - kind: docs_hunt
@@ -396,8 +396,9 @@ levels:
               containerd keeps its containers in namespaces; the kubelet's are in `k8s.io`. Someone
               with root on a node can start one with `ctr -n k8s.io run`: it has no Pod, so `kubectl`
               does not list it, and `crictl ps` (which lists CRI sandboxes) does not either. `ctr -n
-              k8s.io containers ls` and plain `ps` on the node do. Stop it with `ctr task kill`, then
-              `ctr containers rm`.
+              k8s.io containers ls` and plain `ps` on the node do. Stop it with `ctr task kill`, remove the
+              stopped task with `ctr task rm`, then the container with `ctr containers rm` (a container
+              whose task still exists cannot be removed).
             source: https://github.com/containerd/containerd/blob/main/docs/getting-started.md
           - kind: terminal_step
             safe: true
@@ -443,6 +444,8 @@ levels:
       - kubectl debug <pod> --copy-to=<pod>-copy --container=inspect --image=busybox:1.36 --share-processes -it -- sh
       - ssh <node> ctr -n k8s.io containers ls
       - ssh <node> ctr -n k8s.io task kill -s KILL <id>
+      - ssh <node> ctr -n k8s.io task rm <id>
+      - ssh <node> ctr -n k8s.io containers rm <id>
     yaml: |
       spec:
         shareProcessNamespace: true

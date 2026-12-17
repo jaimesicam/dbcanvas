@@ -1,5 +1,5 @@
 id: apparmor-adv-2
-skill: apparmor
+skill: apparmor-profiles
 title: Only where the profile is
 scope: namespace
 target_time: 480

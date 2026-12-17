@@ -20,6 +20,9 @@ setup: |
 task: |
   **LL-1104 from Pret Zell:** Pods in `{{ns}}` can read `http://169.254.169.254/latest/meta-data/instance-id`. With a NetworkPolicy
   `no-metadata`, block that address for every Pod in `{{ns}}`, keeping all other traffic: the client must still reach `api` by name.
+
+  *Lab fixture:* the "metadata service" and the partner gateways are simulated by small nginx Pods on the host network in namespace
+  `cc-metadata-sim`, listening on addresses added to each worker's loopback. They stay in place for the other labs that use them.
 hints:
   - "First see it: kubectl exec client -n {{ns}} -- curl -s -m 3 http://169.254.169.254/latest/meta-data/instance-id"
   - "podSelector {}, policyTypes [Egress], egress to ipBlock {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}."

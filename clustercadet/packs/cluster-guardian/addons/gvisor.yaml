@@ -13,12 +13,12 @@ install: |
   U=https://storage.googleapis.com/gvisor/releases/release/latest/$A
   if ! command -v runsc >/dev/null || ! command -v containerd-shim-runsc-v1 >/dev/null; then
     d=$(mktemp -d)
-    for f in runsc containerd-shim-runsc-v1; do
-      curl -fsSL --retry 3 -o $d/$f $U/$f
-      curl -fsSL --retry 3 -o $d/$f.sha512 $U/$f.sha512
-    done
-    (cd $d && sha512sum -c runsc.sha512 containerd-shim-runsc-v1.sha512 >/dev/null)
-    install -m 755 $d/runsc $d/containerd-shim-runsc-v1 /usr/local/bin/
+    if command -v zstd >/dev/null; then t=gvisor.tar.zstd; x=--zstd; else t=gvisor.tar.bz2; x=-j; fi
+    curl -fsSL --retry 3 -o $d/$t $U/$t
+    curl -fsSL --retry 3 -o $d/$t.sha512 $U/$t.sha512
+    (cd $d && sha512sum -c $t.sha512 >/dev/null)
+    tar $x -xf $d/$t -C /usr/local/bin
+    chmod 755 /usr/local/bin/runsc /usr/local/bin/containerd-shim-runsc-v1
     rm -rf $d
   fi
   cfg=/etc/containerd/config.toml

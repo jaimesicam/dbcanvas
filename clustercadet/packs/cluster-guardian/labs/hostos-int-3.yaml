@@ -13,14 +13,14 @@ setup: |
   rm -f /root/exposed-ports.txt
 task: |
   **LL-1186 from Pret Zell:** on {{control_plane}}, two leftover socket units listen on non-loopback addresses for services this node
-  does not run (a print spooler or SNMP agent, and an X11 or NFS helper). Close both for good. Then write every TCP port still listening
+  does not run (a print spooler or SNMP agent, and an X11 or NFS helper). Stop both and keep them from starting at boot. Then write every TCP port still listening
   on a non-loopback address into `/root/exposed-ports.txt`, one per line, sorted numerically.
 hints:
   - "ss -tlnp shows systemd owning the two leftovers."
   - "ss -tlnH | awk '{print $4}' | grep -v '^127\\.' | grep -v '^\\[::1\\]' | sed 's/.*://' | sort -un"
 checks:
-  - name: Both leftovers are closed for good
-    explain: "disable --now (or mask) both sockets."
+  - name: Both leftovers are stopped and disabled
+    explain: "systemctl disable --now on both sockets: stopped now, and not started at boot."
     node_cmd:
       run: |
         for u in {{a}} {{b}}; do

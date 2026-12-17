@@ -23,14 +23,22 @@ checks:
       run: |
         v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.securityContext.seccompProfile.localhostProfile}{.spec.containers[0].securityContext.seccompProfile.localhostProfile}' 2>/dev/null)
         [ "$v" = profiles/no-ns.json ] || { echo "{{pod}} uses ${v:-no Localhost profile}"; exit 1; }
-  - name: unshare and mount fail, ordinary calls work
-    explain: "busybox's unshare and mount make exactly those system calls; ls makes neither."
+  - name: unshare fails because of the profile, ordinary calls work
+    explain: "busybox's unshare makes the unshare system call; an unconfined Pod on the same node shows it would succeed without the profile."
     node_cmd:
       run: |
         kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "{{pod}} is not Ready"; exit 1; }
         kubectl exec {{pod}} -n {{ns}} -- unshare -U true >/dev/null 2>&1 && { echo "unshare works inside {{pod}}"; exit 1; }
-        kubectl exec {{pod}} -n {{ns}} -- mount -t tmpfs none /tmp >/dev/null 2>&1 && { echo "mount works inside {{pod}}"; exit 1; }
         kubectl exec {{pod}} -n {{ns}} -- ls / >/dev/null 2>&1 || { echo "ls fails: the profile denies too much"; exit 1; }
+        n=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName}')
+        kubectl run cc-ref-{{instance}} -n {{ns}} --image=busybox:1.36 --restart=Never --overrides="{\"spec\":{\"nodeName\":\"$n\",\"securityContext\":{\"seccompProfile\":{\"type\":\"Unconfined\"}}}}" -- sleep 300 >/dev/null 2>&1
+        kubectl wait --for=condition=Ready pod/cc-ref-{{instance}} -n {{ns}} --timeout=60s >/dev/null 2>&1
+        kubectl exec cc-ref-{{instance}} -n {{ns}} -- unshare -U true >/dev/null 2>&1; r=$?
+        kubectl delete pod cc-ref-{{instance}} -n {{ns}} --now --ignore-not-found >/dev/null 2>&1
+        [ $r = 0 ] && exit 0
+        # The node forbids user namespaces even unconfined, so the comparison proves nothing:
+        # read the profile instead; it must refuse unshare.
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n "jq -e '[.syscalls[]? | select(.action != \"SCMP_ACT_ALLOW\") | .names[]] | index(\"unshare\") != null' /var/lib/kubelet/seccomp/profiles/no-ns.json" >/dev/null 2>&1 || { echo "the profile on $n does not refuse unshare"; exit 1; }
   - name: Both workers have the profile
     explain: Recreated on the other worker, the Pod would not start without the file.
     node_cmd:

@@ -255,8 +255,8 @@ levels:
           - kind: terminal_step
             safe: true
             commands:
-              - "kubectl get pods -A -o jsonpath='{range .items[*]}{.spec.containers[*].image}{\"\\n\"}{end}' | tr ' ' '\\n' | sort -u"
-            notice: Every distinct image in the cluster, once.
+              - "kubectl get pods -A -o jsonpath='{range .items[*]}{.spec.initContainers[*].image}{\" \"}{.spec.containers[*].image}{\"\\n\"}{end}' | tr ' ' '\\n' | grep . | sort -u"
+            notice: Every distinct image in the cluster, init containers included, once.
             source: https://kubernetes.io/docs/tasks/access-application-cluster/list-all-running-container-images/
 
       - id: loop
@@ -272,7 +272,7 @@ levels:
             source: https://trivy.dev/latest/docs/target/container_image/
           - kind: predict
             q: "A Deployment's main image is clean but its init container image has a CRITICAL. Is it in scope?"
-            options: [Yes, the init container runs in every Pod, No, only main containers count]
+            options: ["Yes, the init container runs in every Pod", "No, only main containers count"]
             answer: 0
             why: The init container's code runs inside the Pod too.
             source: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/

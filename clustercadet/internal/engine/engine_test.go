@@ -523,3 +523,19 @@ func TestParkedProgressIsSettled(t *testing.T) {
 		t.Fatalf("parked level: %+v", ls)
 	}
 }
+
+func TestStepCheckCountsOnlyItsChecks(t *testing.T) {
+	l := &labRun{View: &LabView{Steps: []LabStep{{Title: "a", Checks: []int{1}}, {Title: "b", Checks: []int{2, 3}}}}}
+	cs := []CheckResult{{Name: "one"}, {Name: "two", OK: true}, {Name: "three"}}
+	if got := stepFailed(l, cs); len(got) != 2 {
+		t.Fatalf("whole lab: %v", got)
+	}
+	l.Step = 2
+	if got := stepFailed(l, cs); len(got) != 1 || got[0] != "three" {
+		t.Fatalf("step 2: %v", got)
+	}
+	l.Step = 9
+	if got := stepFailed(l, cs); len(got) != 2 {
+		t.Fatalf("out of range: %v", got)
+	}
+}

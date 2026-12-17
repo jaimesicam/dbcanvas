@@ -282,6 +282,10 @@ type Lab struct {
 	Area string `json:"area,omitempty"`
 }
 
+// AreaNone is the area of a module that counts in no area of the track: it gets no
+// Friday-rush tickets and no share of practice.
+const AreaNone = "none"
+
 // index is the catalog looked up by ID.
 type index struct {
 	cat     *Catalog

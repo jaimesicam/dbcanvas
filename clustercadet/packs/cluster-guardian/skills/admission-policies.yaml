@@ -254,7 +254,7 @@ levels:
           - kind: quiz
             questions:
               - q: "object.metadata.labels['team'] != '' on a Pod with no labels at all:"
-                options: [Errors, which with Fail rejects the Pod, Is false, Is true]
+                options: ["Errors, which with Fail rejects the Pod", "Is false", "Is true"]
                 answer: 0
                 why: "labels is absent; guard it with has(object.metadata.labels) && 'team' in object.metadata.labels."
 
@@ -375,7 +375,7 @@ levels:
             source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
           - kind: predict
             q: "A Pod-only policy rejects hostNetwork. A user creates a Deployment with hostNetwork: true. What do they see?"
-            options: [deployment created, and no Pods appear, An error from the policy, A warning]
+            options: ["deployment created, and no Pods appear", "An error from the policy", "A warning"]
             answer: 0
             why: The Deployment is not matched; its ReplicaSet's Pod creations are rejected out of sight.
             source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/

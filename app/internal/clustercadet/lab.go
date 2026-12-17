@@ -529,6 +529,8 @@ type View struct {
 	// Explains are the checks' explanations, in the same order (empty when a check has none).
 	Explains []string `json:"explains,omitempty"`
 	Kind     string   `json:"kind,omitempty"`
+	// Steps are the lab's sub-steps, their titles filled in; checks are 1-based.
+	Steps []LabStep `json:"steps,omitempty"`
 }
 
 // ViewOf renders the parts of a lab the learner sees.
@@ -567,6 +569,13 @@ func ViewOf(l *LabFile, inst Instance) (*View, error) {
 	}
 	if strings.Join(v.Explains, "") == "" {
 		v.Explains = nil
+	}
+	for _, st := range l.Steps {
+		t, err := inst.Render(st.Title)
+		if err != nil {
+			return nil, err
+		}
+		v.Steps = append(v.Steps, LabStep{Title: t, Checks: append([]int(nil), st.Checks...)})
 	}
 	return v, nil
 }
