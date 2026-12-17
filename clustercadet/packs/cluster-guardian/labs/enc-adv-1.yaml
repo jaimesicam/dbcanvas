@@ -93,6 +93,12 @@ reset: |
   # the Calico API server can be left with a dead ConfigMap informer after an API server restart
   kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
   kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
+  # wait for the controller manager and the Calico API server; a crash-looping controller manager
+  # (it cannot decode objects while keys change) is restarted by restarting the kubelet
+  cm() { kubectl -n kube-system get pods -l component=kube-controller-manager -o jsonpath='{.items[*].status.containerStatuses[0].ready}' 2>/dev/null | grep -q true; }
+  for i in $(seq 1 30); do cm && break; sleep 3; done
+  cm || { systemctl restart kubelet; for i in $(seq 1 40); do cm && break; sleep 3; done; }
+  for i in $(seq 1 60); do r=$(kubectl -n calico-system get pods -l apiserver=true -o jsonpath='{.items[*].status.containerStatuses[0].ready}' 2>/dev/null); [ -n "$r" ] && ! echo "$r" | grep -q false && break; sleep 3; done
 solve: |
   E="etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key"
   for k in $($E get --prefix /registry/secrets/{{ns}}/ --keys-only); do [ "$($E get $k --print-value-only | head -c 8 | tr -d '\000')" = 'k8s:enc:' ] || basename $k; done > /root/{{file}}
