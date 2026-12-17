@@ -10,8 +10,7 @@ namespaces: ["{{ns}}"]
 setup: |
   for a in reporter {{bad}} indexer; do
     if [ $a = {{bad}} ]; then cmd='cp /bin/sleep /tmp/kdevtmpfsi; exec /tmp/kdevtmpfsi 86400'; else cmd='exec sleep 86400'; fi
-    kubectl create deployment $a -n {{ns}} --image=debian:12-slim -- sh -c "$cmd" >/dev/null
-    kubectl patch deploy $a -n {{ns}} -p '{"spec":{"template":{"spec":{"nodeSelector":{"kubernetes.io/hostname":"{{worker1}}"}}}}}' >/dev/null
+    kubectl create deployment $a -n {{ns}} --image=debian:12-slim --dry-run=client -o json -- sh -c "$cmd" | jq '.spec.template.spec.nodeSelector={"kubernetes.io/hostname":"{{worker1}}"}' | kubectl apply -f - >/dev/null
   done
   kubectl wait --for=condition=Available deploy --all -n {{ns}} --timeout=120s >/dev/null
   echo {{ns}}/$(kubectl get pods -n {{ns}} -l app={{bad}} -o jsonpath='{.items[0].metadata.name}') > /root/.clustercadet-{{instance}}-miner

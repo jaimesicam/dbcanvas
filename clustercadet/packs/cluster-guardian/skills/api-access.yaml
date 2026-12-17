@@ -294,7 +294,8 @@ levels:
             text: >-
               Approving signs whatever the request says. Before `kubectl certificate approve`, decode it:
               `kubectl get csr <name> -o jsonpath='{.spec.request}' | base64 -d | openssl req -noout -subject`.
-              A request for `O=system:masters` asks for cluster-admin; `kubectl certificate deny` refuses it.
+              The API server already refuses `O=system:masters` for this signer, but any group bound to
+              cluster-admin is just as dangerous: check the O against the bindings, and `kubectl certificate deny` what asks too much.
             source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#approval-rejection
           - kind: quiz
             questions:

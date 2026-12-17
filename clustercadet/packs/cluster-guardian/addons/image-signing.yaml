@@ -57,8 +57,8 @@ install: |
   mkdir -p /etc/containerd/certs.d/$R
   printf 'server = "http://$R"\n\n[host."http://$R"]\n  capabilities = ["pull", "resolve", "push"]\n  skip_verify = true\n' > /etc/containerd/certs.d/$R/hosts.toml
   # containerd 2 pulls through the transfer service, whose config_path is empty by default.
-  if [ -f /etc/containerd/config.toml ] && grep -qE "config_path = ['\"]{2}\$" /etc/containerd/config.toml; then
-    sed -i -E "s#config_path = ['\"]{2}\$#config_path = '/etc/containerd/certs.d'#" /etc/containerd/config.toml
+  if [ -f /etc/containerd/config.toml ] && grep -qE "config_path = ['\"]{2}" /etc/containerd/config.toml; then
+    sed -i -E "s#config_path = ['\"]{2}#config_path = '/etc/containerd/certs.d'#" /etc/containerd/config.toml
     systemctl restart containerd
   fi
   touch /etc/containerd/certs.d/.cc-transfer

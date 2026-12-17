@@ -6,8 +6,9 @@ target_time: 360
 variables:
   bad: [a, b]
 setup: |
+  kubectl create clusterrolebinding platform-admins-{{instance}} --clusterrole=cluster-admin --group=platform-admins >/dev/null 2>&1 || true
   d=/root/.clustercadet/csr-{{instance}}; rm -rf $d; mkdir -p $d
-  if [ {{bad}} = a ]; then sa="/CN=ops-helper/O=system:masters"; sb="/CN=ops-reader/O=ops"; else sa="/CN=ops-reader/O=ops"; sb="/CN=ops-helper/O=system:masters"; fi
+  if [ {{bad}} = a ]; then sa="/CN=ops-helper/O=platform-admins"; sb="/CN=ops-reader/O=ops"; else sa="/CN=ops-reader/O=ops"; sb="/CN=ops-helper/O=platform-admins"; fi
   for x in a b; do
     eval s=\$s$x
     openssl genrsa -out $d/$x.key 2048 2>/dev/null
@@ -19,15 +20,15 @@ task: |
   for far more than read access. Read what each one requests, approve the harmless one and deny the other.
 hints:
   - "kubectl get csr access-{{instance}}-a -o jsonpath='{.spec.request}' | base64 -d | openssl req -noout -subject"
-  - "O=system:masters is cluster-admin: kubectl certificate deny it, kubectl certificate approve the other."
+  - "Decode each request's subject; then check what its O group is bound to: kubectl get clusterrolebindings -o wide | grep <group>. Deny the admin one, approve the other."
 checks:
-  - name: The system:masters request is denied
+  - name: The admin-group request is denied
     explain: "Its O asks for the group that bypasses RBAC."
     node_cmd:
       run: |
         c=$(kubectl get csr access-{{instance}}-{{bad}} -o jsonpath='{.status.conditions[*].type}' 2>/dev/null)
-        echo "$c" | grep -q Approved && { echo "the system:masters request was approved"; exit 1; }
-        echo "$c" | grep -q Denied || { echo "the system:masters request is not denied"; exit 1; }
+        echo "$c" | grep -q Approved && { echo "the platform-admins request was approved"; exit 1; }
+        echo "$c" | grep -q Denied || { echo "the platform-admins request is not denied"; exit 1; }
   - name: The harmless request is approved
     explain: "CN=ops-reader, O=ops."
     node_cmd:
@@ -43,6 +44,7 @@ docs:
   - title: Approval or rejection
     url: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#approval-rejection
 reset: |
+  kubectl delete clusterrolebinding platform-admins-{{instance}} --ignore-not-found >/dev/null
   kubectl delete csr access-{{instance}}-a access-{{instance}}-b --ignore-not-found >/dev/null
   rm -rf /root/.clustercadet/csr-{{instance}}
 solve: |

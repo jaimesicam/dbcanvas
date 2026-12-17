@@ -30,4 +30,4 @@ docs:
 reset: |
   rm -f /root/drill-cani.txt
 solve: |
-  kubectl auth can-i create pods --subresource=exec -n {{ns}} --as=system:serviceaccount:{{ns}}:probe > /root/drill-cani.txt
+  kubectl auth can-i create pods --subresource=exec -n {{ns}} --as=system:serviceaccount:{{ns}}:probe > /root/drill-cani.txt; :
