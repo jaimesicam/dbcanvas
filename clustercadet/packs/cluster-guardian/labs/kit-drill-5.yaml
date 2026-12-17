@@ -6,7 +6,7 @@ title: "Sprint, an API group"
 scope: node
 target_time: 30
 variables:
-  res: ["networkpolicies", "cronjobs", "rolebindings"]
+  res: ["ingresses", "cronjobs", "rolebindings"]
 setup: |
   rm -f /root/cc-drill-group.txt
 task: |
@@ -17,7 +17,7 @@ checks:
     explain: "kubectl api-resources | grep -w {{res}}"
     node_cmd:
       run: |
-        v=$(kubectl api-resources --no-headers | awk '$1=="{{res}}"{print $(NF-2)}')
+        v=$(kubectl api-resources --no-headers | awk '$1=="{{res}}"{print $(NF-2)}' | head -1)
         want=${v%/*}
         [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-drill-group.txt 2>/dev/null)" = "$want" ] || { echo "not the group"; exit 1; }
 solution:
@@ -29,4 +29,4 @@ docs:
 reset: |
   rm -f /root/cc-drill-group.txt
 solve: |
-  v=$(kubectl api-resources --no-headers | awk '$1=="{{res}}"{print $(NF-2)}'); echo ${v%/*} > /root/cc-drill-group.txt
+  v=$(kubectl api-resources --no-headers | awk '$1=="{{res}}"{print $(NF-2)}' | head -1); echo ${v%/*} > /root/cc-drill-group.txt

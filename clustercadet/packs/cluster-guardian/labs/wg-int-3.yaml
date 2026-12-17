@@ -1,51 +1,45 @@
 id: wg-int-3
 skill: node-encryption
-title: Encrypted, and broken
+title: One node left in plain text
 scope: cluster
 target_time: 480
-variables:
-  ns: [reports, metrics]
-namespaces: ["{{ns}}"]
 setup: |
   kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":true}}' >/dev/null
+  printf 'apiVersion: projectcalico.org/v3\nkind: FelixConfiguration\nmetadata: {name: node.{{worker1}}}\nspec:\n  wireguardEnabled: false\n' | kubectl apply -f - >/dev/null
   for i in $(seq 1 60); do
-    [ "$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.annotations.projectcalico\.org/WireguardPublicKey}{"|"}{end}' | tr "|" "\n" | grep -c .)" = "$(kubectl get nodes --no-headers | wc -l)" ] && break; sleep 3
+    [ -z "$(kubectl get node {{worker1}} -o jsonpath='{.metadata.annotations.projectcalico\.org/WireguardPublicKey}')" ] && [ -n "$(kubectl get node {{worker2}} -o jsonpath='{.metadata.annotations.projectcalico\.org/WireguardPublicKey}')" ] && break; sleep 3
   done
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'iptables -C INPUT -p udp --dport 51820 -m comment --comment cc-{{instance}} -j DROP 2>/dev/null || iptables -I INPUT 1 -p udp --dport 51820 -m comment --comment cc-{{instance}} -j DROP'
-  kubectl run web -n {{ns}} --image=nginx:1.27 --overrides='{"spec":{"nodeName":"{{worker1}}"}}' >/dev/null
-  kubectl run probe -n {{ns}} --image=curlimages/curl:8.10.1 --overrides='{"spec":{"nodeName":"{{worker2}}"}}' -- sleep 86400 >/dev/null
-  kubectl wait --for=condition=Ready pod/web pod/probe -n {{ns}} --timeout=180s >/dev/null
 task: |
-  **LL-1246 from Ned Ing:** since WireGuard went on, `probe` (on {{worker2}}) in `{{ns}}` cannot reach `web` (on {{worker1}}) by its Pod IP. Find
-  out why and fix it. WireGuard must stay on.
+  **LL-1246 from Ned Ing:** WireGuard is on for the cluster, yet Pod traffic to and from {{worker1}} still travels in plain text: the node
+  publishes no WireGuard key. Find out why and fix it, without turning encryption off anywhere.
 hints:
-  - "Pod traffic between nodes now travels as WireGuard, UDP port 51820. Can it reach {{worker1}}?"
-  - "ssh {{worker1}} iptables -S INPUT | grep 51820"
-  - "Delete the rule with iptables -D and the same arguments (change -A or -I to -D)."
+  - "kubectl get node {{worker1}} -o yaml | grep -i wireguard shows no key. What can override the cluster-wide setting for one node?"
+  - "kubectl get felixconfiguration: besides default, Calico reads one named node.<node-name> for that node only."
+  - "Delete it, or set wireguardEnabled: true in it; then wait for the key annotation and the wireguard.cali interface."
 checks:
-  - name: WireGuard is still on
-    explain: The fix is the firewall, not turning encryption off.
+  - name: WireGuard is on for the cluster
+    explain: The fix is the per-node override, not the default.
     node_cmd:
-      run: '[ "$(kubectl get felixconfiguration default -o jsonpath={.spec.wireguardEnabled})" = true ] || { echo "WireGuard was turned off"; exit 1; }'
-  - name: probe reaches web
-    explain: WireGuard's UDP port is open again on {{worker1}}.
+      run: '[ "$(kubectl get felixconfiguration default -o jsonpath={.spec.wireguardEnabled})" = true ] || { echo "WireGuard is off in the default FelixConfiguration"; exit 1; }'
+  - name: "{{worker1}} encrypts"
+    explain: It publishes a WireGuard public key and has the wireguard.cali interface.
     node_cmd:
       run: |
-        ip=$(kubectl get pod web -n {{ns}} -o jsonpath='{.status.podIP}')
-        for i in $(seq 1 10); do
-          c=$(kubectl exec -n {{ns}} probe -- curl -s -o /dev/null -w '%{http_code}' -m 4 http://$ip 2>/dev/null)
-          [ "$c" = 200 ] && exit 0; sleep 3
+        for i in $(seq 1 30); do
+          k=$(kubectl get node {{worker1}} -o jsonpath='{.metadata.annotations.projectcalico\.org/WireguardPublicKey}')
+          [ -n "$k" ] && ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} ip link show wireguard.cali >/dev/null 2>&1 && exit 0
+          sleep 3
         done
-        echo "probe gets $c from web"; exit 1
+        echo "{{worker1}} has no WireGuard key or no wireguard.cali interface"; exit 1
 solution:
   imperative:
-    - ssh {{worker1}} iptables -S INPUT | grep 51820
-    - ssh {{worker1}} iptables -D INPUT -p udp --dport 51820 -m comment --comment cc-{{instance}} -j DROP
+    - kubectl get felixconfiguration
+    - kubectl delete felixconfiguration node.{{worker1}}
 docs:
   - title: Encrypt in-cluster pod traffic
     url: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
 reset: |
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'while iptables -D INPUT -p udp --dport 51820 -m comment --comment cc-{{instance}} -j DROP 2>/dev/null; do :; done' || :
+  kubectl delete felixconfiguration node.{{worker1}} --ignore-not-found >/dev/null 2>&1 || :
   kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":false}}' >/dev/null 2>&1 || :
 solve: |
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'while iptables -D INPUT -p udp --dport 51820 -m comment --comment cc-{{instance}} -j DROP 2>/dev/null; do :; done'; :
+  kubectl delete felixconfiguration node.{{worker1}} --ignore-not-found >/dev/null
