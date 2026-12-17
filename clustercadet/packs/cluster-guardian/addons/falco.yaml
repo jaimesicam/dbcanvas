@@ -1,7 +1,7 @@
 name: falco
 title: "Falco (a DaemonSet in namespace falco, modern eBPF driver, JSON events on stdout; rules in ConfigMaps falco-cc-rules and falco-custom-rules, settings in ConfigMap falco-config; /root/.clustercadet/falco-restore.sh puts the defaults back)"
 check: |
-  test -x /root/.clustercadet/falco-restore.sh && kubectl -n falco rollout status ds/falco --timeout=10s >/dev/null 2>&1 && grep -q "buffered_outputs: false" /root/.clustercadet/falco/config.yaml && grep -q "sleep 25" /root/.clustercadet/falco-restore.sh
+  test -x /root/.clustercadet/falco-restore.sh && kubectl -n falco rollout status ds/falco --timeout=10s >/dev/null 2>&1 && grep -q "buffered_outputs: false" /root/.clustercadet/falco/config.yaml && grep -q "sleep 25" /root/.clustercadet/falco-restore.sh && grep -q '"-U"' /root/.clustercadet/falco/ds.yaml
 install: |
   d=/root/.clustercadet/falco; mkdir -p $d
   cat > $d/config.yaml <<'FALCOCFG'
@@ -19,6 +19,7 @@ install: |
           buf_size_preset: 4
       priority: debug
       json_output: true
+      # -U on the command line is what makes stdout unbuffered; without it events wait in a 4 KB buffer.
       buffered_outputs: false
       json_include_output_property: true
       json_include_tags_property: true
@@ -93,7 +94,7 @@ install: |
         containers:
         - name: falco
           image: docker.io/falcosecurity/falco:0.40.0
-          args: ["/usr/bin/falco", "-c", "/etc/falco/falco.yaml"]
+          args: ["/usr/bin/falco", "-U", "-c", "/etc/falco/falco.yaml"]
           env: [{name: HOST_ROOT, value: /host}]
           securityContext: {privileged: true}
           resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
