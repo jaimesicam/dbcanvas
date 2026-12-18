@@ -96,9 +96,11 @@ BIN=$(readlink -f "$(command -v mysqld 2>/dev/null || echo /usr/sbin/mysqld)")
 [ -x "$BIN" ] || { echo "mysqld was not found on this node"; exit 1; }
 # ldd prints /lib64/libc.so.6 where the core names /usr/lib64/libc.so.6 (/lib64 is a link on a
 # /usr-merged host): each library is packed under the directory's resolved path as well, so gdb's
-# sysroot lookup finds it at the path the core names.
+# sysroot lookup finds it at the path the core names. The core names the real file behind a
+# soname link (libssl.so.3.5.5 for libssl.so.3), so that is packed too.
 { echo "$BIN"; ldd "$BIN" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' | while read -r p; do
     echo "$p"; d=$(readlink -f "${p%/*}" 2>/dev/null) && echo "$d/${p##*/}"
+    r=$(readlink -f "$p" 2>/dev/null) && echo "$r" && echo "${p%/*}/${r##*/}"
   done; } | sort -u > "$T/files"
 tar -czhf "$T/libs.tgz" -T "$T/files" 2>/dev/null
 printf 'core=%s\nlibs=%s\nbin=%s\n' "$(stat -c %s "$T/core.gz")" "$(stat -c %s "$T/libs.tgz")" "$BIN"`
@@ -288,7 +290,7 @@ gunzip -c "$IN/core.gz" > "$DEST/cores/$NAME"
 tar -xzf "$IN/libs.tgz" -C "$DEST/libs"
 rm -rf "$IN"
 chmod -R a+rX "$DEST"
-printf 'core=%s\nlibs=%s\nmysqld=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(find "$DEST/libs" -name '*.so*' -printf '%f\n' | sort -u | wc -l)" "$(find "$DEST/libs" -name mysqld -type f | wc -l)"`,
+printf 'core=%s\nlibs=%s\nmysqld=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(find "$DEST/libs" -name '*.so*' -type f -exec cksum {} + | awk '{print $1, $2}' | sort -u | wc -l)" "$(find "$DEST/libs" -name mysqld -type f | wc -l)"`,
 		[]string{"IN=" + in, "DEST=" + dest, "NAME=" + where.Core})
 	if err != nil {
 		return fmt.Errorf("unpack under %s: %w", where.CoreDir, err)
