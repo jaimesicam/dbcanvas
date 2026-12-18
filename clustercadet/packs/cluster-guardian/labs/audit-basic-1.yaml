@@ -90,6 +90,11 @@ reset: |
   cm() { r=$(kubectl -n kube-system get pods -l tier=control-plane -o jsonpath='{.items[*].status.containerStatuses[0].ready}' 2>/dev/null); [ -n "$r" ] && ! echo "$r" | grep -q false; }
   for i in $(seq 1 20); do cm && break; sleep 3; done
   cm || { systemctl restart kubelet; for i in $(seq 1 40); do cm && break; sleep 3; done; }
+steps:
+  - title: "Point the API server at the policy and the log, with rotation"
+    checks: [1]
+  - title: "Write the policy: Secrets at Metadata, ConfigMaps in the namespace at RequestResponse"
+    checks: [2]
 solve: |
   mkdir -p /etc/kubernetes/audit
   printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Metadata\n  resources: [{group: "", resources: [secrets]}]\n- level: RequestResponse\n  resources: [{group: "", resources: [configmaps]}]\n  namespaces: [{{ns}}]\n- level: None\n' > /etc/kubernetes/audit/policy.yaml
