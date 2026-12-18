@@ -200,7 +200,7 @@ function RuleChip({ name, text, problems, open, onOpen, disabled, children }) {
         {err && <span aria-label="has a problem" className="h-1.5 w-1.5 rounded-full bg-danger" />}
       </button>
       {open && (
-        <div role="dialog" aria-label={name} className="absolute left-0 top-full z-30 mt-1.5 w-[440px] max-w-[90vw] rounded-lg border bg-surface p-3 shadow-lg"
+        <div role="dialog" aria-label={name} className="absolute bottom-full left-0 z-30 mb-1.5 max-h-[70vh] overflow-y-auto w-[440px] max-w-[90vw] rounded-lg border bg-surface p-3 shadow-lg"
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onOpen() } }}>
           {children}
           {problems.length > 0 && <ProblemText problems={problems} />}

@@ -14,14 +14,17 @@ const useIsoLayout = typeof window === 'undefined' ? useEffect : useLayoutEffect
 // useWidth is an element's width, kept current as it resizes.
 export function useWidth(ref, fallback = 700) {
   const [w, setW] = useState(fallback)
+  // The element can mount after the first render (the gallery shows first), so the
+  // observer follows whichever element the ref holds now.
+  const [el, setEl] = useState(null)
+  useIsoLayout(() => { if (ref.current !== el) setEl(ref.current) })
   useIsoLayout(() => {
-    const el = ref.current
     if (!el || typeof ResizeObserver === 'undefined') return undefined
     const ro = new ResizeObserver(() => setW(Math.max(120, el.clientWidth)))
     ro.observe(el)
     setW(Math.max(120, el.clientWidth))
     return () => ro.disconnect()
-  }, [])
+  }, [el])
   return w
 }
 
@@ -323,8 +326,13 @@ export function Charts({ cards, views, ghosts, domain, width, now, hover, onHove
   const errClassColor = (k, i) => ['#d33b4c', '#a15f00', '#a21caf', '#0e7490', '#5d5a72', '#c2410c'][i % 6]
   const hoverSec = hover != null ? Math.floor(hover) : null
   const move = (e) => { const r = e.currentTarget.getBoundingClientRect(); onHover?.(x.inv(e.clientX - r.left)) }
-  const line = (pts, f, max) => pts.filter((p) => p.t + 0.5 >= domain[0] && p.t <= domain[1])
-    .map((p, i) => `${i ? 'L' : 'M'}${x(p.t + 0.5).toFixed(1)} ${(H - 3 - ((f(p) || 0) / max) * (H - 8)).toFixed(1)}`).join(' ')
+  const line = (pts, f, max) => {
+    const vis = pts.filter((p) => p.t + 0.5 >= domain[0] && p.t <= domain[1])
+    const y = (p) => (H - 3 - ((f(p) || 0) / max) * (H - 8)).toFixed(1)
+    // A run of one second is one value: drawn across its second rather than as a point.
+    if (vis.length === 1) return `M${x(vis[0].t).toFixed(1)} ${y(vis[0])}L${x(vis[0].t + 1).toFixed(1)} ${y(vis[0])}`
+    return vis.map((p, i) => `${i ? 'L' : 'M'}${x(p.t + 0.5).toFixed(1)} ${y(p)}`).join(' ')
+  }
   if (asTable) return <ChartTable series={series} classes={classes} onToggle={onToggleTable} />
   return (
     <div className="space-y-1">
