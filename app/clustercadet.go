@@ -182,15 +182,21 @@ func clusterCadetPlatformIssue(doc designDoc, f designFrame, set *clustercadet.S
 			}
 		}
 	}
+	verb := func(l []string) string {
+		if len(l) == 1 {
+			return " needs "
+		}
+		return " need "
+	}
 	var parts []string
 	if len(needVM) > 0 {
-		parts = append(parts, strings.Join(needVM, ", ")+" need VM nodes (set Runs on: VM in "+f.Label+"'s properties, or use the template with VM nodes)")
+		parts = append(parts, strings.Join(needVM, ", ")+verb(needVM)+"VM nodes (set Runs on: VM in "+f.Label+"'s properties, or use the template with VM nodes)")
 	}
 	if len(needCilium) > 0 {
-		parts = append(parts, strings.Join(needCilium, ", ")+" need the Cilium pod network")
+		parts = append(parts, strings.Join(needCilium, ", ")+verb(needCilium)+"the Cilium pod network")
 	}
 	if len(needCalico) > 0 {
-		parts = append(parts, strings.Join(needCalico, ", ")+" need the Calico pod network")
+		parts = append(parts, strings.Join(needCalico, ", ")+verb(needCalico)+"the Calico pod network")
 	}
 	if len(parts) == 0 {
 		return issue{}, false

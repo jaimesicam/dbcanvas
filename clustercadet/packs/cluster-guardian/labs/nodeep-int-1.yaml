@@ -15,7 +15,7 @@ task: |
   `https://kubernetes.default.svc` still answers. All other egress stays allowed.
 hints:
   - "Node addresses: kubectl get nodes -o wide (INTERNAL-IP)."
-  - "Rule 1: ipBlock 0.0.0.0/0 except each node IP /32. Rule 2: ipBlock <control-plane IP>/32 on TCP 6443."
+  - "Rule 1: ipBlock 0.0.0.0/0 except each node IP /32. Rule 2: ipBlock <control-plane IP>/32 on TCP 6443. Rule 3: to namespaceSelector {}, so Pods and DNS stay reachable where ipBlock covers only outside addresses (Cilium)."
   - "Test: kubectl exec client -n {{ns}} -- curl -sk -m 3 https://<worker IP>:10250/healthz"
   - "On a Cilium cluster the API server is the kube-apiserver entity, which an ipBlock cannot select (Cilium gives it its own identity): add a CiliumNetworkPolicy with egress toEntities: [kube-apiserver] on port 6443."
 checks:
@@ -43,6 +43,7 @@ solution:
       policyTypes: [Egress]
       egress:
       - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [<cp-ip>/32, <worker1-ip>/32, <worker2-ip>/32]}}]
+      - to: [{namespaceSelector: {}}]
       - to: [{ipBlock: {cidr: <cp-ip>/32}}]
         ports: [{protocol: TCP, port: 6443}]
 docs:
@@ -51,7 +52,7 @@ docs:
 solve: |
   EX=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}/32,{end}' | sed 's/,$//')
   CP=$(kubectl get node {{control_plane}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
-  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: no-node-ports}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [%s]}}]\n  - to: [{ipBlock: {cidr: %s/32}}]\n    ports: [{protocol: TCP, port: 6443}]\n' "$EX" "$CP" | kubectl apply -n {{ns}} -f - >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: no-node-ports}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [%s]}}]\n  - to: [{namespaceSelector: {}}]\n  - to: [{ipBlock: {cidr: %s/32}}]\n    ports: [{protocol: TCP, port: 6443}]\n' "$EX" "$CP" | kubectl apply -n {{ns}} -f - >/dev/null
   # On Cilium the API server is the kube-apiserver entity, which no ipBlock selects: allow it by entity.
   if kubectl get crd ciliumnetworkpolicies.cilium.io >/dev/null 2>&1; then
     printf 'apiVersion: cilium.io/v2\nkind: CiliumNetworkPolicy\nmetadata: {name: allow-apiserver}\nspec:\n  endpointSelector: {}\n  egress:\n  - toEntities: [kube-apiserver]\n    toPorts: [{ports: [{port: "6443", protocol: TCP}]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null

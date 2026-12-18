@@ -31,6 +31,7 @@ solution:
       policyTypes: [Egress]
       egress:
       - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [<worker1-ip>/32]}}]
+      - to: [{namespaceSelector: {}}]
 docs:
   - title: Network Policies
     url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-resource
@@ -38,5 +39,5 @@ reset: |
   kubectl delete netpol --all -n {{ns}} >/dev/null 2>&1
 solve: |
   W1=$(kubectl get node {{worker1}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
-  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: learn-no-kubelet}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [%s/32]}}]\n' "$W1" | kubectl apply -n {{ns}} -f - >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: learn-no-kubelet}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [%s/32]}}]\n  - to: [{namespaceSelector: {}}]\n' "$W1" | kubectl apply -n {{ns}} -f - >/dev/null
   sleep 3

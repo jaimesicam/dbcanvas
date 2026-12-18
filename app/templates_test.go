@@ -399,7 +399,7 @@ func TestClusterCadetPlatformPreview(t *testing.T) {
 		}
 		f, _ := clusterCadetLink(doc, cadet.ID)
 		i, ok := clusterCadetPlatformIssue(doc, f, set)
-		got := ok && strings.Contains(i.Message, "need VM nodes")
+		got := ok && strings.Contains(i.Message, "VM nodes")
 		if got != c.vmLocked {
 			t.Errorf("VM-only skills locked = %v, want %v (%q)", got, c.vmLocked, i.Message)
 		}

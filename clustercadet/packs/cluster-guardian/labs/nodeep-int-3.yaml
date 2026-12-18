@@ -10,7 +10,7 @@ setup: |
   kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
   kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
   EX=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}/32,{end}' | sed 's/,$//')
-  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: no-node-ports}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [%s]}}]\n  - to: [{ipBlock: {cidr: 10.96.0.1/32}}]\n    ports: [{protocol: TCP, port: 443}]\n' "$EX" | kubectl apply -n {{ns}} -f - >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: no-node-ports}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [%s]}}]\n  - to: [{ipBlock: {cidr: 10.96.0.1/32}}]\n    ports: [{protocol: TCP, port: 443}]\n  - to: [{namespaceSelector: {}}]\n' "$EX" | kubectl apply -n {{ns}} -f - >/dev/null
 task: |
   **LL-1116 from Brie Oche:** since `no-node-ports` went into `{{ns}}`, the Pods there cannot reach the Kubernetes API, although
   the policy "allows the API Service". Fix `no-node-ports` so `https://kubernetes.default.svc` answers again, while the kubelets

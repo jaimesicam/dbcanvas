@@ -12,7 +12,7 @@ setup: |
   kubectl wait --for=condition=Ready pod/client pod/scraper -n {{ns}} --timeout=120s >/dev/null
   EX=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}/32,{end}' | sed 's/,$//')
   CP=$(kubectl get node {{control_plane}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
-  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: no-node-ports}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [%s]}}]\n  - to: [{ipBlock: {cidr: %s/32}}]\n    ports: [{protocol: TCP, port: 6443}]\n' "$EX" "$CP" | kubectl apply -n {{ns}} -f - >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: no-node-ports}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [%s]}}]\n  - to: [{namespaceSelector: {}}]\n  - to: [{ipBlock: {cidr: %s/32}}]\n    ports: [{protocol: TCP, port: 6443}]\n' "$EX" "$CP" | kubectl apply -n {{ns}} -f - >/dev/null
 task: |
   **LL-1115 from Ned Ing:** `no-node-ports` in `{{ns}}` keeps every Pod away from the nodes. The metrics `scraper` (`app=scraper`) must
   read the kubelets on TCP 10250 of every node; nothing else changes. Add a NetworkPolicy `scraper-kubelets`, keeping `no-node-ports`.
