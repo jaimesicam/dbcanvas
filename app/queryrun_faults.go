@@ -250,7 +250,7 @@ func (run *qrRun) setFault(af *qrAppliedFault, state, msg string, atMs int64) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	af.state, af.msg = state, qrClip(msg, 600)
-	if state == "applied" {
+	if state == "applied" && atMs > 0 {
 		af.atMs = atMs
 	}
 	if state == "undone" {
