@@ -292,7 +292,7 @@ func TestKubeadmShapeIssues(t *testing.T) {
 		{frame("", "", ""), 5, "it takes 1 to 4"},
 		{frame("", "", ""), 0, "it takes 1 to 4"},
 		{frame("half", "", ""), 2, "stage \"half\""},
-		{frame("", "cilium", ""), 2, "pod network \"cilium\""},
+		{frame("", "weave", ""), 2, "pod network \"weave\""},
 		{frame("", "", "v9.99.0"), 2, "not in the catalog"},
 	} {
 		if got := msgs(kubeadmShapeIssues(c.f, designDoc{Nodes: members(c.n)})); !strings.Contains(got, c.want) {
