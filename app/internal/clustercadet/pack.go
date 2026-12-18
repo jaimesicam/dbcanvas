@@ -1462,7 +1462,7 @@ func (s *Set) Catalog() (*Catalog, string) {
 		for _, lid := range ids {
 			l := p.Labs[lid]
 			pp.Labs = append(pp.Labs, map[string]any{"id": lid, "skill": id + "/" + l.Skill, "title": l.Title,
-				"scope": l.Scope, "targetTime": l.TargetTime, "kind": l.Kind, "area": l.Area})
+				"scope": l.Scope, "targetTime": l.TargetTime, "kind": l.Kind, "area": l.Area, "docs": l.Docs})
 		}
 		c.Packs = append(c.Packs, pp)
 		if t := p.File.Track; t != nil {

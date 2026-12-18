@@ -294,6 +294,8 @@ type Lab struct {
 	// Kind is "" for a lab, "exercise" for one inside a lesson, "drill" for a drill.
 	Kind string `json:"kind,omitempty"`
 	Area string `json:"area,omitempty"`
+	// Docs are the pages that solve it, for a rush's debrief of a ticket never set up.
+	Docs []Link `json:"docs,omitempty"`
 }
 
 // AreaNone is the area of a module that counts in no area of the track: it gets no

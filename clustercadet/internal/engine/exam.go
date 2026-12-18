@@ -502,6 +502,13 @@ func (e *Engine) examFinish() {
 		if x.Tasks[i].State == "pending" || x.Tasks[i].State == "current" {
 			x.Tasks[i].State = "missed"
 		}
+		// The debrief names the docs page that would have solved every ticket not passed,
+		// including those never set up.
+		if x.Tasks[i].State != "passed" && len(x.Tasks[i].Docs) == 0 {
+			if l := e.ix.labs[x.Tasks[i].Lab]; l != nil {
+				x.Tasks[i].Docs = l.Docs
+			}
+		}
 	}
 	got, total := 0, 0
 	res := ExamResult{At: e.now().In(e.tz).Format(time.RFC3339), Track: x.Track, Size: x.Size}
