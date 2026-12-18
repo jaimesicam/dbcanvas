@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -121,6 +122,11 @@ func clusterCadetIssues(doc designDoc, n designNode) []issue {
 		}
 	}
 	set, errs := clusterCadetPacks()
+	if set != nil {
+		if i, ok := clusterCadetPlatformIssue(doc, f, set); ok {
+			out = append(out, i)
+		}
+	}
 	if set == nil || len(set.Packs) == 0 {
 		msg := "Cluster Cadet found no content packs"
 		if len(errs) > 0 {
@@ -134,6 +140,62 @@ func clusterCadetIssues(doc designDoc, n designNode) []issue {
 	}
 	out = append(out, issue{Level: "info", Message: "Cluster Cadet's labs change the cluster (some on purpose); the learner's progress is kept in DBCanvas's data folder, so the stack can be destroyed and deployed again at any time."})
 	return out
+}
+
+// clusterCadetPlatformIssue tells, before a deploy, which skills will stay locked on the cluster as
+// designed: those that need VM nodes (AppArmor, Falco, gVisor) when the members run in containers,
+// and those that need one pod network when the cluster has the other. The probe at link time has the
+// last word; this is what the design already says.
+func clusterCadetPlatformIssue(doc designDoc, f designFrame, set *clustercadet.Set) (issue, bool) {
+	frames := map[string]designFrame{}
+	for _, fr := range doc.Frames {
+		frames[fr.ID] = fr
+	}
+	vm := true
+	for _, m := range kubeadmMembers(f, doc) {
+		if nodeRuntime(m, frames) != runtimeVM {
+			vm = false
+		}
+	}
+	cni := kubeadmCNI(f)
+	var needVM, needCilium, needCalico []string
+	for _, p := range set.Packs {
+		for _, sk := range p.Skills {
+			vmOnly, cil, cal := false, false, false
+			for _, c := range sk.Needs.Capabilities {
+				switch c {
+				case "runtime.vm", "runtime.runsc", "kernel.apparmor", "kernel.btf":
+					vmOnly = !vm
+				case "cni.cilium":
+					cil = cni != "cilium"
+				case "cni.calico":
+					cal = cni != "calico"
+				}
+			}
+			switch {
+			case vmOnly:
+				needVM = append(needVM, sk.Title)
+			case cil:
+				needCilium = append(needCilium, sk.Title)
+			case cal:
+				needCalico = append(needCalico, sk.Title)
+			}
+		}
+	}
+	var parts []string
+	if len(needVM) > 0 {
+		parts = append(parts, strings.Join(needVM, ", ")+" need VM nodes (set Runs on: VM in "+f.Label+"'s properties, or use the template with VM nodes)")
+	}
+	if len(needCilium) > 0 {
+		parts = append(parts, strings.Join(needCilium, ", ")+" need the Cilium pod network")
+	}
+	if len(needCalico) > 0 {
+		parts = append(parts, strings.Join(needCalico, ", ")+" need the Calico pod network")
+	}
+	if len(parts) == 0 {
+		return issue{}, false
+	}
+	return issue{Level: "info", Message: "Cluster Cadet skills that stay locked on " + f.Label + " as designed: " + strings.Join(parts, "; ") + "."}, true
 }
 
 // ---------------------------------------------------------------- packs

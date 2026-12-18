@@ -375,3 +375,33 @@ func TestPerconaOperatorTemplates(t *testing.T) {
 		}
 	}
 }
+
+// The deploy preview names the skills a Cluster Cadet template's cluster cannot run: the plain
+// template's container nodes lock the VM-only skills, the VM template's do not.
+func TestClusterCadetPlatformPreview(t *testing.T) {
+	set, _ := clusterCadetPacks()
+	if set == nil || len(set.Packs) == 0 {
+		t.Skip("no content packs")
+	}
+	for _, c := range []struct {
+		design   json.RawMessage
+		vmLocked bool
+	}{{tplKubeadmClusterCadetDesign, true}, {tplKubeadmClusterCadetVMDesign, false}} {
+		var doc designDoc
+		if err := json.Unmarshal(c.design, &doc); err != nil {
+			t.Fatal(err)
+		}
+		var cadet designNode
+		for _, n := range doc.Nodes {
+			if n.Type == "clustercadet" {
+				cadet = n
+			}
+		}
+		f, _ := clusterCadetLink(doc, cadet.ID)
+		i, ok := clusterCadetPlatformIssue(doc, f, set)
+		got := ok && strings.Contains(i.Message, "need VM nodes")
+		if got != c.vmLocked {
+			t.Errorf("VM-only skills locked = %v, want %v (%q)", got, c.vmLocked, i.Message)
+		}
+	}
+}
