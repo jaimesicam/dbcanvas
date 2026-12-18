@@ -106,6 +106,10 @@ func (s *qrEvServer) init() {
 	}
 	s.prev = map[string]float64{}
 	s.mysqlStatus() // the first read, which has no delta
+	// And the InnoDB metrics' baseline, so the first second's deadlocks count too.
+	if cur, err := s.pairs("SELECT NAME, COUNT FROM information_schema.INNODB_METRICS WHERE NAME IN ('lock_deadlocks','lock_timeouts')"); err == nil {
+		s.prevMet = cur
+	}
 }
 
 // mysqlStatus reads the lane's global status counters as deltas since the last read,

@@ -83,6 +83,7 @@ func TestQRClassify(t *testing.T) {
 		{&mysql.MySQLError{Number: 1062}, qrClassDuplicate, "1062"},
 		{&mysql.MySQLError{Number: 1146}, qrClassSyntax, "1146"},
 		{&mysql.MySQLError{Number: 1317}, qrClassCut, "1317"},
+		{&mysql.MySQLError{Number: 1053}, qrClassConnLost, "1053"},
 		{&pgconn.PgError{Code: "40P01"}, qrClassDeadlock, "40P01"},
 		{&pgconn.PgError{Code: "55P03"}, qrClassLockTimeout, "55P03"},
 		{&pgconn.PgError{Code: "40001"}, qrClassSerialize, "40001"},
