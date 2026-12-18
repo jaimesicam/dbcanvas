@@ -607,7 +607,7 @@ func qrStacksScript(engine string, samples int, interval time.Duration, pids []i
 	return fmt.Sprintf("ENGINE=%s\nINSTALL=%s\n%s%s%s\n"+`[ -n "$T" ] || { echo "the server process is not running"; exit 1; }
 for i in $(seq %d); do
   for p in $T; do
-    gdb -p $p -batch -ex "set pagination off" -ex "thread apply all bt" 2>&1 | grep -E '^(Thread |#[0-9]+ )|ptrace'
+    DEBUGINFOD_URLS= gdb -p $p -batch -iex "set debuginfod enabled off" -ex "set pagination off" -ex "thread apply all bt" 2>&1 | grep -E '^(Thread |#[0-9]+ )|ptrace'
   done
   echo "=====SAMPLE"
   [ $i -lt %d ] && sleep %s
@@ -673,7 +673,17 @@ gcore -o ` + qrCoreDir + `/core "$PID" >/dev/null 2>&1 || { echo "gcore failed (
 echo "core=` + qrCoreDir + `/core.$PID"`
 }
 
-const qrAbortScript = qrServerPreamble + `[ -n "$PID" ] || { echo "the server process is not running"; exit 1; }
+// qrCoredumpSizeScript lets systemd-coredump keep a whole mysqld core: on Oracle Linux 9
+// (systemd 252) it keeps 1 GiB and truncates the rest, and a truncated core has no shared
+// library list, so gdb resolves no symbol in it. It is read at each crash; nothing restarts.
+const qrCoredumpSizeScript = `case "$(cat /proc/sys/kernel/core_pattern)" in
+  *systemd-coredump*)
+    mkdir -p /etc/systemd/coredump.conf.d
+    printf '[Coredump]\nProcessSizeMax=32G\nExternalSizeMax=32G\n' > /etc/systemd/coredump.conf.d/50-dbcanvas-qr.conf ;;
+esac
+`
+
+const qrAbortScript = qrServerPreamble + qrCoredumpSizeScript + `[ -n "$PID" ] || { echo "the server process is not running"; exit 1; }
 date +%s > ` + qrCoreDir + `.abort-at 2>/dev/null || true
 kill -ABRT "$PID" && echo "pid=$PID"`
 
@@ -753,6 +763,7 @@ func (run *qrRun) take(ref string, req qrTakeRequest) (qrTakeResult, error) {
 			}
 		}
 		res.Message = "live core written to " + res.Core + " (the server kept running)"
+		go run.evidenceMark(t.key, "live core taken")
 		if t.engine == "mysql" && res.Core != "" {
 			res.Collect = run.app.qrCollectCore(t, res.Core)
 			if res.Collect {
@@ -766,6 +777,9 @@ func (run *qrRun) take(ref string, req qrTakeRequest) (qrTakeResult, error) {
 		if t.engine != "mysql" {
 			return res, fmt.Errorf("a fatal core is taken of mysqld only")
 		}
+		// The server's state just before it dies, as one evidence snapshot: what the
+		// error log and the core will be read against.
+		run.evidenceMark(t.key, "fatal core (SIGABRT) about to be taken")
 		if _, err := run.app.qrNodeScript(ctx, t.stackID, t.nodeID, "ENGINE=mysql\n"+qrAbortScript, time.Minute); err != nil {
 			return res, err
 		}
@@ -877,7 +891,7 @@ rm -rf "$D/lost+found"
 if command -v getenforce >/dev/null && [ "$(getenforce)" != Disabled ]; then
   chcon -R --reference="$D.dbcanvas-qr-orig" "$D" 2>/dev/null || restorecon -RF "$D"
 fi
-PAT=$(cat /proc/sys/kernel/core_pattern)
+` + qrCoredumpSizeScript + `PAT=$(cat /proc/sys/kernel/core_pattern)
 case "$PAT" in
   /*|\|*) ;;
   *) mkdir -p /var/crash; chmod 1777 /var/crash; sysctl -q -w kernel.core_pattern=/var/crash/core.%e.%p ;;
@@ -1098,4 +1112,19 @@ func (run *qrRun) faultLogCount(af *qrAppliedFault, path string) int {
 	n := 0
 	fmt.Sscanf(strings.TrimSpace(out), "%d", &n)
 	return n
+}
+
+// evidenceMark takes an evidence snapshot of one server of the run, marked with why, so
+// a take or a fault shows on the Evidence panel's time axis. The snapshot is synchronous:
+// before an abort it is the last look at the server.
+func (run *qrRun) evidenceMark(serverKey, why string) {
+	ev := run.evState()
+	if ev == nil || ev.stopped {
+		return
+	}
+	for _, s := range ev.servers {
+		if s.key == serverKey {
+			s.snapshot(why)
+		}
+	}
 }

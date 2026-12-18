@@ -462,6 +462,9 @@ func (s *qrServer) connections(ctx context.Context) (max, cur int, err error) {
 // ---- running ----
 
 func (run *qrRun) execute() {
+	// The evidence baseline and the raised settings come before the clock starts.
+	run.step("Reading the servers' counters")
+	run.evidencePrepare()
 	t0 := time.Now()
 	run.mu.Lock()
 	run.start, run.phase = t0, "running"

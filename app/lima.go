@@ -394,6 +394,11 @@ apt-get clean`
 // keep sshd's logins, and so the link itself, from ever coming up. The operating system's core
 // units are left alone by name as well.
 const limaBootOrder = `
+# systemd-coredump keeps at most 1 GiB of a core by default: a database's core is bigger, and
+# a truncated one has no symbols. A VM node keeps a whole core when its server dumps one
+# (keepCoreDumps, the Query Runner's fatal core).
+mkdir -p /etc/systemd/coredump.conf.d
+printf '[Coredump]\nProcessSizeMax=32G\nExternalSizeMax=32G\n' > /etc/systemd/coredump.conf.d/50-dbcanvas.conf
 mkdir -p /etc/dbcanvas /etc/systemd/system-generators
 systemctl list-unit-files --no-legend --type=service | awk '{print $1}' | sort -u > /etc/dbcanvas/base-units
 cat > /etc/systemd/system/dbcanvas-stack-link.service <<'UNIT'

@@ -113,7 +113,50 @@ export const FAULT_KINDS = {
 export function faultToSpec(f) {
   const out = { kind: f.kind || 'sigstop', node: f.node || '', at: num(f.at), holdS: num(f.holdS) }
   if (out.kind === 'delay') { out.readMs = num(f.readMs); out.writeMs = num(f.writeMs) }
+  if ((f.untilLog || '').trim()) out.untilLog = f.untilLog.trim()
   return out
+}
+
+// Evidence (queryrun_evidence.go): what a trigger can be, what can be taken besides the
+// snapshot, and the sources each engine reads.
+export const EV_TRIGGERS = {
+  card: 'a card starts, finishes or gets its first error',
+  counter: 'a status counter crosses a value',
+  state: 'a session is seen in a state',
+  log: 'the error log gets a line',
+  every: 'every N seconds',
+}
+export const EV_EVENTS = { start: 'starts', finish: 'finishes', 'first-error': 'gets its first error' }
+export const EV_OPS = ['>', '>=', '<', '<=', '=', '!=']
+// abort is left out: it restarts the server, and is taken from the Evidence panel with
+// the server's name typed for that one take.
+export const EV_TAKES = { stacks: 'thread stacks (pauses the server briefly)', gcore: 'a live core (pauses it while written)' }
+export const EV_SOURCES = {
+  mysql: ['status', 'processlist', 'trx', 'locks', 'mdl', 'metrics', 'errorlog', 'errorfile', 'slowlog', 'statements', 'innodb'],
+  postgres: ['activity', 'locks', 'database', 'statements', 'serverlog'],
+}
+const EV_NAME = /^[A-Za-z_][A-Za-z0-9_.]*$/
+
+// newTrigger is a trigger of a kind, with the fields that kind reads.
+export function newTrigger(on, cards = []) {
+  switch (on) {
+    case 'card': return { on, card: cards.find((c) => !c.skip)?.id || '', event: 'first-error' }
+    case 'counter': return { on, counter: 'Threads_running', op: '>', value: 20 }
+    case 'state': return { on, state: 'Waiting for table metadata lock' }
+    case 'log': return { on, logPattern: 'MY-012985' }
+    default: return { on: 'every', everyS: 10 }
+  }
+}
+
+// triggerToSpec keeps only the fields the trigger's kind reads (qrEvTrigger).
+export function triggerToSpec(t) {
+  switch (t.on) {
+    case 'card': return { on: 'card', ...(t.card ? { card: t.card } : {}), event: t.event || 'first-error' }
+    case 'counter': return { on: 'counter', counter: (t.counter || '').trim(), op: t.op || '>', value: num(t.value) }
+    case 'state': return { on: 'state', state: t.state || '' }
+    case 'log': return { on: 'log', logPattern: t.logPattern || '' }
+    default: return { on: 'every', everyS: num(t.everyS) }
+  }
 }
 
 // evidenceToSpec is the scenario's evidence settings, or undefined for the defaults.
@@ -121,7 +164,8 @@ export function evidenceToSpec(e) {
   if (!e) return undefined
   const out = {}
   if (e.off) out.off = true
-  for (const k of ['sources', 'everySecond', 'triggers', 'take']) if (Array.isArray(e[k]) && e[k].length) out[k] = e[k]
+  for (const k of ['sources', 'everySecond', 'take']) if (Array.isArray(e[k]) && e[k].length) out[k] = e[k]
+  if (Array.isArray(e.triggers) && e.triggers.length) out.triggers = e.triggers.map(triggerToSpec)
   if (e.settings && Object.keys(e.settings).length) out.settings = e.settings
   return Object.keys(out).length ? out : undefined
 }
@@ -317,6 +361,39 @@ export function validate(sc) {
       if (r < 0 || w < 0 || r > 10000 || w > 10000 || r + w === 0) add('', `${field}.writeMs`, 'a read or write delay between 1 and 10000 ms')
     }
   })
+  // Evidence, as qrValidateEvidence reads it.
+  const ev = sc.evidence || {}
+  ;(ev.triggers || []).forEach((t, i) => {
+    const field = `evidence.triggers[${i}]`
+    const pattern = (v, what) => {
+      if (!(v || '').trim()) { add('', field, `${what} needs a pattern`); return }
+      try { new RegExp(v) } catch (e) { add('', field, `${what}: not a valid pattern (${e.message})`) }
+    }
+    switch (t.on) {
+      case 'card':
+        if (t.card && !ids.has(t.card)) add('', field, 'that card is gone')
+        if (!EV_EVENTS[t.event]) add('', field, 'event is start, finish or first-error')
+        break
+      case 'counter':
+        if (!(t.counter || '').trim() || !EV_OPS.includes(t.op) || !Number.isFinite(num(t.value, NaN))) add('', field, 'a counter, an operator (> >= < <= = !=) and a value')
+        else if (!EV_NAME.test(t.counter.trim())) add('', field, `"${t.counter}" is not a status counter name`)
+        break
+      case 'state': pattern(t.state, 'the state'); break
+      case 'log': pattern(t.logPattern, 'the log line'); break
+      case 'every': {
+        const n = num(t.everyS, NaN)
+        if (!Number.isInteger(n) || n < 1 || n > 3600) add('', field, 'every 1 to 3600 seconds')
+        break
+      }
+      default: add('', field, 'on is card, counter, state, log or every')
+    }
+  })
+  for (const k of ev.take || []) if (!['snapshot', 'stacks', 'gcore', 'abort'].includes(k)) add('', 'evidence.take', `unknown "${k}" (snapshot, stacks, gcore or abort)`)
+  for (const n of ev.everySecond || []) if (!EV_NAME.test(n)) add('', 'evidence.everySecond', `"${n}" is not a status counter name`)
+  for (const name of Object.keys(ev.settings || {})) {
+    const bare = name.replace(/^consumer\./, '').replace(/^instrument\./, '')
+    if (!bare || (!EV_NAME.test(bare) && !name.startsWith('instrument.'))) add('', 'evidence.settings', `"${name}" is not a setting name`)
+  }
   return p
 }
 

@@ -186,18 +186,13 @@ func (s *qrEvServer) mysqlSecond() (qrLaneSecond, []qrEvLogLine) {
 	if s.has("metrics") {
 		cur, err := s.pairs("SELECT NAME, COUNT FROM information_schema.INNODB_METRICS WHERE NAME IN ('lock_deadlocks','lock_timeouts')")
 		if err == nil {
-			prev := map[string]float64{}
-			for k := range cur {
-				if v, ok := s.prev["metric."+k]; ok {
-					prev[k] = v
+			// Kept apart from prev, which the status read replaces every second.
+			if s.prevMet != nil {
+				for k, v := range qrEvDeltas(s.prevMet, cur, nil, nil) {
+					ls.Values[k] = v
 				}
 			}
-			for k, v := range qrEvDeltas(prev, cur, nil, nil) {
-				ls.Values[k] = v
-			}
-			for k, v := range cur {
-				s.prev["metric."+k] = v
-			}
+			s.prevMet = cur
 		}
 	}
 	var lines []qrEvLogLine
@@ -384,6 +379,9 @@ func (s *qrEvServer) mysqlRestore(ch *qrEvSettingChange) error {
 		if now, err = s.one("SELECT ENABLED FROM performance_schema.setup_consumers WHERE NAME = ?", n); err != nil {
 			return err
 		}
+		if now != ch.Set && now == ch.Before {
+			return qrEvAlreadyBack{}
+		}
 		if now != ch.Set {
 			return fmt.Errorf("left as %s: it was changed during the run", now)
 		}
@@ -393,6 +391,9 @@ func (s *qrEvServer) mysqlRestore(ch *qrEvSettingChange) error {
 		if now, err = s.one("SELECT ENABLED FROM performance_schema.setup_instruments WHERE NAME = ?", n); err != nil {
 			return err
 		}
+		if now != ch.Set && now == ch.Before {
+			return qrEvAlreadyBack{}
+		}
 		if now != ch.Set {
 			return fmt.Errorf("left as %s: it was changed during the run", now)
 		}
@@ -400,6 +401,9 @@ func (s *qrEvServer) mysqlRestore(ch *qrEvSettingChange) error {
 	}
 	if now, err = s.one("SELECT @@GLOBAL." + ch.Name); err != nil {
 		return err
+	}
+	if now != ch.Set && now == ch.Before {
+		return qrEvAlreadyBack{}
 	}
 	if now != ch.Set {
 		return fmt.Errorf("left as %s: it was changed during the run", now)

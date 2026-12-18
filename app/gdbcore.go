@@ -608,8 +608,10 @@ for f in *; do
   printf 'core\t%s\n' "$f"
   printf 'size\t%s\n' "$(stat -c %s "$f" 2>/dev/null)"
   printf 'mtime\t%s\n' "$(stat -c %Y "$f" 2>/dev/null)"
-  desc=$(file -b "$f" 2>/dev/null)
+  # file(1) is not on every image: without it, the core is listed and gdb tells.
+  desc=$(file -b "$f" 2>/dev/null || true)
   case "$desc" in
+    "") printf 'note\tfile(1) is not installed, so the core is not checked before gdb reads it\n' ;;
     *core\ file*)
       exe=$(printf '%s' "$desc" | sed -n "s/.*execfn: '\\([^']*\\)'.*/\\1/p")
       [ -z "$exe" ] && exe=$(printf '%s' "$desc" | sed -n "s/.*from '\\([^' ]*\\).*/\\1/p")
@@ -625,6 +627,8 @@ for f in *; do
       src=$(printf '%s' "$line" | awk '{print $(NF-1)}')
       bid=$(printf '%s' "$line" | awk '{print $2}')
       case "$bid" in *@*) bid=$(printf '%s' "$bid" | cut -d@ -f1);; esac
+      # [dso], [vdso], [stack]: mappings with no file of their own.
+      case "$obj" in \[*) continue ;; esac
       case "$obj" in
         *mysqld*|*/usr/sbin/*) printf 'buildid\t%s\n' "$bid" ;;
       esac

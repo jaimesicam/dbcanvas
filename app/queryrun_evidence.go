@@ -13,7 +13,9 @@ package main
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -127,6 +129,8 @@ type qrEvSettingChange struct {
 
 // qrEvServer is the collector of one server.
 type qrEvServer struct {
+	prepared    bool // connected, baseline read, settings raised
+	ok          bool // prepare succeeded
 	run         *qrRun
 	key         string
 	label       string
@@ -155,17 +159,20 @@ type qrEvServer struct {
 	prevState map[string]bool // trigger conditions that held last second
 
 	// Engine readers' state.
-	prev      map[string]float64
-	own       int64 // statements this collector sent since the last status read
-	ownSelect int64
-	logMark   time.Time // newest performance_schema.error_log row read
-	logFile   string
-	fileOff   int64
-	filePart  string
-	lastFile  time.Time
-	slowFile  string
-	pgStmts   bool
-	dbName    string
+	prev          map[string]float64
+	prevMet       map[string]float64
+	lastReconnect time.Time // last reconnect attempt (q, exec)
+	reconnects    int       // INNODB_METRICS counts of the last read (prev is replaced each second)
+	own           int64     // statements this collector sent since the last status read
+	ownSelect     int64
+	logMark       time.Time // newest performance_schema.error_log row read
+	logFile       string
+	fileOff       int64
+	filePart      string
+	lastFile      time.Time
+	slowFile      string
+	pgStmts       bool
+	dbName        string
 }
 
 // qrEvidenceState is a run's evidence collector.
@@ -204,7 +211,7 @@ func (s *qrEvServer) has(src string) bool {
 }
 
 // evidenceStart begins collecting when the run's cards start (after Setup).
-func (run *qrRun) evidenceStart() {
+func (run *qrRun) evidencePrepare() {
 	spec := qrEvidenceSpec{}
 	if run.sc.Evidence != nil {
 		spec = *run.sc.Evidence
@@ -253,7 +260,29 @@ func (run *qrRun) evidenceStart() {
 	run.mu.Lock()
 	run.ev = ev
 	run.mu.Unlock()
+	// Connect, read the baseline and raise the settings on every server at once, and
+	// wait: the cards start only after.
+	var wg sync.WaitGroup
 	for _, s := range ev.servers {
+		wg.Add(1)
+		go func(s *qrEvServer) {
+			defer wg.Done()
+			s.ok = s.prepare(ev)
+		}(s)
+	}
+	wg.Wait()
+}
+
+// evidenceStart starts each server's collector once the cards have started.
+func (run *qrRun) evidenceStart() {
+	ev := run.evState()
+	if ev == nil {
+		return
+	}
+	for _, s := range ev.servers {
+		if !s.ok {
+			continue
+		}
 		ev.wg.Add(1)
 		go func(s *qrEvServer) {
 			defer ev.wg.Done()
@@ -262,21 +291,32 @@ func (run *qrRun) evidenceStart() {
 	}
 }
 
-// collect is one server's collector: connect, read the settings, raise what the run
-// asked for, take the start snapshot, then a lane second each second until stopped.
-func (s *qrEvServer) collect(ev *qrEvidenceState) {
+// prepare connects, reads the settings and the counters' baseline, and raises what the
+// run asked for. It runs before the cards start (evidencePrepare), so the first second's
+// deltas and the raised settings cover the whole run.
+func (s *qrEvServer) prepare(ev *qrEvidenceState) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	conn, err := s.srv.db.Conn(ctx)
 	cancel()
 	if err != nil {
 		s.note("evidence: cannot connect to %s: %v", s.label, err)
-		return
+		return false
 	}
 	s.conn = conn
 	s.mu.Lock()
 	s.init()
 	s.raiseSettings(ev.spec.Settings)
 	s.mu.Unlock()
+	s.prepared = true
+	return true
+}
+
+// collect is one server's collector: take the start snapshot, then a lane second each
+// second until stopped.
+func (s *qrEvServer) collect(ev *qrEvidenceState) {
+	if !s.prepared && !s.prepare(ev) {
+		return
+	}
 	s.snapshot("run start")
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -438,11 +478,59 @@ func (s *qrEvServer) q(sqlText string, args ...any) (*sql.Rows, context.CancelFu
 		s.ownSelect++
 	}
 	rows, err := s.conn.QueryContext(ctx, "/* "+qrEvToken+" */ "+sqlText, args...)
+	if err != nil && qrEvConnGone(err) && s.reconnect() {
+		rows, err = s.conn.QueryContext(ctx, "/* "+qrEvToken+" */ "+sqlText, args...)
+	}
 	if err != nil {
 		cancel()
 		return nil, nil, err
 	}
 	return rows, cancel, nil
+}
+
+// qrEvConnGone tells whether err means the collector's connection is gone (the server
+// restarted or dropped it), so a new connection may succeed.
+func qrEvConnGone(err error) bool {
+	if errors.Is(err, sql.ErrConnDone) || errors.Is(err, driver.ErrBadConn) {
+		return true
+	}
+	m := err.Error()
+	for _, t := range []string{"connection is already closed", "invalid connection", "broken pipe",
+		"connection reset", "Server shutdown in progress", "server closed the connection", "EOF",
+		"terminating connection due to administrator command"} {
+		if strings.Contains(m, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// reconnect replaces the collector's connection, at most once every 2 s so a server
+// that is still down is not hammered each second.
+func (s *qrEvServer) reconnect() bool {
+	if time.Since(s.lastReconnect) < 2*time.Second {
+		return false
+	}
+	s.lastReconnect = time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, err := s.srv.db.Conn(ctx)
+	if err != nil {
+		return false
+	}
+	if err := conn.PingContext(ctx); err != nil {
+		conn.Close()
+		return false
+	}
+	if s.conn != nil {
+		s.conn.Close()
+	}
+	s.conn = conn
+	s.reconnects++
+	if s.reconnects == 1 {
+		s.note("evidence: reconnected to %s after the connection was lost", s.label)
+	}
+	return true
 }
 
 // exec runs a statement that returns nothing.
@@ -451,6 +539,9 @@ func (s *qrEvServer) exec(sqlText string, args ...any) error {
 	defer cancel()
 	s.own++
 	_, err := s.conn.ExecContext(ctx, "/* "+qrEvToken+" */ "+sqlText, args...)
+	if err != nil && qrEvConnGone(err) && s.reconnect() {
+		_, err = s.conn.ExecContext(ctx, "/* "+qrEvToken+" */ "+sqlText, args...)
+	}
 	return err
 }
 
@@ -479,15 +570,21 @@ func (s *qrEvServer) table(name, sqlText string, args ...any) qrEvSection {
 			sec.Error = err.Error()
 			return sec
 		}
+		// SHOW ENGINE INNODB STATUS is one long text that names, among the transactions,
+		// this collector's own statement: it is kept whole and not taken for that statement.
+		whole := name == "InnoDB status"
 		row := make([]string, len(vals))
 		for i, v := range vals {
-			if v == nil {
+			switch {
+			case v == nil:
 				row[i] = "NULL"
-			} else {
+			case whole:
+				row[i] = qrClip(string(v), 1<<20)
+			default:
 				row[i] = qrClip(string(v), 2000)
 			}
 		}
-		if strings.Contains(strings.Join(row, " "), qrEvToken) {
+		if !whole && strings.Contains(strings.Join(row, " "), qrEvToken) {
 			continue // this collector's own statement
 		}
 		sec.Rows = append(sec.Rows, row)
@@ -857,7 +954,17 @@ func qrEvOn(v string) bool {
 }
 
 // restoreSettings puts back what the run changed, unless someone changed it meanwhile.
+// qrEvAlreadyBack is returned by a restore that found the setting at its own value
+// again, typically because the server restarted during the run.
+type qrEvAlreadyBack struct{}
+
+func (qrEvAlreadyBack) Error() string {
+	return "already back to its own value (the server restarted during the run?)"
+}
+
 func (s *qrEvServer) restoreSettings() {
+	// A reconnect may be needed after a restart; allow it at once.
+	s.lastReconnect = time.Time{}
 	s.dmu.Lock()
 	changes := append([]qrEvSettingChange(nil), s.changes...)
 	s.dmu.Unlock()
@@ -869,9 +976,14 @@ func (s *qrEvServer) restoreSettings() {
 		} else {
 			err = s.pgRestore(ch)
 		}
-		if err != nil {
+		var back qrEvAlreadyBack
+		switch {
+		case errors.As(err, &back):
+			ch.Restored = true
+			ch.Note = back.Error()
+		case err != nil:
 			ch.Note = err.Error()
-		} else {
+		default:
 			ch.Restored = true
 		}
 	}
@@ -1040,7 +1152,15 @@ func qrEvUniq(in []string) []string {
 func (s *qrEvServer) runReadings() {
 	s.dmu.Lock()
 	lane := s.lane
-	settings := s.settings
+	// The settings as they were during the run: what was read at its start, with what
+	// the run raised for its length.
+	settings := make(map[string]string, len(s.settings))
+	for k, v := range s.settings {
+		settings[k] = v
+	}
+	for _, ch := range s.changes {
+		settings[ch.Name] = ch.Set
+	}
 	var latestDeadlock bool
 	if n := len(s.snaps); n > 0 {
 		if sec := qrEvFind(s.snaps[n-1], "InnoDB status: LATEST DETECTED DEADLOCK"); sec != nil && strings.TrimSpace(sec.Text) != "" {

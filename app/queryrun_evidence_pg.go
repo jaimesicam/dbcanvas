@@ -309,6 +309,9 @@ func (s *qrEvServer) pgRestore(ch *qrEvSettingChange) error {
 	if err != nil {
 		return err
 	}
+	if now != ch.Set && now == strings.TrimSuffix(ch.Before, "\x00auto") {
+		return qrEvAlreadyBack{}
+	}
 	if now != ch.Set {
 		return fmt.Errorf("left as %s: it was changed during the run", now)
 	}

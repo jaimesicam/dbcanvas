@@ -74,7 +74,7 @@ function scenarioOfRun(run) {
 function longestWait(view) {
   let best = null
   ;(view?.segments || []).forEach((l, i) => (l || []).forEach((s) => {
-    if ((s.s === 'waiting' || s.s === 'gated') && s.b && (!best || s.b - s.a > best.seg.b - best.seg.a)) best = { session: i + 1, seg: s }
+    if ((s.s === 'waiting' || s.s === 'gated' || s.s === 'blocked') && s.b && (!best || s.b - s.a > best.seg.b - best.seg.a)) best = { session: i + 1, seg: s }
   }))
   return best
 }
@@ -85,7 +85,12 @@ function laneSummary(card, view) {
   const t = sumSeconds(view.seconds)
   const w = longestWait(view)
   const parts = [`${card.label || card.id}: ${view.status}${view.why ? ` (${view.why})` : ''}`]
-  if (w) parts.push(`waited ${fmtMs(w.seg.b - w.seg.a)} ${STATE_WORD[w.seg.s]}`)
+  // "waited 7.9 s for ALTER" / "waited 4.5 s on the server (Waiting for table metadata lock)"
+  if (w) {
+    const why = (w.seg.why || '').replace(/^waiting(: | for )/, '').replace(/^gated: /, '')
+    const what = w.seg.s === 'blocked' ? `on the server${why ? ` (${why})` : ''}` : w.seg.s === 'waiting' && why ? `for ${why.replace(/ to (start|finish)$/, '').replace(/ running ≥ .*$/, '')}` : STATE_WORD[w.seg.s]
+    parts.push(`waited ${fmtMs(w.seg.b - w.seg.a)} ${what}`)
+  }
   parts.push(`ran ${fmtN(t.completed)} times`)
   if (t.failed) parts.push(`${fmtN(t.failed)} failed`)
   if (t.completed) parts.push(`p95 ${fmtMs(t.p95)}`)
@@ -196,7 +201,7 @@ export default function QueryRunner() {
       const base = d || emptyScenario()
       const card = newCard(base.cards.length + 1, {
         label: labelFromSQL(sql), sql, database: handed.database || '',
-        ...(t ? { stackId: t.stackId, nodeId: t.nodeId } : {}), count: 0, timeLimitS: 30,
+        ...(t ? { stackId: t.stackId, nodeId: t.nodeId } : {}), threads: 4, count: 0, timeLimitS: 30,
       })
       const first = base.cards[0]
       const untouched = base.cards.length === 1 && first.sql.trim() === 'SELECT 1' && !first.setupSQL && !first.teardownSQL
@@ -609,12 +614,12 @@ export default function QueryRunner() {
       <input ref={fileRef} type="file" accept=".yaml,.yml,.json" className="hidden" onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = '' }} />
 
       {/* The run bar. */}
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-surface px-3 py-2">
-        <div className="relative flex min-w-0 items-center gap-1">
+      <div className="flex h-12 flex-nowrap items-center gap-2 rounded-lg border bg-surface px-3" aria-label="Run bar" role="toolbar">
+        <div className="relative flex min-w-0 shrink items-center gap-1">
           {draft && !readOnly ? (
             <input aria-label="Scenario name" value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-              className="w-56 min-w-0 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-sm font-semibold hover:border-border focus:border-primary focus:outline-none" />
-          ) : <span className="px-1.5 text-sm font-semibold">{run?.scenario || draft?.name || 'Run'}</span>}
+              className="w-44 min-w-0 truncate rounded-md border border-transparent bg-transparent px-1.5 py-1 text-sm font-semibold hover:border-border focus:border-primary focus:outline-none xl:w-56" />
+          ) : <span className="max-w-[11rem] truncate px-1.5 text-sm font-semibold xl:max-w-[14rem]" title={run?.scenario || draft?.name || 'Run'}>{run?.scenario || draft?.name || 'Run'}</span>}
           <button type="button" aria-label="Scenario menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)} className="rounded px-1.5 py-1 text-muted hover:bg-surface2">▾</button>
           {menu && (
             <ScenarioMenu onClose={() => setMenu(false)} scenarios={scenarios}
@@ -629,35 +634,41 @@ export default function QueryRunner() {
           )}
         </div>
         {run && draft && (live || past || tab === 'run') && (
-          <div role="tablist" aria-label="Run or draft" className="flex items-center gap-0.5 rounded-lg border p-0.5 text-xs">
+          <div role="tablist" aria-label="Run or draft" className="flex shrink-0 items-center gap-0.5 rounded-lg border p-0.5 text-xs">
             <button type="button" role="tab" aria-selected={tab === 'run'} onClick={() => setTab('run')} className={`rounded-md px-2 py-0.5 ${tab === 'run' ? 'bg-primary/15 font-semibold text-primary' : 'text-muted'}`}>{past ? 'Past run' : live ? 'Run' : 'Last run'}</button>
             <button type="button" role="tab" aria-selected={tab === 'draft'} onClick={() => setTab('draft')} className={`rounded-md px-2 py-0.5 ${tab === 'draft' ? 'bg-primary/15 font-semibold text-primary' : 'text-muted'}`}>{live ? 'Draft · next run' : 'Draft'}</button>
           </div>
         )}
         {live ? (
-          <Button variant="danger" size="sm" onClick={doStop} title="Stop (⌘/Ctrl+.)">■ Stop <kbd className="ml-1 font-mono text-[10px] opacity-70">⌘.</kbd></Button>
+          <Button variant="danger" size="sm" className="shrink-0" onClick={doStop} title="Stop (⌘/Ctrl+.)" aria-keyshortcuts="Meta+. Control+.">■ Stop <kbd className="ml-1 hidden font-mono text-[10px] opacity-70 xl:inline">⌘.</kbd></Button>
         ) : (
-          <Button size="sm" onClick={doRun} disabled={!draft || busy || blockers.length > 0} why={runTitle} title={runTitle}>
-            ▶ {run && !past ? 'Run again' : 'Run'} <kbd className="ml-1 font-mono text-[10px] opacity-70">⌘↵</kbd>
+          <Button size="sm" className="shrink-0" onClick={doRun} disabled={!draft || busy || blockers.length > 0} why={runTitle} title={runTitle} aria-keyshortcuts="Meta+Enter Control+Enter">
+            ▶ {run && !past ? 'Run again' : 'Run'} <kbd className="ml-1 hidden font-mono text-[10px] opacity-70 xl:inline">⌘↵</kbd>
           </Button>
         )}
         {!live && draft && blockers.length > 0 && (
-          <button type="button" className="text-xs text-danger hover:underline" onClick={() => { setShowProblems(true); setOpenId(blockers.find((p) => p.card)?.card || null); setTab('draft') }}>
-            Fix {blockers.length} {blockers.length === 1 ? 'problem' : 'problems'} to run
+          <button type="button" className="shrink-0 whitespace-nowrap text-xs text-danger hover:underline" onClick={() => { setShowProblems(true); setOpenId(blockers.find((p) => p.card)?.card || null); setTab('draft') }}>
+            Fix {blockers.length} {blockers.length === 1 ? 'problem' : 'problems'}<span className="hidden xl:inline"> to run</span>
           </button>
         )}
         {run && (
           <>
-            <span className="font-mono text-sm tabular-nums" aria-label="Run clock">{fmtClock(run.nowMs)}</span>
-            <StatusPill tone={OUTCOME_TONE[runStatus] || 'muted'} label={outcomeLabel(runStatus)} />
-            {checks.length > 0 && <span className={`text-xs ${checks.every((c) => c.pass) ? 'text-success' : 'text-danger'}`}>Expected: {checks.filter((c) => c.pass).length} of {checks.length} seen</span>}
-            {live && tab === 'run' && <Button size="sm" variant="subtle" onClick={() => setTab('draft')}>Edit for next run</Button>}
+            <span className="shrink-0 font-mono text-sm tabular-nums" aria-label="Run clock">{fmtClock(run.nowMs)}</span>
+            <span className="shrink-0"><StatusPill tone={OUTCOME_TONE[runStatus] || 'muted'} label={outcomeLabel(runStatus)} /></span>
+            {checks.length > 0 && (
+              <span className={`shrink-0 whitespace-nowrap text-xs ${checks.every((c) => c.pass) ? 'text-success' : 'text-danger'}`}
+                aria-label={`Expected: ${checks.filter((c) => c.pass).length} of ${checks.length} seen`} title={`Expected: ${checks.filter((c) => c.pass).length} of ${checks.length} seen`}>
+                {checks.every((c) => c.pass) ? '✓' : '✗'} {checks.filter((c) => c.pass).length}/{checks.length}<span className="hidden xl:inline"> expected</span>
+              </span>
+            )}
+            {live && tab === 'run' && <Button size="sm" variant="subtle" className="shrink-0 whitespace-nowrap" onClick={() => setTab('draft')}>Edit<span className="hidden xl:inline">&nbsp;for next run</span></Button>}
           </>
         )}
-        <span className="ml-auto flex items-center gap-1.5">
-          <Button size="sm" variant="ghost" onClick={() => setShowHistory(true)}><Icon.Timeline size={14} /> History</Button>
-          {draft && <Button size="sm" variant="ghost" onClick={saveScenario}>Save</Button>}
-          {run && runId && <Button size="sm" variant="ghost" onClick={() => window.open(queryrunApi.reportURL(runId, range?.[0], range?.[1]), '_blank')} title={range ? 'Markdown report of the selected range' : 'Markdown report of the run'}>Report</Button>}
+        <span className="ml-auto flex shrink-0 items-center gap-0.5 xl:gap-1.5">
+          {/* Labels show from 1280 px; below, the icons carry the names. */}
+          <Button size="sm" variant="ghost" onClick={() => setShowHistory(true)} aria-label="History" title="History"><Icon.Timeline size={14} /><span className="hidden xl:inline"> History</span></Button>
+          {draft && <Button size="sm" variant="ghost" onClick={saveScenario} aria-label="Save scenario" title="Save scenario"><Icon.Disk size={14} /><span className="hidden xl:inline"> Save</span></Button>}
+          {run && runId && <Button size="sm" variant="ghost" onClick={() => window.open(queryrunApi.reportURL(runId, range?.[0], range?.[1]), '_blank')} aria-label={range ? 'Report of the selected range' : 'Report'} title={range ? 'Markdown report of the selected range' : 'Markdown report of the run'}><Icon.File size={14} /><span className="hidden xl:inline"> Report</span></Button>}
         </span>
       </div>
 
@@ -721,7 +732,8 @@ export default function QueryRunner() {
                 <div role="rowheader" className={`flex w-[300px] shrink-0 cursor-pointer items-center gap-2 px-3 ${open ? 'bg-primary/5' : 'hover:bg-surface2/60'}`}
                   onClick={() => { setOpenId(open ? null : c.id); setOpenRule(null); setStartPreset(null) }}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenId(open ? null : c.id) } }}
-                  tabIndex={0} aria-expanded={open} aria-label={`${c.label || c.id}, ${open ? 'open' : 'closed'}`}>
+                  tabIndex={0} aria-expanded={open}
+                  aria-label={`${c.label || c.id}${showRun && v ? `, ${outcomeLabel(v.status)}` : ''}${nErr ? `, ${nErr} ${nErr === 1 ? 'problem' : 'problems'}` : ''}, ${open ? 'open' : 'closed'}`}>
                   {!readOnly && (
                     <span aria-hidden="true" draggable className="cursor-grab select-none text-muted" title="Drag to reorder (order is for reading; start rules decide timing)"
                       onClick={(e) => e.stopPropagation()}
@@ -740,7 +752,8 @@ export default function QueryRunner() {
                   </span>
                   {showRun && v && <StatusPill tone={OUTCOME_TONE[v.status] || 'muted'} label={outcomeLabel(v.status)} title={v.why || ''} />}
                 </div>
-                <div role="cell" className="min-w-0 flex-1 pr-3" aria-label={summary}>
+                <div role="cell" className="min-w-0 flex-1 pr-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50" aria-label={summary}
+                  tabIndex={showRun ? 0 : -1} title={showRun ? '← → move one second; Shift jumps to events' : undefined}>
                   {showRun
                     ? <LiveLane card={c} idx={i} view={v} domain={domain} width={laneW - 12} now={nowS} threads={Number(c.threads)}
                         ghost={compare?.views?.[c.label] || compare?.views?.[c.id]} hover={hover} onHover={setHover} onPick={setSel} onRangeDrag={onRangeDrag} label={summary} />
@@ -771,14 +784,14 @@ export default function QueryRunner() {
           )
         })}
         {!showRun && draft && (
-          <div role="row" className="flex items-center gap-2 border-t px-3 py-2 text-xs">
-            <Button size="sm" variant="subtle" onClick={addCard} disabled={draft.cards.length >= 16}><Icon.Plus size={13} /> Add card <kbd className="ml-1 font-mono text-[10px] text-muted">N</kbd></Button>
+          <div role="row" className="border-t text-xs"><div role="cell" className="flex items-center gap-2 px-3 py-2">
+            <Button size="sm" variant="subtle" onClick={addCard} disabled={draft.cards.length >= 16}><Icon.Plus size={13} /> Add card <kbd className="ml-1 font-mono text-[10px] text-muted" aria-hidden="true">N</kbd></Button>
             <Button size="sm" variant="ghost" onClick={() => { setDraft(null); setRun(null); setRunId(null) }}>Presets</Button>
             <Button size="sm" variant="ghost" onClick={() => setFaultsOpen((o) => !o)} aria-expanded={faultsOpen || draft.faults?.length > 0}>
               Faults and evidence{draft.faults?.length ? ` (${draft.faults.length})` : ''}
             </Button>
             <span className="ml-auto text-muted">Dashed lines are start rules. Drag a start mark to set a delay; drop it on another card to start after that card.</span>
-          </div>
+          </div></div>
         )}
       </div>
 

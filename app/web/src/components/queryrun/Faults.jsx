@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, inputCls } from '../ui.jsx'
 import { queryrunApi } from '../../lib/queryrunApi.js'
-import { FAULT_KINDS, labelOf } from './model.js'
+import { FAULT_KINDS, labelOf, EV_TRIGGERS, EV_EVENTS, EV_OPS, EV_TAKES, EV_SOURCES, newTrigger } from './model.js'
 
 // Query Runner — faults and node actions (spec 7.5, queryrun_faults.go). A scenario can
 // apply faults to a card's server during the run (a slow or frozen data disk, a stopped
@@ -70,26 +70,128 @@ export function FaultsPanel({ draft, setDraft, targets, problems }) {
                 <span>ms</span>
               </>
             )}
-            <button type="button" aria-label="Remove fault" onClick={() => remove(i)} className="rounded px-1 text-muted hover:text-danger">✕</button>
+            <label className="flex items-center gap-1" title="Undo the fault as soon as the server's error log gets a line holding this text (MY-012872, the fatal semaphore wait)">
+              <span>· or until the error log has</span>
+              <input aria-label="Undo when the error log has" placeholder="MY-012872" value={f.untilLog || ''} onChange={(e) => set(i, { untilLog: e.target.value })} className={`${inputCls} w-28 py-1 font-mono`} />
+            </label>
+            <button type="button" aria-label={`Remove fault ${i + 1}`} onClick={() => remove(i)} className="rounded px-1 text-muted hover:text-danger">✕</button>
             {msgs.length > 0 && <p className="w-full text-[11px] text-danger">{msgs.map((p) => p.message).join(' · ')}</p>}
             {(f.kind === 'delay' || f.kind === 'dmsuspend') && <p className="w-full text-[11px] text-muted">Needs the server's data folder on a slow disk first (the card's server, Node tools).</p>}
           </div>
         )
       })}
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-2 text-xs">
-        <span className="font-semibold">Evidence</span>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={!ev.off} onChange={(e) => setEv({ off: !e.target.checked })} /> collect it (a few queries a second per server)</label>
-        <label className="flex items-center gap-1" title="log_error_verbosity = 3 and innodb_print_all_deadlocks = ON for the run, put back after (MySQL)">
-          <input type="checkbox" checked={raise} disabled={!!ev.off} onChange={(e) => setEv({ settings: e.target.checked ? { ...(ev.settings || {}), log_error_verbosity: '3', innodb_print_all_deadlocks: 'ON' } : omit(ev.settings, ['log_error_verbosity', 'innodb_print_all_deadlocks']) })} />
-          raise error logging for the run
-        </label>
-        <label className="flex items-center gap-1" title="gdb pauses the server for each sample">
-          <input type="checkbox" checked={takeStacks} disabled={!!ev.off} onChange={(e) => setEv({ take: e.target.checked ? [...new Set([...(ev.take || []), 'stacks'])] : (ev.take || []).filter((k) => k !== 'stacks') })} />
-          take stacks with each snapshot
-        </label>
-      </div>
+      <EvidenceSettings ev={ev} setEv={setEv} cards={cards} targets={targets} problems={problems} raise={raise} takeStacks={takeStacks} />
       {servers.length > 0 && <NodeNeedsList servers={servers} faults={faults} cards={cards} takeStacks={takeStacks} />}
     </section>
+  )
+}
+
+// EvidenceSettings is what a run collects from its servers (spec 7.4): on or off, the
+// sources, extra counters, the triggers that take a whole snapshot, and what is taken with
+// each snapshot. Each problem shows on its row (fields "evidence.…", from the page's own
+// checks and from the server's 400).
+function EvidenceSettings({ ev, setEv, cards, targets, problems, raise, takeStacks }) {
+  const off = !!ev.off
+  const triggers = ev.triggers || []
+  const take = ev.take || []
+  const engines = new Set(cards.filter((c) => !c.skip).map((c) => (targets || []).find((t) => String(t.stackId) === String(c.stackId) && t.nodeId === c.nodeId)?.engine).filter(Boolean))
+  const sourceList = [...new Set([...(engines.size ? [...engines] : ['mysql', 'postgres']).flatMap((e) => EV_SOURCES[e] || [])])]
+  const sources = ev.sources || []
+  const probs = (field) => problems.filter((p) => p.field === field || p.field.startsWith(`${field}.`) || p.field.startsWith(`${field}[`))
+  const msg = (field) => probs(field).map((p) => p.message).join(' · ')
+  const setT = (i, patch) => setEv({ triggers: triggers.map((t, j) => (j === i ? { ...t, ...patch } : t)) })
+  const toggle = (list, k, on) => (on ? [...new Set([...list, k])] : list.filter((x) => x !== k))
+  return (
+    <fieldset className="mt-2 space-y-1.5 border-t pt-2 text-xs" disabled={false}>
+      <legend className="sr-only">Evidence</legend>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="font-semibold">Evidence</span>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={!off} onChange={(e) => setEv({ off: !e.target.checked })} /> collect it (a few queries a second per server)</label>
+        <label className="flex items-center gap-1" title="log_error_verbosity = 3 and innodb_print_all_deadlocks = ON for the run, put back after (MySQL)">
+          <input type="checkbox" checked={raise} disabled={off} onChange={(e) => setEv({ settings: e.target.checked ? { ...(ev.settings || {}), log_error_verbosity: '3', innodb_print_all_deadlocks: 'ON' } : omit(ev.settings, ['log_error_verbosity', 'innodb_print_all_deadlocks']) })} />
+          raise error logging for the run
+        </label>
+      </div>
+      {!off && (
+        <>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1" role="group" aria-label="Taken with each snapshot">
+            <span className="text-muted">With each snapshot, also take</span>
+            {Object.entries(EV_TAKES).map(([k, what]) => (
+              <label key={k} className="flex items-center gap-1" title={what}>
+                <input type="checkbox" checked={take.includes(k)} onChange={(e) => setEv({ take: toggle(take, k, e.target.checked) })} /> {k === 'stacks' ? 'thread stacks' : 'a live core'}
+              </label>
+            ))}
+            <span className="text-[11px] text-muted">A fatal core restarts the server: take it from the Evidence panel, with its name typed.</span>
+            {msg('evidence.take') && <p className="w-full text-[11px] text-danger">{msg('evidence.take')}</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1" role="group" aria-label="Sources read">
+            <span className="text-muted">Read</span>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={sources.length === 0} onChange={(e) => setEv({ sources: e.target.checked ? [] : [...sourceList] })} /> everything</label>
+            {sources.length > 0 && sourceList.map((k) => (
+              <label key={k} className="flex items-center gap-1 font-mono text-[11px]"><input type="checkbox" checked={sources.includes(k)} onChange={(e) => setEv({ sources: toggle(sources, k, e.target.checked) })} /> {k}</label>
+            ))}
+          </div>
+          <label className="flex flex-wrap items-center gap-1.5">
+            <span className="text-muted">Also chart these status counters each second</span>
+            <input aria-label="Status counters charted each second, comma-separated" placeholder="Handler_read_next, Innodb_log_waits"
+              value={(ev.everySecond || []).join(', ')} onChange={(e) => setEv({ everySecond: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })}
+              className={`${inputCls} w-72 py-1 font-mono ${probs('evidence.everySecond').length ? 'border-danger' : ''}`} />
+            {msg('evidence.everySecond') && <span className="w-full text-[11px] text-danger">{msg('evidence.everySecond')}</span>}
+          </label>
+          <div role="group" aria-label="Snapshot triggers">
+            <div className="flex items-center gap-2">
+              <span className="text-muted">A whole snapshot is taken at the run's start and end and each card's first error, and when</span>
+              <select aria-label="Add a trigger" value="" onChange={(e) => { if (e.target.value) setEv({ triggers: [...triggers, newTrigger(e.target.value, cards)] }) }} className={`${inputCls} ml-auto w-auto py-1`}>
+                <option value="">+ add a trigger…</option>
+                {Object.entries(EV_TRIGGERS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+              </select>
+            </div>
+            {triggers.length === 0 && <p className="text-[11px] text-muted">No other triggers. At most one snapshot a second per server.</p>}
+            {triggers.map((t, i) => {
+              const f = `evidence.triggers[${i}]`
+              const bad = probs(f).some((p) => !p.warning) ? 'border-danger' : ''
+              return (
+                <div key={i} className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <select aria-label={`Trigger ${i + 1}: kind`} value={t.on} onChange={(e) => setEv({ triggers: triggers.map((x, j) => (j === i ? newTrigger(e.target.value, cards) : x)) })} className={`${inputCls} w-auto py-1 ${bad}`}>
+                    {Object.entries(EV_TRIGGERS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+                  </select>
+                  {t.on === 'card' && (
+                    <>
+                      <select aria-label={`Trigger ${i + 1}: card`} value={t.card || ''} onChange={(e) => setT(i, { card: e.target.value })} className={`${inputCls} w-auto py-1 ${bad}`}>
+                        <option value="">any card</option>
+                        {cards.map((c) => <option key={c.id} value={c.id}>{labelOf(cards, c.id)}</option>)}
+                      </select>
+                      <select aria-label={`Trigger ${i + 1}: event`} value={t.event || 'first-error'} onChange={(e) => setT(i, { event: e.target.value })} className={`${inputCls} w-auto py-1 ${bad}`}>
+                        {Object.entries(EV_EVENTS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+                      </select>
+                    </>
+                  )}
+                  {t.on === 'counter' && (
+                    <>
+                      <input aria-label={`Trigger ${i + 1}: counter`} value={t.counter || ''} onChange={(e) => setT(i, { counter: e.target.value })} className={`${inputCls} w-52 py-1 font-mono ${bad}`} placeholder="Innodb_row_lock_current_waits" />
+                      <select aria-label={`Trigger ${i + 1}: operator`} value={t.op || '>'} onChange={(e) => setT(i, { op: e.target.value })} className={`${inputCls} w-auto py-1 ${bad}`}>
+                        {EV_OPS.map((o) => <option key={o} value={o}>{o}</option>)}
+                      </select>
+                      <input type="number" aria-label={`Trigger ${i + 1}: value`} value={t.value ?? 0} onChange={(e) => setT(i, { value: e.target.value })} className={`${inputCls} w-20 py-1 ${bad}`} />
+                    </>
+                  )}
+                  {t.on === 'state' && <input aria-label={`Trigger ${i + 1}: state pattern`} value={t.state || ''} onChange={(e) => setT(i, { state: e.target.value })} className={`${inputCls} w-64 py-1 font-mono ${bad}`} placeholder="Waiting for table metadata lock" />}
+                  {t.on === 'log' && <input aria-label={`Trigger ${i + 1}: error-log pattern`} value={t.logPattern || ''} onChange={(e) => setT(i, { logPattern: e.target.value })} className={`${inputCls} w-64 py-1 font-mono ${bad}`} placeholder="MY-012985" />}
+                  {t.on === 'every' && (
+                    <label className="flex items-center gap-1">
+                      <input type="number" min="1" max="3600" aria-label={`Trigger ${i + 1}: every N seconds`} value={t.everyS ?? 10} onChange={(e) => setT(i, { everyS: e.target.value })} className={`${inputCls} w-20 py-1 ${bad}`} /> s
+                    </label>
+                  )}
+                  <button type="button" aria-label={`Remove trigger ${i + 1}`} onClick={() => setEv({ triggers: triggers.filter((_, j) => j !== i) })} className="rounded px-1 text-muted hover:text-danger">✕</button>
+                  {msg(f) && <p className="w-full text-[11px] text-danger">{msg(f)}</p>}
+                </div>
+              )
+            })}
+          </div>
+          {msg('evidence.settings') && <p className="text-[11px] text-danger">{msg('evidence.settings')}</p>}
+        </>
+      )}
+    </fieldset>
   )
 }
 

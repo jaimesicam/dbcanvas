@@ -182,8 +182,12 @@ export function CardEditor({ card, cards, targets, problems, readOnly, onChange,
 }
 
 // RuleChip is a rule as a chip: its name, the rule as words, and a popover to change it.
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
 function RuleChip({ name, text, problems, open, onOpen, disabled, children }) {
   const ref = useRef(null)
+  const btnRef = useRef(null)
+  const dlgRef = useRef(null)
   const err = problems.some((x) => !x.warning)
   useEffect(() => {
     if (!open) return undefined
@@ -191,17 +195,41 @@ function RuleChip({ name, text, problems, open, onOpen, disabled, children }) {
     const t = setTimeout(() => document.addEventListener('pointerdown', close), 0)
     return () => { clearTimeout(t); document.removeEventListener('pointerdown', close) }
   }, [open])
+  // Focus moves into the popover when it opens and back to its chip when it closes.
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (open) {
+      const first = dlgRef.current?.querySelector(FOCUSABLE)
+      first?.focus()
+    } else if (wasOpen.current) {
+      // Not when the popover closed because someone clicked elsewhere: focus is there.
+      const a = document.activeElement
+      if (!a || a === document.body || ref.current?.contains(a)) btnRef.current?.focus()
+    }
+    wasOpen.current = open
+  }, [open])
+  // Tab and Shift+Tab stay inside the popover while it is open.
+  const trap = (e) => {
+    if (e.key !== 'Tab' || !dlgRef.current) return
+    const items = [...dlgRef.current.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null)
+    if (!items.length) return
+    const first = items[0]
+    const last = items[items.length - 1]
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+  }
   return (
     <div ref={ref} className="relative">
-      <button type="button" disabled={disabled} onClick={onOpen} aria-expanded={open} title={problems.map((x) => x.message).join('\n') || `${name}: ${text}`}
+      <button ref={btnRef} type="button" disabled={disabled} onClick={onOpen} aria-expanded={open} aria-haspopup="dialog"
+        aria-label={`${name}: ${text}${err ? ' (has a problem)' : ''}`} title={problems.map((x) => x.message).join('\n') || `${name}: ${text}`}
         className={`inline-flex max-w-[360px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${err ? 'border-danger text-danger' : 'hover:border-primary/50'} ${open ? 'border-primary bg-primary/10' : 'bg-bg'} disabled:cursor-default`}>
         <span className="text-muted">{name}</span>
         <span className="truncate font-medium text-fg">{text}</span>
-        {err && <span aria-label="has a problem" className="h-1.5 w-1.5 rounded-full bg-danger" />}
+        {err && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-danger" />}
       </button>
       {open && (
-        <div role="dialog" aria-label={name} className="absolute bottom-full left-0 z-30 mb-1.5 max-h-[70vh] overflow-y-auto w-[440px] max-w-[90vw] rounded-lg border bg-surface p-3 shadow-lg"
-          onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onOpen() } }}>
+        <div ref={dlgRef} role="dialog" aria-modal="false" aria-label={name} className="absolute bottom-full left-0 z-30 mb-1.5 max-h-[70vh] overflow-y-auto w-[440px] max-w-[90vw] rounded-lg border bg-surface p-3 shadow-lg"
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onOpen() } else trap(e) }}>
           {children}
           {problems.length > 0 && <ProblemText problems={problems} />}
         </div>
