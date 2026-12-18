@@ -445,11 +445,11 @@ func (run *qrRun) evidenceStop() {
 		wg.Add(1)
 		go func(s *qrEvServer) {
 			defer wg.Done()
-			// One last second, so the counters' deltas run to the end of the run. PostgreSQL's
-			// backends publish their counters up to a second after a transaction (when idle),
-			// so it is read a moment later.
+			// One last second, so the counters' deltas run to the end of the run. The card
+			// sessions are closed by now; PostgreSQL backends publish their pending counters
+			// as they exit, so it is read a moment later.
 			if s.engine == "postgres" {
-				time.Sleep(1500 * time.Millisecond)
+				time.Sleep(500 * time.Millisecond)
 			}
 			s.second(ev)
 			s.dmu.Lock()

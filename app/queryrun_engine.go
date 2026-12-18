@@ -506,6 +506,10 @@ func (run *qrRun) execute() {
 	run.faultsStart()
 	wg.Wait()
 	run.faultsStop()
+	// Close the card sessions before the evidence's last reading: PostgreSQL backends keep
+	// their counters (deadlocks, commits) pending for up to 10 s while idle and publish them
+	// when they exit.
+	run.closeSessions()
 	run.evidenceStop()
 	close(sampleDone)
 	end := time.Now()
@@ -560,6 +564,21 @@ func (run *qrRun) computeOutcome() string {
 		return "done with errors"
 	}
 	return "done"
+}
+
+// closeSessions closes the card sessions' connections, except those still running a statement
+// left running.
+func (run *qrRun) closeSessions() {
+	for _, c := range run.cards {
+		for _, s := range c.sessions {
+			s.mu.Lock()
+			left := s.left
+			s.mu.Unlock()
+			if !left && s.conn != nil {
+				s.conn.Close()
+			}
+		}
+	}
 }
 
 // closeAll closes every connection that is not still running a statement left running.
