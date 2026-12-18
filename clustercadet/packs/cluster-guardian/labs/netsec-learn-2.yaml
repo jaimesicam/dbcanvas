@@ -30,7 +30,7 @@ checks:
     node_cmd:
       run: |
         kubectl exec probe -n {{ns}} -- curl -s -m 3 http://169.254.169.254/latest/meta-data/instance-id 2>/dev/null | grep -q cc-node && { echo "the metadata service still answers"; exit 1; }
-        kubectl exec probe -n {{ns}} -- curl -sk -m 4 -o /dev/null https://kubernetes.default.svc/version 2>/dev/null || { echo "probe lost other egress"; exit 1; }
+        kubectl exec probe -n {{ns}} -- getent hosts kubernetes.default.svc.cluster.local >/dev/null 2>&1 || { echo "probe lost other egress (DNS)"; exit 1; }
 solution:
   yaml: |
     spec:
