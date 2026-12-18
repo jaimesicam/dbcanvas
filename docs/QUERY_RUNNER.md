@@ -408,7 +408,12 @@ reboot of the node.
   included. Follow the queue to the one blocker that is not itself waiting.
 - `innodb_print_all_deadlocks` writes nothing below `log_error_verbosity = 3`.
 - On PostgreSQL a deadlock is detected after `deadlock_timeout` (1 s by default), so a deadlock
-  pair there makes about one deadlock per second, not hundreds.
+  pair there makes a few deadlocks per second, not hundreds. The preset sets 100 ms for its
+  sessions.
+- Presets on the same server share the `qr_lab` schema. Run one at a time on a server: one
+  run's Cleanup drops what another is using.
+- A card ended by a rule (its run condition closed, another card finished) gives its statements
+  in flight 2 s to finish before they are cut; a time limit or Stop cuts them at once.
 - Stacks and cores pause the server. A core is written to the server's working directory unless
   the kernel sends it elsewhere; with a frozen data directory that write can hang.
 - After DBCanvas restarts, a VM node's link to its stack network can take a few minutes to come

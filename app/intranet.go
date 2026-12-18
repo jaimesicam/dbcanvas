@@ -3311,7 +3311,7 @@ cat > /etc/systemd/system/dbcanvas-outside.service <<'UNIT'
 Description=Simulated outside services (metadata, partner gateways)
 After=network.target
 [Service]
-ExecStartPre=/bin/sh -c 'for a in 169.254.169.254 198.51.100.10 198.51.100.20; do ip addr add $$a/32 dev lo 2>/dev/null || true; done'
+ExecStartPre=/bin/sh -c 'for a in 169.254.169.254 198.51.100.10 198.51.100.20; do ip addr del $$a/32 dev lo 2>/dev/null; ip addr add $$a/32 dev lo scope host; done'
 ExecStart=/usr/bin/python3 /usr/local/libexec/dbcanvas-outside.py
 Restart=always
 [Install]

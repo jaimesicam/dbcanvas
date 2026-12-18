@@ -72,9 +72,9 @@ export function Gallery({ presets, saved, targets, lastServer, onLoad, onEmpty, 
         })}
       </ul>
       {chosen && (
-        <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-surface p-3" role="group" aria-label={`Load ${chosen.name}`}>
+        <div className="sticky bottom-3 z-10 flex flex-wrap items-end gap-3 rounded-lg border border-primary/50 bg-surface p-3 shadow-lg" role="group" aria-label={`Load ${chosen.title || chosen.name}`}>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">{chosen.name}</p>
+            <p className="text-sm font-semibold">{chosen.title || chosen.name}</p>
             <p className="text-xs text-muted">{chosen.creates || 'It runs against the server you pick.'}</p>
           </div>
           <label className="text-xs">

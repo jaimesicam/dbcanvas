@@ -104,7 +104,14 @@ func setupRouter(name, ip string) error {
 	if err := run("ip", "link", "set", name, "up"); err != nil {
 		return err
 	}
-	if err := run("ip", "route", "replace", ip+"/32", "dev", name); err != nil {
+	// The route names the Intranet's own address on the stack network as its source: a
+	// device with no address of its own otherwise lends packets the first global address
+	// on the host, which may be one the VM cannot answer (an address on lo).
+	args := []string{"ip", "route", "replace", ip + "/32", "dev", name}
+	if src := ownAddressFor(ip); src != "" {
+		args = append(args, "src", src)
+	}
+	if err := run(args...); err != nil {
 		return err
 	}
 	sysctl("net/ipv4/ip_forward", "1")
@@ -190,4 +197,26 @@ func fromStream(r io.Reader, dev *os.File) {
 		}
 		dev.Write(buf[:n])
 	}
+}
+
+// ownAddressFor is this host's address on the subnet that holds ip, or "".
+func ownAddressFor(ip string) string {
+	target := net.ParseIP(ip)
+	ifs, err := net.Interfaces()
+	if err != nil || target == nil {
+		return ""
+	}
+	for _, ifc := range ifs {
+		addrs, _ := ifc.Addrs()
+		for _, a := range addrs {
+			n, ok := a.(*net.IPNet)
+			if ok && n.IP.To4() != nil && !n.IP.Equal(target) && n.Contains(target) {
+				ones, _ := n.Mask.Size()
+				if ones < 32 {
+					return n.IP.String()
+				}
+			}
+		}
+	}
+	return ""
 }
