@@ -1,0 +1,59 @@
+name: Long semaphore wait (crash)
+note: >-
+  Eight writers run against qr_lab while the data directory's filesystem is frozen
+  (fsfreeze) 30 s into the run. Writes stop at once; reads that need no new page
+  (the probe's SELECT 1) still answer. Within seconds InnoDB's master thread waits on
+  the data dictionary latch held by the statistics thread, which is blocked on the
+  frozen disk. From about 240 s after the freeze the error log gets a
+  "[Warning] [MY-012985] [InnoDB] A long semaphore wait:" block every 30 s or so,
+  naming the thread, the file and line it waits at (srv0srv.cc, srv0tmp.h) and the
+  latch, and the InnoDB Monitor output follows it into the error log. The fatal line,
+  "[ERROR] [MY-012872] [InnoDB] [FATAL] Semaphore wait has lasted > 600 seconds. We
+  intentionally crash the server because it appears to be hung.", comes later than
+  600 s: about 950 s after the freeze, because the monitor must see the same waiter
+  past 600 s for more than 10 of its rounds. Then "Assertion failure: srv0srv.cc ...
+  ib::fatal triggered", "mysqld got signal 6", its stack trace and "Writing a core
+  file"; the fault ends as soon as that line appears, and systemd restarts mysqld in
+  about 6 s. The core is collected by
+  systemd-coredump on the root disk, not in the frozen data directory. Needs a VM node
+  whose data directory was moved to a disk of its own (Prepare a slow disk) and
+  keepCoreDumps on; the fault asks you to confirm it on every run.
+engines: [mysql]
+creates: schema qr_lab with table w; Cleanup drops the schema
+cards:
+  - id: writers
+    label: writers
+    setupSQL: |
+      CREATE SCHEMA IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.w (id INT AUTO_INCREMENT PRIMARY KEY, t INT, pad VARCHAR(200), KEY (t));
+    sql: |
+      INSERT INTO qr_lab.w (t, pad) VALUES ({{iteration}}, REPEAT('x', 200));
+      UPDATE qr_lab.w SET t = t + 1 WHERE id = {{rand 1 1000}}
+    threads: 8
+    count: 0
+    timeLimitS: 1260
+  - id: probe
+    label: probe
+    sql: SELECT 1
+    threads: 1
+    count: 0
+    timeLimitS: 1260
+    pace:
+      thinkMs: 1000
+cleanupSQL: DROP DATABASE IF EXISTS qr_lab
+faults:
+  - at: 30
+    node: writers
+    kind: fsfreeze
+    holdS: 1140
+    untilLog: MY-012872
+expect:
+  - card: writers
+    maxMs:
+      gt: 240000
+    note: the writers wait from the freeze until the crash
+  - card: probe
+    errors:
+      class: connection lost
+      gt: 0
+    note: the abort drops every connection, the probe's included

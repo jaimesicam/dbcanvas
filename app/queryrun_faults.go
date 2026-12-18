@@ -33,6 +33,9 @@ type qrFault struct {
 	HoldS   float64 `json:"holdS" yaml:"holdS"`                       // how long it is applied
 	ReadMs  int     `json:"readMs,omitempty" yaml:"readMs,omitempty"` // delay only
 	WriteMs int     `json:"writeMs,omitempty" yaml:"writeMs,omitempty"`
+	// UntilLog ends the fault early when the server's error log gets a line holding this
+	// text (MY-012872, the fatal semaphore wait), so a crashed server restarts at once.
+	UntilLog string `json:"untilLog,omitempty" yaml:"untilLog,omitempty"`
 	// Confirm is the server's name, typed for this run. A scenario file never carries it
 	// (decision 7: a fault is never part of a preset's automatic run), so every run that
 	// applies a fault was asked for one by one.
@@ -238,9 +241,30 @@ func (run *qrRun) runFault(st *qrFaultState, af *qrAppliedFault) {
 		return
 	}
 	run.setFault(af, "applied", strings.TrimSpace(out), time.Since(run.start).Milliseconds())
-	select {
-	case <-st.done:
-	case <-time.After(time.Duration(af.f.HoldS * float64(time.Second))):
+	hold := time.After(time.Duration(af.f.HoldS * float64(time.Second)))
+	var tick <-chan time.Time
+	var logPath string
+	var base int
+	if af.f.UntilLog != "" {
+		logPath, base = run.faultLogBaseline(af)
+		if logPath != "" {
+			t := time.NewTicker(5 * time.Second)
+			defer t.Stop()
+			tick = t.C
+		}
+	}
+	for {
+		select {
+		case <-st.done:
+		case <-hold:
+		case <-tick:
+			if n := run.faultLogCount(af, logPath); n > base {
+				run.addNote("Fault %s on %s ended early: the error log has %q.", af.f.Kind, af.t.label, af.f.UntilLog)
+			} else {
+				continue
+			}
+		}
+		break
 	}
 	run.undoFault(af)
 }
@@ -1046,4 +1070,32 @@ func (a *App) handleQueryRunTakes(w http.ResponseWriter, r *http.Request) {
 		st.takeMu.Unlock()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"takes": out, "faults": run.faultsView()})
+}
+
+// faultLogBaseline finds the node's error log and counts the lines that already hold the
+// fault's UntilLog text, so only a new one ends the fault.
+func (run *qrRun) faultLogBaseline(af *qrAppliedFault) (string, int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	script := `for f in /var/log/mysqld.log /var/log/mysql/error.log /var/log/mysql/mysqld.log; do [ -f "$f" ] && { echo "$f"; break; }; done`
+	out, err := run.app.qrNodeScript(ctx, af.t.stackID, af.t.nodeID, script, 20*time.Second)
+	path := strings.TrimSpace(out)
+	if err != nil || path == "" {
+		run.addNote("Fault %s on %s: no error log found to watch for %q; it is held for its full time.", af.f.Kind, af.t.label, af.f.UntilLog)
+		return "", 0
+	}
+	return path, run.faultLogCount(af, path)
+}
+
+func (run *qrRun) faultLogCount(af *qrAppliedFault, path string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := run.app.qrNodeScript(ctx, af.t.stackID, af.t.nodeID,
+		"grep -cF -- "+shellQuote(af.f.UntilLog)+" "+shellQuote(path)+" || true", 15*time.Second)
+	if err != nil {
+		return -1
+	}
+	n := 0
+	fmt.Sscanf(strings.TrimSpace(out), "%d", &n)
+	return n
 }

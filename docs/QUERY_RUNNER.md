@@ -369,6 +369,16 @@ the new disk in its place with its SELinux labels, sends cores outside it, and s
 *Undo* copies the current data back to the node's own disk. The slow disk does not survive a
 reboot of the node.
 
+
+A fault can end early: `untilLog: MY-012872` undoes it as soon as the server's error log gets a
+line holding that text, so a server that aborts restarts at once instead of waiting for the
+thaw. The Long semaphore wait preset uses it. Measured on Percona Server 8.4 (VM, data
+directory on its own ext4): with `fsfreeze`, the first `MY-012985` long semaphore wait comes
+about 240 s after the freeze, then one about every 30 s, and `MY-012872` with the abort about
+950 s after it (not 600 s: the monitor must see the same waiter past 600 s for more than ten of
+its rounds). `dmsuspend` gets there much later (about 1,500 s) and SIGSTOP never does: the
+monitor stops with the server.
+
 ## API
 
 | Method, path | Purpose |
