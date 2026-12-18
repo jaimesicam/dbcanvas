@@ -416,7 +416,7 @@ reboot of the node.
   in flight 2 s to finish before they are cut; a time limit or Stop cuts them at once.
 - Stacks and cores pause the server. A core is written to the server's working directory unless
   the kernel sends it elsewhere; with a frozen data directory that write can hang.
-- After DBCanvas restarts, a VM node's link to its stack network can take a few minutes to come
-  back. A run retries its first connection for about a minute.
+- After DBCanvas restarts, a VM node's link to its stack network comes back within seconds; a
+  run retries its first connection for about a minute.
 - A run in memory is kept until 50 newer ones; finished runs are saved (the 200 newest) with
   their series, segments and statement logs.
