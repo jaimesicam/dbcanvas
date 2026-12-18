@@ -3274,11 +3274,56 @@ if [ -f "$CONF" ] && ! grep -q 'filter-aaaa.so' "$CONF"; then
   rm -f "$TMP"
 fi`},
 
+		// Addresses that stand for the world outside a cluster, for labs about egress policy: a
+		// cloud metadata service on the link-local 169.254.169.254 and two partner gateways on
+		// 198.51.100.10 and .20 (TEST-NET-2). They answer here, off every cluster, so a network
+		// plugin sees them as outside addresses — as a real metadata service or gateway is —
+		// whichever plugin it is. A cluster routes them here when a lab needs them.
+		{"Simulated outside services", `set -e
+mkdir -p /usr/local/libexec
+cat > /usr/local/libexec/dbcanvas-outside.py <<'PY'
+import http.server, socketserver, threading
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        ip = self.server.server_address[0]
+        if ip == "169.254.169.254":
+            ok = self.path == "/latest/meta-data/instance-id"
+            code, body = (200, "cc-node-intranet\n") if ok else (404, "not found\n")
+        else:
+            code, body = 200, "partner"
+        b = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+    def log_message(self, *a):
+        pass
+class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+for addr in (("169.254.169.254", 80), ("198.51.100.10", 8080), ("198.51.100.20", 8080)):
+    threading.Thread(target=S(addr, H).serve_forever, daemon=True).start()
+threading.Event().wait()
+PY
+cat > /etc/systemd/system/dbcanvas-outside.service <<'UNIT'
+[Unit]
+Description=Simulated outside services (metadata, partner gateways)
+After=network.target
+[Service]
+ExecStartPre=/bin/sh -c 'for a in 169.254.169.254 198.51.100.10 198.51.100.20; do ip addr add $$a/32 dev lo 2>/dev/null || true; done'
+ExecStart=/usr/bin/python3 /usr/local/libexec/dbcanvas-outside.py
+Restart=always
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload`},
+
 		{"Enable services", `set -e
 # Webmail runs as dbcanvas-roundcube (php -S); httpd/php-fpm are intentionally not
 # started (the roundcubemail package pulls them in, but php -S replaces both — see
 # "Configure webmail").
-for svc in rsyslog slapd squid named postfix dovecot dbcanvas-roundcube; do
+for svc in rsyslog slapd squid named postfix dovecot dbcanvas-roundcube dbcanvas-outside; do
   systemctl enable "$svc" >/dev/null 2>&1 || true
   systemctl restart "$svc" >/dev/null 2>&1 || true
 done`},

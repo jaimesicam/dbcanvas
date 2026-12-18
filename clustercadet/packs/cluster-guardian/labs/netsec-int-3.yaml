@@ -7,14 +7,23 @@ variables:
   ns: [payments, ledger]
 namespaces: ["{{ns}}"]
 setup: |
-  # A stand-in for a cloud metadata service: 169.254.169.254 on each worker, answered by nginx on the host network.
-  for n in {{worker1}} {{worker2}}; do ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n 'ip addr add 169.254.169.254/32 dev lo 2>/dev/null; true'; done
-  kubectl create namespace cc-metadata-sim >/dev/null 2>&1 || true
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: metadata-sim, namespace: cc-metadata-sim}\ndata:\n  default.conf: |\n    server {\n      listen 169.254.169.254:80;\n      location = /latest/meta-data/instance-id { default_type text/plain; return 200 "cc-node-$hostname\\n"; }\n      location / { return 404; }\n    }\n---\napiVersion: apps/v1\nkind: DaemonSet\nmetadata: {name: metadata-sim, namespace: cc-metadata-sim}\nspec:\n  selector: {matchLabels: {app: metadata-sim}}\n  template:\n    metadata: {labels: {app: metadata-sim}}\n    spec:\n      hostNetwork: true\n      containers:\n      - name: nginx\n        image: nginx:1.27\n        volumeMounts: [{name: conf, mountPath: /etc/nginx/conf.d}]\n      volumes: [{name: conf, configMap: {name: metadata-sim}}]\n' | kubectl apply -f - >/dev/null
-  kubectl rollout status daemonset/metadata-sim -n cc-metadata-sim --timeout=120s >/dev/null
-  for n in {{worker1}} {{worker2}}; do ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n 'ip addr add 198.51.100.10/32 dev lo 2>/dev/null; ip addr add 198.51.100.20/32 dev lo 2>/dev/null; true'; done
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: partner-sim, namespace: cc-metadata-sim}\ndata:\n  default.conf: |\n    server {\n      listen 198.51.100.10:8080;\n      listen 198.51.100.20:8080;\n      location / { default_type text/plain; return 200 "partner"; }\n    }\n---\napiVersion: apps/v1\nkind: DaemonSet\nmetadata: {name: partner-sim, namespace: cc-metadata-sim}\nspec:\n  selector: {matchLabels: {app: partner-sim}}\n  template:\n    metadata: {labels: {app: partner-sim}}\n    spec:\n      hostNetwork: true\n      containers:\n      - name: nginx\n        image: nginx:1.27\n        volumeMounts: [{name: conf, mountPath: /etc/nginx/conf.d}]\n      volumes: [{name: conf, configMap: {name: partner-sim}}]\n' | kubectl apply -f - >/dev/null
-  kubectl rollout status daemonset/partner-sim -n cc-metadata-sim --timeout=120s >/dev/null
+  # The cloud's metadata service and the partner gateways stand outside the cluster, on the stack's Intranet
+  # (its "Simulated outside services"): every node routes their addresses there, now and each time a VM node's
+  # link comes back. Earlier versions of this lab put them on the workers' loopback; that is undone.
+  mkdir -p /root/.clustercadet
+  cat > /root/.clustercadet/outside-routes.sh <<'S'
+  gw=$(awk '/^nameserver/{print $2; exit}' /etc/kubernetes/resolv.conf 2>/dev/null)
+  [ -n "$gw" ] || exit 0
+  for a in 169.254.169.254 198.51.100.10 198.51.100.20; do ip addr del $a/32 dev lo 2>/dev/null; done
+  mkdir -p /etc/dbcanvas/tun-up.d
+  printf '#!/bin/sh\nip route replace 169.254.169.254/32 via %s\nip route replace 198.51.100.0/24 via %s\n' "$gw" "$gw" > /etc/dbcanvas/tun-up.d/60-cc-outside
+  chmod 755 /etc/dbcanvas/tun-up.d/60-cc-outside
+  /etc/dbcanvas/tun-up.d/60-cc-outside
+  S
+  kubectl delete namespace cc-metadata-sim --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  for n in {{worker1}} {{worker2}}; do ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n bash -s < /root/.clustercadet/outside-routes.sh || true; done
+  bash /root/.clustercadet/outside-routes.sh || true
+  for i in $(seq 1 20); do curl -s -m 3 http://169.254.169.254/latest/meta-data/instance-id 2>/dev/null | grep -q cc-node && break; sleep 2; done
   kubectl run payout --image=nginx:1.27 --labels=app=payout -n {{ns}} >/dev/null
   kubectl wait --for=condition=Ready pod/payout -n {{ns}} --timeout=120s >/dev/null
 task: |
@@ -22,8 +31,9 @@ task: |
   and nothing else outside or inside the cluster: not `198.51.100.20`, not the metadata service. It needs DNS. Write a NetworkPolicy
   `payout-egress`.
 
-  *Lab fixture:* the "metadata service" and the partner gateways are simulated by small nginx Pods on the host network in namespace
-  `cc-metadata-sim`, listening on addresses added to each worker's loopback. They stay in place for the other labs that use them.
+  *Lab fixture:* the "metadata service" and the partner gateways are simulated outside the cluster, on the stack's Intranet.
+  Every node routes `169.254.169.254` and `198.51.100.0/24` there, as a cloud network would. The routes stay in place for the
+  other labs that use them.
 hints:
   - "policyTypes [Egress] on app=payout; one rule to ipBlock 198.51.100.10/32 on TCP 8080."
   - "A second rule for DNS: kube-system's CoreDNS Pods on UDP and TCP 53."
