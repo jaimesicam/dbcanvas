@@ -14,7 +14,8 @@ cards:
     label: 1 session
     setupSQL: |
       CREATE DATABASE IF NOT EXISTS qr_lab;
-      CREATE TABLE IF NOT EXISTS qr_lab.t (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0);
+      DROP TABLE IF EXISTS qr_lab.t;
+      CREATE TABLE qr_lab.t (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0);
       INSERT IGNORE INTO qr_lab.t (id, v) VALUES (1, 0);
     sql: UPDATE qr_lab.t SET v = v + 1 WHERE id = 1
     threads: 1

@@ -240,7 +240,7 @@ func qrClassify(err error) (class, code string) {
 			return qrClassCut, code
 		case 2013, 2006:
 			return qrClassConnLost, code
-		case 1064, 1146, 1054, 1049, 1051, 1091:
+		case 1064, 1146, 1054, 1049, 1051, 1091, 1060, 1050, 1061, 1007, 1008:
 			return qrClassSyntax, code
 		}
 		return qrClassOther, code

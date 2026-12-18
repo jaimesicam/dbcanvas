@@ -31,7 +31,7 @@ export function newCard(n, base = {}) {
 }
 
 export function emptyScenario() {
-  return { name: 'Untitled scenario', note: '', cards: [], cleanupSQL: '', expect: [] }
+  return { name: 'Untitled scenario', note: '', cards: [], cleanupSQL: '', expect: [], faults: [] }
 }
 
 const num = (v, d = 0) => {
@@ -59,6 +59,8 @@ export function normalizeScenario(sc) {
   const s = { ...emptyScenario(), ...(sc || {}) }
   s.cards = (s.cards || []).map(normalizeCard)
   s.expect = Array.isArray(s.expect) ? s.expect : []
+  s.faults = Array.isArray(s.faults) ? s.faults.map((f) => ({ ...f, confirm: undefined })) : []
+  if (s.evidence && typeof s.evidence !== 'object') delete s.evidence
   return s
 }
 
@@ -97,11 +99,42 @@ export function cardToSpec(c) {
   return spec
 }
 
-export function scenarioToRequest(sc) {
-  return {
+// FAULT_KINDS is what a fault does to its server's node (queryrun_faults.go).
+export const FAULT_KINDS = {
+  delay: 'slow the data disk',
+  fsfreeze: 'freeze the data filesystem',
+  dmsuspend: 'suspend the data disk',
+  sigstop: 'stop the server process (SIGSTOP)',
+}
+
+// faultToSpec is a fault as the server reads it (qrFault); confirm is added per run.
+export function faultToSpec(f) {
+  const out = { kind: f.kind || 'sigstop', node: f.node || '', at: num(f.at), holdS: num(f.holdS) }
+  if (out.kind === 'delay') { out.readMs = num(f.readMs); out.writeMs = num(f.writeMs) }
+  return out
+}
+
+// evidenceToSpec is the scenario's evidence settings, or undefined for the defaults.
+export function evidenceToSpec(e) {
+  if (!e) return undefined
+  const out = {}
+  if (e.off) out.off = true
+  for (const k of ['sources', 'everySecond', 'triggers', 'take']) if (Array.isArray(e[k]) && e[k].length) out[k] = e[k]
+  if (e.settings && Object.keys(e.settings).length) out.settings = e.settings
+  return Object.keys(out).length ? out : undefined
+}
+
+// scenarioToRequest is a run: confirms, when given, are the server names typed for this
+// run, by server label; every fault on that server carries it.
+export function scenarioToRequest(sc, confirms = {}, labelOfCard = () => '') {
+  const out = {
     scenario: sc.name || '', cards: sc.cards.map(cardToSpec),
     cleanupSQL: sc.cleanupSQL || '', expect: sc.expect || [],
   }
+  const ev = evidenceToSpec(sc.evidence)
+  if (ev) out.evidence = ev
+  if (sc.faults?.length) out.faults = sc.faults.map((f) => ({ ...faultToSpec(f), confirm: confirms[labelOfCard(f.node)] || '' }))
+  return out
 }
 
 // scenarioToFile is the scenario as it is saved and exported: the same as the request,
@@ -121,6 +154,10 @@ export function scenarioToFile(sc) {
   })
   if (sc.cleanupSQL) out.cleanupSQL = sc.cleanupSQL
   if (sc.expect?.length) out.expect = sc.expect
+  const ev = evidenceToSpec(sc.evidence)
+  if (ev) out.evidence = ev
+  // A fault's confirmation is typed for each run and never kept in a file.
+  if (sc.faults?.length) out.faults = sc.faults.map(faultToSpec)
   return out
 }
 
@@ -263,6 +300,21 @@ export function validate(sc) {
     if (sp.gateCloses && !g.enabled) add(c.id, 'stop.gateCloses', 'stops when its run condition closes, but it has none')
     if (num(sp.errorPct) < 0 || num(sp.errorPct) > 100) add(c.id, 'stop.errorPct', 'between 0 and 100')
   }
+  ;(sc.faults || []).forEach((f, i) => {
+    const field = `faults[${i}]`
+    if (!FAULT_KINDS[f.kind]) add('', `${field}.kind`, 'delay, fsfreeze, dmsuspend or sigstop')
+    if (!f.node) add('', `${field}.node`, 'the card whose server it applies to')
+    else if (!ids.has(f.node)) add('', `${field}.node`, 'that card is gone')
+    else if (cards.find((c) => c.id === f.node)?.skip) add('', `${field}.node`, `${labelOf(cards, f.node)} is skipped in this run`)
+    const at = num(f.at, NaN)
+    if (!(at >= 0 && at <= MAX_TIME_S)) add('', `${field}.at`, `between 0 and ${MAX_TIME_S} seconds from the run's start`)
+    const hold = num(f.holdS, NaN)
+    if (!(hold > 0 && hold <= 1800)) add('', `${field}.holdS`, 'between 0 and 1800 seconds')
+    if (f.kind === 'delay') {
+      const r = num(f.readMs); const w = num(f.writeMs)
+      if (r < 0 || w < 0 || r > 10000 || w > 10000 || r + w === 0) add('', `${field}.writeMs`, 'a read or write delay between 1 and 10000 ms')
+    }
+  })
   return p
 }
 

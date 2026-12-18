@@ -12,7 +12,8 @@ cards:
     label: holder
     setupSQL: |
       CREATE DATABASE IF NOT EXISTS qr_lab;
-      CREATE TABLE IF NOT EXISTS qr_lab.t (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0);
+      DROP TABLE IF EXISTS qr_lab.t;
+      CREATE TABLE qr_lab.t (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0);
       INSERT IGNORE INTO qr_lab.t (id, v) VALUES (10, 0), (20, 0), (30, 0);
       SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ;
     sql: |

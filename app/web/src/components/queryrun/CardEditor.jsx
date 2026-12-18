@@ -4,6 +4,7 @@ import { Help } from '../Tooltip.jsx'
 import { TargetPicker, nodeTarget } from '../TargetPicker.jsx'
 import { TOOL_HELP } from '../../lib/help.js'
 import { targetKey, queryrunApi } from '../../lib/queryrunApi.js'
+import { NodeTools } from './Faults.jsx'
 import {
   fieldProblems, startSentence, gateSentence, stopSentence, paceSentence, labelOf, wouldCycle, clip, fmtMs,
 } from './model.js'
@@ -102,6 +103,10 @@ export function CardEditor({ card, cards, targets, problems, readOnly, onChange,
             </div>
             <ProblemText problems={p('server')} />
           </Field>
+          {card.stackId && card.nodeId && (
+            <NodeTools stackId={card.stackId} nodeId={card.nodeId} readOnly={readOnly}
+              label={(targets || []).find((t) => String(t.stackId) === String(card.stackId) && t.nodeId === card.nodeId)?.label || card.nodeId} />
+          )}
           <div className="grid grid-cols-3 gap-2">
             <Field label="Threads" help={TOOL_HELP.qrThreads}>
               <input type="number" min="1" max="64" value={card.threads} readOnly={readOnly} onChange={(e) => set({ threads: e.target.value })} className={`${inputCls} ${bad(p('threads'))}`} aria-invalid={p('threads').length > 0} />

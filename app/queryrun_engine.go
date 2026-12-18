@@ -1523,7 +1523,15 @@ func (run *qrRun) runCleanup() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	conn, err := c.db.Conn(ctx)
+	// A connection of its own: the card's pool is the size of its sessions, all of
+	// them still held.
+	db, err := run.app.openStackDB(c.target.stackID, c.target.containerID, c.target.driver, c.target.dsn)
+	if err != nil {
+		run.addNote("Cleanup could not connect: %v", err)
+		return
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		run.addNote("Cleanup could not connect: %v", err)
 		return

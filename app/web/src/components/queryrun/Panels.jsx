@@ -3,12 +3,11 @@ import { Button, EngineChip, EmptyState } from '../ui.jsx'
 import { StatusPill } from '../StatusPill.jsx'
 import { Icon } from '../Icons.jsx'
 import { Time } from '../../lib/time.js'
-import { usePolling } from '../../lib/usePolling.jsx'
 import { queryrunApi, targetKey } from '../../lib/queryrunApi.js'
 import { normalizeScenario, plan, fmtS, fmtN, fmtMs, clip, OUTCOME_TONE, outcomeLabel } from './model.js'
 
 // Query Runner — the panels around the grid: the presets gallery a new page opens on, the
-// History side panel, Expected vs seen, and the Evidence panel.
+// History side panel and Expected vs seen. The evidence is in Evidence.jsx.
 
 const ENGINE_NAME = { mysql: 'MySQL', postgres: 'PostgreSQL', pxc: 'PXC' }
 
@@ -234,41 +233,6 @@ export function expectWords(e) {
   if (e.errors) return `${who} ${e.errors.class ? `${e.errors.class} ` : ''}errors ${b(e.errors)}`
   if (e.status) return `${who} ends ${e.status}`
   return who
-}
-
-// EvidencePanel shows what the servers said during the run, when the server collects it
-// (GET /api/queryrun/runs/{id}/evidence). On a server without it, the panel is not shown.
-export function EvidencePanel({ runId, running }) {
-  const [ev, setEv] = useState(null)
-  const [gone, setGone] = useState(false)
-  const load = () => {
-    if (!runId || gone) return
-    queryrunApi.evidence(runId).then(setEv).catch((e) => { if (e.status === 404 || e.status === 405) setGone(true) })
-  }
-  useEffect(() => { setEv(null); setGone(false) }, [runId])
-  useEffect(() => { load() }, [runId, running])
-  usePolling(load, 2000, { enabled: !!runId && running && !gone })
-  if (!runId || gone || !ev) return null
-  const servers = Array.isArray(ev.servers) ? ev.servers : Array.isArray(ev) ? ev : [ev]
-  return (
-    <section aria-label="Evidence" className="rounded-lg border bg-surface p-3">
-      <h3 className="mb-1 text-xs font-semibold">Evidence from the server</h3>
-      {servers.map((s, i) => (
-        <div key={i} className="mb-2 last:mb-0">
-          {s.server && <p className="text-[11px] font-medium text-muted">{s.server}</p>}
-          <ul className="space-y-0.5 text-xs">
-            {(Array.isArray(s.sources) ? s.sources : []).map((src, j) => (
-              <li key={j} className="flex gap-2">
-                <span className="w-48 shrink-0 font-medium">{src.title || src.name || src.source}</span>
-                <span className="min-w-0 flex-1 text-muted">{src.summary || src.text || src.reading || (src.empty ? 'nothing in this run' : '')}</span>
-              </li>
-            ))}
-          </ul>
-          {s.reading && <p className="mt-1 text-xs">{s.reading}</p>}
-        </div>
-      ))}
-    </section>
-  )
 }
 
 export { runTone }

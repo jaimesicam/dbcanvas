@@ -13,12 +13,14 @@ import { fmtTime } from '../lib/time.js'
 import {
   newCard, newCardId, emptyScenario, normalizeScenario, normalizeCard, scenarioToRequest, scenarioToFile,
   exportYAML, importYAML, validate, blocking, plan, colorOf, fmtS, fmtN, fmtMs, fmtClock, clip,
-  startSentence, labelFromSQL, mergeSeconds, mergeSegments, sumSeconds, OUTCOME_TONE, outcomeLabel, STATE_WORD,
+  startSentence, labelFromSQL, mergeSeconds, mergeSegments, sumSeconds, OUTCOME_TONE, outcomeLabel, STATE_WORD, FAULT_KINDS,
 } from '../components/queryrun/model.js'
 import { Axis, LiveLane, PlanLane, SessionStrips, Charts, Patterns, useWidth, LANE_H, LEFT_W } from '../components/queryrun/Timeline.jsx'
 import { CardEditor } from '../components/queryrun/CardEditor.jsx'
 import { Drawer } from '../components/queryrun/Drawer.jsx'
-import { Gallery, HistoryPanel, ExpectPanel, EvidencePanel, qrHistoryRun, QR_METRICS, expectWords } from '../components/queryrun/Panels.jsx'
+import { Gallery, HistoryPanel, ExpectPanel, qrHistoryRun, QR_METRICS, expectWords } from '../components/queryrun/Panels.jsx'
+import { EvidenceSection, mergeEvidence } from '../components/queryrun/Evidence.jsx'
+import { FaultsPanel, serverName } from '../components/queryrun/Faults.jsx'
 
 // Query Runner — experiments on sessions, in order, on one timeline. Each card is a group of
 // sessions (its threads), each holding its own connection, running a Setup, a Body each
@@ -101,6 +103,7 @@ export default function QueryRunner() {
   const [runId, setRunId] = useState(null)
   const [run, setRun] = useState(null)
   const [views, setViews] = useState({})
+  const [evid, setEvid] = useState(null)
   const [runCards, setRunCards] = useState([])
   const [tab, setTab] = useState('draft') // 'draft' | 'run'
   const [past, setPast] = useState(false)
@@ -114,6 +117,7 @@ export default function QueryRunner() {
   const [showHistory, setShowHistory] = useState(false)
   const [menu, setMenu] = useState(false)
   const [cleanupOpen, setCleanupOpen] = useState(false)
+  const [faultsOpen, setFaultsOpen] = useState(false)
   const [toast, setToast] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -213,6 +217,7 @@ export default function QueryRunner() {
     setRunId(id)
     setRun({ id, phase: 'starting', status: 'running', cards: [] })
     setViews({})
+    setEvid(null)
     setTab('run')
     setPast(false)
     setSel(null)
@@ -227,6 +232,7 @@ export default function QueryRunner() {
       const r = await queryrunApi.status(runId, since)
       setRun(r)
       setViews((h) => mergeViews(h, r, since))
+      setEvid((h) => mergeEvidence(h, r.evidence, since))
       const lens = (r.cards || []).filter((c) => c.seconds).map((c) => (since ? Math.max(since - 1, 0) : 0) + c.seconds.length)
       if (lens.length) sinceRef.current = Math.max(0, Math.min(...lens))
       if (r.phase === 'finished') loadHistory()
@@ -268,12 +274,24 @@ export default function QueryRunner() {
     if (blockers.length) {
       const first = blockers.find((p) => p.card)
       if (first) setOpenId(first.card)
+      if (blockers.some((p) => /^(faults|evidence)/.test(p.field))) setFaultsOpen(true)
       return
+    }
+    // A fault is applied only with the server's name typed for this run (never kept).
+    const labelOfCard = (id) => { const c = draft.cards.find((x) => x.id === id); return c ? serverName(targets, c) : '' }
+    const confirms = {}
+    for (const f of draft.faults || []) {
+      const name = labelOfCard(f.node)
+      if (!name || confirms[name] !== undefined) continue
+      const what = [...new Set((draft.faults || []).filter((g) => labelOfCard(g.node) === name).map((g) => FAULT_KINDS[g.kind] || g.kind))].join(', ')
+      const typed = await ask.prompt({ title: `Faults on ${name}`, body: `This run will ${what} on ${name}, and undo it after its hold, at Stop, at the run's end, or by the watchdog on the node. Type the server's name, ${name}, to confirm it for this run.`, label: 'Server name', confirmLabel: 'Run with the faults' })
+      if (!typed) return
+      confirms[name] = typed.trim()
     }
     setBusy(true)
     setErr('')
     try {
-      const res = await queryrunApi.start(scenarioToRequest(draft))
+      const res = await queryrunApi.start(scenarioToRequest(draft, confirms, labelOfCard))
       setServerProblems((res.warnings || []).filter((w) => w.warning))
       setRunCards(draft.cards.map((c) => ({ ...c })))
       finishedRef.current = null
@@ -283,6 +301,7 @@ export default function QueryRunner() {
     } catch (e) {
       if (e.problems) {
         setServerProblems(e.problems)
+        if (e.problems.some((p) => /^(faults|evidence)/.test(p.field || ''))) setFaultsOpen(true)
         const first = e.problems.find((p) => p.card && !p.warning)
         if (first) setOpenId(first.card)
       } else setErr(e.message)
@@ -421,6 +440,7 @@ export default function QueryRunner() {
       setRunId(full.id)
       setRun(full)
       setViews(viewsOf(full))
+      setEvid(full.evidence || null)
       setRunCards(cardsOfRun(full))
       setPast(true)
       setTab('run')
@@ -601,7 +621,7 @@ export default function QueryRunner() {
               onNew={() => { setDraft(emptyScenario()); setRun(null); setRunId(null); setTab('draft'); setTimeout(addCard, 0) }}
               onGallery={() => { setDraft(null); setRun(null); setRunId(null); setTab('draft'); setPast(false) }}
               onLoad={(sc) => loadScenario(sc, lastServer)} onImport={() => fileRef.current?.click()} onExport={exportFile}
-              onCleanup={() => setCleanupOpen(true)} onDelete={async (sc) => {
+              onCleanup={() => setCleanupOpen(true)} onFaults={() => { setFaultsOpen(true); setTab('draft') }} onDelete={async (sc) => {
                 if (await ask.confirm({ title: `Delete "${sc.name}"?`, body: 'The scenario file is removed. Runs made from it stay in History.', confirmLabel: 'Delete', danger: true })) {
                   queryrunApi.deleteScenario(sc.name).then(loadScenarios).catch((e) => setErr(e.message))
                 }
@@ -754,6 +774,9 @@ export default function QueryRunner() {
           <div role="row" className="flex items-center gap-2 border-t px-3 py-2 text-xs">
             <Button size="sm" variant="subtle" onClick={addCard} disabled={draft.cards.length >= 16}><Icon.Plus size={13} /> Add card <kbd className="ml-1 font-mono text-[10px] text-muted">N</kbd></Button>
             <Button size="sm" variant="ghost" onClick={() => { setDraft(null); setRun(null); setRunId(null) }}>Presets</Button>
+            <Button size="sm" variant="ghost" onClick={() => setFaultsOpen((o) => !o)} aria-expanded={faultsOpen || draft.faults?.length > 0}>
+              Faults and evidence{draft.faults?.length ? ` (${draft.faults.length})` : ''}
+            </Button>
             <span className="ml-auto text-muted">Dashed lines are start rules. Drag a start mark to set a delay; drop it on another card to start after that card.</span>
           </div>
         )}
@@ -788,7 +811,14 @@ export default function QueryRunner() {
           }} />
         : <ExpectPanel draft lines={draft?.expect} onRemove={(i) => setDraft((d) => ({ ...d, expect: d.expect.filter((_, j) => j !== i) }))} />}
 
-      {showRun && runId && !past && <EvidencePanel runId={runId} running={live} />}
+      {showRun && runId && (
+        <EvidenceSection runId={runId} run={run} evidence={evid} inMemory={!run?.saved} live={live}
+          domain={domain} width={laneW - 12} hover={hover} onHover={setHover} cards={cards} views={views}
+          onError={setErr} onFlash={(t) => flash(t)} ask={ask} />
+      )}
+      {draft && !showRun && (draft.faults?.length > 0 || draft.evidence || faultsOpen) && (
+        <FaultsPanel draft={draft} setDraft={setDraft} targets={targets} problems={problems.filter((p) => p.field.startsWith('faults') || p.field.startsWith('evidence'))} />
+      )}
 
       {draft && (draft.cleanupSQL || cleanupOpen) && (
         <section aria-label="Cleanup" className="rounded-lg border bg-surface p-3">
@@ -891,7 +921,7 @@ function Toast({ toast, onAction, onClose }) {
   )
 }
 
-function ScenarioMenu({ onClose, scenarios, onNew, onGallery, onLoad, onImport, onExport, onCleanup, onDelete, canExport }) {
+function ScenarioMenu({ onClose, scenarios, onNew, onGallery, onLoad, onImport, onExport, onCleanup, onFaults, onDelete, canExport }) {
   const ref = useRef(null)
   useEffect(() => {
     const close = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose() }
@@ -909,6 +939,7 @@ function ScenarioMenu({ onClose, scenarios, onNew, onGallery, onLoad, onImport, 
       <button type="button" role="menuitem" className={item} onClick={go(onImport)}>Import YAML…</button>
       <button type="button" role="menuitem" className={item} onClick={go(onExport)} disabled={!canExport}>Export YAML</button>
       <button type="button" role="menuitem" className={item} onClick={go(onCleanup)} disabled={!canExport}>Cleanup statement…</button>
+      <button type="button" role="menuitem" className={item} onClick={go(onFaults)} disabled={!canExport}>Faults and evidence…</button>
       {saved.length > 0 && <p className="mt-1 border-t px-2 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Saved</p>}
       {saved.map((s) => (
         <div key={s.name} className="flex items-center">

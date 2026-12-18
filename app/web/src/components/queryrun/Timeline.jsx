@@ -333,7 +333,7 @@ export function Charts({ cards, views, ghosts, domain, width, now, hover, onHove
         const at = hoverSec != null ? series.map((s) => ({ s, v: s.secs.find((p) => p.t === hoverSec) })).filter((r) => r.v) : []
         return (
           <div key={ch.key} className="flex items-stretch">
-            <div className="flex w-[300px] shrink-0 flex-col justify-center pr-3 text-[11px]">
+            <div className="flex w-[300px] shrink-0 flex-col justify-center pl-3 pr-3 text-[11px]">
               <div className="flex items-baseline justify-between">
                 <span className="font-medium text-fg">{ch.title}</span>
                 <span className="font-mono text-muted">max {fmtN(max)}{ch.unit ? ` ${ch.unit}` : ''}</span>
@@ -354,7 +354,7 @@ export function Charts({ cards, views, ghosts, domain, width, now, hover, onHove
         )
       })}
       <div className="flex items-stretch">
-        <div className="flex w-[300px] shrink-0 flex-col justify-center pr-3 text-[11px]">
+        <div className="flex w-[300px] shrink-0 flex-col justify-center pl-3 pr-3 text-[11px]">
           <div className="flex items-baseline justify-between">
             <span className="font-medium text-fg">Errors /s</span>
             <button type="button" onClick={onToggleTable} className="text-muted underline-offset-2 hover:underline">Show as table</button>

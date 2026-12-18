@@ -37,6 +37,13 @@ type releaseNote struct {
 var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.4",
+		Date:    "2026-12-18",
+		Title:   "Query Runner: sessions in order on one timeline",
+		Body:    "Each card is now a group of sessions that keep their own connections, with Setup, Body and Teardown scripts, -- @sleep pauses, DELIMITER and placeholders. Cards start after one another (\"after holder has run 500 ms\"), run while a condition holds and stop when another card finishes or on errors, with no comment markers in the SQL. A cut or stopped statement is ended on the server, or left running on purpose and named. Every card is a lane on one time axis, with what each session waited for on the server, errors by class each second, a drawer of statements, Expected vs seen, a Markdown report, presets, saved scenarios as YAML and dbcanvas queryrun run with an exit status. A run also reads the server's own evidence (processlist, locks, InnoDB status, the error and slow logs) and can take stacks, a live core, or freeze or slow the disk of a VM node.",
+		Doc:     "docs/QUERY_RUNNER.md",
+	},
+	{
+		Version: "0.1.4",
 		Date:    "2026-12-17",
 		Title:   "Cluster Cadet templates on VM nodes and with Cilium",
 		Body:    "Two new templates beside Kubernetes (kubeadm) + Cluster Cadet: one whose three kubeadm nodes are Lima virtual machines, for the labs that need a kernel of their own (Falco, AppArmor, gVisor), and one with Cilium as the pod network, for Cilium's NetworkPolicy and transparent encryption.",

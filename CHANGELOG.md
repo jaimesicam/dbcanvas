@@ -6,6 +6,24 @@ What changed in each DBCanvas release, newest first. To upgrade, see
 ## 0.1.4
 
 <details open>
+<summary><b>Query Runner: sessions in order on one timeline</b></summary>
+
+The Query Runner is rebuilt for contention experiments. A **card** is a group of sessions that each keep their own connection, with **Setup**, **Body** and **Teardown** scripts; statements are split by DBCanvas (so `CREATE …; SELECT 1` works on MySQL too), with `-- @sleep 2s`, `DELIMITER` and the placeholders `{{thread}}`, `{{iteration}}` and `{{rand a b}}`. Cards **start** with the run, after a delay, after another card starts, has run N ms or finishes, or when their run condition opens; they **stop** when that condition closes, when another card finishes, or on errors. A statement cut by a stop is ended on the server (`KILL QUERY`, `pg_cancel_backend`), or left running on purpose and named until it ends. Every card is a **lane** on one time axis, showing when sessions waited to start, were gated, or waited on the server and for what (a metadata lock, a row lock); the charts show completions, p95 and errors by class per second, and the drawer lists the statements of any segment, second or range. Runs end *done*, *done with errors* or *failed*, input out of range is refused field by field, and a reload reattaches to a running run. Scenarios are YAML with **expectations**; ten presets ship (metadata-lock pile-up, deadlock pair, hot row, gap lock, lock wait timeout, online ALTER, long transaction, certification conflicts, redo log, frozen server), and `dbcanvas queryrun run` exits 0 or 1 by them. Runs also collect **evidence** from each server (status deltas, processlist, locks, InnoDB status, the error and slow logs, PostgreSQL's `pg_stat_activity` and `pg_locks`), hand it to Case Analysis, and can take thread stacks or a live core, or apply a fault (dm-delay, fsfreeze, SIGSTOP) to a VM node, each confirmed per run. See [Query Runner](docs/QUERY_RUNNER.md).
+</details>
+
+<details>
+<summary><b>Cluster Cadet templates on VM nodes and with Cilium</b></summary>
+
+Two new templates beside Kubernetes (kubeadm) + Cluster Cadet: one whose three kubeadm nodes are Lima virtual machines, for the labs that need a kernel of their own (Falco, AppArmor, gVisor), and one with Cilium as the pod network, for Cilium's NetworkPolicy and transparent encryption.
+</details>
+
+<details>
+<summary><b>Kubeadm clusters with Cilium</b></summary>
+
+A ready Kubeadm cluster can now get Cilium as its pod network, beside Calico and Flannel: Cilium 1.19.4 installed with its CLI, VXLAN between nodes and kube-proxy kept, so NetworkPolicy and CiliumNetworkPolicy are enforced on container and VM members alike. Pick it under Pod network in the frame, `kubeadmCni: cilium` in a stack file.
+</details>
+
+<details>
 <summary><b>MongoDB Diagnosis: diagnostic data, logs and statements read together</b></summary>
 
 FTDC Summary is now **MongoDB Diagnosis**: a capture's `diagnostic.data`, the logs beside it and the statements the log or the profiler recorded are read together, per process and across a replica set or sharded cluster. A healthy cluster no longer raises findings: a first election, an idle member or a set still forming read as what they are. Findings name the statement behind them and where its time went (queued for admission, locks, write concern, cache, disk, planning, CPU), with its plans and runs and an index checked against the collection's own indexes on a running stack. The log says how a process ended (shut down, an assertion, or killed from outside), and causes cross processes: a router's failures sit under the shard finding they match. New rules cover a host whose mongod are allowed more cache than it has memory (with the cacheSizeGB that would fit), one shard doing the work of all, locks by name, history pinned by an old reader, delayed members, write conflicts on 6.0 and 7.0, and index builds folded into one finding per set. **Headroom** shows how close each resource came to its limit, a forecast says when a trend reaches one, the **Cluster map** shows each member's states and how it reached the others, and marks, links to a view, keys and a Markdown report make a reading shareable. See [MongoDB Diagnosis](docs/FTDC_SUMMARY.md).
