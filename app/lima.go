@@ -356,13 +356,23 @@ printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Re
 apt-get update
 apt-get install -y --no-install-recommends net-tools ldap-utils sysstat git iproute2 sudo wget gnupg2 lsb-release ca-certificates
 if ! dpkg -s percona-release >/dev/null 2>&1; then
-  wget -qO /tmp/percona-release.deb "https://repo.percona.com/apt/percona-release_latest.$(lsb_release -sc)_all.deb"
+  wget -q -T 30 -t 3 -O /tmp/percona-release.deb "https://repo.percona.com/apt/percona-release_latest.$(lsb_release -sc)_all.deb"
   apt-get install -y /tmp/percona-release.deb
   rm -f /tmp/percona-release.deb
 fi
 percona-release setup pt
 apt-get update
 apt-get install -y --no-install-recommends percona-toolkit
+apt-get clean`
+
+// limaBaselineDebianKubeadm is limaBaselineDebian without the database tooling.
+const limaBaselineDebianKubeadm = `set -e
+export DEBIAN_FRONTEND=noninteractive
+printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+chmod 755 /usr/sbin/policy-rc.d
+printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\n' > /etc/apt/apt.conf.d/80dbcanvas-timeouts
+apt-get update
+apt-get install -y --no-install-recommends net-tools sysstat git iproute2 sudo wget gnupg2 lsb-release ca-certificates
 apt-get clean`
 
 // limaBootOrder makes a VM's node services wait for its stack network at boot. A container's
@@ -428,7 +438,13 @@ systemctl daemon-reload`
 // (containerd on a Kubeadm node among it) is the VM's own and starts at boot without waiting for
 // the stack network; only what the node's provisioning installs after it waits.
 func limaPrepareScript(m limaMeta, kubeadm bool) string {
-	script := limaBaselineScript(m.OS) + limaSELinuxScript(m.SELinux) + limaNetemModule
+	base := limaBaselineScript(m.OS)
+	if kubeadm && isDebianOS(m.OS) {
+		// The Kubeadm node image is plain Ubuntu, without the database tooling (Percona Toolkit)
+		// the other node images carry: a Kubernetes node needs neither it nor its repository.
+		base = limaBaselineDebianKubeadm
+	}
+	script := base + limaSELinuxScript(m.SELinux) + limaNetemModule
 	if kubeadm {
 		script += limaKubeadmBaseline
 	}
@@ -714,7 +730,9 @@ func (l *Lima) baseline(ctx context.Context, id string, m limaMeta, kubeadm bool
 	for attempt := 1; attempt <= 3; attempt++ {
 		// Each attempt is bounded: a VM whose network stalls fails the deploy with apt's last
 		// lines rather than showing "Creating container" for ever.
-		res, err := l.Exec(ctx, id, []string{"timeout", "-k", "10", strconv.Itoa(int(limaBaselineAttempt.Seconds())), "bash", "-c", script}, nil)
+		actx, cancel := context.WithTimeout(ctx, limaBaselineAttempt+time.Minute)
+		res, err := l.Exec(actx, id, []string{"timeout", "-k", "10", strconv.Itoa(int(limaBaselineAttempt.Seconds())), "bash", "-c", script}, nil)
+		cancel()
 		if err == nil && res.Code == 0 {
 			return nil
 		}
