@@ -18,7 +18,7 @@ setup: |
   for d in payments checkout client; do kubectl rollout status deploy/$d -n {{ns}} --timeout=240s >/dev/null; done
   printf 'apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata: {name: payments-callers, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: payments}}\n  action: ALLOW\n  rules:\n  - from:\n    - source:\n        principals: ["cluster.local/ns/{{ns}}/sa/checkot"]\n' | kubectl apply -f - >/dev/null
   # Wait until the policy reaches payments' sidecar: checkout is refused.
-  for i in $(seq 1 40); do c=$(kubectl exec -n {{ns}} deploy/checkout -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://payments 2>/dev/null || true); [ "$c" = 403 ] && break; sleep 3; done
+  ok=0; for i in $(seq 1 60); do c=$(kubectl exec -n {{ns}} deploy/checkout -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://payments 2>/dev/null || true); if [ "$c" = 403 ]; then ok=$((ok+1)); [ $ok -ge 2 ] && break; else ok=0; fi; sleep 3; done
 task: |
   **LL-1268 from Pret Zell:** since this morning's change, `checkout` in `{{ns}}` gets `RBAC: access denied` from `payments`. Only
   `checkout` should be allowed; other callers such as `client` must keep getting 403. Find the fault and fix it.
