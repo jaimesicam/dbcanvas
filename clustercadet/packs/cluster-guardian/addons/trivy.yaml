@@ -3,13 +3,23 @@ title: "trivy (the image scanner, in /usr/local/bin, with its vulnerability data
 check: |
   command -v trivy >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && test -s /root/.cache/trivy/db/trivy.db
 install: |
-  command -v jq >/dev/null 2>&1 || { export DEBIAN_FRONTEND=noninteractive; apt-get update -qq >/dev/null 2>&1 || true; apt-get install -y -qq jq >/dev/null; }
+  # jq: from the .deb files DBCanvas kept from an earlier install, else from the Ubuntu archive.
+  D=/root/.clustercadet/assets/trivy/debs; mkdir -p $D/partial
+  command -v jq >/dev/null 2>&1 || dpkg -i $D/*.deb >/dev/null 2>&1 || { export DEBIAN_FRONTEND=noninteractive; apt-get update -qq >/dev/null 2>&1 || true; apt-get install -y -qq -o Dir::Cache::archives=$D jq >/dev/null; }
   # The binary, copied out of the project's image (the right architecture comes with it).
-  ctr -n k8s.io images pull docker.io/aquasec/trivy:0.76.1 >/dev/null
+  ctr -n k8s.io images ls -q | grep -qxF docker.io/aquasec/trivy:0.76.1 || ctr -n k8s.io images pull docker.io/aquasec/trivy:0.76.1 >/dev/null
   ctr -n k8s.io run --rm --mount type=bind,src=/usr/local/bin,dst=/out,options=rbind:rw docker.io/aquasec/trivy:0.76.1 cc-trivycopy-$$ cp /usr/local/bin/trivy /out/trivy
   chmod 755 /usr/local/bin/trivy
   # The database once, so labs scan without waiting for it.
-  HOME=/root trivy image --download-db-only --cache-dir /root/.cache/trivy -q
+  # A fresh database when the internet answers; DBCanvas's copy from an earlier install otherwise.
+  HOME=/root timeout 300 trivy image --download-db-only --cache-dir /root/.cache/trivy -q || test -s /root/.cache/trivy/db/trivy.db
+assets:
+  - name: trivy.tar
+    image: docker.io/aquasec/trivy:0.76.1
+  - name: trivy-db.tar
+    harvest: /root/.cache/trivy/db
+  - name: debs.tar
+    harvest: /root/.clustercadet/assets/trivy/debs
 docs:
   - title: Trivy
     url: https://trivy.dev/docs/latest/guide/

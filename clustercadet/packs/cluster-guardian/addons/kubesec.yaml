@@ -6,10 +6,14 @@ install: |
   # Pinned release; change the version here to upgrade.
   case "$(uname -m)" in aarch64|arm64) a=arm64;; *) a=amd64;; esac
   d=$(mktemp -d)
-  curl -fsSL --retry 3 -o $d/k.tgz https://github.com/controlplaneio/kubesec/releases/download/v2.15.0/kubesec_linux_$a.tar.gz
+  C=/root/.clustercadet/assets/kubesec
+  if [ -s $C/kubesec.tgz ]; then cp $C/kubesec.tgz $d/k.tgz; else curl -fsSL --retry 3 -o $d/k.tgz https://github.com/controlplaneio/kubesec/releases/download/v2.15.0/kubesec_linux_$a.tar.gz; fi
   tar -xzf $d/k.tgz -C $d kubesec
   install -m 0755 $d/kubesec /usr/local/bin/kubesec
   rm -rf $d
+assets:
+  - name: kubesec.tgz
+    url: https://github.com/controlplaneio/kubesec/releases/download/v2.15.0/kubesec_linux_{{arch}}.tar.gz
 docs:
   - title: kubesec
     url: https://github.com/controlplaneio/kubesec

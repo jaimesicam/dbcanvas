@@ -94,6 +94,7 @@ install: |
         containers:
         - name: falco
           image: docker.io/falcosecurity/falco:0.40.0
+          imagePullPolicy: IfNotPresent
           args: ["/usr/bin/falco", "-U", "-c", "/etc/falco/falco.yaml"]
           env: [{name: HOST_ROOT, value: /host}]
           securityContext: {privileged: true}
@@ -139,6 +140,9 @@ install: |
   kubectl apply -f $d/config.yaml -f $d/cc-rules.yaml -f $d/custom-rules.yaml -f $d/ds.yaml >/dev/null
   kubectl -n falco rollout restart ds/falco >/dev/null
   kubectl -n falco rollout status ds/falco --timeout=600s >/dev/null
+assets:
+  - name: falco.tar
+    image: docker.io/falcosecurity/falco:0.40.0
 docs:
   - title: Deploy Falco as a DaemonSet
     url: https://falco.org/docs/setup/kubernetes/

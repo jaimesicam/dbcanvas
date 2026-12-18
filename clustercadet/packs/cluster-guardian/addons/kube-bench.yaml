@@ -126,8 +126,11 @@ install: |
               path: "/etc/group"
   KUBEBENCH
   # The binary and its benchmark definitions, copied out of the image, to run on the node itself.
-  ctr -n k8s.io images pull docker.io/aquasec/kube-bench:v0.16.0 >/dev/null
+  ctr -n k8s.io images ls -q | grep -qxF docker.io/aquasec/kube-bench:v0.16.0 || ctr -n k8s.io images pull docker.io/aquasec/kube-bench:v0.16.0 >/dev/null
   ctr -n k8s.io run --rm --mount type=bind,src=/root/kube-bench,dst=/out,options=rbind:rw docker.io/aquasec/kube-bench:v0.16.0 cc-kbcopy-$$ sh -c 'cp /usr/local/bin/kube-bench /out/ && rm -rf /out/cfg && cp -r /opt/kube-bench/cfg /out/cfg'
+assets:
+  - name: kube-bench.tar
+    image: docker.io/aquasec/kube-bench:v0.16.0
 docs:
   - title: kube-bench
     url: https://github.com/aquasecurity/kube-bench

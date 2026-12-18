@@ -386,6 +386,71 @@ type AddonFile struct {
 	Check   string `yaml:"check" json:"check"`
 	Install string `yaml:"install" json:"install"`
 	Docs    []Link `yaml:"docs" json:"docs"`
+	// Assets are what Install would download, kept by DBCanvas so a second install needs no
+	// internet: see AddonAsset.
+	Assets []AddonAsset `yaml:"assets" json:"assets,omitempty"`
+}
+
+// AddonAsset is one download an add-on's install needs, kept in DBCanvas's cache
+// (<data>/assets/addons/<add-on>/<arch>/<name>) and put on the cluster before Install runs.
+// Exactly one of:
+//   - URL (or URLs, by arch): a file fetched once by DBCanvas ({{arch}} is amd64 or arm64,
+//     {{uname}} x86_64 or aarch64), put on every node as /root/.clustercadet/assets/<add-on>/<name>;
+//     SHA256 by arch, when set, is checked.
+//   - Image: a container image saved once by DBCanvas and imported into containerd on every
+//     node, so Pods and ctr find it without a registry.
+//   - Harvest: a path the first Install leaves on the control plane (a database, a folder of
+//     .deb files); DBCanvas keeps a copy and puts it back before later installs.
+type AddonAsset struct {
+	Name    string            `yaml:"name" json:"name"`
+	URL     string            `yaml:"url" json:"url,omitempty"`
+	URLs    map[string]string `yaml:"urls" json:"urls,omitempty"` // by arch, where the names differ more than {{arch}}
+	Image   string            `yaml:"image" json:"image,omitempty"`
+	Harvest string            `yaml:"harvest" json:"harvest,omitempty"`
+	SHA256  map[string]string `yaml:"sha256" json:"sha256,omitempty"`
+}
+
+var addonAssetNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$`)
+
+// checkAddonAssets is what is wrong with an add-on's assets.
+func checkAddonAssets(a *AddonFile) []string {
+	var bad []string
+	seen := map[string]bool{}
+	for _, as := range a.Assets {
+		n := 0
+		for _, v := range []string{as.URL, as.Image, as.Harvest} {
+			if v != "" {
+				n++
+			}
+		}
+		if len(as.URLs) > 0 {
+			n++
+		}
+		for arch, u := range as.URLs {
+			if (arch != "amd64" && arch != "arm64") || !strings.HasPrefix(u, "https://") {
+				bad = append(bad, fmt.Sprintf("add-on %s: asset %s: urls are https, by arch (amd64, arm64)", a.Name, as.Name))
+			}
+		}
+		switch {
+		case !addonAssetNameRe.MatchString(as.Name) || seen[as.Name]:
+			bad = append(bad, fmt.Sprintf("add-on %s: asset name %q is missing, repeated or not a plain file name", a.Name, as.Name))
+		case n != 1:
+			bad = append(bad, fmt.Sprintf("add-on %s: asset %s needs exactly one of url (or urls), image and harvest", a.Name, as.Name))
+		case as.URL != "" && !strings.HasPrefix(as.URL, "https://"):
+			bad = append(bad, fmt.Sprintf("add-on %s: asset %s: the url must be https", a.Name, as.Name))
+		case as.Image != "" && (strings.Count(as.Image, "/") < 2 || !strings.Contains(as.Image[strings.LastIndex(as.Image, "/"):], ":") || strings.HasSuffix(as.Image, ":latest")):
+			bad = append(bad, fmt.Sprintf("add-on %s: asset %s: the image is registry/repository:tag with a pinned tag (%s)", a.Name, as.Name, as.Image))
+		case as.Harvest != "" && (!strings.HasPrefix(as.Harvest, "/") || strings.Contains(as.Harvest, "..") || strings.HasSuffix(as.Harvest, "/")):
+			bad = append(bad, fmt.Sprintf("add-on %s: asset %s: harvest is an absolute path", a.Name, as.Name))
+		}
+		for arch := range as.SHA256 {
+			if arch != "amd64" && arch != "arm64" {
+				bad = append(bad, fmt.Sprintf("add-on %s: asset %s: sha256 is by arch (amd64, arm64)", a.Name, as.Name))
+			}
+		}
+		seen[as.Name] = true
+	}
+	return bad
 }
 
 // Pack is a loaded, checked pack.
@@ -647,6 +712,9 @@ func loadPack(dir string) (*Pack, []error) {
 		if a.Name+".yaml" != filepath.Base(af) || !idRe.MatchString(a.Name) || a.Title == "" || strings.TrimSpace(a.Check) == "" || strings.TrimSpace(a.Install) == "" {
 			fail("add-on %s needs a name matching its file, a title, a check and an install script", filepath.Base(af))
 			continue
+		}
+		for _, e := range checkAddonAssets(a) {
+			fail("%s", e)
 		}
 		p.Addons[a.Name] = a
 	}

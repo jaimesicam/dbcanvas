@@ -111,6 +111,7 @@ func runServer(o serveOpts) error {
 		go app.resumeVMs(context.Background())
 	}
 	applyBundle(o.dataDir)
+	addonCacheDir = filepath.Join(o.dataDir, "assets", "addons")
 	// People's own Data Generator scenarios (datagen_scn_yaml.go).
 	userScenarioDir = filepath.Join(o.dataDir, "scenarios")
 	lsUserLabDir = filepath.Join(o.dataDir, "logsummary", "labcases")

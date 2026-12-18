@@ -14,9 +14,14 @@ install: |
   U=https://storage.googleapis.com/gvisor/releases/release/20261123.1/$A
   if ! command -v runsc >/dev/null || ! command -v containerd-shim-runsc-v1 >/dev/null; then
     d=$(mktemp -d)
-    if command -v zstd >/dev/null; then t=gvisor.tar.zstd; x=--zstd; else t=gvisor.tar.bz2; x=-j; fi
-    curl -fsSL --retry 3 -o $d/$t $U/$t
-    curl -fsSL --retry 3 -o $d/$t.sha512 $U/$t.sha512
+    C=/root/.clustercadet/assets/gvisor
+    if [ -s $C/gvisor.tar.bz2 ] && [ -s $C/gvisor.tar.bz2.sha512 ]; then
+      t=gvisor.tar.bz2; x=-j; cp $C/gvisor.tar.bz2 $C/gvisor.tar.bz2.sha512 $d/
+    else
+      if command -v zstd >/dev/null; then t=gvisor.tar.zstd; x=--zstd; else t=gvisor.tar.bz2; x=-j; fi
+      curl -fsSL --retry 3 -o $d/$t $U/$t
+      curl -fsSL --retry 3 -o $d/$t.sha512 $U/$t.sha512
+    fi
     (cd $d && sha512sum -c $t.sha512 >/dev/null)
     tar $x -xf $d/$t -C /usr/local/bin
     chmod 755 /usr/local/bin/runsc /usr/local/bin/containerd-shim-runsc-v1
@@ -46,6 +51,12 @@ install: |
     [ -z "$(kubectl get pods -n kube-system --no-headers 2>/dev/null | grep -v -E 'Running|Completed')" ] && break
     sleep 5
   done
+assets:
+  # Kept on every node; the install checks them against the release's sha512 as before.
+  - name: gvisor.tar.bz2
+    url: https://storage.googleapis.com/gvisor/releases/release/20261123.1/{{uname}}/gvisor.tar.bz2
+  - name: gvisor.tar.bz2.sha512
+    url: https://storage.googleapis.com/gvisor/releases/release/20261123.1/{{uname}}/gvisor.tar.bz2.sha512
 docs:
   - title: gVisor installation
     url: https://gvisor.dev/docs/user_guide/install/

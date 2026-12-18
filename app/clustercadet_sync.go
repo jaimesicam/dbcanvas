@@ -534,7 +534,7 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 			break
 		}
 		// The skill's add-ons first: checked, and installed when missing.
-		if err := a.clusterCadetAddons(ctx, cp, set, l.ID, run); err != nil {
+		if err := a.clusterCadetAddons(ctx, cp, nodes, set, l.ID, run); err != nil {
 			res.Error = err.Error()
 			break
 		}
@@ -728,7 +728,7 @@ func (a *App) clearClusterCadet(ctx context.Context, st Stack, d Deployment) {
 }
 
 // clusterCadetAddons makes sure the add-ons a lab's skill needs are on the cluster.
-func (a *App) clusterCadetAddons(ctx context.Context, cp clusterCadetNode, set *clustercadet.Set, labID string, run *ccRunner) error {
+func (a *App) clusterCadetAddons(ctx context.Context, cp clusterCadetNode, nodes []clusterCadetNode, set *clustercadet.Set, labID string, run *ccRunner) error {
 	addons, err := set.LabAddons(labID)
 	if err != nil {
 		return err
@@ -738,6 +738,8 @@ func (a *App) clusterCadetAddons(ctx context.Context, cp clusterCadetNode, set *
 			continue
 		}
 		run.labMu.Lock()
+		// What the install downloads comes from DBCanvas's cache when it can (clustercadet_assets.go).
+		a.clusterCadetAddonAssets(ctx, cp, nodes, ad)
 		out, err := a.ccExec(ctx, cp, "set -e\n"+clustercadet.AddonScript(ad.Install), nil, 6*time.Minute)
 		run.labMu.Unlock()
 		if err != nil {
@@ -746,6 +748,7 @@ func (a *App) clusterCadetAddons(ctx context.Context, cp clusterCadetNode, set *
 		if _, err := a.ccExec(ctx, cp, clustercadet.AddonScript(ad.Check), nil, time.Minute); err != nil {
 			return fmt.Errorf("the add-on %s was installed but its check fails: %v", ad.Title, err)
 		}
+		a.clusterCadetAddonHarvest(ctx, cp, ad)
 	}
 	return nil
 }

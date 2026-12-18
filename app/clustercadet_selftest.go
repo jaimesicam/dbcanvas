@@ -284,7 +284,7 @@ func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, c
 	}()
 	stage("add-ons")
 	if set, _ := clusterCadetPacks(); set != nil {
-		if err = a.clusterCadetAddons(ctx, cp, set, l.ID, run); err != nil {
+		if err = a.clusterCadetAddons(ctx, cp, nodes, set, l.ID, run); err != nil {
 			return err
 		}
 	}

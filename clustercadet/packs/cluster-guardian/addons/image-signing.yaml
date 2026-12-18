@@ -10,11 +10,13 @@ install: |
   case "$(uname -m)" in x86_64|amd64) A=amd64; CA=x86_64;; aarch64|arm64) A=arm64; CA=arm64;; *) echo "unsupported arch"; exit 1;; esac
   # Tools on the control plane.
   if ! command -v cosign >/dev/null; then
-    curl -fsSL -o /usr/local/bin/cosign https://github.com/sigstore/cosign/releases/download/v2.4.1/cosign-linux-$A
+    C=/root/.clustercadet/assets/image-signing
+    if [ -s $C/cosign ]; then cp $C/cosign /usr/local/bin/cosign; else curl -fsSL -o /usr/local/bin/cosign https://github.com/sigstore/cosign/releases/download/v2.4.1/cosign-linux-$A; fi
     chmod 755 /usr/local/bin/cosign
   fi
   if ! command -v crane >/dev/null; then
-    curl -fsSL https://github.com/google/go-containerregistry/releases/download/v0.20.2/go-containerregistry_Linux_$CA.tar.gz | tar xz -C /usr/local/bin crane
+    C=/root/.clustercadet/assets/image-signing
+    if [ -s $C/crane.tgz ]; then tar xzf $C/crane.tgz -C /usr/local/bin crane; else curl -fsSL https://github.com/google/go-containerregistry/releases/download/v0.20.2/go-containerregistry_Linux_$CA.tar.gz | tar xz -C /usr/local/bin crane; fi
     chmod 755 /usr/local/bin/crane
   fi
   # The registry, and on every node a proxy on 127.0.0.1:5000. containerd pulls from a
@@ -84,8 +86,26 @@ install: |
   kubectl rollout status ds/registry-proxy -n cc-registry --timeout=180s >/dev/null
   # A base image, for this node's platform, that labs copy and relabel.
   for i in $(seq 1 30); do curl -fs http://$R/v2/ >/dev/null && break; sleep 3; done
-  for i in 1 2 3 4 5; do crane --insecure --platform linux/$A copy docker.io/library/busybox:1.36 $R/base/busybox:1.36 && break; sleep 10; done
+  # The base image comes from containerd when DBCanvas has put it there, else from Docker Hub.
+  if ctr -n k8s.io images ls -q | grep -qxF docker.io/library/busybox:1.36; then
+    ctr -n k8s.io images tag --force docker.io/library/busybox:1.36 $R/base/busybox:1.36 >/dev/null
+    for i in 1 2 3 4 5; do ctr -n k8s.io images push --plain-http --platform linux/$A $R/base/busybox:1.36 >/dev/null && break; sleep 5; done
+  fi
+  crane digest --insecure $R/base/busybox:1.36 >/dev/null 2>&1 || for i in 1 2 3 4 5; do crane --insecure --platform linux/$A copy docker.io/library/busybox:1.36 $R/base/busybox:1.36 && break; sleep 10; done
   crane digest --insecure $R/base/busybox:1.36 >/dev/null
+assets:
+  - name: cosign
+    url: https://github.com/sigstore/cosign/releases/download/v2.4.1/cosign-linux-{{arch}}
+  - name: crane.tgz
+    urls:
+      amd64: https://github.com/google/go-containerregistry/releases/download/v0.20.2/go-containerregistry_Linux_x86_64.tar.gz
+      arm64: https://github.com/google/go-containerregistry/releases/download/v0.20.2/go-containerregistry_Linux_arm64.tar.gz
+  - name: registry.tar
+    image: docker.io/library/registry:2
+  - name: nginx.tar
+    image: docker.io/library/nginx:1.27
+  - name: busybox.tar
+    image: docker.io/library/busybox:1.36
 docs:
   - title: cosign
     url: https://docs.sigstore.dev/cosign/signing/signing_with_containers/

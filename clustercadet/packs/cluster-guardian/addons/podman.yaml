@@ -4,14 +4,21 @@ check: |
   command -v podman >/dev/null 2>&1 && podman info >/dev/null 2>&1
 install: |
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq >/dev/null 2>&1 || true
-  apt-get install -y -qq podman >/dev/null
+  # From the .deb files DBCanvas kept from an earlier install, else from the Ubuntu archive.
+  D=/root/.clustercadet/assets/podman/debs; mkdir -p $D/partial
+  if ! command -v podman >/dev/null 2>&1 && ! dpkg -i $D/*.deb >/dev/null 2>&1; then
+    apt-get update -qq >/dev/null 2>&1 || true
+    apt-get install -y -qq -o Dir::Cache::archives=$D podman >/dev/null
+  fi
   mkdir -p /etc/containers
   # On a container node, overlay on overlay does not work and vfs does; a VM node keeps overlay.
   if systemd-detect-virt -cq 2>/dev/null; then d=vfs; else d=overlay; fi
   printf '[storage]\ndriver = "%s"\nrunroot = "/run/containers/storage"\ngraphroot = "/var/lib/containers/storage"\n' "$d" > /etc/containers/storage.conf
   # A store first made with another driver refuses the new one: start it afresh.
   podman info >/dev/null 2>&1 || { podman system reset -f >/dev/null 2>&1 || true; rm -rf /var/lib/containers/storage /run/containers/storage; podman info >/dev/null; }
+assets:
+  - name: debs.tar
+    harvest: /root/.clustercadet/assets/podman/debs
 docs:
   - title: Podman
     url: https://docs.podman.io/en/latest/
