@@ -88,8 +88,10 @@ install: |
   for i in $(seq 1 30); do curl -fs http://$R/v2/ >/dev/null && break; sleep 3; done
   # The base image comes from containerd when DBCanvas has put it there, else from Docker Hub.
   if ctr -n k8s.io images ls -q | grep -qxF docker.io/library/busybox:1.36; then
-    ctr -n k8s.io images tag --force docker.io/library/busybox:1.36 $R/base/busybox:1.36 >/dev/null
-    for i in 1 2 3 4 5; do ctr -n k8s.io images push --plain-http --platform linux/$A $R/base/busybox:1.36 >/dev/null && break; sleep 5; done
+    t=$(mktemp -d)
+    ctr -n k8s.io images export --platform linux/$A $t/bb.tar docker.io/library/busybox:1.36 >/dev/null 2>&1 &&
+      for i in 1 2 3 4 5; do crane push --insecure $t/bb.tar $R/base/busybox:1.36 >/dev/null 2>&1 && break; sleep 5; done
+    rm -rf $t
   fi
   crane digest --insecure $R/base/busybox:1.36 >/dev/null 2>&1 || for i in 1 2 3 4 5; do crane --insecure --platform linux/$A copy docker.io/library/busybox:1.36 $R/base/busybox:1.36 && break; sleep 10; done
   crane digest --insecure $R/base/busybox:1.36 >/dev/null
