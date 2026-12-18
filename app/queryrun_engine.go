@@ -133,6 +133,7 @@ type qrCard struct {
 	stopOnce    sync.Once
 	finishedCh  chan struct{}
 	cutStarted  atomic.Bool
+	graceful    atomic.Bool // stopped by a rule: in-flight statements get qrGrace to finish
 	runStopped  atomic.Bool
 	lostConn    atomic.Bool
 	setupFailed string
@@ -775,11 +776,16 @@ func (run *qrRun) watchStops(c *qrCard, deadline time.Time) {
 			c.stop(fmt.Sprintf("time limit (%d s)", c.spec.TimeLimitS))
 		case <-tick.C:
 			sp := c.spec.Stop
+			// A rule that ends the card lets the statements in flight finish for a
+			// moment first: they were usually released by the same event (the probes
+			// behind an ALTER that just finished).
 			if sp.GateCloses && c.gateOpened.Load() && !c.gateOpen.Load() {
+				c.graceful.Store(true)
 				c.stop("its run condition closed")
 			}
 			if sp.AfterCard != "" {
 				if o := run.cardByID(sp.AfterCard); o != nil && o.finished() {
+					c.graceful.Store(true)
 					c.stop(o.label + " finished")
 				}
 			}
@@ -819,6 +825,12 @@ func (run *qrRun) checkErrorStop(c *qrCard) {
 // cutInFlight ends on the server every statement the card's sessions are running,
 // unless the card leaves them running.
 func (run *qrRun) cutInFlight(c *qrCard) {
+	if c.graceful.Load() && !c.runStopped.Load() {
+		deadline := time.Now().Add(qrGrace)
+		for time.Now().Before(deadline) && c.anyInFlight() {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	c.cutStarted.Store(true)
 	for _, s := range c.sessions {
 		s.mu.Lock()
@@ -832,6 +844,21 @@ func (run *qrRun) cutInFlight(c *qrCard) {
 		}
 		go run.killStatement(c, s, id, since)
 	}
+}
+
+// qrGrace is how long statements in flight may go on after a rule ended their card.
+const qrGrace = 2 * time.Second
+
+func (c *qrCard) anyInFlight() bool {
+	for _, s := range c.sessions {
+		s.mu.Lock()
+		busy := s.inFlight != "" && !s.left
+		s.mu.Unlock()
+		if busy {
+			return true
+		}
+	}
+	return false
 }
 
 // killStatement ends one session's statement on the server.
@@ -1102,10 +1129,11 @@ func (run *qrRun) exec(c *qrCard, s *qrSession, sql string, iteration int64, ste
 			c.note("session %d: cut through a proxy by closing its connection; the statement may still run on the backend", s.idx+1)
 			cancel()
 		}
-		// cutInFlight has sent the kill; give the server time to answer it.
+		// cutInFlight sends the kill (after the grace, for a rule); give the server
+		// time to answer it.
 		select {
 		case res = <-resCh:
-		case <-time.After(10 * time.Second):
+		case <-time.After(10*time.Second + qrGrace):
 			cancel()
 			res = <-resCh
 		}
