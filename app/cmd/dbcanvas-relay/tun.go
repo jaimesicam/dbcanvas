@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -133,7 +134,26 @@ func setupVM(name, ip, cidr string) error {
 			return err
 		}
 	}
+	runUpHooks(name, ip)
 	return nil
+}
+
+// tunUpDir holds what a node adds to its link each time the link comes up, such as routes that
+// belong on the stack network. Routes on a TUN device go with it when the link is set up again,
+// so they are not added once at boot. Each executable gets IFACE and IP; a failing one is ignored.
+const tunUpDir = "/etc/dbcanvas/tun-up.d"
+
+func runUpHooks(name, ip string) {
+	hooks, _ := filepath.Glob(filepath.Join(tunUpDir, "*"))
+	sort.Strings(hooks)
+	for _, h := range hooks {
+		if fi, err := os.Stat(h); err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
+			continue
+		}
+		cmd := exec.Command(h)
+		cmd.Env = append(os.Environ(), "IFACE="+name, "IP="+ip)
+		cmd.Run()
+	}
 }
 
 // toStream copies packets from the device to w, each behind its length.

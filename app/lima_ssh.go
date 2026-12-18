@@ -118,7 +118,13 @@ func (l *Lima) sshCmd(ctx context.Context, id, remote string) (*exec.Cmd, error)
 	if err != nil {
 		return nil, err
 	}
-	return exec.CommandContext(ctx, l.ssh, "-F", info.cfgPath, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", info.alias, remote), nil
+	// Lima's config says ControlMaster auto with ControlPersist: an ssh that finds no master
+	// becomes one and forks it into the background still holding this command's stdout and
+	// stderr, so Run would wait on those pipes for ever. Use Lima's master when it is there,
+	// never become one, and stop waiting on the pipes shortly after ssh itself exits.
+	cmd := exec.CommandContext(ctx, l.ssh, "-F", info.cfgPath, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ControlMaster=no", info.alias, remote)
+	cmd.WaitDelay = 10 * time.Second
+	return cmd, nil
 }
 
 // runSSH runs a remote command, feeding it stdin when there is one. A non-zero exit on the VM is

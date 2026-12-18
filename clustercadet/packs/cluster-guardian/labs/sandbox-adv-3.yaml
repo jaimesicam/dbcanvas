@@ -22,7 +22,7 @@ checks:
   - name: The namespace still enforces restricted
     explain: The fix is in the workload.
     node_cmd:
-      run: '[ "$(kubectl get ns {{ns}} -o jsonpath={.metadata.labels.pod-security\.kubernetes\.io/enforce})" = restricted ] || { echo "the enforce level changed"; exit 1; }'
+      run: '[ "$(kubectl get ns {{ns}} -o jsonpath="{.metadata.labels.pod-security\.kubernetes\.io/enforce}")" = restricted ] || { echo "the enforce level changed"; exit 1; }'
   - name: runner runs in gVisor
     explain: Same RuntimeClass, now admitted.
     node_cmd:
