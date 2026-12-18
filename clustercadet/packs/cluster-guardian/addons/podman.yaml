@@ -7,9 +7,11 @@ install: |
   apt-get update -qq >/dev/null 2>&1 || true
   apt-get install -y -qq podman >/dev/null
   mkdir -p /etc/containers
-  # The node is itself a container: the vfs driver works where overlay on overlay does not.
-  printf '[storage]\ndriver = "vfs"\nrunroot = "/run/containers/storage"\ngraphroot = "/var/lib/containers/storage"\n' > /etc/containers/storage.conf
-  podman info >/dev/null
+  # On a container node, overlay on overlay does not work and vfs does; a VM node keeps overlay.
+  if systemd-detect-virt -cq 2>/dev/null; then d=vfs; else d=overlay; fi
+  printf '[storage]\ndriver = "%s"\nrunroot = "/run/containers/storage"\ngraphroot = "/var/lib/containers/storage"\n' "$d" > /etc/containers/storage.conf
+  # A store first made with another driver refuses the new one: start it afresh.
+  podman info >/dev/null 2>&1 || { podman system reset -f >/dev/null 2>&1 || true; rm -rf /var/lib/containers/storage /run/containers/storage; podman info >/dev/null; }
 docs:
   - title: Podman
     url: https://docs.podman.io/en/latest/

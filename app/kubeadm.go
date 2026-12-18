@@ -503,6 +503,8 @@ calico)
 cilium)
   # The CLI installs the chart of $VER with kube-proxy kept (no replacement) and VXLAN between
   # nodes, which needs no routes on the stack network and works for container and VM members alike.
+  # policyCIDRMatchMode=nodes lets a NetworkPolicy ipBlock match the nodes' own addresses, as it
+  # does with Calico, so a policy can allow or refuse a node's ports by CIDR.
   case "$(uname -m)" in x86_64|amd64) A=amd64;; aarch64|arm64) A=arm64;; *) echo "unsupported arch" >&2; exit 1;; esac
   if ! command -v cilium >/dev/null; then
     d=$(mktemp -d)
@@ -516,6 +518,7 @@ cilium)
     --set ipam.mode=kubernetes \
     --set routingMode=tunnel --set tunnelProtocol=vxlan \
     --set kubeProxyReplacement=false \
+    --set policyCIDRMatchMode=nodes \
     --set operator.replicas=1 >/dev/null
   cilium status --wait --wait-duration 10m >/dev/null
   ;;

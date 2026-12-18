@@ -23,7 +23,7 @@ task: |
   `cc-metadata-sim`, listening on addresses added to each worker's loopback. They stay in place for the other labs that use them.
 hints:
   - "kubectl exec probe -n {{ns}} -- curl -s -m 3 http://169.254.169.254/latest/meta-data/instance-id"
-  - "egress: [{to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]}]"
+  - "egress: [{to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]}, {to: [{namespaceSelector: {}}]}]: the second rule keeps Pods and DNS reachable on plugins (Cilium) where ipBlock covers only addresses outside the cluster."
 checks:
   - name: The metadata is hidden, the rest is not
     explain: "except removes one /32 from the allowed range."
@@ -38,11 +38,12 @@ solution:
       policyTypes: [Egress]
       egress:
       - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]
+      - to: [{namespaceSelector: {}}]
 docs:
   - title: Network Policies
     url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-resource
 reset: |
   kubectl delete netpol --all -n {{ns}} >/dev/null 2>&1
 solve: |
-  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: learn-no-metadata}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: learn-no-metadata}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]\n  - to: [{namespaceSelector: {}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
   sleep 3

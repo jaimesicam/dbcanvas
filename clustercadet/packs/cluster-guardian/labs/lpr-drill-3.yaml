@@ -30,4 +30,4 @@ docs:
 reset: |
   rm -f /root/cc-drill-cani.txt
 solve: |
-  kubectl auth can-i delete pods -n {{ns}} --as=system:serviceaccount:{{ns}}:bot > /root/cc-drill-cani.txt; :
+  kubectl auth can-i delete pods -n {{ns}} --as=system:serviceaccount:{{ns}}:bot > /root/cc-drill-cani.txt || true
