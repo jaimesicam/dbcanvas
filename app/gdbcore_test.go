@@ -684,3 +684,56 @@ func TestGDBFlatSysroot(t *testing.T) {
 		t.Errorf("a tree: sysroot %q, want the mount itself", got)
 	}
 }
+
+// TestGDBListCoresCountsCollectedLibraries: an object is missing only when neither eu-unstrip nor
+// the collected sysroot has it. A library without separate debuginfo is not missing, and one the
+// core names under /usr/lib64 is found where the collector put it, under /lib64 (ldd's spelling),
+// or flat by file name.
+func TestGDBListCoresCountsCollectedLibraries(t *testing.T) {
+	dir := t.TempDir()
+	cores, sysroot, bin := filepath.Join(dir, "cores"), filepath.Join(dir, "sysroot"), filepath.Join(dir, "bin")
+	for _, d := range []string{cores, bin, sysroot + "/lib64", sysroot + "/usr/lib64/mysql/private", sysroot + "/usr/sbin"} {
+		os.MkdirAll(d, 0o755)
+	}
+	for _, f := range []string{"lib64/libc.so.6", "usr/lib64/mysql/private/libabsl_base.so.2401.0.0", "usr/sbin/mysqld", "libflat.so.1"} {
+		os.WriteFile(filepath.Join(sysroot, f), []byte("x"), 0o644)
+	}
+	os.WriteFile(filepath.Join(cores, "core.1"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(bin, "file"), []byte("#!/bin/sh\necho \"ELF 64-bit LSB core file, x86-64, from '/usr/sbin/mysqld', execfn: '/usr/sbin/mysqld'\"\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "eu-unstrip"), []byte(`#!/bin/sh
+cat <<'X'
+0x400000+0x9000000 abc123@0x400284 - - /usr/sbin/mysqld
+0x7f0000000000+0x200000 c1@0x7f0000000370 - - /usr/lib64/libc.so.6
+0x7f0000300000+0x20000 a1@0x7f0000300238 - - /usr/lib64/mysql/private/libabsl_base.so.2401.0.0
+0x7f0000400000+0x20000 f1@0x7f0000400238 - - /usr/lib64/libflat.so.1
+0x7f0000500000+0x20000 d1@0x7f0000500238 /usr/lib64/libz.so.1 - /usr/lib64/libz.so.1
+0x7f0000600000+0x20000 e1@0x7f0000600238 - - /usr/lib64/libgone.so.3
+0x7ffd00000000+0x2000 v1@0x7ffd000003a0 . - [vdso: 1234]
+X
+`), 0o755)
+	script := strings.NewReplacer(gdbCoreMount, cores, gdbSysrootMount, sysroot).Replace(gdbListCoresScript)
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("script: %v: %s", err, out)
+	}
+	var missing []string
+	found := 0
+	for _, ln := range strings.Split(string(out), "\n") {
+		k, v, _ := strings.Cut(ln, "\t")
+		switch k {
+		case "missing":
+			missing = append(missing, v)
+		case "found":
+			found++
+		case "buildid":
+			if v != "abc123" {
+				t.Errorf("buildid %q, want abc123", v)
+			}
+		}
+	}
+	if len(missing) != 1 || missing[0] != "/usr/lib64/libgone.so.3" || found != 5 {
+		t.Errorf("missing %v, found %d; want only libgone missing and 5 found\n%s", missing, found, out)
+	}
+}

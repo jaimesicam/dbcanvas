@@ -596,12 +596,23 @@ func (a *App) gdbListCores(ctx context.Context, id, wantBuildID string) ([]gdbCo
 
 // gdbListCoresScript emits a tab-separated record per core file.
 //
-// eu-unstrip -n --core prints one line per mapped object: address range, build-id, the path to the
-// debug file it found (or "-"), the path to the object (or "-"), and the soname. An object it could
-// not find anywhere is the interesting case, and it is exactly what "I copied the libraries" gets
-// wrong when the copy misses one. `file` gives the executable and signal from the core's psinfo
-// note without loading the (possibly gigabyte) core into gdb.
+// eu-unstrip -n --core prints one line per mapped object: address range, build-id, the object
+// file it found (or "-"), the separate debug file it found (or "-", "." when the object carries its
+// own), and the module name — the path the core names. The object column is the verdict: the debug
+// column only says whether debuginfo is installed, and counting that as "missing" listed libc and
+// every library of a stripped package even when the right copy was collected.
+//
+// eu-unstrip looks only at the analysis node's own filesystem, so an object it does not find there
+// is looked for in the collected sysroot too: at the path the core names, at its /usr-merged twin
+// (the collector copies what ldd prints, /lib64/libc.so.6, while the kernel records the resolved
+// /usr/lib64/libc.so.6), and by file name for a flat directory. `file` gives the executable and
+// signal from the core's psinfo note without loading the (possibly gigabyte) core into gdb.
 const gdbListCoresScript = `set -e
+S=` + gdbSysrootMount + `
+insysroot() {
+  case "$1" in /usr/*) alt=${1#/usr} ;; *) alt=/usr$1 ;; esac
+  [ -e "$S$1" ] || [ -e "$S$alt" ] || [ -e "$S/${1##*/}" ]
+}
 cd ` + gdbCoreMount + ` 2>/dev/null || exit 0
 for f in *; do
   [ -f "$f" ] || continue
@@ -622,20 +633,17 @@ for f in *; do
     *) printf 'note\tnot an ELF core file\n'; continue ;;
   esac
   if command -v eu-unstrip >/dev/null 2>&1; then
-    eu-unstrip -n --core "$f" 2>/dev/null | while IFS= read -r line; do
-      obj=$(printf '%s' "$line" | awk '{print $NF}')
-      src=$(printf '%s' "$line" | awk '{print $(NF-1)}')
-      bid=$(printf '%s' "$line" | awk '{print $2}')
-      case "$bid" in *@*) bid=$(printf '%s' "$bid" | cut -d@ -f1);; esac
+    eu-unstrip -n --core "$f" 2>/dev/null | while read -r _ bid obj _ name; do
+      bid=${bid%%@*}
       # [dso], [vdso], [stack]: mappings with no file of their own.
-      case "$obj" in \[*) continue ;; esac
-      case "$obj" in
+      case "$name" in \[*|"") continue ;; esac
+      case "$name" in
         *mysqld*|*/usr/sbin/*) printf 'buildid\t%s\n' "$bid" ;;
       esac
-      if [ "$src" = "-" ] && [ "$obj" != "-" ]; then
-        printf 'missing\t%s\n' "$obj"
-      else
+      if [ "$obj" != "-" ] || { case "$name" in /*) insysroot "$name" ;; *) false ;; esac; }; then
         printf 'found\t1\n'
+      else
+        printf 'missing\t%s\n' "$name"
       fi
     done
   else

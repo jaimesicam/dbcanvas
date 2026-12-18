@@ -578,6 +578,10 @@ func (run *qrRun) closeSessions() {
 				s.conn.Close()
 			}
 		}
+		// A closed sql.Conn goes back to the pool, still connected: close the pool too.
+		if c.db != nil && !c.hasLeft() {
+			c.db.Close()
+		}
 	}
 }
 
