@@ -137,13 +137,15 @@ export const EV_SOURCES = {
 }
 const EV_NAME = /^[A-Za-z_][A-Za-z0-9_.]*$/
 
-// newTrigger is a trigger of a kind, with the fields that kind reads.
-export function newTrigger(on, cards = []) {
+// newTrigger is a trigger of a kind, with the fields that kind reads; its example values are
+// PostgreSQL's when every card runs on PostgreSQL.
+export function newTrigger(on, cards = [], engine = 'mysql') {
+  const pg = engine === 'postgres'
   switch (on) {
     case 'card': return { on, card: cards.find((c) => !c.skip)?.id || '', event: 'first-error' }
-    case 'counter': return { on, counter: 'Threads_running', op: '>', value: 20 }
-    case 'state': return { on, state: 'Waiting for table metadata lock' }
-    case 'log': return { on, logPattern: 'MY-012985' }
+    case 'counter': return pg ? { on, counter: 'waiting_lock', op: '>', value: 5 } : { on, counter: 'Threads_running', op: '>', value: 20 }
+    case 'state': return { on, state: pg ? 'Lock:relation' : 'Waiting for table metadata lock' }
+    case 'log': return { on, logPattern: pg ? 'deadlock detected' : 'MY-012985' }
     default: return { on: 'every', everyS: 10 }
   }
 }

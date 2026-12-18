@@ -714,7 +714,7 @@ export default function QueryRunner() {
             Card {readOnly && <span className="font-normal normal-case">· read-only{live ? ' while running' : ''}</span>}
           </div>
           <div role="columnheader" ref={laneRef} className="min-w-0 flex-1 pr-3">
-            <Axis domain={domain} width={laneW - 12} now={showRun && live ? nowS : null} label={showRun ? '' : 'plan'} onRangeDrag={showRun ? onRangeDrag : undefined} />
+            <Axis domain={domain} width={laneW - 12} now={showRun && live ? nowS : null} label="" onRangeDrag={showRun ? onRangeDrag : undefined} />
           </div>
         </div>
         {cards.map((c, i) => {
@@ -785,12 +785,12 @@ export default function QueryRunner() {
         })}
         {!showRun && draft && (
           <div role="row" className="border-t text-xs"><div role="cell" className="flex items-center gap-2 px-3 py-2">
-            <Button size="sm" variant="subtle" onClick={addCard} disabled={draft.cards.length >= 16}><Icon.Plus size={13} /> Add card <kbd className="ml-1 font-mono text-[10px] text-muted" aria-hidden="true">N</kbd></Button>
-            <Button size="sm" variant="ghost" onClick={() => { setDraft(null); setRun(null); setRunId(null) }}>Presets</Button>
-            <Button size="sm" variant="ghost" onClick={() => setFaultsOpen((o) => !o)} aria-expanded={faultsOpen || draft.faults?.length > 0}>
+            <Button size="sm" variant="subtle" className="shrink-0 whitespace-nowrap" onClick={addCard} disabled={draft.cards.length >= 16}><Icon.Plus size={13} /> Add card <kbd className="ml-1 font-mono text-[10px] text-muted" aria-hidden="true">N</kbd></Button>
+            <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap" onClick={() => { setDraft(null); setRun(null); setRunId(null) }}>Presets</Button>
+            <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap" onClick={() => setFaultsOpen((o) => !o)} aria-expanded={faultsOpen || draft.faults?.length > 0}>
               Faults and evidence{draft.faults?.length ? ` (${draft.faults.length})` : ''}
             </Button>
-            <span className="ml-auto text-muted">Dashed lines are start rules. Drag a start mark to set a delay; drop it on another card to start after that card.</span>
+            <span className="ml-auto min-w-0 text-muted">Dashed lines are start rules. Drag a start mark to set a delay; drop it on another card to start after that card.</span>
           </div></div>
         )}
       </div>

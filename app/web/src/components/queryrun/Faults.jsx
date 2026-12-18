@@ -95,6 +95,8 @@ function EvidenceSettings({ ev, setEv, cards, targets, problems, raise, takeStac
   const triggers = ev.triggers || []
   const take = ev.take || []
   const engines = new Set(cards.filter((c) => !c.skip).map((c) => (targets || []).find((t) => String(t.stackId) === String(c.stackId) && t.nodeId === c.nodeId)?.engine).filter(Boolean))
+  const onlyPg = engines.size > 0 && !engines.has('mysql')
+  const trigEngine = onlyPg ? 'postgres' : 'mysql'
   const sourceList = [...new Set([...(engines.size ? [...engines] : ['mysql', 'postgres']).flatMap((e) => EV_SOURCES[e] || [])])]
   const sources = ev.sources || []
   const probs = (field) => problems.filter((p) => p.field === field || p.field.startsWith(`${field}.`) || p.field.startsWith(`${field}[`))
@@ -131,17 +133,17 @@ function EvidenceSettings({ ev, setEv, cards, targets, problems, raise, takeStac
               <label key={k} className="flex items-center gap-1 font-mono text-[11px]"><input type="checkbox" checked={sources.includes(k)} onChange={(e) => setEv({ sources: toggle(sources, k, e.target.checked) })} /> {k}</label>
             ))}
           </div>
-          <label className="flex flex-wrap items-center gap-1.5">
-            <span className="text-muted">Also chart these status counters each second</span>
+          {!onlyPg && <label className="flex flex-wrap items-center gap-1.5">
+            <span className="text-muted">Also chart these MySQL status counters each second</span>
             <input aria-label="Status counters charted each second, comma-separated" placeholder="Handler_read_next, Innodb_log_waits"
               value={(ev.everySecond || []).join(', ')} onChange={(e) => setEv({ everySecond: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })}
               className={`${inputCls} w-72 py-1 font-mono ${probs('evidence.everySecond').length ? 'border-danger' : ''}`} />
             {msg('evidence.everySecond') && <span className="w-full text-[11px] text-danger">{msg('evidence.everySecond')}</span>}
-          </label>
+          </label>}
           <div role="group" aria-label="Snapshot triggers">
             <div className="flex items-center gap-2">
               <span className="text-muted">A whole snapshot is taken at the run's start and end and each card's first error, and when</span>
-              <select aria-label="Add a trigger" value="" onChange={(e) => { if (e.target.value) setEv({ triggers: [...triggers, newTrigger(e.target.value, cards)] }) }} className={`${inputCls} ml-auto w-auto py-1`}>
+              <select aria-label="Add a trigger" value="" onChange={(e) => { if (e.target.value) setEv({ triggers: [...triggers, newTrigger(e.target.value, cards, trigEngine)] }) }} className={`${inputCls} ml-auto w-auto py-1`}>
                 <option value="">+ add a trigger…</option>
                 {Object.entries(EV_TRIGGERS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
               </select>
@@ -152,7 +154,7 @@ function EvidenceSettings({ ev, setEv, cards, targets, problems, raise, takeStac
               const bad = probs(f).some((p) => !p.warning) ? 'border-danger' : ''
               return (
                 <div key={i} className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <select aria-label={`Trigger ${i + 1}: kind`} value={t.on} onChange={(e) => setEv({ triggers: triggers.map((x, j) => (j === i ? newTrigger(e.target.value, cards) : x)) })} className={`${inputCls} w-auto py-1 ${bad}`}>
+                  <select aria-label={`Trigger ${i + 1}: kind`} value={t.on} onChange={(e) => setEv({ triggers: triggers.map((x, j) => (j === i ? newTrigger(e.target.value, cards, trigEngine) : x)) })} className={`${inputCls} w-auto py-1 ${bad}`}>
                     {Object.entries(EV_TRIGGERS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
                   </select>
                   {t.on === 'card' && (
@@ -175,7 +177,7 @@ function EvidenceSettings({ ev, setEv, cards, targets, problems, raise, takeStac
                       <input type="number" aria-label={`Trigger ${i + 1}: value`} value={t.value ?? 0} onChange={(e) => setT(i, { value: e.target.value })} className={`${inputCls} w-20 py-1 ${bad}`} />
                     </>
                   )}
-                  {t.on === 'state' && <input aria-label={`Trigger ${i + 1}: state pattern`} value={t.state || ''} onChange={(e) => setT(i, { state: e.target.value })} className={`${inputCls} w-64 py-1 font-mono ${bad}`} placeholder="Waiting for table metadata lock" />}
+                  {t.on === 'state' && <input aria-label={`Trigger ${i + 1}: state pattern`} value={t.state || ''} onChange={(e) => setT(i, { state: e.target.value })} className={`${inputCls} w-64 py-1 font-mono ${bad}`} placeholder={onlyPg ? 'Lock:relation' : 'Waiting for table metadata lock'} />}
                   {t.on === 'log' && <input aria-label={`Trigger ${i + 1}: error-log pattern`} value={t.logPattern || ''} onChange={(e) => setT(i, { logPattern: e.target.value })} className={`${inputCls} w-64 py-1 font-mono ${bad}`} placeholder="MY-012985" />}
                   {t.on === 'every' && (
                     <label className="flex items-center gap-1">
