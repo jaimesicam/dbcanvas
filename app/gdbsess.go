@@ -301,6 +301,7 @@ func (s *gdbSession) client() *miClient {
 //   - **backtrace past-main / past-entry on** because a stack-exhaustion core often has its
 //     deepest frames past what gdb considers the beginning, and cutting them off hides the bottom
 //     of the recursion, which is the part that names the bug.
+//
 // The settings that decide where the binary's libraries and debug files come from are -iex: gdb
 // loads the program and the core named on its command line before it runs -ex commands, so with
 // -ex the first lookup goes to the client's own /usr/lib64 and logs a build-id mismatch for each
