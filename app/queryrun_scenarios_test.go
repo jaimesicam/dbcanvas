@@ -115,7 +115,7 @@ func TestQRReportRenders(t *testing.T) {
 	r.done(t0.Add(200*time.Millisecond), 3*time.Millisecond, "ok", "")
 	r.done(t0.Add(1200*time.Millisecond), 2*time.Millisecond, "error", qrClassDeadlock)
 	r.errorSeen(t0.Add(1200*time.Millisecond), qrClassDeadlock, "1213", "Deadlock found when trying to get lock", "UPDATE t")
-	r.sample(t0.Add(1500*time.Millisecond), 1, 0, 0, 0)
+	r.sample(t0.Add(1500*time.Millisecond), 1, 0, 0, 0, 0)
 	secs := r.seconds(0)
 	spec := qrCardSpec{ID: "a", Label: "holder", SQL: "UPDATE t SET v=v+1 | x", Threads: 2, TimeLimitS: 5,
 		Start: qrStart{Kind: "delay", DelayMs: 500}, Stop: qrStop{OnError: true}}

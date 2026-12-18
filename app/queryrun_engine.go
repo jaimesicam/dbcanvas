@@ -611,12 +611,16 @@ func (run *qrRun) sampler(done chan struct{}) {
 				if c.rec == nil {
 					continue
 				}
-				var running, waiting, gated int
+				var running, blocked, waiting, gated int
 				for _, s := range c.sessions {
 					s.mu.Lock()
 					switch s.state {
 					case "running", "sleep":
-						running++
+						if s.blocked != "" {
+							blocked++
+						} else {
+							running++
+						}
 					case "waiting":
 						waiting++
 					case "gated":
@@ -624,7 +628,7 @@ func (run *qrRun) sampler(done chan struct{}) {
 					}
 					s.mu.Unlock()
 				}
-				c.rec.sample(now, running, waiting, gated, gated*250)
+				c.rec.sample(now, running, blocked, waiting, gated, gated*250)
 			}
 		}
 	}

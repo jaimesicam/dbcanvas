@@ -97,6 +97,7 @@ type qrSecond struct {
 	P99       float64          `json:"p99,omitempty"`
 	// Sessions in each state at the end of the second (the band height in a lane).
 	Running int `json:"running,omitempty"`
+	Blocked int `json:"blocked,omitempty"` // running a statement the server has waiting (a lock)
 	Waiting int `json:"waiting,omitempty"` // not started yet (a start rule)
 	Gated   int `json:"gated,omitempty"`
 	GatedMs int `json:"gatedMs,omitempty"` // session-milliseconds spent gated
@@ -271,10 +272,10 @@ func (r *qrRecorder) stmt(l qrStmtLog) {
 }
 
 // sample sets the session counts of the current second.
-func (r *qrRecorder) sample(t time.Time, running, waiting, gated, gatedMs int) {
+func (r *qrRecorder) sample(t time.Time, running, blocked, waiting, gated, gatedMs int) {
 	r.mu.Lock()
 	s := r.sec(t)
-	s.Running, s.Waiting, s.Gated, s.GatedMs = running, waiting, gated, s.GatedMs+gatedMs
+	s.Running, s.Blocked, s.Waiting, s.Gated, s.GatedMs = running, blocked, waiting, gated, s.GatedMs+gatedMs
 	r.mu.Unlock()
 }
 

@@ -125,7 +125,7 @@ func qrReportMarkdown(v qrRunView, fromMs, toMs int64) string {
 			step++
 		}
 		p("## Timeline\n\n")
-		p("One column is %d s. `█` running, `·` waiting to start, `░` gated, `x` an error in that second, `c` cut, blank: not running.\n\n```\n", step)
+		p("One column is %d s. `█` running, `▒` waiting on the server (a lock), `·` waiting to start, `░` gated, `x` an error in that second, `c` cut, blank: not running.\n\n```\n", step)
 		width := 0
 		for _, c := range v.Cards {
 			if len(c.Label) > width {
@@ -173,6 +173,8 @@ func qrReportMarkdown(v qrRunView, fromMs, toMs int64) string {
 						ch = 'x'
 					case s.Cut > 0 && ch != 'x':
 						ch = 'c'
+					case s.Blocked > 0 && s.Running == 0 && s.Completed == 0 && ch != 'x' && ch != 'c' && ch != '█':
+						ch = '▒'
 					case (s.Running > 0 || s.Started > 0 || s.Completed > 0) && ch != 'x' && ch != 'c':
 						ch = '█'
 					case s.Gated > 0 && ch == ' ':
