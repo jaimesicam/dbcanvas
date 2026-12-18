@@ -7,9 +7,12 @@ setup: |
   mkdir -p /root/.clustercadet
   kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.enable-wireguard}' | grep -q true && echo on > /root/.clustercadet/lab-{{instance}}-enc || echo off > /root/.clustercadet/lab-{{instance}}-enc
   V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
+  b=$(kubectl -n kube-system get cm cilium-config -o jsonpath='{.data}' | md5sum)
   cilium upgrade --version "$V" --reuse-values --set encryption.enabled=true --set encryption.type=wireguard >/dev/null 2>&1 || true
-  kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
-  cilium status --wait --wait-duration 6m >/dev/null
+  if [ "$(kubectl -n kube-system get cm cilium-config -o jsonpath='{.data}' | md5sum)" != "$b" ]; then
+    kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
+    cilium status --wait --wait-duration 6m >/dev/null || true
+  fi
   for i in $(seq 1 40); do [ "$(kubectl get ciliumnodes -o jsonpath='{range .items[*]}{.metadata.annotations.network\.cilium\.io/wg-pub-key}{"\n"}{end}' | grep -c .)" = "$(kubectl get nodes --no-headers | wc -l)" ] && break; sleep 3; done
   rm -f /root/wg-keys.txt
 task: |
@@ -35,9 +38,12 @@ docs:
 reset: |
   V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
   if [ "$(cat /root/.clustercadet/lab-{{instance}}-enc 2>/dev/null)" != on ]; then
+    b=$(kubectl -n kube-system get cm cilium-config -o jsonpath='{.data}' | md5sum)
     cilium upgrade --version "$V" --reuse-values --set encryption.enabled=false --set encryption.nodeEncryption=false >/dev/null 2>&1 || true
-    kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
-    cilium status --wait --wait-duration 6m >/dev/null 2>&1 || true
+    if [ "$(kubectl -n kube-system get cm cilium-config -o jsonpath='{.data}' | md5sum)" != "$b" ]; then
+      kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
+      cilium status --wait --wait-duration 6m >/dev/null 2>&1 || true
+    fi
   fi
   rm -f /root/.clustercadet/lab-{{instance}}-enc
   rm -f /root/wg-keys.txt

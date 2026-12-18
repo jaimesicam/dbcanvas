@@ -294,7 +294,7 @@ func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, c
 		return err
 	}
 	run.labMu.Lock()
-	_, err = a.ccExec(ctx, cp, script, []string{"CC_INSTANCE=" + inst.ID}, 3*time.Minute)
+	_, err = a.ccExec(ctx, cp, script, []string{"CC_INSTANCE=" + inst.ID}, ccSetupTimeout)
 	run.labMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("setup: %v", err)

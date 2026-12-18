@@ -7,9 +7,12 @@ setup: |
   mkdir -p /root/.clustercadet
   kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.enable-wireguard}' | grep -q true && echo on > /root/.clustercadet/lab-{{instance}}-enc || echo off > /root/.clustercadet/lab-{{instance}}-enc
   V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
+  b=$(kubectl -n kube-system get cm cilium-config -o jsonpath='{.data}' | md5sum)
   cilium upgrade --version "$V" --reuse-values --set encryption.enabled=false >/dev/null 2>&1 || true
-  kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
-  cilium status --wait --wait-duration 6m >/dev/null
+  if [ "$(kubectl -n kube-system get cm cilium-config -o jsonpath='{.data}' | md5sum)" != "$b" ]; then
+    kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
+    cilium status --wait --wait-duration 6m >/dev/null || true
+  fi
 task: |
   **LL-1251 from Pret Zell:** turn on Cilium's transparent encryption with WireGuard so that Pod traffic between nodes is encrypted.
   Keep the Cilium version and every other setting.
@@ -47,9 +50,12 @@ docs:
 reset: |
   V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
   if [ "$(cat /root/.clustercadet/lab-{{instance}}-enc 2>/dev/null)" != on ]; then
+    b=$(kubectl -n kube-system get cm cilium-config -o jsonpath='{.data}' | md5sum)
     cilium upgrade --version "$V" --reuse-values --set encryption.enabled=false --set encryption.nodeEncryption=false >/dev/null 2>&1 || true
-    kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
-    cilium status --wait --wait-duration 6m >/dev/null 2>&1 || true
+    if [ "$(kubectl -n kube-system get cm cilium-config -o jsonpath='{.data}' | md5sum)" != "$b" ]; then
+      kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
+      cilium status --wait --wait-duration 6m >/dev/null 2>&1 || true
+    fi
   fi
   rm -f /root/.clustercadet/lab-{{instance}}-enc
 solve: |

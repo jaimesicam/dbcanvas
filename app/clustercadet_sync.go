@@ -134,6 +134,10 @@ var ccRunners = struct {
 // ccResetTimeout bounds one lab's reset script.
 const ccResetTimeout = 8 * time.Minute
 
+// ccSetupTimeout bounds a lab's setup. VM nodes restart agents (Cilium, Falco) slower than
+// container nodes, so a setup that changes a node-wide agent gets a few minutes.
+const ccSetupTimeout = 6 * time.Minute
+
 func ccRunnerFor(stackID int64, nodeID string) *ccRunner {
 	key := fmt.Sprintf("%d/%s", stackID, nodeID)
 	ccRunners.Lock()
@@ -534,7 +538,7 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 		// Recorded before anything runs, so a half-done setup is still reset.
 		a.clusterCadetUpdateConfig(st.ID, nodeID, func(c *clusterCadetConfig) { c.Active = append(c.Active, inst) })
 		run.labMu.Lock()
-		_, err = a.ccExec(ctx, cp, script, []string{"CC_INSTANCE=" + inst.ID}, 3*time.Minute)
+		_, err = a.ccExec(ctx, cp, script, []string{"CC_INSTANCE=" + inst.ID}, ccSetupTimeout)
 		run.labMu.Unlock()
 		if err != nil {
 			res.Error = "setting up the lab failed: " + err.Error()

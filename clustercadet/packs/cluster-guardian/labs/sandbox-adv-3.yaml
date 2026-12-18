@@ -33,7 +33,7 @@ checks:
         [ -n "$p" ] && [ "$(kubectl get pod $p -n {{ns}} -o jsonpath={.spec.runtimeClassName})" = gvisor ] || { echo "no running runner Pod in gVisor"; exit 1; }
 solution:
   imperative:
-    - "kubectl patch deploy runner -n {{ns}} --type merge -p '{\"spec\":{\"template\":{\"spec\":{\"securityContext\":{\"runAsNonRoot\":true,\"runAsUser\":1000,\"seccompProfile\":{\"type\":\"RuntimeDefault\"}},\"containers\":[{\"name\":\"busybox\",\"securityContext\":{\"allowPrivilegeEscalation\":false,\"capabilities\":{\"drop\":[\"ALL\"]}}}]}}}}'"
+    - "kubectl patch deploy runner -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"securityContext\":{\"runAsNonRoot\":true,\"runAsUser\":1000,\"seccompProfile\":{\"type\":\"RuntimeDefault\"}},\"containers\":[{\"name\":\"busybox\",\"securityContext\":{\"allowPrivilegeEscalation\":false,\"capabilities\":{\"drop\":[\"ALL\"]}}}]}}}}'"
 docs:
   - title: Pod Security Standards, restricted
     url: https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted
@@ -41,5 +41,5 @@ reset: |
   kubectl delete deploy runner -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1 || true
   kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null 2>&1; :
 solve: |
-  kubectl patch deploy runner -n {{ns}} --type merge -p '{"spec":{"template":{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"busybox","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}}}' >/dev/null
+  kubectl patch deploy runner -n {{ns}} -p '{"spec":{"template":{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"busybox","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}}}' >/dev/null
   kubectl rollout status deploy/runner -n {{ns}} --timeout=180s >/dev/null
