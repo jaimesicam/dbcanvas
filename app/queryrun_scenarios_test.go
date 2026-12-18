@@ -80,7 +80,7 @@ func TestQRScenarioStorage(t *testing.T) {
 			mine = &list[i]
 		}
 	}
-	if mine == nil || mine.Preset || mine.Cards != 3 || list[0].Preset != true {
+	if mine == nil || mine.Preset || mine.CardCount != 3 || list[0].Preset != true {
 		t.Fatalf("list = %+v", list)
 	}
 	back, preset, err := qrReadScenarioFile("my-mdl")
