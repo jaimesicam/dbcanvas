@@ -27,7 +27,7 @@ func TestToolRunsKeptAcrossReopen(t *testing.T) {
 	if err := s.SaveToolRun("bench", "r1", 7, base.Add(time.Minute), benchRunDTO{ID: "r1", TPS: 555, Start: base.Add(time.Minute).Format(time.RFC3339)}); err != nil {
 		t.Fatal(err)
 	}
-	s.SaveToolRun("queryrun", "q1", 7, base, qrRunDTO{ID: "q1"})
+	s.SaveToolRun("queryrun", "q1", 7, base, qrRunView{ID: "q1"})
 	s.db.Close()
 
 	s, err = OpenStore(path)

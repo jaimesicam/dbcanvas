@@ -3,7 +3,7 @@ package main
 // Query Runner — HTTP handlers + target resolution. Targets are restricted to the
 // caller's canvas-provisioned DB nodes (admins see all); a run points each query at
 // a node picked from a dropdown, and the node's network coordinates + credentials
-// are resolved server-side (passwords never reach the browser). See queryrun_run.go
+// are resolved server-side (passwords never reach the browser). See queryrun_engine.go
 // for the execution engine and docs/QUERY_RUNNER.md for usage.
 
 import (
@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -248,212 +249,173 @@ func (a *App) handleQueryRunTargets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// qrRunRequest is a run: `v: 2` with cards, or the first version's queries.
 type qrRunRequest struct {
-	Queries []qrQuerySpec `json:"queries"`
+	V          int             `json:"v"`
+	Scenario   string          `json:"scenario"`
+	Cards      []qrCardSpec    `json:"cards"`
+	CleanupSQL string          `json:"cleanupSQL"`
+	Expect     []qrExpect      `json:"expect"`
+	Evidence   *qrEvidenceSpec `json:"evidence"`
+	Faults     []qrFault       `json:"faults"`
+	Queries    []qrQuerySpec   `json:"queries"`
 }
 
-// handleQueryRunStart validates + resolves every query spec, then launches the run.
+// qrWriteProblems answers 400 with every problem, each addressed to its card and field.
+func qrWriteProblems(w http.ResponseWriter, p qrProblems) {
+	writeJSON(w, http.StatusBadRequest, map[string]any{"error": p.Error(), "problems": p})
+}
+
+// handleQueryRunStart validates and resolves every card, then starts the run.
 func (a *App) handleQueryRunStart(w http.ResponseWriter, r *http.Request) {
-	_, ok := a.currentUser(r)
-	if !ok {
+	if _, ok := a.currentUser(r); !ok {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
 	var req qrRunRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid request body")
+		writeErr(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
 	}
-	if len(req.Queries) == 0 {
-		writeErr(w, http.StatusBadRequest, "at least one query is required")
+	if req.V < 2 && len(req.Cards) == 0 {
+		req.Cards = qrFromV1(req.Queries)
+	}
+	run, problems := a.qrNewRun(qrScenario{Name: req.Scenario, Cards: req.Cards, CleanupSQL: req.CleanupSQL, Expect: req.Expect, Evidence: req.Evidence, Faults: req.Faults})
+	if problems.blocking() {
+		qrWriteProblems(w, problems)
 		return
 	}
-	if len(req.Queries) > qrMaxQueries {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("too many queries (max %d)", qrMaxQueries))
-		return
-	}
-
-	run := &qrRun{id: qrNewID(), app: a, status: "running"}
-	for i := range req.Queries {
-		q, err := a.qrBuildQuery(req.Queries[i])
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("query %d: %v", i+1, err))
-			return
-		}
-		q.stackName = a.stackNameOf(q.spec.StackID)
-		run.queries = append(run.queries, q)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	run.cancel = cancel
 	qrRegister(run)
-	run.launch(ctx)
-	writeJSON(w, http.StatusOK, map[string]string{"runId": run.id})
+	run.launch()
+	writeJSON(w, http.StatusOK, map[string]any{"runId": run.id, "warnings": problems})
 }
 
-// qrBuildQuery validates one spec, enforces ownership, and gathers everything needed
-// to dial the target — but defers the actual stack-network join + node-IP resolution
-// to run time (see qrRun.dial), keeping the disruptive network attach off the request
-// path. Credentials use the node's network account (MySQL admin@'%', Postgres
-// superuser) — root@localhost / peer-auth accounts can't connect over TCP.
-func (a *App) qrBuildQuery(spec qrQuerySpec) (*qrQuery, error) {
-	if strings.TrimSpace(spec.SQL) == "" {
-		return nil, fmt.Errorf("SQL is required")
+// qrNewRun validates a scenario and resolves its cards' targets, without connecting.
+func (a *App) qrNewRun(sc qrScenario) (*qrRun, qrProblems) {
+	problems := qrValidate(sc.Cards)
+	problems = append(problems, qrValidateExpect(sc.Expect, sc.Cards)...)
+	if _, err := qrParseScript(sc.CleanupSQL); err != nil {
+		problems = append(problems, qrProblem{Field: "cleanupSQL", Message: err.Error()})
 	}
-	if spec.Threads < 1 {
-		spec.Threads = 1
+	if problems.blocking() {
+		return nil, problems
 	}
-	if spec.Threads > qrMaxThreads {
-		spec.Threads = qrMaxThreads
+	ctx, cancel := context.WithCancel(context.Background())
+	run := &qrRun{id: qrNewID(), app: a, phase: "starting", ctx: ctx, cancel: cancel,
+		servers: map[string]*qrServer{}, scenario: sc.Name, spec: sc.Cards, cleanup: sc.CleanupSQL, expect: sc.Expect, sc: sc}
+	for i := range sc.Cards {
+		spec := sc.Cards[i]
+		c := &qrCard{spec: spec, run: run, label: qrLabelOf(spec), token: qrMarker + "-" + run.id + "-" + spec.ID,
+			stopCh: make(chan struct{}), finishedCh: make(chan struct{}), status: "pending"}
+		if spec.Label == "" {
+			c.label = fmt.Sprintf("Query %d", i+1)
+		}
+		if !spec.Skip {
+			t, err := a.qrResolveTarget(spec)
+			if err != nil {
+				problems = append(problems, qrProblem{Card: spec.ID, Field: "server", Message: err.Error()})
+				continue
+			}
+			c.target = t
+			c.setup, _ = qrParseScript(spec.SetupSQL)
+			c.body, _ = qrParseScript(spec.SQL)
+			c.teardown, _ = qrParseScript(spec.TeardownSQL)
+			if spec.Gate.Enabled && spec.Gate.On != "metric" {
+				c.gateRe = regexp.MustCompile(spec.Gate.Pattern)
+			}
+			problems = append(problems, qrTargetWarnings(spec, t)...)
+		}
+		run.cards = append(run.cards, c)
 	}
-	if spec.Count < 0 {
-		spec.Count = 0
+	if problems.blocking() {
+		cancel()
+		return nil, problems
 	}
-	if spec.TimeLimitS < 1 {
-		spec.TimeLimitS = 60
+	return run, problems
+}
+
+// qrTargetWarnings are the problems that do not stop a run but change what it shows.
+func qrTargetWarnings(spec qrCardSpec, t qrTargetConn) qrProblems {
+	var p qrProblems
+	lower := strings.ToLower(t.label)
+	sessionful := strings.TrimSpace(spec.SetupSQL) != "" || spec.Txn.Mode == "iteration"
+	if t.proxy && strings.Contains(lower, "pgbouncer") && sessionful {
+		p = append(p, qrProblem{Card: spec.ID, Field: "server", Warning: true,
+			Message: "PgBouncer in transaction mode does not keep a session: Setup and transactions across statements may land on different server connections"})
 	}
-	if spec.TimeLimitS > 3600 {
-		spec.TimeLimitS = 3600
+	if t.proxy {
+		p = append(p, qrProblem{Card: spec.ID, Field: "server", Warning: true,
+			Message: "through a proxy, a cut closes the session; the statement may still run on the backend"})
 	}
-	// A database inside a Kubernetes cluster resolves through its own path: there is
-	// no deployment row for it, because the operator made it rather than DBCanvas.
+	return p
+}
+
+// qrResolveTarget gathers what a card needs to dial its target; the dial itself
+// happens at run start, off the request path.
+func (a *App) qrResolveTarget(spec qrCardSpec) (qrTargetConn, error) {
+	t := qrTargetConn{key: fmt.Sprintf("%d/%s", spec.StackID, spec.NodeID), stackID: spec.StackID, stackName: a.stackNameOf(spec.StackID)}
 	if _, isK8s := k8sSplitTarget(spec.NodeID); isK8s {
-		return a.qrBuildK8sQuery(spec)
-	}
-	// Shared with the Benchmark, and the single place that understands a composite
-	// "<nodeId>#<inst>" target — so the Query Runner gained All-in-One instances
-	// without growing a second copy of this resolution.
-	engine, containerID, label, dbUser, dbPass, port, err := a.resolveNodeCredsPort(spec.StackID, spec.NodeID)
-	if err != nil {
-		return nil, err
-	}
-	if engine == "mongodb" {
-		return nil, fmt.Errorf("the Query Runner is SQL-only; use the Benchmark for MongoDB")
-	}
-	driver := "pgx"
-	if engine == "mysql" {
-		driver = "mysql"
-	}
-	q := &qrQuery{
-		spec: spec, label: label, engine: engine, status: "pending",
-		token:           qrMarker + "-" + qrNewID(), // unique per query, for gate self-exclusion
-		stackID:         spec.StackID,
-		nodeContainerID: containerID,
-		database:        spec.Database,
-		driver:          driver,
-		dbUser:          dbUser,
-		dbPass:          dbPass,
-		dbPort:          port,
-	}
-	if spec.Gate.Enabled {
-		if spec.Gate.PollMs < 100 {
-			q.spec.Gate.PollMs = 1000
-		}
-		re, err := regexp.Compile(spec.Gate.Pattern)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		e, err := a.k8sResolveTarget(ctx, spec.StackID, spec.NodeID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid gate pattern: %v", err)
+			return t, err
 		}
-		q.re = re
-	}
-	return q, nil
-}
-
-// qrBuildK8sQuery is qrBuildQuery for a database inside a Kubernetes cluster. The
-// validation is the same — ownership, a running target, a supported engine — asked of
-// the cluster instead of a deployment row.
-func (a *App) qrBuildK8sQuery(spec qrQuerySpec) (*qrQuery, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	e, err := a.k8sResolveTarget(ctx, spec.StackID, spec.NodeID)
-	if err != nil {
-		return nil, err
-	}
-	if e.Engine == "mongodb" {
-		return nil, fmt.Errorf("the Query Runner is SQL-only; use the Benchmark for MongoDB")
-	}
-	driver := "pgx"
-	if e.Engine == "mysql" {
-		driver = "mysql"
-	}
-	dt := e.dialTarget()
-	q := &qrQuery{
-		spec: spec, label: dt.Label, engine: e.Engine, status: "pending",
-		token:    qrMarker + "-" + qrNewID(),
-		stackID:  spec.StackID,
-		database: spec.Database,
-		driver:   driver,
-		k8s:      &dt,
-	}
-	if spec.Gate.Enabled {
-		if spec.Gate.PollMs < 100 {
-			q.spec.Gate.PollMs = 1000
-		}
-		re, err := regexp.Compile(spec.Gate.Pattern)
+		dt := e.dialTarget()
+		t.engine, t.label, t.k8s = e.Engine, dt.Label, &dt
+	} else {
+		engine, containerID, label, user, pass, port, err := a.resolveNodeCredsPort(spec.StackID, spec.NodeID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid gate pattern: %v", err)
+			return t, err
 		}
-		q.re = re
+		t.engine, t.containerID, t.label, t.user, t.pass, t.port = engine, containerID, label, user, pass, port
+		_, t.proxy = proxySplitTarget(spec.NodeID)
 	}
-	return q, nil
+	switch t.engine {
+	case "mysql":
+		t.driver = "mysql"
+	case "postgres":
+		t.driver = "pgx"
+	default:
+		return t, fmt.Errorf("the Query Runner is SQL-only; use the Benchmark for MongoDB")
+	}
+	return t, nil
 }
 
-// handleQueryRunStatus returns a live snapshot of a run (owner-scoped).
-func (a *App) handleQueryRunStatus(w http.ResponseWriter, r *http.Request) {
-	run, ok := a.qrOwnedRun(w, r)
-	if !ok {
-		return
-	}
-	writeJSON(w, http.StatusOK, run.snapshot())
-}
-
-// handleQueryRunStop cancels a running run.
-func (a *App) handleQueryRunStop(w http.ResponseWriter, r *http.Request) {
-	run, ok := a.qrOwnedRun(w, r)
-	if !ok {
-		return
-	}
-	run.mu.Lock()
-	if run.status == "running" {
-		run.status = "stopped"
-	}
-	run.mu.Unlock()
-	if run.cancel != nil {
-		run.cancel()
-	}
-	writeJSON(w, http.StatusOK, run.snapshot())
-}
-
-// handleQueryRunHistory lists this session's runs and the saved ones, newest first.
-func (a *App) handleQueryRunHistory(w http.ResponseWriter, r *http.Request) {
-	_, ok := a.currentUser(r)
-	if !ok {
-		writeErr(w, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	qrRuns.Lock()
-	ids := append([]string(nil), qrRuns.order...)
-	runs := make([]*qrRun, 0, len(ids))
-	for i := len(ids) - 1; i >= 0; i-- { // newest first
-		if run := qrRuns.m[ids[i]]; run != nil {
-			runs = append(runs, run)
+// dial resolves a target's address and DSN (run start, off the HTTP handler).
+func (run *qrRun) dial(ctx context.Context, t *qrTargetConn) error {
+	var db string
+	for _, c := range run.cards {
+		if &c.target == t {
+			db = c.spec.Database
 		}
 	}
-	qrRuns.Unlock()
-	live := make([]qrRunDTO, 0, len(runs))
-	for _, run := range runs {
-		live = append(live, run.snapshot())
+	if t.k8s != nil {
+		d := db
+		if d == "" {
+			d = t.k8s.Database
+		}
+		driver, dsn, err := run.app.dialAddrDSN(ctx, t.stackID, t.engine, t.k8s.User, t.k8s.Pass, d, t.k8s.Addr, t.k8s.Port, t.k8s.TLS)
+		if err != nil {
+			return err
+		}
+		t.driver, t.dsn = driver, dsn
+		return nil
 	}
-	var stored []json.RawMessage
-	if a.store != nil {
-		stored, _ = a.store.ToolRuns("queryrun")
+	port := t.port
+	if (t.engine == "mysql" && port == 3306) || (t.engine == "postgres" && port == 5432) {
+		port = 0
 	}
-	writeJSON(w, http.StatusOK, mergeRuns(live, func(r qrRunDTO) string { return r.ID },
-		func(r qrRunDTO) string { return r.Start }, stored))
+	driver, dsn, err := run.app.dialNodeDSNPort(ctx, t.stackID, t.containerID, t.engine, t.user, t.pass, db, port)
+	if err != nil {
+		return err
+	}
+	t.driver, t.dsn = driver, dsn
+	return nil
 }
 
 func (a *App) qrOwnedRun(w http.ResponseWriter, r *http.Request) (*qrRun, bool) {
-	_, ok := a.currentUser(r)
-	if !ok {
+	if _, ok := a.currentUser(r); !ok {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return nil, false
 	}
@@ -463,4 +425,244 @@ func (a *App) qrOwnedRun(w http.ResponseWriter, r *http.Request) (*qrRun, bool) 
 		return nil, false
 	}
 	return run, true
+}
+
+// handleQueryRunStatus is a run's snapshot from second ?since= on. A run no longer in
+// memory is answered from its saved copy.
+func (a *App) handleQueryRunStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	since, _ := strconv.Atoi(r.URL.Query().Get("since"))
+	if run := qrGet(r.PathValue("id")); run != nil {
+		writeJSON(w, http.StatusOK, run.snapshot(since, false))
+		return
+	}
+	if raw := a.qrSaved(r.PathValue("id")); raw != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(raw)
+		return
+	}
+	writeErr(w, http.StatusNotFound, "run not found")
+}
+
+func (a *App) qrSaved(id string) json.RawMessage {
+	if a.store == nil {
+		return nil
+	}
+	stored, _ := a.store.ToolRuns("queryrun")
+	for _, raw := range stored {
+		var head struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &head) == nil && head.ID == id {
+			return raw
+		}
+	}
+	return nil
+}
+
+// handleQueryRunList lists runs: ?state=running gives the running ones, for a page
+// that reloads to reattach.
+func (a *App) handleQueryRunList(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	qrRuns.Lock()
+	runs := make([]*qrRun, 0, len(qrRuns.order))
+	for i := len(qrRuns.order) - 1; i >= 0; i-- {
+		if run := qrRuns.m[qrRuns.order[i]]; run != nil {
+			runs = append(runs, run)
+		}
+	}
+	qrRuns.Unlock()
+	out := []map[string]any{}
+	for _, run := range runs {
+		if r.URL.Query().Get("state") == "running" && !run.isRunning() {
+			continue
+		}
+		run.mu.Lock()
+		out = append(out, map[string]any{"id": run.id, "scenario": run.scenario, "phase": run.phase,
+			"start": run.start.Format(time.RFC3339Nano), "spec": run.spec, "cleanupSQL": run.cleanup, "expect": run.expect})
+		run.mu.Unlock()
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleQueryRunStop stops a run; every statement it has running is ended on the
+// server, except those of a card that leaves them running.
+func (a *App) handleQueryRunStop(w http.ResponseWriter, r *http.Request) {
+	run, ok := a.qrOwnedRun(w, r)
+	if !ok {
+		return
+	}
+	run.stopAll()
+	writeJSON(w, http.StatusOK, run.snapshot(0, false))
+}
+
+// handleQueryRunKillLeft ends a statement a card left running.
+func (a *App) handleQueryRunKillLeft(w http.ResponseWriter, r *http.Request) {
+	run, ok := a.qrOwnedRun(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Card    string `json:"card"`
+		Session int    `json:"session"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := run.killLeft(body.Card, body.Session); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handleQueryRunStatements is a card's statement log for the drawer.
+func (a *App) handleQueryRunStatements(w http.ResponseWriter, r *http.Request) {
+	run, ok := a.qrOwnedRun(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	c := run.cardByID(q.Get("card"))
+	if c == nil || c.rec == nil {
+		writeErr(w, http.StatusNotFound, "no such card in this run")
+		return
+	}
+	from, _ := strconv.ParseInt(q.Get("from"), 10, 64)
+	to, _ := strconv.ParseInt(q.Get("to"), 10, 64)
+	list := c.rec.statements(from, to, q.Get("class"))
+	if len(list) > 2000 {
+		list = list[len(list)-2000:]
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// handleQueryRunGateTest is "Test against now": what a run condition matches on a
+// server at this moment.
+func (a *App) handleQueryRunGateTest(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	var body struct {
+		StackID int64    `json:"stackId"`
+		NodeID  string   `json:"nodeId"`
+		Gate    qrGateV2 `json:"gate"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	body.Gate.Enabled = true
+	spec := qrCardSpec{ID: "test", StackID: body.StackID, NodeID: body.NodeID, SQL: "SELECT 1", Threads: 1, TimeLimitS: 1, Gate: body.Gate}
+	if p := qrValidate([]qrCardSpec{spec}); p.blocking() {
+		qrWriteProblems(w, p)
+		return
+	}
+	t, err := a.qrResolveTarget(spec)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	run := &qrRun{id: qrNewID(), app: a, ctx: ctx, cancel: cancel}
+	run.cards = []*qrCard{{spec: spec, target: t}}
+	if err := run.dial(ctx, &run.cards[0].target); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	t = run.cards[0].target
+	db, err := a.openStackDB(t.stackID, t.containerID, t.driver, qrDSNWithoutDB(t))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	defer db.Close()
+	s := &qrServer{engine: t.engine, db: db, token: qrMarker + "-test-" + run.id}
+	type match struct {
+		ID    int64  `json:"id"`
+		Text  string `json:"text"`
+		State string `json:"state"`
+		AgeMs int64  `json:"ageMs"`
+	}
+	out := map[string]any{"matches": []match{}}
+	if body.Gate.On == "metric" {
+		v, err := s.metric(ctx, body.Gate.Metric.SQL)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		out["value"] = v
+		out["open"] = qrCompare(v, body.Gate.Metric.Op, body.Gate.Metric.Value)
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	rows, err := s.readProcesslist(ctx)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	var ms []match
+	for _, m := range qrGateMatches(body.Gate, regexp.MustCompile(body.Gate.Pattern), "", rows) {
+		ms = append(ms, match{ID: m.ID, Text: qrClip(m.Text, 200), State: m.State, AgeMs: m.AgeMs})
+	}
+	if ms == nil {
+		ms = []match{}
+	}
+	out["matches"] = ms
+	open := len(ms) > 0
+	if body.Gate.Condition == "no_match" {
+		open = !open
+	}
+	out["open"] = open
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleQueryRunHistory lists this session's runs and the saved ones, newest first,
+// without their seconds and segments (History needs the figures only).
+func (a *App) handleQueryRunHistory(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	qrRuns.Lock()
+	ids := append([]string(nil), qrRuns.order...)
+	runs := make([]*qrRun, 0, len(ids))
+	for i := len(ids) - 1; i >= 0; i-- {
+		if run := qrRuns.m[ids[i]]; run != nil {
+			runs = append(runs, run)
+		}
+	}
+	qrRuns.Unlock()
+	live := make([]qrRunView, 0, len(runs))
+	for _, run := range runs {
+		live = append(live, qrSlim(run.snapshot(0, false)))
+	}
+	var stored []json.RawMessage
+	if a.store != nil {
+		stored, _ = a.store.ToolRuns("queryrun")
+	}
+	all := mergeRuns(live, func(r qrRunView) string { return r.ID },
+		func(r qrRunView) string { return r.Start }, stored)
+	for i := range all {
+		all[i] = qrSlim(all[i])
+	}
+	writeJSON(w, http.StatusOK, all)
+}
+
+// qrSlim drops what a History row does not show.
+func qrSlim(v qrRunView) qrRunView {
+	for i := range v.Cards {
+		v.Cards[i].Seconds, v.Cards[i].Segments, v.Cards[i].Statements, v.Cards[i].Results = nil, nil, nil, nil
+	}
+	v.Steps = nil
+	return v
 }
