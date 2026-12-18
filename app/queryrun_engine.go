@@ -655,6 +655,16 @@ func (run *qrRun) runCard(c *qrCard) {
 			c.endNotStarted("stopped before it started")
 			return
 		case now := <-tick.C:
+			if c.spec.Start.Kind == "card" {
+				// Waiting on another card has no limit of its own: it lasts until that
+				// card has started, run long enough or finished, or has ended without.
+				if o := run.cardByID(c.spec.Start.Card); o != nil && o.finished() && !run.startRuleMet(c) {
+					tick.Stop()
+					c.endNotStarted(o.label + " ended before " + strings.TrimPrefix(why, "waiting for "))
+					return
+				}
+				continue
+			}
 			if now.After(deadline) {
 				tick.Stop()
 				c.endNotStarted("reached its time limit waiting: " + why)
