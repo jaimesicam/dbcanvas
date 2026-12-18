@@ -15,8 +15,11 @@ install: |
   if ! command -v runsc >/dev/null || ! command -v containerd-shim-runsc-v1 >/dev/null; then
     d=$(mktemp -d)
     C=/root/.clustercadet/assets/gvisor
-    if [ -s $C/gvisor.tar.bz2 ] && [ -s $C/gvisor.tar.bz2.sha512 ]; then
-      t=gvisor.tar.bz2; x=-j; cp $C/gvisor.tar.bz2 $C/gvisor.tar.bz2.sha512 $d/
+    # DBCanvas's copy in the format this node can unpack; else the download as before.
+    if command -v zstd >/dev/null && [ -s $C/gvisor.tar.zstd ] && [ -s $C/gvisor.tar.zstd.sha512 ]; then
+      t=gvisor.tar.zstd; x=--zstd; cp $C/$t $C/$t.sha512 $d/
+    elif command -v bzip2 >/dev/null && [ -s $C/gvisor.tar.bz2 ] && [ -s $C/gvisor.tar.bz2.sha512 ]; then
+      t=gvisor.tar.bz2; x=-j; cp $C/$t $C/$t.sha512 $d/
     else
       if command -v zstd >/dev/null; then t=gvisor.tar.zstd; x=--zstd; else t=gvisor.tar.bz2; x=-j; fi
       curl -fsSL --retry 3 -o $d/$t $U/$t
@@ -57,6 +60,10 @@ assets:
     url: https://storage.googleapis.com/gvisor/releases/release/20261123.1/{{uname}}/gvisor.tar.bz2
   - name: gvisor.tar.bz2.sha512
     url: https://storage.googleapis.com/gvisor/releases/release/20261123.1/{{uname}}/gvisor.tar.bz2.sha512
+  - name: gvisor.tar.zstd
+    url: https://storage.googleapis.com/gvisor/releases/release/20261123.1/{{uname}}/gvisor.tar.zstd
+  - name: gvisor.tar.zstd.sha512
+    url: https://storage.googleapis.com/gvisor/releases/release/20261123.1/{{uname}}/gvisor.tar.zstd.sha512
 docs:
   - title: gVisor installation
     url: https://gvisor.dev/docs/user_guide/install/
