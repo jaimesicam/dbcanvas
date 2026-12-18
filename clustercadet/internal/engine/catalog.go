@@ -39,6 +39,20 @@ type Track struct {
 	Modules []TrackModule `json:"modules"`
 	// PassMark is the mock exam's pass mark in percent; 0 means ExamPassMark.
 	PassMark int `json:"passMark,omitempty"`
+	// Rush shapes the track's full rush; nil keeps the default one.
+	Rush *Rush `json:"rush,omitempty"`
+}
+
+// Rush is a track's full Friday rush: a number of tickets from TicketsMin to TicketsMax on a
+// clock of Minutes, spread over kubeconfig Contexts, with at least MinNodeTickets node-level
+// tickets, and FixedVariants variants that draw the same tickets each time.
+type Rush struct {
+	TicketsMin     int      `json:"ticketsMin"`
+	TicketsMax     int      `json:"ticketsMax"`
+	Minutes        int      `json:"minutes"`
+	Contexts       []string `json:"contexts,omitempty"`
+	MinNodeTickets int      `json:"minNodeTickets,omitempty"`
+	FixedVariants  int      `json:"fixedVariants,omitempty"`
 }
 
 // Area groups modules; Share is its part of the practice time, in percent.

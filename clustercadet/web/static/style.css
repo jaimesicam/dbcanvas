@@ -660,3 +660,6 @@ pre.watch { min-height: 60px; margin: 8px 0; }
 :root[data-theme="dark"] .exer { background: linear-gradient(180deg, var(--brand-soft), var(--panel) 70px); }
 :root[data-theme="dark"] #toast, :root[data-theme="dark"] .gl-pop { background: #2e2a52; color: #fff; }
 :root[data-theme="dark"] .dlg-back { background: #00000099; }
+/* A rush ticket's "cluster": the context switch it starts with. */
+.ctxline { margin: 10px 0 0; }
+.ctxline pre.cmd { margin: 4px 0 0; padding: 6px 10px; }

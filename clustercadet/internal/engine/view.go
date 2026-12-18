@@ -55,6 +55,8 @@ type TrackView struct {
 	Tracks  []Link       `json:"tracks"` // every track: Title, URL holds the ID
 	// PassMark is the mock exam's pass mark on this track, in percent.
 	PassMark int `json:"passMark"`
+	// Rush is the track's full rush, when it shapes one.
+	Rush *Rush `json:"rush,omitempty"`
 }
 
 // AreaView is an area with its mastered count.
@@ -290,7 +292,7 @@ func (e *Engine) trackView() *TrackView {
 	if t == nil {
 		return nil
 	}
-	tv := &TrackView{ID: t.ID, Title: t.Title, Story: t.Story, PassMark: t.PassMark}
+	tv := &TrackView{ID: t.ID, Title: t.Title, Story: t.Story, PassMark: t.PassMark, Rush: t.Rush}
 	if tv.PassMark == 0 {
 		tv.PassMark = ExamPassMark
 	}

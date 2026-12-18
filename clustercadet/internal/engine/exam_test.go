@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -149,5 +150,76 @@ func TestMockExamSubmitBeforeSetupMissesTheTask(t *testing.T) {
 	}
 	if len(e.prog.Open) != 0 {
 		t.Fatalf("labs left open: %+v", e.prog.Open)
+	}
+}
+
+// A track's full rush: the ticket count and clock come from the track, fixed variants draw the
+// same tickets each time, node tickets are guaranteed, and each ticket's setup names its context.
+func TestTrackRush(t *testing.T) {
+	e, _ := newTestEngine(t)
+	e.ix.track.Rush = &Rush{TicketsMin: 3, TicketsMax: 4, Minutes: 120, Contexts: []string{"k8s-a", "k8s-b"}, MinNodeTickets: 1, FixedVariants: 2}
+	for id, l := range e.ix.labs {
+		if l.Skill == "track/two" || id == "lab-x" {
+			l.Scope = "node"
+		}
+	}
+	draw := func(variant string) []string {
+		t.Helper()
+		e.exam, e.lab = nil, nil
+		if _, err := e.Act(Move{Do: "exam-start", Kind: "full", ID: variant}); err != nil {
+			t.Fatal(err)
+		}
+		x := e.exam
+		if n := len(x.Tasks); n < 1 || n > 4 {
+			t.Fatalf("%d tickets", n)
+		}
+		if x.Limit != 120*60 || x.Variant != variant {
+			t.Fatalf("limit %d, variant %q", x.Limit, x.Variant)
+		}
+		var labs []string
+		nodes := 0
+		for i, tk := range x.Tasks {
+			labs = append(labs, tk.Lab)
+			if tk.Node {
+				nodes++
+			}
+			if tk.Context == "" || (i > 0 && len(x.Tasks) > 1 && tk.Context == x.Tasks[i-1].Context) {
+				t.Fatalf("ticket %d context %q after %q", i, tk.Context, x.Tasks[max(i-1, 0)].Context)
+			}
+		}
+		if nodes < 1 {
+			t.Fatalf("no node ticket in %v", labs)
+		}
+		return labs
+	}
+	a1, a2 := draw("A"), draw("A")
+	if strings.Join(a1, ",") != strings.Join(a2, ",") {
+		t.Fatalf("variant A drew %v, then %v", a1, a2)
+	}
+	if _, err := e.Act(Move{Do: "exam-start", Kind: "full", ID: "C"}); err == nil {
+		t.Fatal("variant C does not exist")
+	}
+	// The first ticket's setup carries its context.
+	e.exam, e.lab = nil, nil
+	if _, err := e.Act(Move{Do: "exam-start", Kind: "full", ID: "random"}); err != nil {
+		t.Fatal(err)
+	}
+	resp := e.Sync(SyncRequest{CatalogHash: "h1"})
+	found := false
+	for _, a := range resp.Actions {
+		if a.Op == "setup" {
+			found = a.Context == e.exam.Tasks[0].Context
+		}
+	}
+	if !found {
+		resp = syncDo(e, okLab)
+		for _, a := range resp.Actions {
+			if a.Op == "setup" {
+				found = a.Context == e.exam.Tasks[0].Context
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the first ticket's setup does not name its context")
 	}
 }

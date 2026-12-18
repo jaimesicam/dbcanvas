@@ -253,6 +253,14 @@ track:
   title: Cluster Guardian
   order: 3
   pass_mark: 67
+  # The full rush: 15 to 17 tickets in two hours, each on one of four "clusters" (kubeconfig
+  # contexts on the one cluster), at least three of them on a node; two fixed variants to retake.
+  rush:
+    tickets: [15, 17]
+    minutes: 120
+    contexts: [k8s-prod, k8s-stage, k8s-dev, k8s-edge]
+    min_node_tickets: 3
+    fixed_variants: 2
   story: >-
     Load meets Ladle now takes card payments, and Pret Zell, who looks after the money side,
     has an auditor's list of findings. You harden the cluster with her, one finding at a time.

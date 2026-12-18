@@ -763,7 +763,7 @@ func (e *Engine) Act(m Move) (any, error) {
 		e.save()
 		return nil, nil
 	case "exam-start":
-		return nil, e.examStart(m.Kind)
+		return nil, e.examStart(m.Kind, m.ID)
 	case "exam-submit":
 		return nil, e.examSubmit(false)
 	case "exam-end":

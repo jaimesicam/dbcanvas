@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +43,8 @@ type ccAction struct {
 	Seq   string `json:"seq,omitempty"`
 	// Checks limits a check to these checks (1-based), for "Check this step".
 	Checks []int `json:"checks,omitempty"`
+	// Context is the kubeconfig context a rush ticket works in (ccRushContextScript).
+	Context string `json:"context,omitempty"`
 }
 
 // ccResult is the state of one action, sent until the app acknowledges it.
@@ -535,6 +538,15 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 			res.Error = err.Error()
 			break
 		}
+		if act.Context != "" && ccRushContextRE.MatchString(act.Context) {
+			ns := "default"
+			if len(l.Namespaces) > 0 {
+				if r, err := inst.Render(l.Namespaces[0]); err == nil && r != "" {
+					ns = r
+				}
+			}
+			script = ccRushContextScript(act.Context, ns) + script
+		}
 		// Recorded before anything runs, so a half-done setup is still reset.
 		a.clusterCadetUpdateConfig(st.ID, nodeID, func(c *clusterCadetConfig) { c.Active = append(c.Active, inst) })
 		run.labMu.Lock()
@@ -584,6 +596,8 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 		}
 	case "reset":
 		a.clusterCadetReset(st, nodeID, nodes, set, act.Instance)
+		// After a rush ticket, the learner's kubeconfig is back on its usual context.
+		a.ccExec(ctx, cp, ccRushContextRestore, nil, 20*time.Second)
 		res.OK = true
 	case "world":
 		h := a.clusterCadetWorld(ctx, st, nodeID, cp, set, cl, act.Story, act.Stage)
@@ -735,3 +749,33 @@ func (a *App) clusterCadetAddons(ctx context.Context, cp clusterCadetNode, set *
 	}
 	return nil
 }
+
+// ccRushContextRE is a context name a rush may ask for (the pack checks the same).
+var ccRushContextRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
+
+// ccRushContextScript makes a rush ticket's "cluster" in the learner's kubeconfig
+// (/root/.kube/config on the control plane): context ctx with a user of its own (the admin's
+// credentials under another name) and the ticket's namespace as its default. It then leaves the
+// usual context current, so the ticket starts, as on a real exam, with kubectl config
+// use-context. Best-effort: a ticket still runs without it.
+func ccRushContextScript(ctx, ns string) string {
+	return `( K=/root/.kube/config
+[ -f "$K" ] || exit 0
+export KUBECONFIG=$K
+home=$(cat /root/.clustercadet/rush-home 2>/dev/null)
+[ -n "$home" ] || home=$(kubectl config current-context 2>/dev/null)
+cl=$(kubectl config view -o jsonpath='{.clusters[0].name}')
+u=$(kubectl config view -o jsonpath="{.contexts[?(@.name==\"$home\")].context.user}")
+d=$(mktemp -d)
+kubectl config view --raw -o jsonpath="{.users[?(@.name==\"$u\")].user.client-certificate-data}" | base64 -d > $d/c
+kubectl config view --raw -o jsonpath="{.users[?(@.name==\"$u\")].user.client-key-data}" | base64 -d > $d/k
+kubectl config set-credentials ` + ctx + `-admin --client-certificate=$d/c --client-key=$d/k --embed-certs=true >/dev/null
+rm -rf $d
+kubectl config set-context ` + ctx + ` --cluster="$cl" --user=` + ctx + `-admin --namespace=` + shellQuote(ns) + ` >/dev/null
+kubectl config use-context "$home" >/dev/null
+mkdir -p /root/.clustercadet && echo "$home" > /root/.clustercadet/rush-home ) || true
+`
+}
+
+// ccRushContextRestore puts the learner's kubeconfig back on its usual context after a rush ticket.
+const ccRushContextRestore = `h=$(cat /root/.clustercadet/rush-home 2>/dev/null); [ -n "$h" ] && KUBECONFIG=/root/.kube/config kubectl config use-context "$h" >/dev/null 2>&1; true`

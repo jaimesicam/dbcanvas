@@ -1073,14 +1073,18 @@ document.addEventListener('click', async (ev) => {
           : { title: 'Give up this lab?', body: kind === 'gate' ? 'The solution is shown, the gate counts as not passed, and one more guided lab opens it again.' : kind === 'review' ? 'The solution is shown, and the review counts as not passed: it comes back sooner.' : 'The solution is shown. You can start the lab again at any time.', ok: 'Give up', cancel: 'Keep working' };
       if (!await ask({ ...q, danger: true })) return;
     }
-    if (d.act === 'exam-start' && !await ask({ title: d.kind === 'full' ? 'Start a full Friday rush?' : 'Start a short Friday rush?', body: (d.kind === 'full' ? '15 tickets, 1½ to 2 hours' : '6 tickets, 30 to 50 minutes') + ', one after the other on your cluster. Each ticket is checked when you submit it; the results come in the debrief at the end.', ok: 'Start the rush' })) return;
+    if (d.act === 'exam-start') {
+      const r = S.view?.track?.rush;
+      const full = d.kind === 'full' ? (r ? `${r.ticketsMin === r.ticketsMax ? r.ticketsMin : r.ticketsMin + ' to ' + r.ticketsMax} tickets, ${r.minutes} minutes` : '15 tickets, 1½ to 2 hours') : '6 tickets, 30 to 50 minutes';
+      if (!await ask({ title: d.kind === 'full' ? `Start full rush${d.id && d.id !== 'random' ? ' ' + d.id : ', random'}?` : 'Start a short Friday rush?', body: full + ', one after the other on your cluster. Each ticket is checked when you submit it; the results come in the debrief at the end.', ok: 'Start the rush' })) return;
+    }
     if (d.act === 'exam-end' && !await ask({ title: 'End the rush now?', body: 'The current ticket is checked as it stands, and the tickets after it count as missed.', ok: 'End the rush', cancel: 'Keep going', danger: true })) return;
     if (d.act === 'exam-submit' && !await ask(d.kind === 'skip'
       ? { title: 'Skip this ticket?', body: 'It counts as missed, and you cannot come back to it.', ok: 'Skip it', cancel: 'Keep working' }
       : { title: 'Submit this ticket?', body: 'Your work on the cluster is checked now, as it stands, and you cannot come back to it. The result shows in the debrief at the end of the rush.', ok: 'Submit and check', cancel: 'Keep working' })) return;
     if (d.act === 'gate-start' || d.act === 'test-out') S.conceptAnswer = null;
     const lab = S.view?.lab;
-    const r = await act({ do: d.act, skill: d.skill, level: d.level, kind: d.kind, step: +d.step || 0 });
+    const r = await act({ do: d.act, skill: d.skill, level: d.level, kind: d.kind, step: +d.step || 0, ...(d.id ? { id: d.id } : {}) });
     // A passed guided lab opens the gate: the page follows the level there, off a pinned stage.
     if (d.act === 'lab-close' && r && lab && lab.kind === 'guided' && lab.state === 'passed' && S.route.page === 'skill' && S.route.stage === 'guided') location.hash = skillURL(lab.skill, lab.level).slice(1);
     if (d.act === 'ex-hint' && r?.hint) {
@@ -1160,14 +1164,32 @@ function examIntro (v) {
       <li>Your levels and reviews do not change; the debrief shows what to practise.</li>
     </ul>
     ${busy ? `<div class="warnbox small">A lab is running. Finish it or give up first.</div>` : ''}
-    <div class="row" style="margin-top:12px"><button class="primary" data-act="exam-start" data-kind="short" ${busy ? 'disabled' : ''}>Short rush: 6 tickets</button>
-      <button data-act="exam-start" data-kind="full" ${busy ? 'disabled' : ''}>Full rush: 15 tickets</button></div>
-    <p class="tiny muted">The clock allows one and a half times the tickets' target times: usually 30 to 50 minutes for a short rush, and 1½ to 2 hours for a full one.</p></div>`;
+    ${rushButtons(v, busy)}</div>`;
   const past = (v.exams || []).slice().reverse();
   if (past.length) {
     html += `<div class="card"><h3>Your last rushes</h3><table class="exam-table"><thead><tr><th>When</th><th>Track</th><th>Size</th><th>Points</th><th>Time</th></tr></thead><tbody>${past.map((r) =>
       `<tr><td>${h(r.at.slice(0, 16).replace('T', ' '))}</td><td>${h((v.track?.tracks || []).find((t) => t.url === r.track)?.title || r.track)}</td><td>${h(r.size)}</td><td class="${r.passed ? 'ok-text' : 'bad-text'}">${r.score}% ${r.passed ? 'handled' : 'not yet'}</td><td>${fmtLeft(r.secs)}</td></tr>`).join('')}</tbody></table></div>`;
   }
+  return html;
+}
+
+// rushButtons are the rush sizes: a short one, and the full one as the track shapes it (fixed
+// variants to retake, and a random one), or the default full one.
+function rushButtons (v, busy) {
+  const r = v.track?.rush;
+  const dis = busy ? 'disabled' : '';
+  let html = `<div class="row" style="margin-top:12px"><button data-act="exam-start" data-kind="short" ${dis}>Short rush: 6 tickets</button>`;
+  if (!r) {
+    return html + `<button class="primary" data-act="exam-start" data-kind="full" ${dis}>Full rush: 15 tickets</button></div>
+      <p class="tiny muted">The clock allows one and a half times the tickets' target times: usually 30 to 50 minutes for a short rush, and 1½ to 2 hours for a full one.</p>`;
+  }
+  const n = r.ticketsMin === r.ticketsMax ? `${r.ticketsMin}` : `${r.ticketsMin} to ${r.ticketsMax}`;
+  for (let i = 0; i < (r.fixedVariants || 0); i++) {
+    const id = String.fromCharCode(65 + i);
+    html += `<button class="${i === 0 ? 'primary' : ''}" data-act="exam-start" data-kind="full" data-id="${id}" ${dis}>Full rush ${id}</button>`;
+  }
+  html += `<button data-act="exam-start" data-kind="full" data-id="random" ${dis}>Full rush, random</button></div>
+    <p class="tiny muted">A full rush is ${n} tickets on a ${r.minutes}-minute clock${(r.contexts || []).length ? `, spread over ${r.contexts.length} "clusters": each ticket names the kubeconfig context to switch to first` : ''}${r.minNodeTickets ? `, with at least ${r.minNodeTickets} tickets on a node` : ''}. ${r.fixedVariants ? `Rushes ${Array.from({ length: r.fixedVariants }, (_, i) => String.fromCharCode(65 + i)).join(' and ')} are the same tickets every time, to measure progress; the random one draws afresh.` : ''} The short rush's clock allows one and a half times its tickets' target times.</p>`;
   return html;
 }
 
@@ -1194,7 +1216,8 @@ function examRunning (v, x) {
     case 'blocked': return html + blockedView(l).replace('<button data-act="lab-close">Close</button>', skip) + '</div>';
     case 'error': return html + `<div class="badbox">This ticket could not be set up: ${h(l.error)}</div><p class="row">${skip}</p></div>`;
   }
-  html += `<div class="task" style="margin:12px 0">${md(plainTicket(l.view?.task))}</div>`;
+  if (t.context) html += `<div class="ctxline"><span class="tiny muted">This ticket is on cluster <strong>${h(t.context)}</strong>. First:</span><pre class="cmd">kubectl config use-context ${h(t.context)}</pre></div>`;
+  html += `<div class="task" style="margin:12px 0">${t.node ? '<span class="badge">Node ticket</span> ' : ''}${md(plainTicket(l.view?.task))}</div>`;
   html += `<div class="row">${nodeButtons(v)}</div>${window.parent === window ? '<p class="tiny muted">Terminals open when Cluster Cadet is opened from DBCanvas (the node menu, Open).</p>' : ''}`;
   html += `<div class="row" style="margin-top:14px"><button class="primary" data-act="exam-submit">${x.idx + 1 < x.tasks.length ? `Submit ticket ${x.idx + 1} and take the next` : 'Submit the last ticket'}</button>
     <button data-act="exam-submit" data-kind="skip">Skip</button>
@@ -1213,7 +1236,7 @@ function examResults (v, x) {
     if (t.state === 'passed') a.got += t.weight;
   }
   for (const [id, a] of Object.entries(byArea)) if (!a.total) delete byArea[id];
-  let html = `<div class="card"><div class="lab-head"><div><div class="tiny muted">Friday rush · ${h(v.track?.title || '')} · ${h(x.size)}</div>
+  let html = `<div class="card"><div class="lab-head"><div><div class="tiny muted">Friday rush · ${h(v.track?.title || '')} · ${h(x.size)}${x.variant ? ' · ' + (x.variant === 'random' ? 'random' : 'rush ' + h(x.variant)) : ''}</div>
     <h2 class="${x.passed ? 'ok-text' : 'bad-text'}">${x.score}% of the points: ${x.passed ? 'rush handled' : 'the rush got ahead of you'}</h2>
     <div class="small muted">Handling a rush takes ${x.passMark}%. ${x.timeUp ? 'Time ran out' : `Finished in ${fmtLeft(x.used)}`} of the ${fmtLeft(x.limit)} on the clock.</div></div></div>`;
   html += `<h3 style="margin-top:14px">By area</h3>${Object.entries(byArea).map(([id, a]) => `<div style="margin-top:8px"><div class="row spread small"><span>${h(areaTitle(v, id))}</span><span class="muted">${a.got}/${a.total} points</span></div><div class="bar"><span style="width:${Math.round(100 * a.got / a.total)}%"></span></div></div>`).join('')}`;

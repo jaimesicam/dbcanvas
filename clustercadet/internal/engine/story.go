@@ -674,7 +674,11 @@ func (e *Engine) labLaunch(run *labRun) error {
 
 // askSetup asks DBCanvas to set a lab run up, as a story site when it is one.
 func (e *Engine) askSetup(l *labRun) {
-	e.askAct(Action{Op: "setup", Lab: l.Lab, Instance: l.ID, Seed: e.rng.Int63(), Story: l.Story, Site: l.Site})
+	a := Action{Op: "setup", Lab: l.Lab, Instance: l.ID, Seed: e.rng.Int63(), Story: l.Story, Site: l.Site}
+	if _, t, xl := e.examCurrent(); t != nil && xl == l {
+		a.Context = t.Context
+	}
+	e.askAct(a)
 }
 
 // sitePassed writes a site's finding and everything it sets off.

@@ -72,12 +72,26 @@ type TrackFile struct {
 	Areas []Area `yaml:"areas" json:"areas"`
 	// PassMark is the score, in percent, that passes a mock exam on this track (66 when unset).
 	PassMark int `yaml:"pass_mark" json:"pass_mark"`
-	Modules  []struct {
+	// Rush shapes the track's full Friday rush; without it a full rush is the default one.
+	Rush    *RushFile `yaml:"rush" json:"rush,omitempty"`
+	Modules []struct {
 		Module   string   `yaml:"module" json:"module"`
 		Requires []string `yaml:"requires" json:"requires"`
 		// Area places a module from another pack in one of this track's areas.
 		Area string `yaml:"area" json:"area"`
 	} `yaml:"modules" json:"modules"`
+}
+
+// RushFile shapes a track's full Friday rush: how many tickets (drawn from Tickets[0] to
+// Tickets[1]), a fixed clock in minutes, the kubeconfig contexts the tickets are spread over (one
+// per ticket, created by DBCanvas as the ticket is set up), how many node-level tickets at least,
+// and how many fixed variants (the same tickets each time) besides the random one.
+type RushFile struct {
+	Tickets        []int    `yaml:"tickets" json:"tickets"`
+	Minutes        int      `yaml:"minutes" json:"minutes"`
+	Contexts       []string `yaml:"contexts" json:"contexts,omitempty"`
+	MinNodeTickets int      `yaml:"min_node_tickets" json:"min_node_tickets,omitempty"`
+	FixedVariants  int      `yaml:"fixed_variants" json:"fixed_variants,omitempty"`
 }
 
 // Area groups modules on a track.
@@ -741,6 +755,22 @@ func checkPack(p *Pack) []string {
 		}
 		if t.PassMark != 0 && (t.PassMark < 50 || t.PassMark > 100) {
 			bad("track %s: pass_mark is a percent from 50 to 100", t.ID)
+		}
+		if r := t.Rush; r != nil {
+			if len(r.Tickets) != 2 || r.Tickets[0] < 1 || r.Tickets[1] < r.Tickets[0] || r.Tickets[1] > 40 {
+				bad("track %s: rush.tickets is [min, max], from 1 to 40", t.ID)
+			}
+			if r.Minutes < 10 || r.Minutes > 300 {
+				bad("track %s: rush.minutes is from 10 to 300", t.ID)
+			}
+			if r.FixedVariants < 0 || r.FixedVariants > 5 {
+				bad("track %s: rush.fixed_variants is from 0 to 5", t.ID)
+			}
+			for _, c := range r.Contexts {
+				if !rushContextRE.MatchString(c) {
+					bad("track %s: rush context %q is not a plain name (a-z, 0-9, -)", t.ID, c)
+				}
+			}
 		}
 		for _, m := range p.File.Modules {
 			if !areas[m.Area] && m.Area != AreaNone {
@@ -1445,7 +1475,7 @@ func (s *Set) Catalog() (*Catalog, string) {
 				mods = append(mods, map[string]any{"module": ref(id, tm.Module), "requires": req, "area": tm.Area})
 			}
 			c.Tracks = append(c.Tracks, map[string]any{"id": t.ID, "pack": id, "title": t.Title, "story": t.Story, "order": t.Order,
-				"areas": t.Areas, "modules": mods, "passMark": t.PassMark})
+				"areas": t.Areas, "modules": mods, "passMark": t.PassMark, "rush": publicRush(t.Rush)})
 		}
 	}
 	for _, st := range s.Stories {
@@ -1493,4 +1523,15 @@ func publicLevel(p *Pack, sk *SkillFile, lv string, l *LevelFile) map[string]any
 		"imperative": l.Imperative, "yaml": l.YAML, "handEdits": l.HandEdits, "knowByHeart": cards,
 		"lookItUp": l.LookItUp, "hook": l.Hook, "labs": map[string]any{"guided": l.Labs.Guided, "gate": l.Labs.Gate},
 		"readMore": l.ReadMore, "lesson": l.Lesson, "minutes": l.Minutes}
+}
+
+var rushContextRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
+
+// publicRush is a track's rush settings as the app reads them, or nil.
+func publicRush(r *RushFile) any {
+	if r == nil || len(r.Tickets) != 2 {
+		return nil
+	}
+	return map[string]any{"ticketsMin": r.Tickets[0], "ticketsMax": r.Tickets[1], "minutes": r.Minutes,
+		"contexts": r.Contexts, "minNodeTickets": r.MinNodeTickets, "fixedVariants": r.FixedVariants}
 }

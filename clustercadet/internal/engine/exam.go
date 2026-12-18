@@ -2,7 +2,9 @@ package engine
 
 import (
 	"errors"
+	"hash/fnv"
 	"math"
+	mrand "math/rand"
 	"sort"
 	"time"
 )
@@ -31,9 +33,11 @@ const examMaxWeight = 8
 const examHistory = 20
 
 type examRun struct {
-	ID       string     `json:"id"`
-	Track    string     `json:"track"`
-	Size     string     `json:"size"`
+	ID    string `json:"id"`
+	Track string `json:"track"`
+	Size  string `json:"size"`
+	// Variant is a full rush's variant: A, B… (the same tickets each time) or random.
+	Variant  string     `json:"variant,omitempty"`
 	State    string     `json:"state"` // running | grading | done
 	Tasks    []examTask `json:"tasks"`
 	Idx      int        `json:"idx"`
@@ -53,16 +57,19 @@ type examRun struct {
 }
 
 type examTask struct {
-	Lab     string   `json:"lab"`
-	Skill   string   `json:"skill"`
-	Level   string   `json:"level"`
-	Area    string   `json:"area"`
-	Title   string   `json:"title"`
-	Weight  int      `json:"weight"`
-	State   string   `json:"state"` // pending | current | passed | failed | missed
-	Secs    int      `json:"secs,omitempty"`
-	Failed  []string `json:"failed,omitempty"`
-	Docs    []Link   `json:"docs,omitempty"`
+	Lab    string   `json:"lab"`
+	Skill  string   `json:"skill"`
+	Level  string   `json:"level"`
+	Area   string   `json:"area"`
+	Title  string   `json:"title"`
+	Weight int      `json:"weight"`
+	State  string   `json:"state"` // pending | current | passed | failed | missed
+	Secs   int      `json:"secs,omitempty"`
+	Failed []string `json:"failed,omitempty"`
+	Docs   []Link   `json:"docs,omitempty"`
+	// Node marks a node-level ticket; Context is the kubeconfig context the ticket works in.
+	Node    bool   `json:"node,omitempty"`
+	Context string `json:"context,omitempty"`
 	started time.Time
 }
 
@@ -90,6 +97,7 @@ type ExamTaskResult struct {
 type examCandidate struct {
 	lab, skill, level, area string
 	target                  int
+	node                    bool
 }
 
 // examCandidates lists every lab of the current track whose skill the stack can run.
@@ -126,7 +134,7 @@ func (e *Engine) examCandidates() map[string][]examCandidate {
 					if id == "" || lab == nil {
 						continue
 					}
-					out[area] = append(out[area], examCandidate{lab: id, skill: sid, level: lv, area: area, target: lab.TargetTime})
+					out[area] = append(out[area], examCandidate{lab: id, skill: sid, level: lv, area: area, target: lab.TargetTime, node: lab.Scope == "node"})
 				}
 			}
 		}
@@ -137,7 +145,7 @@ func (e *Engine) examCandidates() map[string][]examCandidate {
 // examPick draws n tasks: each area gets its share (largest remainders first), and within
 // an area different skills come before a second lab of the same skill. Basic labs are drawn
 // half as often as harder ones, which are closer to the exam.
-func (e *Engine) examPick(n int) []examTask {
+func (e *Engine) examPick(n int, rng *mrand.Rand, minNode int) []examTask {
 	cands := e.examCandidates()
 	t := e.ix.track
 	type quota struct {
@@ -174,7 +182,7 @@ func (e *Engine) examPick(n int) []examTask {
 	var tasks []examTask
 	for _, q := range qs {
 		pool := append([]examCandidate(nil), cands[q.area]...)
-		e.rng.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+		rng.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
 		// Harder levels first, at twice the weight: a stable sort on a random key.
 		key := make(map[int]float64, len(pool))
 		for i, c := range pool {
@@ -182,7 +190,7 @@ func (e *Engine) examPick(n int) []examTask {
 			if c.level == "basic" {
 				w = 1.0
 			}
-			key[i] = e.rng.Float64() / w
+			key[i] = rng.Float64() / w
 		}
 		idx := make([]int, len(pool))
 		for i := range idx {
@@ -213,11 +221,51 @@ func (e *Engine) examPick(n int) []examTask {
 			}
 		}
 	}
-	e.rng.Shuffle(len(tasks), func(i, j int) { tasks[i], tasks[j] = tasks[j], tasks[i] })
+	e.examNodeTickets(tasks, cands, rng, minNode)
+	rng.Shuffle(len(tasks), func(i, j int) { tasks[i], tasks[j] = tasks[j], tasks[i] })
 	return tasks
 }
 
-func (e *Engine) examStart(size string) error {
+// examNodeTickets swaps cluster tickets for node-level ones of the same area until the rush has
+// minNode of them (or no area has more to give), as a real exam mixes node work in.
+func (e *Engine) examNodeTickets(tasks []examTask, cands map[string][]examCandidate, rng *mrand.Rand, minNode int) {
+	used := map[string]bool{}
+	have := 0
+	for i := range tasks {
+		used[tasks[i].Lab] = true
+		if l := e.ix.labs[tasks[i].Lab]; l != nil && l.Scope == "node" {
+			tasks[i].Node = true
+			have++
+		}
+	}
+	order := rng.Perm(len(tasks))
+	for _, i := range order {
+		if have >= minNode {
+			return
+		}
+		if tasks[i].Node {
+			continue
+		}
+		pool := cands[tasks[i].Area]
+		for _, k := range rng.Perm(len(pool)) {
+			c := pool[k]
+			if !c.node || used[c.lab] {
+				continue
+			}
+			title := c.lab
+			if l := e.ix.labs[c.lab]; l != nil && l.Title != "" {
+				title = l.Title
+			}
+			w := min(max(int(math.Round(float64(c.target)/60)), 2), examMaxWeight)
+			tasks[i] = examTask{Lab: c.lab, Skill: c.skill, Level: c.level, Area: c.area, Title: title, Weight: w, State: "pending", Node: true}
+			used[c.lab] = true
+			have++
+			break
+		}
+	}
+}
+
+func (e *Engine) examStart(size, variant string) error {
 	if size == "" {
 		size = "short"
 	}
@@ -240,14 +288,53 @@ func (e *Engine) examStart(size string) error {
 	if e.ix.track == nil {
 		return errors.New("no track is loaded")
 	}
-	tasks := e.examPick(sz.Tasks)
+	r := e.ix.track.Rush
+	if size != "full" || r == nil {
+		tasks := e.examPick(sz.Tasks, e.rng, 0)
+		if len(tasks) == 0 {
+			return errors.New("this track has no labs this stack can run")
+		}
+		if err := e.examStartTasks(tasks, sz.Factor, "rush", ""); err != nil {
+			return err
+		}
+		e.exam.Size = size
+		return nil
+	}
+	// The track's full rush: a fixed variant draws from a seed of its own, so it is the same
+	// tickets each time (as long as the stack runs the same skills); random draws afresh.
+	rng := e.rng
+	if variant == "" {
+		variant = "random"
+	}
+	if variant != "random" {
+		n := int(variant[0]-'A') + 1
+		if len(variant) != 1 || n < 1 || n > r.FixedVariants {
+			return errors.New("no such rush variant: " + variant)
+		}
+		h := fnv.New64a()
+		h.Write([]byte(e.ix.track.ID + "/rush/" + variant))
+		rng = mrand.New(mrand.NewSource(int64(h.Sum64())))
+	}
+	n := r.TicketsMin
+	if r.TicketsMax > r.TicketsMin {
+		n += rng.Intn(r.TicketsMax - r.TicketsMin + 1)
+	}
+	tasks := e.examPick(n, rng, r.MinNodeTickets)
 	if len(tasks) == 0 {
 		return errors.New("this track has no labs this stack can run")
 	}
-	if err := e.examStartTasks(tasks, sz.Factor, "rush", ""); err != nil {
+	if len(r.Contexts) > 0 {
+		// Every context is used, then again; neighbours differ so each ticket starts with a switch.
+		order := rng.Perm(len(r.Contexts))
+		for i := range tasks {
+			tasks[i].Context = r.Contexts[order[i%len(order)]]
+		}
+	}
+	if err := e.examStartTasks(tasks, 0, "rush", ""); err != nil {
 		return err
 	}
-	e.exam.Size = size
+	e.exam.Size, e.exam.Variant = size, variant
+	e.exam.Limit = r.Minutes * 60
 	return nil
 }
 
@@ -302,7 +389,7 @@ func (e *Engine) examLaunch() {
 	e.save()
 	if e.health != nil && e.health.OK && e.now().Sub(e.healthAt) < 10*time.Minute {
 		run.State = "setup"
-		e.ask("setup", run.Lab, run.ID, e.rng.Int63())
+		e.pending[e.ask("setup", run.Lab, run.ID, e.rng.Int63())].Context = t.Context
 	} else {
 		e.ask("health", "", "", 0)
 	}
