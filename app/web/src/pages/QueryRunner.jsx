@@ -943,12 +943,12 @@ function ScenarioMenu({ onClose, scenarios, onNew, onGallery, onLoad, onImport, 
       {saved.length > 0 && <p className="mt-1 border-t px-2 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Saved</p>}
       {saved.map((s) => (
         <div key={s.name} className="flex items-center">
-          <button type="button" role="menuitem" className={item} onClick={go(() => onLoad(s))}>{s.name}</button>
+          <button type="button" role="menuitem" className={item} onClick={go(() => onLoad(s))}>{s.title || s.name}</button>
           <button type="button" aria-label={`Delete ${s.name}`} className="rounded px-1.5 text-muted hover:text-danger" onClick={go(() => onDelete(s))}>✕</button>
         </div>
       ))}
       {presets.length > 0 && <p className="mt-1 border-t px-2 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Presets</p>}
-      {presets.map((s) => <button key={s.name} type="button" role="menuitem" className={item} onClick={go(() => onLoad(s))}>{s.name}</button>)}
+      {presets.map((s) => <button key={s.name} type="button" role="menuitem" className={item} onClick={go(() => onLoad(s))}>{s.title || s.name}</button>)}
     </div>
   )
 }

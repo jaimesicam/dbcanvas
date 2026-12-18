@@ -57,6 +57,8 @@ export function normalizeCard(c, i = 0) {
 
 export function normalizeScenario(sc) {
   const s = { ...emptyScenario(), ...(sc || {}) }
+  // A listed scenario's name is its file's stem; its title is the name it gives itself.
+  if (sc && sc.title) s.name = sc.title
   s.cards = (s.cards || []).map(normalizeCard)
   s.expect = Array.isArray(s.expect) ? s.expect : []
   s.faults = Array.isArray(s.faults) ? s.faults.map((f) => ({ ...f, confirm: undefined })) : []
