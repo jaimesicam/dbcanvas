@@ -283,7 +283,7 @@ func (r *qrRecorder) seconds(since int) []qrSecond {
 	var out []qrSecond
 	for i := since; i < len(r.secs); i++ {
 		s := *r.secs[i]
-		s.P50, s.P95, s.P99 = s.Lat.quantile(.5), s.Lat.quantile(.95), s.Lat.quantile(.99)
+		s.P50, s.P95, s.P99 = qrCap(s.Lat.quantile(.5), s.MaxMs), qrCap(s.Lat.quantile(.95), s.MaxMs), qrCap(s.Lat.quantile(.99), s.MaxMs)
 		out = append(out, s)
 	}
 	return out
@@ -385,7 +385,7 @@ func qrSumSeconds(secs []qrSecond, from, to int) qrTotals {
 			t.Errors[k] += v
 		}
 	}
-	t.P50, t.P95, t.P99 = h.quantile(.5), h.quantile(.95), h.quantile(.99)
+	t.P50, t.P95, t.P99 = qrCap(h.quantile(.5), t.MaxMs), qrCap(h.quantile(.95), t.MaxMs), qrCap(h.quantile(.99), t.MaxMs)
 	if n > 0 {
 		t.RatePerS = round2(float64(t.Completed) / float64(n))
 	}
@@ -397,4 +397,13 @@ func qrClip(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// qrCap keeps a percentile read from a bucket's upper bound from passing the true
+// maximum of the same samples.
+func qrCap(v, max float64) float64 {
+	if max > 0 && v > max {
+		return max
+	}
+	return v
 }

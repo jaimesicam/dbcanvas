@@ -81,7 +81,8 @@ type qrSession struct {
 	stmtStart time.Time
 	inTxn     bool
 	left      bool
-	gone      bool // connection lost or closed
+	killSent  atomic.Bool // a kill was sent for the statement in flight
+	gone      bool        // connection lost or closed
 }
 
 // qrResult is a statement's result kept for the drawer (Keep results).
@@ -276,6 +277,13 @@ func (c *qrCard) finished() bool {
 func (run *qrRun) launch() {
 	go func() {
 		if err := run.prepare(); err != nil {
+			for _, c := range run.cards {
+				if c.spec.Skip {
+					c.setStatus("skipped", "skipped in this run")
+				} else {
+					c.setStatus("not started", "the run could not start")
+				}
+			}
 			run.mu.Lock()
 			run.phase, run.outcome, run.message = "finished", "failed", err.Error()
 			run.end = time.Now()
@@ -798,6 +806,7 @@ func (run *qrRun) killStatement(c *qrCard, s *qrSession, id int64, since time.Ti
 	if srv.proxy || id == 0 {
 		return // exec cancels the statement itself (see there)
 	}
+	s.killSent.Store(true)
 	var err error
 	if c.target.engine == "mysql" {
 		_, err = srv.db.ExecContext(ctx, fmt.Sprintf("/* %s */ KILL QUERY %d", srv.token, id))
@@ -1070,7 +1079,11 @@ func (run *qrRun) exec(c *qrCard, s *qrSession, sql string, iteration int64, ste
 	l := qrStmtLog{Session: s.idx + 1, Iteration: iteration, Step: step + 1, Part: part, SQL: qrClip(sql, 300),
 		Start: c.rec.ms(start), End: c.rec.ms(end), Rows: res.affected}
 	outcome, class := "ok", ""
-	if res.err != nil {
+	if s.killSent.Swap(false) && res.err == nil {
+		// SLEEP() and some others return normally when killed: still a cut.
+		outcome, class = "cut", qrClassCut
+		l.Outcome = "cut"
+	} else if res.err != nil {
 		var code string
 		class, code = qrClassify(res.err)
 		if c.stopped() && (class == qrClassCut || class == qrClassConnLost || ctx.Err() != nil) {
@@ -1092,7 +1105,7 @@ func (run *qrRun) exec(c *qrCard, s *qrSession, sql string, iteration int64, ste
 			c.rec.seg(s.idx, "cut", "connection lost", end)
 		}
 		l.Outcome, l.Class, l.Code, l.Message = outcome, class, code, qrClip(res.err.Error(), 500)
-	} else {
+	} else if outcome == "ok" {
 		l.Outcome = "ok"
 	}
 	if outcome == "cut" {
