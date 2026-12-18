@@ -88,7 +88,7 @@ levels:
             text: >-
               `readOnlyRootFilesystem` is a container field. It is not valid in the Pod's own
               `securityContext`, and `kubectl apply` will refuse it there.
-            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context-1
+            source: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/#SecurityContext
 
       - id: together
         title: Putting it together

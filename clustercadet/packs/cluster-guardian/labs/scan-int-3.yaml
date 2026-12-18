@@ -28,7 +28,7 @@ solution:
     - "trivy sbom -q --severity CRITICAL --format json /root/sbom/release.cdx.json | jq '[.Results[]?.Vulnerabilities[]?] | length' > /root/sbom-critical.txt"
 docs:
   - title: SBOM scanning
-    url: https://trivy.dev/latest/docs/target/sbom/
+    url: https://trivy.dev/docs/latest/target/sbom/
 reset: |
   rm -rf /root/sbom /root/sbom-critical.txt
 solve: |

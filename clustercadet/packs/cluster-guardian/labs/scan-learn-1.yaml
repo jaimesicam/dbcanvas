@@ -23,7 +23,7 @@ solution:
     - "trivy image -q --severity CRITICAL --format json docker.io/library/alpine:3.12 | jq '[.Results[]?.Vulnerabilities[]?] | length' > /root/cc-learn/alpine-critical.txt"
 docs:
   - title: Container image scanning
-    url: https://trivy.dev/latest/docs/target/container_image/
+    url: https://trivy.dev/docs/latest/target/container_image/
 reset: |
   rm -f /root/cc-learn/alpine-critical.txt
 solve: |

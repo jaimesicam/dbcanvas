@@ -29,7 +29,7 @@ solution:
     - chmod +x /root/gate.sh
 docs:
   - title: Others (exit code)
-    url: https://trivy.dev/latest/docs/configuration/others/
+    url: https://trivy.dev/docs/latest/configuration/others/
 reset: |
   rm -f /root/gate.sh
 solve: |

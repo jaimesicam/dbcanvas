@@ -20,7 +20,7 @@ solution:
     - trivy image --skip-db-update -f json -o /root/cc-drill-report.json busybox:1.36
 docs:
   - title: Trivy, reporting
-    url: https://trivy.dev/latest/docs/configuration/reporting/
+    url: https://trivy.dev/docs/latest/configuration/reporting/
 reset: |
   rm -f /root/cc-drill-report.json
 solve: |

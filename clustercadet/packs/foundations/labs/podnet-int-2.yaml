@@ -35,7 +35,7 @@ solution:
         ports: [{containerPort: 80, hostPort: {{port}}}]
 docs:
   - title: Pod API reference (ports.hostPort)
-    url: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/
+    url: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/
 solve: |
   printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  nodeName: {{node}}\n  containers:\n  - name: nginx\n    image: nginx:1.27\n    ports: [{containerPort: 80, hostPort: {{port}}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
   kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=90s >/dev/null

@@ -12,4 +12,4 @@ install: |
   HOME=/root trivy image --download-db-only --cache-dir /root/.cache/trivy -q
 docs:
   - title: Trivy
-    url: https://trivy.dev/latest/docs/
+    url: https://trivy.dev/docs/latest/guide/

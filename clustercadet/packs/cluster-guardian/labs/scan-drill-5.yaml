@@ -25,7 +25,7 @@ solution:
     - trivy image --skip-db-update --severity HIGH,CRITICAL --ignore-unfixed -f json {{img}} | jq '[.Results[]?.Vulnerabilities[]?] | length'
 docs:
   - title: Trivy, vulnerability filtering
-    url: https://trivy.dev/latest/docs/configuration/filtering/
+    url: https://trivy.dev/docs/latest/configuration/filtering/
 reset: |
   rm -f /root/cc-drill-fixable.txt
 solve: |

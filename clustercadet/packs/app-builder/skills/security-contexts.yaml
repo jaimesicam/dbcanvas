@@ -197,7 +197,7 @@ levels:
               cannot check) and no `runAsUser` is set, the container never starts:
               `CreateContainerConfigError`, *container has runAsNonRoot and image will run as root*.
               Add `runAsUser` with a non-zero ID.
-            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context
+            source: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/#PodSecurityContext
           - kind: quiz
             questions:
               - q: "busybox (root user) with runAsNonRoot: true and no runAsUser:"
@@ -218,8 +218,8 @@ levels:
           - kind: docs_hunt
             items:
               - q: Find the security context section of the Pod API reference.
-                accept: ["https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context"]
-                path: Reference → Kubernetes API → Workload Resources → Pod → Security context
+                accept: ["https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/#PodSecurityContext", "https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context"]
+                path: Reference → Kubernetes API → Core → Pod → PodSecurityContext
     concept_checks:
       - q: Which setting makes volume files belong to a group?
         options: [fsGroup on the Pod, runAsGroup on each container, supplementalGroups on the volume]

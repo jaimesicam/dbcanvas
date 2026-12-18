@@ -181,7 +181,7 @@ levels:
               trivy scans a local image from an archive: `podman save -o /tmp/x.tar <image>` then
               `trivy image --input /tmp/x.tar --severity HIGH,CRITICAL`. Comparing the counts before
               and after a base change shows what the change bought.
-            source: https://trivy.dev/latest/docs/target/container_image/
+            source: https://trivy.dev/docs/latest/target/container_image/
           - kind: quiz
             questions:
               - q: "How does trivy read an image that is only in local Podman storage, without a socket?"
@@ -219,7 +219,7 @@ levels:
         kind: cloze
         prompt: "Scan a saved image archive: trivy image ____ /tmp/x.tar"
         answer: "--input"
-        source: https://trivy.dev/latest/docs/target/container_image/
+        source: https://trivy.dev/docs/latest/target/container_image/
     look_it_up:
       - "Distroless image variants: static, base, cc, and their :debug tags"
     hook: "Pin the base by digest, leave the shell behind, prove it with the scanner."

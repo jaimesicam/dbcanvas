@@ -24,7 +24,7 @@ solution:
     - trivy image --format spdx-json --output /root/cc-learn/alpine.spdx.json docker.io/library/alpine:3.12
 docs:
   - title: SBOM
-    url: https://trivy.dev/latest/docs/supply-chain/sbom/
+    url: https://trivy.dev/docs/latest/supply-chain/sbom/
 reset: |
   rm -f /root/cc-learn/alpine.spdx.json
 solve: |

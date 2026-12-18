@@ -31,7 +31,7 @@ solution:
     - trivy image --format cyclonedx --output /root/sbom/{{name}}.cdx.json {{image}}
 docs:
   - title: SBOM
-    url: https://trivy.dev/latest/docs/supply-chain/sbom/
+    url: https://trivy.dev/docs/latest/supply-chain/sbom/
 reset: |
   rm -rf /root/sbom
 solve: |

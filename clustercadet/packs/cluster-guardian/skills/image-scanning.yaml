@@ -24,13 +24,13 @@ levels:
               and matches them against a vulnerability database. Each finding has a CVE, a severity
               (LOW to CRITICAL), the installed version and, when one exists, the fixed version. An image
               with no package database, such as one built from scratch, gives the scanner little to report.
-            source: https://trivy.dev/latest/docs/scanner/vulnerability/
+            source: https://trivy.dev/docs/latest/scanner/vulnerability/
           - kind: terminal_step
             safe: true
             commands:
               - trivy image --severity HIGH,CRITICAL docker.io/library/nginx:1.19
             notice: The table groups findings by package; the line above it totals them per severity.
-            source: https://trivy.dev/latest/docs/target/container_image/
+            source: https://trivy.dev/docs/latest/target/container_image/
           - kind: exercise
             lab: scan-learn-1
 
@@ -45,13 +45,13 @@ levels:
               `[.Results[]?.Vulnerabilities[]?] | length` counts findings. `--exit-code 1` makes trivy
               exit 1 when it finds anything at the chosen severities: the building block of a pipeline
               gate. `--skip-db-update` reuses the database already downloaded.
-            source: https://trivy.dev/latest/docs/configuration/filtering/
+            source: https://trivy.dev/docs/latest/configuration/filtering/
           - kind: predict
             q: "trivy image --exit-code 1 --severity CRITICAL img finds 3 HIGH and 0 CRITICAL. What is the exit code?"
             options: ["0", "1", "3"]
             answer: 0
             why: Only the chosen severities count toward the exit code.
-            source: https://trivy.dev/latest/docs/configuration/others/
+            source: https://trivy.dev/docs/latest/configuration/others/
 
       - id: running
         title: The images that actually run
@@ -84,7 +84,7 @@ levels:
           - kind: docs_hunt
             items:
               - q: Find trivy's page on filtering findings.
-                accept: ["https://trivy.dev/latest/docs/configuration/filtering/"]
+                accept: ["https://trivy.dev/docs/latest/configuration/filtering/"]
                 path: trivy.dev → Docs → Configuration → Filtering
     concept_checks:
       - q: What does trivy match an image's packages against?
@@ -106,12 +106,12 @@ levels:
         kind: cloze
         prompt: "Only critical findings: trivy image ____ CRITICAL <image>"
         answer: "--severity"
-        source: https://trivy.dev/latest/docs/configuration/filtering/
+        source: https://trivy.dev/docs/latest/configuration/filtering/
       - id: exit
         kind: cloze
         prompt: "Fail when something is found: trivy image ____ 1 <image>"
         answer: "--exit-code"
-        source: https://trivy.dev/latest/docs/configuration/others/
+        source: https://trivy.dev/docs/latest/configuration/others/
     look_it_up:
       - "trivy's .trivyignore file to accept a finding"
     hook: "Scan what runs; --severity to focus, --exit-code to gate, scale to zero to contain."
@@ -120,7 +120,7 @@ levels:
       gate: [scan-basic-2, scan-basic-3]
     read_more:
       - title: Container image scanning
-        url: https://trivy.dev/latest/docs/target/container_image/
+        url: https://trivy.dev/docs/latest/target/container_image/
   intermediate:
     title: SBOMs
     story: >-
@@ -139,7 +139,7 @@ levels:
               (`bomFormat: CycloneDX`, components under `.components`) and **SPDX** (`spdxVersion`,
               packages under `.packages`). `trivy image --format cyclonedx --output x.cdx.json <image>`
               or `--format spdx-json` writes one.
-            source: https://trivy.dev/latest/docs/supply-chain/sbom/
+            source: https://trivy.dev/docs/latest/supply-chain/sbom/
           - kind: annotated_yaml
             text: |
               {
@@ -184,7 +184,7 @@ levels:
               `trivy sbom x.cdx.json` matches the SBOM's components against today's database without
               pulling the image. Keep SBOMs next to releases and rescan them when new CVEs come out;
               the result equals a fresh image scan as long as the SBOM is complete.
-            source: https://trivy.dev/latest/docs/target/sbom/
+            source: https://trivy.dev/docs/latest/target/sbom/
           - kind: quiz
             questions:
               - q: "Which command scans an SBOM file for vulnerabilities?"
@@ -205,7 +205,7 @@ levels:
           - kind: docs_hunt
             items:
               - q: Find trivy's SBOM page.
-                accept: ["https://trivy.dev/latest/docs/supply-chain/sbom/"]
+                accept: ["https://trivy.dev/docs/latest/supply-chain/sbom/"]
                 path: trivy.dev → Docs → Supply Chain → SBOM
     concept_checks:
       - q: Which trivy format writes CycloneDX?
@@ -223,7 +223,7 @@ levels:
         kind: cloze
         prompt: "Write a CycloneDX SBOM: trivy image --format ____ --output x.json <image>"
         answer: "cyclonedx"
-        source: https://trivy.dev/latest/docs/supply-chain/sbom/
+        source: https://trivy.dev/docs/latest/supply-chain/sbom/
     look_it_up:
       - "The purl (package URL) format"
     hook: "Write the SBOM once, query it with jq, rescan it with trivy sbom."
@@ -232,7 +232,7 @@ levels:
       gate: [scan-int-2, scan-int-3]
     read_more:
       - title: SBOM
-        url: https://trivy.dev/latest/docs/supply-chain/sbom/
+        url: https://trivy.dev/docs/latest/supply-chain/sbom/
   advanced:
     title: Scanning a namespace and acting on it
     story: >-
@@ -269,7 +269,7 @@ levels:
               image -q --skip-db-update --severity CRITICAL --format json $i | jq '[.Results[]?.Vulnerabilities[]?]
               | length'); echo "$i $n"; done`. Then map images back to the Deployments that use them and
               scale those with a count above zero.
-            source: https://trivy.dev/latest/docs/target/container_image/
+            source: https://trivy.dev/docs/latest/target/container_image/
           - kind: predict
             q: "A Deployment's main image is clean but its init container image has a CRITICAL. Is it in scope?"
             options: ["Yes, the init container runs in every Pod", "No, only main containers count"]

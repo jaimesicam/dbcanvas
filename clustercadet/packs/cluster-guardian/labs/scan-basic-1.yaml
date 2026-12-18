@@ -41,7 +41,7 @@ solution:
     - kubectl scale deploy/{{bad}} -n {{ns}} --replicas=0
 docs:
   - title: Container image scanning
-    url: https://trivy.dev/latest/docs/target/container_image/
+    url: https://trivy.dev/docs/latest/target/container_image/
 reset: |
   rm -f /root/critical-deploy.txt
 solve: |

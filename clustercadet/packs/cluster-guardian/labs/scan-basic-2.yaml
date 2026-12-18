@@ -27,7 +27,7 @@ solution:
     - "trivy image -q --severity CRITICAL --format json {{image}} | jq '[.Results[]?.Vulnerabilities[]?] | length' > /root/critical-count.txt"
 docs:
   - title: Filtering
-    url: https://trivy.dev/latest/docs/configuration/filtering/
+    url: https://trivy.dev/docs/latest/configuration/filtering/
 reset: |
   rm -f /root/critical-count.txt
 solve: |

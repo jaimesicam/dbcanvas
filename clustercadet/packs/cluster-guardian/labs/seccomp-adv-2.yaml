@@ -41,7 +41,7 @@ solution:
     - "kubectl patch deployment ledger-api -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/1/securityContext\"}]'"
 docs:
   - title: Pod security context
-    url: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context
+    url: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/#PodSecurityContext
 solve: |
   kubectl patch deployment nightly -n {{ns}} -p '{"spec":{"template":{"spec":{"securityContext":{"seccompProfile":{"type":"RuntimeDefault"}}}}}}' >/dev/null
   kubectl patch deployment ledger-api -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/template/spec/containers/1/securityContext"}]' >/dev/null

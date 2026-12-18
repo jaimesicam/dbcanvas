@@ -41,7 +41,7 @@ solution:
     - kubectl scale deploy/frontend deploy/gateway -n {{ns}} --replicas=0
 docs:
   - title: Container image scanning
-    url: https://trivy.dev/latest/docs/target/container_image/
+    url: https://trivy.dev/docs/latest/target/container_image/
 solve: |
   crit() { trivy image -q --skip-db-update --severity CRITICAL --format json "$1" 2>/dev/null | jq '[.Results[]?.Vulnerabilities[]?] | length'; }
   for d in frontend queue gateway; do

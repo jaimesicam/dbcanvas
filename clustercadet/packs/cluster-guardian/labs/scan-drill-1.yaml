@@ -27,7 +27,7 @@ solution:
     - trivy image -q --exit-code 1 --severity CRITICAL {{image}} >/dev/null && echo no > /root/cc-drill-critical.txt || echo yes > /root/cc-drill-critical.txt
 docs:
   - title: Filtering
-    url: https://trivy.dev/latest/docs/configuration/filtering/
+    url: https://trivy.dev/docs/latest/configuration/filtering/
 reset: |
   rm -f /root/cc-drill-critical.txt
 solve: |

@@ -163,7 +163,7 @@ levels:
         prompt: The container port field that exposes it on the node's IP
         answer: hostPort
         accept: [ports.hostPort, "spec.containers[].ports[].hostPort"]
-        source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/
+        source: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/
     look_it_up:
       - Why hostPort is discouraged (use a Service or a DaemonSet with hostNetwork)
     hook: "hostNetwork = the node's IP; give it ClusterFirstWithHostNet for cluster names."

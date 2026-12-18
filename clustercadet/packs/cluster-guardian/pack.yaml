@@ -207,7 +207,7 @@ modules:
     skills: [image-scanning]
     docs:
       - title: Trivy
-        url: https://trivy.dev/latest/docs/
+        url: https://trivy.dev/docs/latest/guide/
   - code: G23
     title: Base image footprint
     area: supply-chain

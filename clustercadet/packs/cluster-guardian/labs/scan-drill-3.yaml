@@ -22,7 +22,7 @@ solution:
     - "trivy image --format cyclonedx -o /root/cc-drill-sbom.json docker.io/library/busybox:1.36"
 docs:
   - title: "SBOM"
-    url: https://trivy.dev/latest/docs/supply-chain/sbom/
+    url: https://trivy.dev/docs/latest/supply-chain/sbom/
 reset: |
   rm -f /root/cc-drill-sbom.json
 solve: |

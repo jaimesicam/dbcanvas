@@ -35,7 +35,7 @@ solution:
     - "for v in old new; do podman save -o /tmp/l-$v.tar localhost/ledger:$v; echo \"$v $(trivy image -q --input /tmp/l-$v.tar --severity HIGH,CRITICAL --format json | jq '[.Results[]?.Vulnerabilities[]?] | length')\"; done > /root/ledger-scan.txt"
 docs:
   - title: Container image scanning
-    url: https://trivy.dev/latest/docs/target/container_image/
+    url: https://trivy.dev/docs/latest/target/container_image/
 reset: |
   podman rmi -f localhost/ledger:old localhost/ledger:new >/dev/null 2>&1; rm -rf /root/build/ledger /root/ledger-scan.txt /tmp/cc-ledger-*.tar
 solve: |

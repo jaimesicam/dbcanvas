@@ -59,7 +59,7 @@ levels:
               2: "The Pod's securityContext: applies to every container."
               4: "The runtime's default filter."
             cover: [4]
-            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context
+            source: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/#PodSecurityContext
           - kind: exercise
             lab: seccomp-learn-1
 
@@ -100,7 +100,7 @@ levels:
               3: "Load a file from the node."
               4: "Relative to /var/lib/kubelet/seccomp/: no leading slash."
             cover: [4]
-            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context
+            source: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/#PodSecurityContext
 
       - id: broken
         title: When the profile is not there
@@ -216,7 +216,7 @@ levels:
               vendor's debugger using `ptrace`, say) says `Unconfined`. Keep exceptions in the
               container, never in the Pod: the Pod-level setting is the one that covers containers
               added later.
-            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context-1
+            source: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/#SecurityContext
           - kind: annotated_yaml
             text: |
               spec:
@@ -233,7 +233,7 @@ levels:
               3: "Every container, unless it says otherwise."
               10: "Only this container: its setting wins over the Pod's."
             cover: [3, 10]
-            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context-1
+            source: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/#SecurityContext
 
       - id: write
         title: Write a profile
@@ -400,8 +400,8 @@ levels:
           - kind: docs_hunt
             items:
               - q: Find the seccompProfile field in the Pod API reference.
-                accept: ["https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context"]
-                path: Reference → Kubernetes API → Workload Resources → Pod → Security context
+                accept: ["https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/#PodSecurityContext", "https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context"]
+                path: Reference → Kubernetes API → Core → Pod → PodSecurityContext
     concept_checks:
       - q: How do you make a Localhost profile usable wherever a Pod lands?
         options: [Put the file on every node that can run it, Put it in a ConfigMap, Put it on the control plane]

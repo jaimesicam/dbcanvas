@@ -62,7 +62,7 @@ levels:
               above. `getent group sudo` lists them; `gpasswd -d <user> sudo` removes one without
               deleting the account. Check `/etc/sudoers.d/` too: a file there can grant sudo
               without the group.
-            source: https://man7.org/linux/man-pages/man8/gpasswd.8.html
+            source: https://man7.org/linux/man-pages/man1/gpasswd.1.html
           - kind: predict
             q: "A user is not in the sudo group, but /etc/sudoers.d/90-ana says ana ALL=(ALL) NOPASSWD:ALL. Can ana become root?"
             options: ["Yes", "No"]
@@ -111,7 +111,7 @@ levels:
         kind: cloze
         prompt: "Remove ana from the sudo group: gpasswd ____ ana sudo"
         answer: "-d"
-        source: https://man7.org/linux/man-pages/man8/gpasswd.8.html
+        source: https://man7.org/linux/man-pages/man1/gpasswd.1.html
     look_it_up:
       - "The CIS benchmark's file permission checks (section 1.1)"
     hook: "600 root:root on every key and kubeconfig; sudo for nobody who does not need it."
