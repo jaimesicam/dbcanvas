@@ -49,11 +49,11 @@ faults:
     untilLog: MY-012872
 expect:
   - card: writers
-    maxMs:
+    waitedMs:
       gt: 240000
     note: the writers wait from the freeze until the crash
-  - card: probe
+  - card: writers
     errors:
       class: connection lost
       gt: 0
-    note: the abort drops every connection, the probe's included
+    note: the abort drops every connection; DBCanvas notices when the restarted server no longer lists the session

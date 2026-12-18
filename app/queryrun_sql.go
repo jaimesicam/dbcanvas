@@ -267,7 +267,7 @@ func qrClassify(err error) (class, code string) {
 		return qrClassOther, code
 	}
 	msg := err.Error()
-	if strings.Contains(msg, "bad connection") || strings.Contains(msg, "invalid connection") ||
+	if strings.Contains(msg, "lost connection") || strings.Contains(msg, "bad connection") || strings.Contains(msg, "invalid connection") ||
 		strings.Contains(msg, "broken pipe") || strings.Contains(msg, "connection reset") ||
 		strings.Contains(msg, "unexpected EOF") || strings.Contains(msg, "conn closed") {
 		return qrClassConnLost, ""

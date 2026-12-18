@@ -83,7 +83,10 @@ type qrSession struct {
 	left      bool
 	killSent  atomic.Bool // a kill was sent for the statement in flight
 	blocked   string      // what the server says the statement waits for, while it does
-	gone      bool        // connection lost or closed
+	cancelRun context.CancelFunc
+	missing   time.Time // when the server stopped listing this session's statement
+	lost      bool      // the server no longer has this session (it restarted)
+	gone      bool      // connection lost or closed
 }
 
 // qrResult is a statement's result kept for the drawer (Keep results).
@@ -1115,6 +1118,9 @@ func (run *qrRun) exec(c *qrCard, s *qrSession, sql string, iteration int64, ste
 		return "cut", qrClassCut
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	s.cancelRun, s.missing = cancel, time.Time{}
+	s.mu.Unlock()
 	resCh := make(chan qrExecResult, 1)
 	go func() {
 		resCh <- qrRunStmt(ctx, s.conn, text, keep && qrRowVerbs[dexVerbOf(sql)])
@@ -1154,6 +1160,15 @@ func (run *qrRun) exec(c *qrCard, s *qrSession, sql string, iteration int64, ste
 	l := qrStmtLog{Session: s.idx + 1, Iteration: iteration, Step: step + 1, Part: part, SQL: qrClip(sql, 300),
 		Start: c.rec.ms(start), End: c.rec.ms(end), Rows: res.affected}
 	outcome, class := "ok", ""
+	s.mu.Lock()
+	lost := s.lost
+	s.cancelRun = nil
+	s.mu.Unlock()
+	if lost && res.err != nil {
+		// The server restarted under the statement: the connection is gone, though
+		// nothing on the way said so.
+		res.err = fmt.Errorf("lost connection: %s no longer has this session (it restarted)", c.server.label)
+	}
 	if s.killSent.Swap(false) && res.err == nil {
 		// SLEEP() and some others return normally when killed: still a cut.
 		outcome, class = "cut", qrClassCut
@@ -1673,6 +1688,21 @@ func (run *qrRun) markWaits(srv *qrServer, rows []qrProcRow) {
 		}
 		for _, s := range c.sessions {
 			s.mu.Lock()
+			if s.inFlight != "" && !s.left && s.serverID != 0 {
+				// A statement the server no longer lists, for long, after it had time to
+				// appear: the server restarted (or killed the session) and the connection
+				// to it hangs on the way. End it as a lost connection.
+				if _, ok := byID[s.serverID]; ok {
+					s.missing = time.Time{}
+				} else if now.Sub(s.stmtStart) > 3*time.Second {
+					if s.missing.IsZero() {
+						s.missing = now
+					} else if now.Sub(s.missing) > 5*time.Second && !s.lost && s.cancelRun != nil {
+						s.lost = true
+						s.cancelRun()
+					}
+				}
+			}
 			if s.inFlight != "" && !s.left {
 				why := ""
 				if r, ok := byID[s.serverID]; ok && qrWaitState(srv.engine, r.State) {
