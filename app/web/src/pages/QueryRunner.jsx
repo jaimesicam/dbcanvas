@@ -864,11 +864,7 @@ function Results({ results }) {
 
 function PageTitle({ onImport, onHistory }) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <div className="min-w-0 flex-1">
-        <h1 className="text-lg font-semibold">Query Runner</h1>
-        <p className="text-sm text-muted">Run sessions against each other and watch who waits for whom.</p>
-      </div>
+    <div className="flex flex-wrap items-center justify-end gap-3">
       <Button size="sm" variant="outline" onClick={onImport}>Import scenario</Button>
       <Button size="sm" variant="outline" onClick={onHistory}><Icon.Timeline size={14} /> History</Button>
     </div>

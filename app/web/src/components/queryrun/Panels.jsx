@@ -63,7 +63,7 @@ export function Gallery({ presets, saved, targets, lastServer, onLoad, onEmpty, 
             <li key={sc.name}>
               <button type="button" onClick={() => pickTile(sc)} disabled={!fit} aria-pressed={chosen?.name === sc.name}
                 className={`flex h-full w-full flex-col items-start gap-1.5 rounded-lg border bg-bg p-3 text-left ${chosen?.name === sc.name ? 'border-primary ring-1 ring-primary/40' : 'hover:border-primary/60'} disabled:cursor-not-allowed disabled:opacity-55`}>
-                <span className="text-sm font-semibold">{sc.name}</span>
+                <span className="text-sm font-semibold">{sc.title || sc.name}</span>
                 <span className="flex flex-wrap gap-1">{(sc.engines || []).map((e) => <EngineChip key={e} engine={e === 'pxc' ? 'mysql' : e}>{ENGINE_NAME[e] || e}</EngineChip>)}</span>
                 <span className="text-xs text-muted">{clip(sc.note || '', 150)}</span>
                 <span className="mt-auto text-[11px] text-muted">{fit ? `${(sc.cards || []).length} ${(sc.cards || []).length === 1 ? 'card' : 'cards'} · ~${fmtS(est)}` : `Needs a running ${(sc.engines || []).map((e) => ENGINE_NAME[e] || e).join(' or ')} server`}</span>
@@ -95,7 +95,7 @@ export function Gallery({ presets, saved, targets, lastServer, onLoad, onEmpty, 
           <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">Your scenarios</h3>
           <ul className="flex flex-wrap gap-2">
             {saved.map((sc) => (
-              <li key={sc.name}><Button size="sm" variant="outline" onClick={() => onLoad(sc, '')}>{sc.name}</Button></li>
+              <li key={sc.name}><Button size="sm" variant="outline" onClick={() => onLoad(sc, '')}>{sc.title || sc.name}</Button></li>
             ))}
           </ul>
         </div>

@@ -478,7 +478,7 @@ export function mergeSegments(held, incoming, cutMs) {
 }
 
 export const STATE_WORD = {
-  waiting: 'waiting to start', gated: 'gated', running: 'running', sleep: 'paused', cut: 'cut', left: 'left running',
+  waiting: 'waiting to start', blocked: 'waiting on the server', gated: 'gated', running: 'running', sleep: 'paused', cut: 'cut', left: 'left running',
 }
 
 // Run and card outcomes as pills (components/StatusPill.jsx tones).

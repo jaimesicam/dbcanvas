@@ -77,13 +77,14 @@ export function stateFill(state, color) {
     case 'running': return color
     case 'sleep': return color
     case 'waiting': return 'url(#qr-hatch)'
+    case 'blocked': return 'url(#qr-hatch)'
     case 'gated': return 'url(#qr-dots)'
     case 'cut': return 'url(#qr-cross)'
     case 'left': return 'url(#qr-left)'
     default: return '#ccc'
   }
 }
-const STACK = ['running', 'sleep', 'left', 'cut', 'gated', 'waiting']
+const STACK = ['running', 'sleep', 'left', 'cut', 'blocked', 'gated', 'waiting']
 
 // Axis is the row of ticks over the lanes; dragging across it selects a range.
 export function Axis({ domain, width, now, label, onRangeDrag }) {

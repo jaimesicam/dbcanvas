@@ -82,6 +82,7 @@ type qrSession struct {
 	inTxn     bool
 	left      bool
 	killSent  atomic.Bool // a kill was sent for the statement in flight
+	blocked   string      // what the server says the statement waits for, while it does
 	gone      bool        // connection lost or closed
 }
 
@@ -464,7 +465,8 @@ func (run *qrRun) execute() {
 	for _, c := range run.cards {
 		c.rec = newQRRecorder(t0, len(c.sessions))
 	}
-	// One poller per server that a gate reads.
+	// One poller per server: it opens and closes the gates, and tells the lanes which
+	// statements wait on the server and for what.
 	for _, s := range run.servers {
 		gated := false
 		for _, c := range run.cards {
@@ -475,7 +477,10 @@ func (run *qrRun) execute() {
 				}
 			}
 		}
-		if gated {
+		if !gated {
+			s.poll = 500 * time.Millisecond
+		}
+		if !s.proxy {
 			go run.pollServer(s)
 		}
 	}
@@ -1099,6 +1104,10 @@ func (run *qrRun) exec(c *qrCard, s *qrSession, sql string, iteration int64, ste
 	end := time.Now()
 	s.mu.Lock()
 	s.inFlight = ""
+	if s.blocked != "" {
+		s.blocked = ""
+		c.rec.seg(s.idx, "running", "", end)
+	}
 	s.mu.Unlock()
 	l := qrStmtLog{Session: s.idx + 1, Iteration: iteration, Step: step + 1, Part: part, SQL: qrClip(sql, 300),
 		Start: c.rec.ms(start), End: c.rec.ms(end), Rows: res.affected}
@@ -1312,6 +1321,9 @@ func (run *qrRun) pollServer(s *qrServer) {
 			s.rowsErr = err.Error()
 		}
 		s.mu.Unlock()
+		if err == nil {
+			run.markWaits(s, rows)
+		}
 		for _, c := range run.cards {
 			if c.server != s || !c.spec.Gate.Enabled {
 				continue
@@ -1369,6 +1381,9 @@ func (s *qrServer) readProcesslist(ctx context.Context) ([]qrProcRow, error) {
 		rows.Close()
 		cancel()
 		if err == nil {
+			if s.engine == "mysql" {
+				s.markRowLockWaits(ctx, out)
+			}
 			return out, nil
 		}
 		lastErr = err
@@ -1556,5 +1571,73 @@ func (run *qrRun) save() {
 	}
 	if err := run.app.store.SaveToolRun("queryrun", d.ID, stackID, end, d); err != nil {
 		log.Printf("query runner: keep run %s: %v", d.ID, err)
+	}
+}
+
+// markRowLockWaits sets the state of the sessions InnoDB has in LOCK WAIT, which the
+// processlist shows only as "updating" or "executing".
+func (s *qrServer) markRowLockWaits(ctx context.Context, rows []qrProcRow) {
+	qctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	r, err := s.db.QueryContext(qctx, "/* "+s.token+" */ SELECT trx_mysql_thread_id FROM information_schema.INNODB_TRX WHERE trx_state = 'LOCK WAIT'")
+	if err != nil {
+		return
+	}
+	defer r.Close()
+	waiting := map[int64]bool{}
+	for r.Next() {
+		var id int64
+		if r.Scan(&id) == nil {
+			waiting[id] = true
+		}
+	}
+	for i := range rows {
+		if waiting[rows[i].ID] {
+			rows[i].State = "row lock wait (" + rows[i].State + ")"
+		}
+	}
+}
+
+// qrWaitState is whether a processlist state is a wait on the server (a lock, a
+// metadata lock, a flush), as opposed to work or a user sleep.
+func qrWaitState(engine, state string) bool {
+	st := strings.ToLower(state)
+	if engine == "postgres" {
+		return strings.Contains(st, " lock:") || strings.Contains(st, " lwlock:") || strings.Contains(st, " io:")
+	}
+	return strings.HasPrefix(st, "waiting for") || strings.HasPrefix(st, "row lock wait") ||
+		strings.Contains(st, "lock") && !strings.Contains(st, "user sleep")
+}
+
+// markWaits turns the segment of every session whose statement waits on the server
+// into "blocked", with what it waits for, and back when it no longer does.
+func (run *qrRun) markWaits(srv *qrServer, rows []qrProcRow) {
+	byID := make(map[int64]qrProcRow, len(rows))
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	now := time.Now()
+	for _, c := range run.cards {
+		if c.server != srv || c.rec == nil {
+			continue
+		}
+		for _, s := range c.sessions {
+			s.mu.Lock()
+			if s.inFlight != "" && !s.left {
+				why := ""
+				if r, ok := byID[s.serverID]; ok && qrWaitState(srv.engine, r.State) {
+					why = strings.TrimSpace(r.State)
+				}
+				switch {
+				case why != "" && why != s.blocked:
+					s.blocked = why
+					c.rec.seg(s.idx, "blocked", "waiting: "+why, now)
+				case why == "" && s.blocked != "":
+					s.blocked = ""
+					c.rec.seg(s.idx, "running", "", now)
+				}
+			}
+			s.mu.Unlock()
+		}
 	}
 }

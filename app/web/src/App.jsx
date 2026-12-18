@@ -85,7 +85,7 @@ export const NAV = [
   // statements once to see what the data says. fill: an IDE layout wants the height
   // of the workspace rather than the height of its own content — see <main> below.
   { id: 'database-explorer', label: 'Database Explorer', icon: 'Explorer', page: DatabaseExplorer, fill: true, hint: 'Browse schemas, collections and keys; run SQL, MongoDB queries and Valkey commands; inspect results as tables, documents or charts' },
-  { id: 'queryrun', label: 'Query Runner', icon: 'Database', page: QueryRunner, short: 'Run queries in parallel and watch contention', hint: 'Run parallel queries with processlist gating' },
+  { id: 'queryrun', label: 'Query Runner', icon: 'Database', page: QueryRunner, short: 'Run sessions against each other and watch who waits for whom', hint: 'Contention experiments: sessions, start and stop rules, a timeline' },
   { id: 'benchmark', label: 'Benchmark', icon: 'Monitor', page: Benchmark, short: 'OLTP and OLAP throughput and latency', hint: 'OLTP/OLAP/RW/RO throughput + latency' },
   { id: 'sample-code', label: 'Sample Client Code', icon: 'Terminal', page: SampleCode, short: 'Runnable client code for a deployment', hint: 'Runnable client code for a deployment on your canvas — pick an endpoint, a language and a driver, and DBCanvas installs what it needs and runs it' },
   { id: 'packet-inspector', label: 'Packet Inspector', icon: 'Packet', page: PacketInspector, short: 'tcpdump on a node, decoded', hint: 'tcpdump on a database node, decoded packet by packet — MySQL, PostgreSQL, MongoDB, Valkey' },

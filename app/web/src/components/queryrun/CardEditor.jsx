@@ -47,7 +47,7 @@ function ScriptEditor({ value, onChange, onRun, readOnly, label, invalid }) {
   return (
     <textarea aria-label={label} value={value || ''} readOnly={readOnly} onChange={(e) => onChange(e.target.value)} onKeyDown={onKey}
       spellCheck={false} rows={7}
-      className={`h-full min-h-[150px] w-full resize-y rounded-md border bg-bg p-3 font-mono text-[13px] leading-relaxed outline-none focus:border-primary ${invalid ? 'border-danger' : ''}`}
+      className={`h-[200px] min-h-[120px] w-full resize-y rounded-md border bg-bg p-3 font-mono text-[13px] leading-relaxed outline-none focus:border-primary ${invalid ? 'border-danger' : ''}`}
       placeholder={label === 'Body' ? 'SELECT …   ⌘/Ctrl+Enter runs the scenario' : '(none)'} />
   )
 }

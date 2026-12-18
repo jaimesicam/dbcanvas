@@ -225,3 +225,19 @@ func TestQRDSNWithoutDB(t *testing.T) {
 		t.Fatalf("dsn = %q", got)
 	}
 }
+
+func TestQRWaitState(t *testing.T) {
+	for _, st := range []string{"Waiting for table metadata lock", "row lock wait (updating)", "Waiting for table flush"} {
+		if !qrWaitState("mysql", st) {
+			t.Errorf("%q is a wait", st)
+		}
+	}
+	for _, st := range []string{"User sleep", "executing", "Sending data", ""} {
+		if qrWaitState("mysql", st) {
+			t.Errorf("%q is not a wait", st)
+		}
+	}
+	if !qrWaitState("postgres", "active Lock:transactionid") || qrWaitState("postgres", "active") || qrWaitState("postgres", "idle in transaction Client:ClientRead") {
+		t.Error("postgres wait states")
+	}
+}
