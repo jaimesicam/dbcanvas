@@ -351,6 +351,8 @@ export DEBIAN_FRONTEND=noninteractive
 # start its service when it is installed, so a node's provisioning starts it once configured.
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
 chmod 755 /usr/sbin/policy-rc.d
+# A stalled mirror connection fails and is retried instead of hanging the deploy.
+printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\n' > /etc/apt/apt.conf.d/80dbcanvas-timeouts
 apt-get update
 apt-get install -y --no-install-recommends net-tools ldap-utils sysstat git iproute2 sudo wget gnupg2 lsb-release ca-certificates
 if ! dpkg -s percona-release >/dev/null 2>&1; then
@@ -703,19 +705,27 @@ func (l *Lima) start(ctx context.Context, id, arch string) error {
 
 // baseline sets the hostname and installs the image's tooling, retrying the way a flaky mirror
 // needs. Idempotent, so a redeploy runs it again harmlessly.
+// limaBaselineAttempt bounds one attempt at preparing a VM. A healthy one takes 2 to 5 minutes.
+const limaBaselineAttempt = 12 * time.Minute
+
 func (l *Lima) baseline(ctx context.Context, id string, m limaMeta, kubeadm bool) error {
 	script := limaPrepareScript(m, kubeadm)
 	var last error
 	for attempt := 1; attempt <= 3; attempt++ {
-		res, err := l.Exec(ctx, id, []string{"bash", "-c", script}, nil)
+		// Each attempt is bounded: a VM whose network stalls fails the deploy with apt's last
+		// lines rather than showing "Creating container" for ever.
+		res, err := l.Exec(ctx, id, []string{"timeout", "-k", "10", strconv.Itoa(int(limaBaselineAttempt.Seconds())), "bash", "-c", script}, nil)
 		if err == nil && res.Code == 0 {
 			return nil
 		}
 		if err != nil {
 			last = err
+		} else if res.Code == 124 {
+			last = fmt.Errorf("no progress within %s: %s", limaBaselineAttempt, limaTail(strings.TrimSpace(res.Stderr+"\n"+res.Stdout), 400))
 		} else {
 			last = fmt.Errorf("exit %d: %s", res.Code, limaTail(strings.TrimSpace(res.Stderr+"\n"+res.Stdout), 400))
 		}
+		log.Printf("lima: prepare %s, attempt %d: %v", m.Name, attempt, last)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

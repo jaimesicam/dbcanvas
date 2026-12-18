@@ -378,6 +378,28 @@ apt-get install -y -qq --allow-downgrades --allow-change-held-packages \
 apt-mark hold kubelet kubeadm kubectl >/dev/null
 printf 'search %s\nnameserver %s\n' "$DOMAIN" "$DNS_IP" > ` + kubeadmResolvConf + `
 printf 'KUBELET_EXTRA_ARGS=--node-ip=%s\n' "$NODE_IP" > /etc/default/kubelet
+# On a VM the default route is Lima's own NIC, so the host's connections to a ClusterIP leave with
+# that NIC's address and kube-proxy's DNAT to an API server on another node gets no answer unless
+# something masquerades them (a host-network Pod such as the Cilium agent, starting, has nothing
+# that does). Route the service range over the stack network, with the node's address, at every boot.
+if ip link show ` + vmStackDev + ` >/dev/null 2>&1; then
+  cat > /etc/systemd/system/dbcanvas-service-route.service <<UNIT
+[Unit]
+Description=Route the Kubernetes service range over the stack network
+After=network.target
+Before=kubelet.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for i in \$\$(seq 1 1800); do ip -4 addr show dev ` + vmStackDev + ` | grep -q inet && break; sleep 1; done; ip route replace ` + kubeadmServiceCIDR + ` dev ` + vmStackDev + ` src $NODE_IP'
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable --now dbcanvas-service-route.service >/dev/null 2>&1
+fi
 # The pause image this kubeadm expects, so its preflight does not warn about containerd's.
 PAUSE="$(kubeadm config images list --kubernetes-version "v$VER" 2>/dev/null | grep '/pause:' | head -1)"
 if [ -n "$PAUSE" ] && ! grep -q "sandbox = '$PAUSE'" /etc/containerd/config.toml; then
