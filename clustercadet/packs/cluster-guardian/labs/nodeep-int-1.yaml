@@ -17,6 +17,7 @@ hints:
   - "Node addresses: kubectl get nodes -o wide (INTERNAL-IP)."
   - "Rule 1: ipBlock 0.0.0.0/0 except each node IP /32. Rule 2: ipBlock <control-plane IP>/32 on TCP 6443."
   - "Test: kubectl exec client -n {{ns}} -- curl -sk -m 3 https://<worker IP>:10250/healthz"
+  - "On a Cilium cluster the API server is the kube-apiserver entity, which an ipBlock cannot select (Cilium gives it its own identity): add a CiliumNetworkPolicy with egress toEntities: [kube-apiserver] on port 6443."
 checks:
   - name: No kubelet answers
     explain: "Every node address is in except; only 6443 on the control plane is allowed back."
@@ -51,4 +52,8 @@ solve: |
   EX=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}/32,{end}' | sed 's/,$//')
   CP=$(kubectl get node {{control_plane}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
   printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: no-node-ports}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [%s]}}]\n  - to: [{ipBlock: {cidr: %s/32}}]\n    ports: [{protocol: TCP, port: 6443}]\n' "$EX" "$CP" | kubectl apply -n {{ns}} -f - >/dev/null
+  # On Cilium the API server is the kube-apiserver entity, which no ipBlock selects: allow it by entity.
+  if kubectl get crd ciliumnetworkpolicies.cilium.io >/dev/null 2>&1; then
+    printf 'apiVersion: cilium.io/v2\nkind: CiliumNetworkPolicy\nmetadata: {name: allow-apiserver}\nspec:\n  endpointSelector: {}\n  egress:\n  - toEntities: [kube-apiserver]\n    toPorts: [{ports: [{port: "6443", protocol: TCP}]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  fi
   sleep 3

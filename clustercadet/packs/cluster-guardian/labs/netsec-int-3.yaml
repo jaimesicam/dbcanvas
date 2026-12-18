@@ -27,7 +27,7 @@ setup: |
   kubectl run payout --image=nginx:1.27 --labels=app=payout -n {{ns}} >/dev/null
   kubectl wait --for=condition=Ready pod/payout -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-1106 from Pret Zell:** the `payout` Pod (`app=payout`) in `{{ns}}` must reach the bank's gateway at `198.51.100.10` on TCP 8080
+  **LL-1106 from Pret Zell:** the `payout` Pod (`app=payout`) in `{{ns}}` must reach the bank's gateway at `198.51.100.10` on TCP 9000
   and nothing else outside or inside the cluster: not `198.51.100.20`, not the metadata service. It needs DNS. Write a NetworkPolicy
   `payout-egress`.
 
@@ -35,15 +35,15 @@ task: |
   Every node routes `169.254.169.254` and `198.51.100.0/24` there, as a cloud network would. The routes stay in place for the
   other labs that use them.
 hints:
-  - "policyTypes [Egress] on app=payout; one rule to ipBlock 198.51.100.10/32 on TCP 8080."
+  - "policyTypes [Egress] on app=payout; one rule to ipBlock 198.51.100.10/32 on TCP 9000."
   - "A second rule for DNS: kube-system's CoreDNS Pods on UDP and TCP 53."
 checks:
   - name: The gateway answers, the other address and the metadata do not
-    explain: "Only 198.51.100.10/32 on 8080 is allowed out, plus DNS."
+    explain: "Only 198.51.100.10/32 on 9000 is allowed out, plus DNS."
     node_cmd:
       run: |
-        kubectl exec payout -n {{ns}} -- curl -s -m 4 http://198.51.100.10:8080/ 2>/dev/null | grep -q partner || { echo "the gateway does not answer"; exit 1; }
-        kubectl exec payout -n {{ns}} -- curl -s -m 3 http://198.51.100.20:8080/ 2>/dev/null | grep -q partner && { echo "198.51.100.20 answers too"; exit 1; }
+        kubectl exec payout -n {{ns}} -- curl -s -m 4 http://198.51.100.10:9000/ 2>/dev/null | grep -q partner || { echo "the gateway does not answer"; exit 1; }
+        kubectl exec payout -n {{ns}} -- curl -s -m 3 http://198.51.100.20:9000/ 2>/dev/null | grep -q partner && { echo "198.51.100.20 answers too"; exit 1; }
         kubectl exec payout -n {{ns}} -- curl -s -m 3 http://169.254.169.254/latest/meta-data/instance-id 2>/dev/null | grep -q cc-node && { echo "the metadata service answers"; exit 1; }
         exit 0
   - name: DNS still works
@@ -58,12 +58,12 @@ solution:
       policyTypes: [Egress]
       egress:
       - to: [{ipBlock: {cidr: 198.51.100.10/32}}]
-        ports: [{protocol: TCP, port: 8080}]
+        ports: [{protocol: TCP, port: 9000}]
       - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}, podSelector: {matchLabels: {k8s-app: kube-dns}}}]
         ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
 docs:
   - title: Network Policies
     url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 solve: |
-  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: payout-egress}\nspec:\n  podSelector: {matchLabels: {app: payout}}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 198.51.100.10/32}}]\n    ports: [{protocol: TCP, port: 8080}]\n  - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}, podSelector: {matchLabels: {k8s-app: kube-dns}}}]\n    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: payout-egress}\nspec:\n  podSelector: {matchLabels: {app: payout}}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 198.51.100.10/32}}]\n    ports: [{protocol: TCP, port: 9000}]\n  - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}, podSelector: {matchLabels: {k8s-app: kube-dns}}}]\n    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
   sleep 3

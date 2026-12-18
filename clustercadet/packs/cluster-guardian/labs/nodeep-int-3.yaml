@@ -18,6 +18,7 @@ task: |
 hints:
   - "Policies see the address after the Service translation: kubectl get endpoints kubernetes shows where 10.96.0.1:443 really goes."
   - "Replace the 10.96.0.1/32 port 443 rule with the control plane's IP /32 on TCP 6443."
+  - "On a Cilium cluster the API server is the kube-apiserver entity, which an ipBlock cannot select (Cilium gives it its own identity): add a CiliumNetworkPolicy with egress toEntities: [kube-apiserver] on port 6443."
 checks:
   - name: The API server answers
     explain: "kubernetes.default (10.96.0.1:443) is translated to the control plane's IP on 6443 before the policy sees it."
@@ -42,4 +43,8 @@ docs:
 solve: |
   CP=$(kubectl get node {{control_plane}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
   kubectl patch netpol no-node-ports -n {{ns}} --type=json -p "[{\"op\":\"replace\",\"path\":\"/spec/egress/1\",\"value\":{\"to\":[{\"ipBlock\":{\"cidr\":\"$CP/32\"}}],\"ports\":[{\"protocol\":\"TCP\",\"port\":6443}]}}]" >/dev/null
+  # On Cilium the API server is the kube-apiserver entity, which no ipBlock selects: allow it by entity.
+  if kubectl get crd ciliumnetworkpolicies.cilium.io >/dev/null 2>&1; then
+    printf 'apiVersion: cilium.io/v2\nkind: CiliumNetworkPolicy\nmetadata: {name: allow-apiserver}\nspec:\n  endpointSelector: {}\n  egress:\n  - toEntities: [kube-apiserver]\n    toPorts: [{ports: [{port: "6443", protocol: TCP}]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  fi
   sleep 3

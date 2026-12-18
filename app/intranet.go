@@ -3276,7 +3276,7 @@ fi`},
 
 		// Addresses that stand for the world outside a cluster, for labs about egress policy: a
 		// cloud metadata service on the link-local 169.254.169.254 and two partner gateways on
-		// 198.51.100.10 and .20 (TEST-NET-2). They answer here, off every cluster, so a network
+		// 198.51.100.10 and .20 port 9000 (TEST-NET-2; 8080 is Roundcube's on every address). They answer here, off every cluster, so a network
 		// plugin sees them as outside addresses — as a real metadata service or gateway is —
 		// whichever plugin it is. A cluster routes them here when a lab needs them.
 		{"Simulated outside services", `set -e
@@ -3302,7 +3302,7 @@ class H(http.server.BaseHTTPRequestHandler):
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
-for addr in (("169.254.169.254", 80), ("198.51.100.10", 8080), ("198.51.100.20", 8080)):
+for addr in (("169.254.169.254", 80), ("198.51.100.10", 9000), ("198.51.100.20", 9000)):
     threading.Thread(target=S(addr, H).serve_forever, daemon=True).start()
 threading.Event().wait()
 PY
