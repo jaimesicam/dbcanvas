@@ -1,0 +1,47 @@
+# Probe during an online ALTER (MySQL). Spec appendix A3.
+name: Probe during an online ALTER
+engines: [mysql]
+creates: database qr_lab with table big (300,000 rows, about 70 MB); Cleanup drops the database
+note: |
+  Readers and writers run against big while an ALTER TABLE … ALGORITHM=COPY rebuilds it.
+  The readers go on (a COPY ALTER takes a shared lock that allows reads), while the writers
+  stop for the length of the copy: their slowest update is about as long as the ALTER. Run it,
+  then Duplicate the preset, change ALGORITHM=COPY to ALGORITHM=INPLACE, run that and Compare:
+  with INPLACE the writers only pause at the start and the end of the ALTER.
+cards:
+  - id: alter
+    label: ALTER
+    setupSQL: |
+      CREATE DATABASE IF NOT EXISTS qr_lab;
+      DROP TABLE IF EXISTS qr_lab.big;
+      CREATE TABLE qr_lab.big (id INT PRIMARY KEY AUTO_INCREMENT, v INT NOT NULL DEFAULT 0, pad CHAR(200) NOT NULL DEFAULT '');
+      SET SESSION cte_max_recursion_depth = 1000000;
+      INSERT INTO qr_lab.big (v, pad) WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 300000) SELECT 0, REPEAT('x', 200) FROM s;
+    sql: ALTER TABLE qr_lab.big ADD COLUMN note TEXT, ALGORITHM=COPY
+    threads: 1
+    count: 1
+    timeLimitS: 300
+    start: {kind: delay, delayMs: 2000}
+  - id: reader
+    label: reader
+    sql: SELECT COUNT(*) FROM qr_lab.big WHERE id < 1000
+    threads: 2
+    count: 0
+    timeLimitS: 300
+    stop: {afterCard: alter}
+  - id: writer
+    label: writer
+    sql: UPDATE qr_lab.big SET v = v + 1 WHERE id = {{rand 1 1000}}
+    threads: 2
+    count: 0
+    timeLimitS: 300
+    stop: {afterCard: alter}
+cleanupSQL: DROP DATABASE IF EXISTS qr_lab
+expect:
+  - card: alter
+    status: done
+  - card: writer
+    maxMs: {gt: 100}
+    note: the writers wait for the copy
+  - card: reader
+    errors: {lt: 1}

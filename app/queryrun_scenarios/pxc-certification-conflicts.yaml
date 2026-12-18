@@ -1,0 +1,31 @@
+name: Certification conflicts
+engines: [pxc]
+creates: database qr_lab with table t (1 row); Cleanup drops the database
+note: |
+  Two members of a PXC cluster update the same row at the same time. Each commit is certified
+  against the write-sets the other member already sent; the one that loses is rolled back and
+  its client gets 1213 Deadlock found, though no lock wait happened. wsrep_local_cert_failures
+  (on the member that lost) and wsrep_local_bf_aborts count them; the InnoDB status shows no
+  deadlock. Point the two cards at two different members when you load it.
+cards:
+  - id: member1
+    label: member 1
+    setupSQL: |
+      CREATE DATABASE IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.t (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0);
+      INSERT IGNORE INTO qr_lab.t (id, v) VALUES (1, 0);
+    sql: UPDATE qr_lab.t SET v = v + 1 WHERE id = 1
+    threads: 8
+    count: 0
+    timeLimitS: 10
+  - id: member2
+    label: member 2
+    sql: UPDATE qr_lab.t SET v = v + 1 WHERE id = 1
+    threads: 8
+    count: 0
+    timeLimitS: 10
+    start: {kind: delay, delayMs: 500}
+cleanupSQL: DROP DATABASE IF EXISTS qr_lab
+expect:
+  - errors: {class: deadlock, gt: 0}
+    note: 1213 from certification, by second

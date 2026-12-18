@@ -1,0 +1,54 @@
+name: Frozen server
+note: >-
+  The server process is stopped (SIGSTOP) for 10 seconds while 4 writers and a probe
+  run. Every client hangs at once: the writers' and the probe's lanes stop with no
+  error, the probe's next answer takes the whole freeze, and then everything resumes
+  as if nothing happened. Nothing is written to the error log or the slow log about
+  the freeze itself, and the server's own counters show only a gap: from the outside
+  a stopped process looks like a network outage, not like a slow server. The fault is
+  never applied by itself: each run asks you to confirm it by typing the server's name.
+engines: [mysql, postgres]
+creates: schema qr_lab with table frozen (one row per writer); Cleanup drops the table
+cards:
+  - id: writer
+    label: writers
+    setupSQL: |
+      CREATE SCHEMA IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.frozen (id INT PRIMARY KEY, v INT NOT NULL);
+      DELETE FROM qr_lab.frozen WHERE id = {{thread}};
+      INSERT INTO qr_lab.frozen (id, v) VALUES ({{thread}}, 0);
+    sql: UPDATE qr_lab.frozen SET v = v + 1 WHERE id = {{thread}}
+    threads: 4
+    count: 0
+    timeLimitS: 25
+    pace:
+      perS: 200
+  - id: probe
+    label: probe
+    sql: SELECT 1
+    threads: 1
+    count: 0
+    timeLimitS: 25
+    pace:
+      thinkMs: 500
+    start:
+      kind: card
+      card: writer
+      event: starts
+cleanupSQL: DROP TABLE IF EXISTS qr_lab.frozen
+faults:
+  - at: 5
+    node: writer
+    kind: sigstop
+    holdS: 10
+expect:
+  - card: probe
+    maxMs:
+      gt: 8000
+    note: the probe's answer waits through the whole freeze
+  - card: writer
+    errors:
+      lt: 1
+    note: nothing fails; everything just waits
+  - status: done
+    note: the run ends normally once the server resumes

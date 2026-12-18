@@ -175,11 +175,17 @@ func (a *App) handleNodeCoreCollect(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "stack not found")
 		return
 	}
-	nid := r.PathValue("nid")
+	a.startCoreCollect(a.engCtx(r.Context()), st, dep, r.PathValue("nid"), req.Path)
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
+}
+
+// startCoreCollect starts the collection job for one core of a node, unless one is already
+// running for that node (then it reports false). The handler and the Query Runner's live
+// core share it, so both leave the same trail in Diagnose.
+func (a *App) startCoreCollect(eng Engine, st Stack, dep Deployment, nid, corePath string) bool {
 	key := coreCollectKey(st.ID, nid)
 	if v, loaded := a.captures.Load(key); loaded && v.(*captureState).Status == captureRunning {
-		writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
-		return
+		return false
 	}
 	doc := buildDoc(st)
 	host := hostnameOf(dep)
@@ -189,11 +195,10 @@ func (a *App) handleNodeCoreCollect(w http.ResponseWriter, r *http.Request) {
 	where := coreSourceBuild(doc, nid)
 	dir := path.Join(gdbMountRoot(), coreCollectSub, sanitizeName(fmt.Sprintf("%s-%s", st.Name, host)))
 	where.CoreDir, where.LibDir = path.Join(dir, "cores"), path.Join(dir, "libs")
-	where.Core = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(path.Base(req.Path), ".zst"), ".lz4"), ".xz"), ".gz")
+	where.Core = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(path.Base(corePath), ".zst"), ".lz4"), ".xz"), ".gz")
 
 	started := time.Now().UTC().Format(time.RFC3339)
 	a.captures.Store(key, &captureState{Status: captureRunning, Started: started, Name: where.Core, Message: "Packing the core on the node"})
-	eng := a.engCtx(r.Context())
 	go func() {
 		ctx, cancel := context.WithTimeout(withEngine(context.Background(), eng), coreCollectTimeout)
 		defer cancel()
@@ -201,7 +206,7 @@ func (a *App) handleNodeCoreCollect(w http.ResponseWriter, r *http.Request) {
 			a.captures.Store(key, &captureState{Status: captureRunning, Started: started, Name: where.Core, Message: msg})
 		}
 		state := &captureState{Started: started, Name: where.Core}
-		if err := a.collectNodeCore(ctx, eng, a.docker, dep.ContainerID, req.Path, &where, progress); err != nil {
+		if err := a.collectNodeCore(ctx, eng, a.docker, dep.ContainerID, corePath, &where, progress); err != nil {
 			state.Status, state.Message = captureError, lastLines(err.Error(), 400)
 			state.Finished = time.Now().UTC().Format(time.RFC3339)
 			a.captures.Store(key, state)
@@ -216,7 +221,7 @@ func (a *App) handleNodeCoreCollect(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("%s: %s (%s) is in %s, with mysqld and %d libraries. Open Diagnose, Core dump.",
 				host, where.Core, humanBytes(float64(where.CoreBytes)), where.CoreDir, where.Libs), nid)
 	}()
-	writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
+	return true
 }
 
 // collectNodeCore runs the job: stage on the node, carry to a helper that has the mount root,

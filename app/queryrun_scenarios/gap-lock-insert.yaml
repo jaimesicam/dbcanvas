@@ -1,0 +1,47 @@
+name: Gap lock insert
+engines: [mysql]
+creates: database qr_lab with table t (ids 10, 20, 30); Cleanup drops the database
+note: |
+  In REPEATABLE READ, holder locks the range id BETWEEN 10 AND 20 FOR UPDATE and keeps its
+  transaction open for 6 s. inside inserts id 15, into the gap holder locked: it waits on an
+  insert-intention lock until holder commits. outside inserts id 35, past the range, and goes
+  through at once. data_locks shows holder's X locks on 10 and 20 and inside's
+  X,GAP,INSERT_INTENTION waiting; under READ COMMITTED the same insert would not wait.
+cards:
+  - id: holder
+    label: holder
+    setupSQL: |
+      CREATE DATABASE IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.t (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0);
+      INSERT IGNORE INTO qr_lab.t (id, v) VALUES (10, 0), (20, 0), (30, 0);
+      SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+    sql: |
+      BEGIN;
+      SELECT * FROM qr_lab.t WHERE id BETWEEN 10 AND 20 FOR UPDATE;
+      -- @sleep 6s
+      COMMIT;
+    threads: 1
+    count: 1
+    timeLimitS: 30
+  - id: inside
+    label: insert 15
+    sql: INSERT INTO qr_lab.t (id, v) VALUES (15, 0)
+    threads: 1
+    count: 1
+    timeLimitS: 30
+    start: {kind: card, card: holder, event: running, minRunningMs: 500}
+  - id: outside
+    label: insert 35
+    sql: INSERT INTO qr_lab.t (id, v) VALUES (35, 0)
+    threads: 1
+    count: 1
+    timeLimitS: 30
+    start: {kind: card, card: holder, event: running, minRunningMs: 500}
+cleanupSQL: DROP DATABASE IF EXISTS qr_lab
+expect:
+  - card: inside
+    waitedMs: {gt: 3000}
+    note: the insert waits for the gap lock
+  - card: outside
+    maxMs: {lt: 1000}
+    note: an insert past the range does not wait

@@ -55,7 +55,9 @@ type qrRunView struct {
 	Expect   []qrExpectResult `json:"expectations,omitempty"`
 	Note     string           `json:"note,omitempty"`
 	Spec     *qrScenario      `json:"scenarioSpec,omitempty"`
+	Faults   []qrFaultView    `json:"faults,omitempty"`
 	Saved    bool             `json:"saved,omitempty"`
+	Evidence *qrEvidenceView  `json:"evidence,omitempty"` // queryrun_evidence.go
 	// The first version's runs carry queries; a v2 run fills them for its History row.
 	Queries []qrQueryRow `json:"queries,omitempty"`
 }
@@ -91,6 +93,8 @@ func (run *qrRun) snapshot(since int, full bool) qrRunView {
 	if full {
 		since = 0
 		v.Since = 0
+	}
+	if since == 0 {
 		sc := run.scenarioSpec()
 		v.Spec = &sc
 	}
@@ -107,6 +111,7 @@ func (run *qrRun) snapshot(since int, full bool) qrRunView {
 		}
 		v.NowMs = ref.Sub(start).Milliseconds()
 	}
+	v.Faults = run.faultsView()
 	for i, c := range run.cards {
 		cv := c.view(since, full)
 		v.Cards = append(v.Cards, cv)
@@ -119,6 +124,7 @@ func (run *qrRun) snapshot(since int, full bool) qrRunView {
 		}
 		v.Queries = append(v.Queries, row)
 	}
+	v.Evidence = run.evidenceView(since, full)
 	return v
 }
 

@@ -112,6 +112,9 @@ func runServer(o serveOpts) error {
 	}
 	applyBundle(o.dataDir)
 	addonCacheDir = filepath.Join(o.dataDir, "assets", "addons")
+	// Query Runner scenarios, and the presets written beside them (queryrun_scenarios.go).
+	qrScenarioDir = filepath.Join(o.dataDir, "queryrun", "scenarios")
+	qrInstallPresets()
 	// People's own Data Generator scenarios (datagen_scn_yaml.go).
 	userScenarioDir = filepath.Join(o.dataDir, "scenarios")
 	lsUserLabDir = filepath.Join(o.dataDir, "logsummary", "labcases")

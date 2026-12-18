@@ -199,6 +199,8 @@ func (r *qrRecorder) done(t time.Time, d time.Duration, outcome, class string) {
 		}
 	case "cut":
 		s.Cut++
+	case "left":
+		// Still running on the server: neither done nor failed.
 	default:
 		s.Failed++
 		if s.FailLat == nil {

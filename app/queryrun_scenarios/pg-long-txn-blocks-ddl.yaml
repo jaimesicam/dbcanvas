@@ -1,0 +1,47 @@
+name: Long transaction blocks DDL
+engines: [postgres]
+creates: schema qr_lab with table t (3 rows) in the server's default database; Cleanup drops the schema
+note: |
+  holder reads t in a transaction and then sits idle in it for 8 s ("idle in transaction"), so
+  it keeps its ACCESS SHARE lock. The ALTER asks for ACCESS EXCLUSIVE and waits
+  (wait_event_type Lock, wait_event relation). Every later reader then queues behind the
+  ALTER's request, not behind holder: pg_blocking_pids of a probe names the ALTER, whose own
+  blocker is holder. When holder commits, the ALTER runs and the probes burst.
+cards:
+  - id: holder
+    label: holder
+    setupSQL: |
+      CREATE SCHEMA IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.t (id int PRIMARY KEY, v int NOT NULL DEFAULT 0);
+      INSERT INTO qr_lab.t (id, v) VALUES (1, 0), (2, 0), (3, 0) ON CONFLICT DO NOTHING;
+    sql: |
+      BEGIN;
+      SELECT * FROM qr_lab.t LIMIT 1;
+      -- @sleep 8s
+      COMMIT;
+    threads: 1
+    count: 1
+    timeLimitS: 30
+  - id: alter
+    label: ALTER
+    sql: ALTER TABLE qr_lab.t ADD COLUMN x int
+    threads: 1
+    count: 1
+    timeLimitS: 30
+    start: {kind: card, card: holder, event: running, minRunningMs: 500}
+  - id: probe
+    label: probe
+    sql: SELECT count(*) FROM qr_lab.t
+    threads: 4
+    count: 0
+    timeLimitS: 20
+    start: {kind: card, card: alter, event: starts}
+    stop: {afterCard: alter}
+cleanupSQL: DROP SCHEMA IF EXISTS qr_lab CASCADE
+expect:
+  - card: alter
+    waitedMs: {gt: 3000}
+    note: it waits for holder's transaction to end
+  - card: probe
+    waitedMs: {gt: 3000}
+    note: the readers queue behind the ALTER's ACCESS EXCLUSIVE request

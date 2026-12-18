@@ -1,0 +1,37 @@
+name: Deadlock pair (PostgreSQL)
+engines: [postgres]
+creates: schema qr_lab with table t (2 rows) in the server's default database; Cleanup drops the schema
+note: |
+  Two groups of sessions update rows 1 and 2 in one transaction each, in opposite order. A
+  session that waits longer than deadlock_timeout (1 s by default) runs the deadlock check and
+  one of the pair fails with 40P01 deadlock detected. pg_stat_database.deadlocks counts them;
+  with log_lock_waits on, the server log shows "still waiting for ShareLock on transaction"
+  before each "deadlock detected". Fewer deadlocks than on MySQL, because each costs a second of
+  waiting first.
+cards:
+  - id: asc
+    label: 1 then 2
+    setupSQL: |
+      CREATE SCHEMA IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.t (id int PRIMARY KEY, v int NOT NULL DEFAULT 0);
+      INSERT INTO qr_lab.t (id, v) VALUES (1, 0), (2, 0) ON CONFLICT DO NOTHING;
+    sql: |
+      UPDATE qr_lab.t SET v = v + 1 WHERE id = 1;
+      UPDATE qr_lab.t SET v = v + 1 WHERE id = 2;
+    txn: {mode: iteration}
+    threads: 8
+    count: 0
+    timeLimitS: 6
+  - id: desc
+    label: 2 then 1
+    sql: |
+      UPDATE qr_lab.t SET v = v + 1 WHERE id = 2;
+      UPDATE qr_lab.t SET v = v + 1 WHERE id = 1;
+    txn: {mode: iteration}
+    threads: 8
+    count: 0
+    timeLimitS: 6
+cleanupSQL: DROP SCHEMA IF EXISTS qr_lab CASCADE
+expect:
+  - errors: {class: deadlock, gt: 0}
+    note: 40P01 deadlock detected

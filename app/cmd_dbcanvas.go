@@ -96,6 +96,8 @@ func runCLI(args []string) int {
 		err = cliDatagen(rest)
 	case "perfsim":
 		err = cliPerfSim(rest)
+	case "queryrun":
+		err = cliQueryRun(rest)
 	case "kinds":
 		err = cliKinds(rest)
 	case "commands":

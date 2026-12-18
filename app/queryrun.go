@@ -327,6 +327,10 @@ func (a *App) qrNewRun(sc qrScenario) (*qrRun, qrProblems) {
 		}
 		run.cards = append(run.cards, c)
 	}
+	// Faults name a card's server and carry this run's confirmation (queryrun_faults.go).
+	if !problems.blocking() {
+		problems = append(problems, run.qrCheckFaults()...)
+	}
 	if problems.blocking() {
 		cancel()
 		return nil, problems

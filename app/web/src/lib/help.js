@@ -1015,16 +1015,20 @@ export const MENU_HELP = {
 // runner, the benchmark, the data generator, the packet inspector and the log summary.
 export const TOOL_HELP = {
   // Query Runner
-  qrServer: 'Which deployed node to run against. For a cluster, running against the proxy and against a member directly are different experiments.',
-  qrDatabase: 'The schema the query runs in — the equivalent of a USE / \\connect before it.',
-  qrQuery: 'The statement to run. It is sent as written, so anything you can type in a client works here, including DDL and writes.',
-  qrCount: 'How many times to run it. 0 runs until the time limit, which is how you turn one query into a sustained workload.',
-  qrThreads: 'How many connections run it at once. Raising this is what turns a fast query into lock contention.',
-  qrTimeLimit: 'Stop after this long no matter what — the safety net when the count is unbounded or the query is slower than expected.',
-  qrPattern: 'A regular expression matched against the result, for turning a query into a pass/fail check.',
-  qrCondition: 'What has to be true of the result for this run to count as a success — the comparison the check below is made with.',
-  qrCheck: 'Which part of the result to test: a returned value, the row count, or how long it took.',
-  qrPoll: 'How often to re-run while watching. Short intervals make a change visible sooner and add load of their own.',
+  qrServer: 'Which deployed node this card\'s sessions connect to. For a cluster, running against the proxy and against a member directly are different experiments; through a proxy, a cut closes the session and the statement may go on on the backend.',
+  qrDatabase: 'The schema the card\'s sessions start in — the equivalent of a USE / \\connect before Setup.',
+  qrQuery: 'The Body: one or more statements run in order each iteration, on the session\'s own connection. Split on ; (DELIMITER works for procedures), each statement timed on its own. -- @sleep 2s on its own line pauses inside a transaction without a server-side sleep.',
+  qrLabel: 'The card\'s name on its lane, in the charts and in expectations ("holder", "ALTER", "probe").',
+  qrCount: 'How many iterations of the Body, shared by the card\'s threads. 0 runs until a stop rule or the time limit, which is how one card becomes a sustained workload.',
+  qrThreads: 'How many sessions run the card, each on its own connection for the card\'s life, so locks, SET, temporary tables and transactions behave as in a client. Raising this is what turns a fast query into lock contention. 1 to 64.',
+  qrTimeLimit: 'The card ends after this long, counted from its own start (a card still waiting to start ends "not started" after it). A statement cut by it is ended on the server, unless the card leaves it running.',
+  qrTxn: 'One transaction per iteration: BEGIN (at the isolation level chosen) before the Body, COMMIT or ROLLBACK after it; a failure rolls back.',
+  qrKeep: 'Keep the rows affected and the first 50 rows of each statement for the first N iterations, to look at in the card when the run ends.',
+  qrLeave: 'When the card stops while a statement runs, leave that statement running on the server instead of ending it — for an ALTER whose end is itself what you watch. The run then names it, with a button to kill it.',
+  qrPattern: 'A regular expression matched against what other sessions are running on this card\'s server, read from the processlist (performance_schema.processlist on MySQL, pg_stat_activity on PostgreSQL). The card\'s own statements are left out.',
+  qrCondition: 'Whether the card runs while a matching session is there ("is running") or while none is ("is not running").',
+  qrCheck: 'Before each run: every iteration waits until the condition holds. Once, to start: the card starts the first time it holds and then runs freely.',
+  qrPoll: 'How often the processlist is read for this server\'s run conditions; one reader serves every card on the server. Shorter shows a change sooner and adds a little load.',
 
   // Benchmark
   bmServer: 'The node to benchmark. Pick the one whose numbers you actually want — for a cluster, that is usually the proxy or the primary.',

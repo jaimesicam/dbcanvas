@@ -1,64 +1,182 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
-import { Card, Button, Badge, Field, inputCls, EmptyState } from '../components/ui.jsx'
-import { queryrunApi, targetKey } from '../lib/queryrunApi.js'
-import { usePolling } from '../lib/usePolling.jsx'
-import { TOOL_HELP } from '../lib/help.js'
+import { Button, inputCls } from '../components/ui.jsx'
+import { StatusPill } from '../components/StatusPill.jsx'
+import { RunCompare } from '../components/RunHistory.jsx'
+import { useDialog } from '../components/Dialog.jsx'
+import { queryrunApi, targetKey, splitTargetKey } from '../lib/queryrunApi.js'
+import { usePolling, usePageVisible } from '../lib/usePolling.jsx'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
-import { RunHistory } from '../components/RunHistory.jsx'
-import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { useHandoff } from '../lib/handoff.js'
+import { getSharedTarget } from '../lib/sharedTarget.js'
+import { fmtTime } from '../lib/time.js'
+import {
+  newCard, newCardId, emptyScenario, normalizeScenario, normalizeCard, scenarioToRequest, scenarioToFile,
+  exportYAML, importYAML, validate, blocking, plan, colorOf, fmtS, fmtN, fmtMs, fmtClock, clip,
+  startSentence, labelFromSQL, mergeSeconds, mergeSegments, sumSeconds, OUTCOME_TONE, outcomeLabel, STATE_WORD,
+} from '../components/queryrun/model.js'
+import { Axis, LiveLane, PlanLane, SessionStrips, Charts, Patterns, useWidth, LANE_H, LEFT_W } from '../components/queryrun/Timeline.jsx'
+import { CardEditor } from '../components/queryrun/CardEditor.jsx'
+import { Drawer } from '../components/queryrun/Drawer.jsx'
+import { Gallery, HistoryPanel, ExpectPanel, EvidencePanel, qrHistoryRun, QR_METRICS, expectWords } from '../components/queryrun/Panels.jsx'
 
-// Query Runner — define one or more queries, each pointed at a canvas-provisioned DB
-// node (picked from a dropdown), with per-query load parameters (count / threads /
-// time limit) and an optional processlist "run condition" gate. All queries start
-// together and run in parallel. See docs/QUERY_RUNNER.md.
+// Query Runner — experiments on sessions, in order, on one timeline. Each card is a group of
+// sessions (its threads), each holding its own connection, running a Setup, a Body each
+// iteration and a Teardown, with rules for when it starts, when it runs and when it stops. The
+// page is one grid whose rows are the cards: the card's summary on the left, its lane on a time
+// axis shared by every row on the right — its plan before a run, what its sessions did during
+// and after one. The charts and the drawer sit under the grid on the same axis.
+// See docs/QUERY_RUNNER.md and app/queryrun_engine.go.
 
-const CONDITIONS = [
-  { v: 'no_match', label: 'No match running' },
-  { v: 'match', label: 'A match IS running' },
-]
-const CHECKS = [
-  { v: 'every', label: 'Every iteration' },
-  { v: 'once', label: 'Once (gate start)' },
-]
+export { qrHistoryRun }
 
-const newQuery = () => ({
-  target: '',
-  database: '',
-  sql: 'SELECT 1',
-  count: 1,
-  threads: 1,
-  timeLimitS: 60,
-  gateOn: false,
-  pattern: '',
-  condition: 'no_match',
-  check: 'every',
-  pollMs: 1000,
-})
+const isField = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+
+// mergeView folds a poll's card views into those held: seconds and segments arrive from
+// `since` on, everything else is current.
+function mergeViews(held, run, since) {
+  const out = { ...held }
+  const cutMs = Math.max(0, since - 1) * 1000
+  for (const c of run.cards || []) {
+    const prev = held[c.id] || {}
+    out[c.id] = {
+      ...prev, ...c,
+      seconds: since ? mergeSeconds(prev.seconds, c.seconds || []) : (c.seconds || []),
+      segments: since ? mergeSegments(prev.segments, c.segments || [], cutMs) : (c.segments || []),
+      results: c.results?.length ? c.results : prev.results,
+    }
+  }
+  return out
+}
+
+function viewsOf(run) {
+  const out = {}
+  for (const c of run?.cards || []) out[c.id] = c
+  return out
+}
+
+// cardsOfRun is the cards a run was made of: its scenario, or for a first-version run its queries.
+function cardsOfRun(run) {
+  if (run?.scenarioSpec?.cards?.length) return normalizeScenario(run.scenarioSpec).cards
+  if (run?.spec?.length) return normalizeScenario({ cards: run.spec }).cards
+  if (run?.cards?.length) return run.cards.map((c, i) => normalizeCard({ id: c.id, label: c.label, stackId: c.stackId, nodeId: c.nodeId, database: c.database, sql: c.sql, threads: c.threads }, i))
+  return (run?.queries || []).map((q, i) => normalizeCard({ id: `q${i + 1}`, label: q.label ? `Query ${i + 1}` : undefined, stackId: q.stackId, nodeId: q.nodeId, database: q.database, sql: q.sql }, i))
+}
+
+function scenarioOfRun(run) {
+  if (run?.scenarioSpec) return normalizeScenario(run.scenarioSpec)
+  return normalizeScenario({ name: run?.scenario || 'Untitled scenario', cards: cardsOfRun(run), cleanupSQL: run?.cleanupSQL, expect: run?.expect })
+}
+
+// longestWait is a card's longest wait (to start, at its gate), from its segments.
+function longestWait(view) {
+  let best = null
+  ;(view?.segments || []).forEach((l, i) => (l || []).forEach((s) => {
+    if ((s.s === 'waiting' || s.s === 'gated') && s.b && (!best || s.b - s.a > best.seg.b - best.seg.a)) best = { session: i + 1, seg: s }
+  }))
+  return best
+}
+
+// laneSummary is a lane in words, for a screen reader and the row under the card's name.
+function laneSummary(card, view) {
+  if (!view) return ''
+  const t = sumSeconds(view.seconds)
+  const w = longestWait(view)
+  const parts = [`${card.label || card.id}: ${view.status}${view.why ? ` (${view.why})` : ''}`]
+  if (w) parts.push(`waited ${fmtMs(w.seg.b - w.seg.a)} ${STATE_WORD[w.seg.s]}`)
+  parts.push(`ran ${fmtN(t.completed)} times`)
+  if (t.failed) parts.push(`${fmtN(t.failed)} failed`)
+  if (t.completed) parts.push(`p95 ${fmtMs(t.p95)}`)
+  return parts.join(', ')
+}
 
 export default function QueryRunner() {
   const [targets, setTargets] = useState(null)
-  const [queries, setQueries] = useState([newQuery()])
-  const [run, setRun] = useState(null) // live run snapshot
-  const [runId, setRunId] = useState(null)
+  const [scenarios, setScenarios] = useState([])
   const [history, setHistory] = useState([])
+  const [draft, setDraftState] = useState(null) // null = the gallery
+  const [openId, setOpenId] = useState(null)
+  const [openRule, setOpenRule] = useState(null)
+  const [startPreset, setStartPreset] = useState(null)
+  const [runId, setRunId] = useState(null)
+  const [run, setRun] = useState(null)
+  const [views, setViews] = useState({})
+  const [runCards, setRunCards] = useState([])
+  const [tab, setTab] = useState('draft') // 'draft' | 'run'
+  const [past, setPast] = useState(false)
+  const [compare, setCompare] = useState(null)
+  const [hover, setHover] = useState(null)
+  const [range, setRange] = useState(null)
+  const [sel, setSel] = useState(null)
+  const [asTable, setAsTable] = useState(false)
+  const [serverProblems, setServerProblems] = useState([])
+  const [showProblems, setShowProblems] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [cleanupOpen, setCleanupOpen] = useState(false)
+  const [toast, setToast] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [dismissedLeft, setDismissedLeft] = useState({})
+  const [dragT, setDragT] = useState(null)
+  const sinceRef = useRef(0)
+  const undoRef = useRef(null)
+  const fileRef = useRef(null)
+  const laneRef = useRef(null)
+  const laneW = useWidth(laneRef, 700)
+  const [dialog, ask] = useDialog()
+  const visible = usePageVisible()
+
+  const setDraft = useCallback((f) => {
+    setDraftState((d) => (typeof f === 'function' ? f(d) : f))
+    setServerProblems([])
+  }, [])
+
+  const flash = (text, action) => {
+    setToast({ text, action, at: Date.now() })
+  }
+  useEffect(() => {
+    if (!toast) return undefined
+    const t = setTimeout(() => setToast((x) => (x === toast ? null : x)), toast.action ? 10000 : 4000)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  // ---- loading ----
 
   const loadTargets = () => queryrunApi.targets().then((t) => setTargets(Array.isArray(t) ? t : [])).catch((e) => {
-    setErr(`Could not load targets: ${e.message}. If you just updated, rebuild & restart the backend.`)
+    setErr(`Could not load servers: ${e.message}`)
     setTargets([])
   })
+  const loadScenarios = () => queryrunApi.scenarios().then((s) => setScenarios(Array.isArray(s) ? s : [])).catch(() => setScenarios([]))
+  const loadHistory = () => queryrunApi.history().then((h) => setHistory(Array.isArray(h) ? h : [])).catch(() => {})
   useEffect(() => {
     loadTargets()
-    refreshHistory()
+    loadScenarios()
+    loadHistory()
+    // Reattach to a run that is still going (a reload, another tab).
+    queryrunApi.running().then((list) => {
+      const r = Array.isArray(list) ? list[0] : null
+      if (!r) return
+      const sc = normalizeScenario({ name: r.scenario || 'Untitled scenario', cards: r.spec || [], cleanupSQL: r.cleanupSQL, expect: r.expect })
+      setDraftState(sc)
+      setRunCards(sc.cards)
+      attach(r.id)
+      flash(`Reattached to the run started ${fmtTime(r.start, { seconds: false })}`)
+    }).catch(() => {})
   }, [])
-  useLiveRefresh(() => Promise.all([loadTargets(), refreshHistory()]))
+  useLiveRefresh(() => Promise.all([loadTargets(), loadScenarios(), loadHistory()]))
 
-  // Explorer's "Open in Query Runner": the statement, its server and its database go into the
-  // first query when that one is untouched, and into a query of their own otherwise. The target
-  // is held until the targets have loaded, so a key is never set that the picker cannot show.
+  const lastServer = useMemo(() => {
+    const c = [...(draft?.cards || [])].reverse().find((x) => x.stackId && x.nodeId)
+    if (c) return `${c.stackId}:${c.nodeId}`
+    const s = getSharedTarget()
+    if (s && (targets || []).some((t) => String(t.stackId) === String(s.stackId) && t.nodeId === s.nodeId)) return `${s.stackId}:${s.nodeId}`
+    const first = (targets || [])[0]
+    return first ? targetKey(first) : ''
+  }, [draft?.cards, targets])
+
+  // ---- the hand-off from the Explorer ----
+
   const [handed, setHanded] = useState(null)
   useHandoff('qr-sql', (raw) => {
     try {
@@ -69,227 +187,741 @@ export default function QueryRunner() {
   useEffect(() => {
     if (!handed || targets === null) return
     const t = targets.find((x) => String(x.stackId) === String(handed.stackId) && x.nodeId === handed.nodeId)
-    const patch = { database: handed.database || '', ...(handed.sql && handed.sql.trim() ? { sql: handed.sql } : {}), ...(t ? { target: targetKey(t) } : {}) }
-    setQueries((qs) => {
-      const first = qs[0]
-      const untouched = qs.length === 1 && first.sql.trim() === newQuery().sql && !first.database
-      return untouched ? [{ ...first, ...patch }] : [...qs, { ...newQuery(), ...patch }]
+    const sql = (handed.sql || '').trim() || 'SELECT 1'
+    setDraft((d) => {
+      const base = d || emptyScenario()
+      const card = newCard(base.cards.length + 1, {
+        label: labelFromSQL(sql), sql, database: handed.database || '',
+        ...(t ? { stackId: t.stackId, nodeId: t.nodeId } : {}), count: 0, timeLimitS: 30,
+      })
+      const first = base.cards[0]
+      const untouched = base.cards.length === 1 && first.sql.trim() === 'SELECT 1' && !first.setupSQL && !first.teardownSQL
+      const cards = untouched ? [{ ...card, id: first.id }] : [...base.cards, card]
+      setOpenId(untouched ? first.id : card.id)
+      return { ...base, cards }
     })
+    setTab('draft')
+    setPast(false)
     setHanded(null)
     if (!t) setErr('That server is not one the Query Runner can reach right now; pick a server for the statement.')
   }, [handed, targets])
 
-  const refreshHistory = () => queryrunApi.history().then((h) => setHistory(Array.isArray(h) ? h : [])).catch(() => {})
+  // ---- running ----
 
-  const running = run?.status === 'running'
+  const attach = (id) => {
+    sinceRef.current = 0
+    setRunId(id)
+    setRun({ id, phase: 'starting', status: 'running', cards: [] })
+    setViews({})
+    setTab('run')
+    setPast(false)
+    setSel(null)
+    setRange(null)
+  }
+
+  const live = !!run && run.phase !== 'finished' && !past
   usePolling(async () => {
-    try { setRun(await queryrunApi.status(runId)) } catch { /* keep last */ }
-  }, 800, { enabled: !!runId && running })
+    if (!runId) return
+    try {
+      const since = sinceRef.current
+      const r = await queryrunApi.status(runId, since)
+      setRun(r)
+      setViews((h) => mergeViews(h, r, since))
+      const lens = (r.cards || []).filter((c) => c.seconds).map((c) => (since ? Math.max(since - 1, 0) : 0) + c.seconds.length)
+      if (lens.length) sinceRef.current = Math.max(0, Math.min(...lens))
+      if (r.phase === 'finished') loadHistory()
+    } catch (e) {
+      if (e.status === 404) { setRun((x) => ({ ...x, phase: 'finished', outcome: 'failed', message: 'The run is gone (DBCanvas restarted?)' })) }
+    }
+  }, 800, { enabled: !!runId && live })
 
-  // When a run finishes, refresh History.
-  useEffect(() => { if (run && run.status !== 'running') refreshHistory() }, [run?.status])
+  // When a run finishes, the drawer opens on its most notable event: the first error class, else the longest wait.
+  const finishedRef = useRef(null)
+  useEffect(() => {
+    if (!run || run.phase !== 'finished' || past || finishedRef.current === run.id) return
+    finishedRef.current = run.id
+    const cards = run.cards || []
+    const withErr = cards.find((c) => c.errors?.length)
+    if (withErr) {
+      const first = (withErr.seconds || []).find((s) => s.failed > 0)
+      setSel({ kind: 'error', card: withErr.id, t: first ? first.t : 0 })
+      return
+    }
+    let best = null
+    for (const c of cards) {
+      const w = longestWait(views[c.id] || c)
+      if (w && (!best || w.seg.b - w.seg.a > best.w.seg.b - best.w.seg.a)) best = { c, w }
+    }
+    if (best && best.w.seg.b - best.w.seg.a > 300) setSel({ kind: 'segment', card: best.c.id, session: best.w.session, seg: best.w.seg })
+  }, [run?.phase, run?.id])
 
-  const update = (i, patch) => setQueries((qs) => qs.map((q, j) => (j === i ? { ...q, ...patch } : q)))
-  const addQuery = () => setQueries((qs) => [...qs, newQuery()])
-  const removeQuery = (i) => setQueries((qs) => (qs.length === 1 ? qs : qs.filter((_, j) => j !== i)))
+  const problems = useMemo(() => {
+    if (!draft) return []
+    const own = validate(draft)
+    return [...own, ...serverProblems.filter((s) => !own.some((o) => o.card === s.card && o.field === s.field))]
+  }, [draft, serverProblems])
+  const blockers = blocking(problems)
 
   async function doRun() {
-    setErr(''); setBusy(true)
+    if (!draft || live || busy) return
+    setShowProblems(true)
+    if (blockers.length) {
+      const first = blockers.find((p) => p.card)
+      if (first) setOpenId(first.card)
+      return
+    }
+    setBusy(true)
+    setErr('')
     try {
-      const payload = queries.map((q) => {
-        const [stackId, nodeId] = q.target.split(':')
-        return {
-          stackId: Number(stackId), nodeId, database: q.database, sql: q.sql,
-          count: Number(q.count), threads: Number(q.threads), timeLimitS: Number(q.timeLimitS),
-          gate: q.gateOn
-            ? { enabled: true, pattern: q.pattern, condition: q.condition, check: q.check, pollMs: Number(q.pollMs) }
-            : { enabled: false },
-        }
-      })
-      if (payload.some((p) => !p.stackId || !p.nodeId)) throw new Error('every query needs a target server')
-      const { runId } = await queryrunApi.start(payload)
-      setRunId(runId)
-      setRun({ id: runId, status: 'running', queries: [] })
-    } catch (e) { setErr(e.message) }
-    finally { setBusy(false) }
+      const res = await queryrunApi.start(scenarioToRequest(draft))
+      setServerProblems((res.warnings || []).filter((w) => w.warning))
+      setRunCards(draft.cards.map((c) => ({ ...c })))
+      finishedRef.current = null
+      attach(res.runId)
+      setOpenId(null)
+      setCompare((c) => c)
+    } catch (e) {
+      if (e.problems) {
+        setServerProblems(e.problems)
+        const first = e.problems.find((p) => p.card && !p.warning)
+        if (first) setOpenId(first.card)
+      } else setErr(e.message)
+    } finally { setBusy(false) }
   }
 
   async function doStop() {
-    if (!runId) return
-    try { setRun(await queryrunApi.stop(runId)) } catch (e) { setErr(e.message) }
+    if (!runId || !live) return
+    try {
+      const r = await queryrunApi.stop(runId)
+      setRun((x) => ({ ...x, ...r, cards: x?.cards || r.cards }))
+    } catch (e) { setErr(e.message) }
   }
 
-  const liveFor = (i) => run?.queries?.find((q) => q.index === i)
-  const nQueries = queries.length
+  // ---- editing ----
+
+  const updateCard = (id, patch) => setDraft((d) => ({ ...d, cards: d.cards.map((c) => (c.id === id ? { ...c, ...patch } : c)) }))
+  const addCard = () => setDraft((d) => {
+    const base = d || emptyScenario()
+    if (base.cards.length >= 16) { flash('At most 16 cards'); return base }
+    const { stackId, nodeId } = splitTargetKey(lastServer)
+    const c = newCard(base.cards.length + 1, { stackId, nodeId, database: base.cards[base.cards.length - 1]?.database || '' })
+    setOpenId(c.id)
+    setTab('draft')
+    return { ...base, cards: [...base.cards, c] }
+  })
+  const remember = (msg) => { undoRef.current = { cards: draft.cards, msg }; flash(msg, 'Undo') }
+  const removeCard = (id) => {
+    remember(`Removed ${draft.cards.find((c) => c.id === id)?.label || 'the card'}`)
+    setDraft((d) => ({ ...d, cards: d.cards.filter((c) => c.id !== id).map((c) => ({
+      ...c,
+      start: c.start?.card === id ? { kind: '' } : c.start,
+      stop: c.stop?.afterCard === id ? { ...c.stop, afterCard: '' } : c.stop,
+    })) }))
+    if (openId === id) setOpenId(null)
+  }
+  const duplicateCard = (id) => setDraft((d) => {
+    const i = d.cards.findIndex((c) => c.id === id)
+    if (i < 0 || d.cards.length >= 16) return d
+    const src = d.cards[i]
+    let label = `${src.label || 'Query'} copy`
+    for (let n = 2; d.cards.some((c) => c.label === label); n++) label = `${src.label || 'Query'} copy ${n}`
+    const c = { ...JSON.parse(JSON.stringify(src)), id: newCardId(), label }
+    setOpenId(c.id)
+    return { ...d, cards: [...d.cards.slice(0, i + 1), c, ...d.cards.slice(i + 1)] }
+  })
+  const moveCard = (id, to) => {
+    remember('Reordered the cards')
+    setDraft((d) => {
+      const from = d.cards.findIndex((c) => c.id === id)
+      if (from < 0 || to < 0 || to >= d.cards.length || from === to) return d
+      const cards = [...d.cards]
+      const [c] = cards.splice(from, 1)
+      cards.splice(to, 0, c)
+      return { ...d, cards }
+    })
+  }
+  const undo = () => {
+    const u = undoRef.current
+    if (!u) return
+    undoRef.current = null
+    setDraft((d) => ({ ...d, cards: u.cards }))
+    setToast(null)
+  }
+
+  const loadScenario = (sc, server) => {
+    const s = normalizeScenario(JSON.parse(JSON.stringify(sc)))
+    if (server) {
+      const { stackId, nodeId } = splitTargetKey(server)
+      s.cards = s.cards.map((c) => ({ ...c, stackId, nodeId }))
+    }
+    delete s.preset
+    setDraft(s)
+    setTab('draft')
+    setPast(false)
+    setOpenId(null)
+    setShowProblems(false)
+  }
+
+  async function saveScenario() {
+    const name = await ask.prompt({ title: 'Save scenario', label: 'Name', defaultValue: draft.name && draft.name !== 'Untitled scenario' ? draft.name : '' })
+    if (!name) return
+    const presetClash = scenarios.some((s) => s.preset && s.name === name)
+    if (presetClash) { setErr(`"${name}" is a preset's name, and presets are read-only. Pick another name.`); return }
+    try {
+      await queryrunApi.saveScenario(scenarioToFile({ ...draft, name }))
+      setDraft((d) => ({ ...d, name }))
+      loadScenarios()
+      flash(`Saved "${name}"`)
+    } catch (e) { setErr(`Could not save: ${e.message}`) }
+  }
+
+  const exportFile = async () => {
+    const blob = new Blob([await exportYAML(draft)], { type: 'application/yaml' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${(draft.name || 'scenario').replace(/[^\w.-]+/g, '-').toLowerCase()}.yaml`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  const importFile = (file) => {
+    if (!file) return
+    file.text().then(importYAML).then((sc) => { loadScenario(sc, ''); flash(`Imported "${file.name}"`) })
+      .catch((e) => setErr(`Could not import ${file.name}: ${e.message}`))
+  }
+
+  const addExpect = (line) => {
+    setDraft((d) => ({ ...d, expect: [...(d?.expect || []), line] }))
+    flash(`Expectation added: ${expectWords(line)}`)
+  }
+
+  // ---- history ----
+
+  const historyRows = useMemo(() => history.map(qrHistoryRun), [history])
+  const fullRun = async (r) => {
+    const full = await queryrunApi.status(r.id, 0)
+    if (!full.scenarioSpec) {
+      // A run still in memory answers without its scenario; the run list has it.
+      const list = await queryrunApi.runs().catch(() => [])
+      const m = (list || []).find((x) => x.id === r.id)
+      if (m) full.spec = m.spec
+    }
+    return full
+  }
+  const historyLoad = async (r, andRun = false) => {
+    try {
+      const full = await fullRun(r)
+      loadScenario(scenarioOfRun(full.scenarioSpec || full.spec ? full : r.raw), '')
+      setShowHistory(false)
+      if (andRun) setTimeout(() => document.dispatchEvent(new CustomEvent('qr:run')), 50)
+    } catch (e) { setErr(e.message) }
+  }
+  const historyView = async (r) => {
+    try {
+      const full = await fullRun(r)
+      setRunId(full.id)
+      setRun(full)
+      setViews(viewsOf(full))
+      setRunCards(cardsOfRun(full))
+      setPast(true)
+      setTab('run')
+      setSel(null)
+      setRange(null)
+      setShowHistory(false)
+    } catch (e) { setErr(e.message) }
+  }
+  const historyCompare = async (r) => {
+    if (compare?.id === r.id) { setCompare(null); return }
+    try {
+      const full = await fullRun(r)
+      const byLabel = {}
+      for (const c of full.cards || []) { byLabel[c.label] = c; byLabel[c.id] = c }
+      setCompare({ id: r.id, row: qrHistoryRun(full), views: byLabel, title: full.scenario || r.title, at: full.start })
+      setShowHistory(false)
+    } catch (e) { setErr(e.message) }
+  }
+  useEffect(() => {
+    const h = () => doRun()
+    document.addEventListener('qr:run', h)
+    return () => document.removeEventListener('qr:run', h)
+  })
+
+  // ---- what the grid shows ----
+
+  const showRun = tab === 'run' && !!run
+  const cards = showRun ? (runCards.length ? runCards : cardsOfRun(run)) : (draft?.cards || [])
+  const readOnly = showRun
+  const thePlan = useMemo(() => plan(draft?.cards || []), [draft?.cards])
+  const nowS = run?.nowMs != null ? run.nowMs / 1000 : 0
+  const total = useMemo(() => {
+    if (showRun) {
+      let end = nowS
+      if (live) for (const p of plan(cards).values()) end = Math.max(end, Math.min(p.end, nowS + 20))
+      if (compare) for (const v of Object.values(compare.views)) end = Math.max(end, (v.endedMs || 0) / 1000)
+      return Math.max(5, Math.ceil(end * 1.04))
+    }
+    let end = 0
+    for (const p of thePlan.values()) end = Math.max(end, p.unbounded && !p.endWhy.startsWith('stops') ? Math.min(p.end, p.start + Math.max(10, p.limit / 3)) : p.end)
+    return Math.max(10, Math.ceil(end * 1.08))
+  }, [showRun, nowS, live, thePlan, compare, cards])
+  const domain = range ? [range[0], range[1]] : [0, total]
+  const leftOpen = (run?.cards || []).flatMap((c) => (c.left || []).filter((l) => !l.ended && !dismissedLeft[`${c.id}/${l.session}`]).map((l) => ({ ...l, cardId: c.id })))
+
+  // ---- pointer gestures ----
+
+  const onRangeDrag = (e, x) => {
+    if (e.button !== 0) return
+    const svg = e.currentTarget.ownerSVGElement || e.currentTarget
+    const left = svg.getBoundingClientRect().left
+    const t0 = x.inv(e.clientX - left)
+    let t1 = t0
+    const move = (ev) => { t1 = x.inv(ev.clientX - left); setRange([Math.max(0, Math.min(t0, t1)), Math.max(t0, t1)]) }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      if (Math.abs(t1 - t0) < 0.2) { setRange(null); return }
+      const a = Math.max(0, Math.min(t0, t1))
+      const b = Math.max(t0, t1)
+      setRange([a, b])
+      setSel({ kind: 'range', from: a, to: b })
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  const onStartDrag = (card) => (e, x) => {
+    if (readOnly || e.button !== 0) return
+    e.stopPropagation()
+    const svg = e.currentTarget.ownerSVGElement
+    const left = svg.getBoundingClientRect().left
+    const snap = (t) => Math.max(0, Math.round(t * 10) / 10)
+    const move = (ev) => setDragT({ id: card.id, t: snap(x.inv(ev.clientX - left)) })
+    const up = (ev) => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      setDragT(null)
+      const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('[data-card-row]')
+      const other = row?.getAttribute('data-card-row')
+      if (other && other !== card.id) {
+        setOpenId(card.id)
+        setStartPreset({ kind: 'card', card: other, event: 'starts' })
+        setOpenRule('start')
+        return
+      }
+      const t = snap(x.inv(ev.clientX - left))
+      updateCard(card.id, { start: t > 0 ? { kind: 'delay', delayMs: Math.round(t * 1000) } : { kind: '' } })
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  // ---- keyboard (spec 8.9) ----
+
+  useEffect(() => {
+    if (!visible) return undefined
+    const onKey = (e) => {
+      if (e.defaultPrevented) return // an editor or a row already handled it
+      const mod = e.metaKey || e.ctrlKey
+      const inField = isField(document.activeElement)
+      if (mod && e.key === 'Enter') { e.preventDefault(); if (tab === 'draft' || !live) doRun(); return }
+      if (mod && e.key === '.') { e.preventDefault(); doStop(); return }
+      if (mod && (e.key === 'd' || e.key === 'D') && openId && !readOnly) { e.preventDefault(); duplicateCard(openId); return }
+      if (mod && (e.key === 'z' || e.key === 'Z') && !inField && undoRef.current) { e.preventDefault(); undo(); return }
+      if (inField || mod || e.altKey) return
+      const list = cards
+      const i = list.findIndex((c) => c.id === openId)
+      if (e.key === 'n' || e.key === 'N') { e.preventDefault(); if (!draft) { setDraft(emptyScenario()); setTimeout(addCard, 0) } else addCard() }
+      else if (e.key === 'j' || e.key === 'J') { if (list.length) setOpenId(list[Math.min(list.length - 1, i + 1)].id) }
+      else if (e.key === 'k' || e.key === 'K') { if (list.length) setOpenId(list[Math.max(0, i - 1)].id) }
+      else if (e.key === 'Escape') {
+        if (openRule) setOpenRule(null)
+        else if (range) { setRange(null); setSel(null) }
+        else if (openId) setOpenId(null)
+        else if (sel) setSel(null)
+      } else if (e.key === 'Enter' && !openId && list.length) setOpenId(list[0].id)
+      else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && showRun) {
+        e.preventDefault()
+        const dir = e.key === 'ArrowRight' ? 1 : -1
+        const cur = hover ?? (dir > 0 ? domain[0] - 1 : domain[1])
+        if (e.shiftKey) {
+          const events = new Set()
+          for (const v of Object.values(views)) {
+            if (v.startedMs != null) events.add(v.startedMs / 1000)
+            if (v.endedMs != null) events.add(v.endedMs / 1000)
+            for (const s of v.seconds || []) if (s.failed) events.add(s.t)
+          }
+          const sorted = [...events].sort((a, b) => a - b)
+          const next = dir > 0 ? sorted.find((t) => t > cur + 0.01) : [...sorted].reverse().find((t) => t < cur - 0.01)
+          if (next != null) setHover(next)
+        } else setHover(Math.min(domain[1], Math.max(domain[0], Math.floor(cur) + dir + 0.5)))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  // ---- render ----
+
+  const runStatus = run ? (run.phase === 'starting' ? 'starting' : run.phase === 'finished' ? run.outcome || run.status : 'running') : null
+  const checks = run?.expectations || []
+  const problemsFor = (id) => (showProblems || serverProblems.length ? problems : problems.filter((p) => p.field !== 'server' && p.field !== 'sql')).filter((p) => p.card === id)
+  const runTitle = blockers.length
+    ? `Fix ${blockers.length} ${blockers.length === 1 ? 'problem' : 'problems'} to run:\n${blockers.slice(0, 6).map((p) => `${p.card ? `${draft.cards.find((c) => c.id === p.card)?.label || p.card} · ` : ''}${p.message}`).join('\n')}`
+    : live ? 'A run is going; this draft runs when it ends' : 'Run (⌘/Ctrl+Enter)'
+
+  if (!draft && !run) {
+    return (
+      <div className="space-y-4">
+        <PageTitle onImport={() => fileRef.current?.click()} onHistory={() => setShowHistory(true)} />
+        {err && <ErrBar text={err} onClose={() => setErr('')} />}
+        <Gallery presets={scenarios.filter((s) => s.preset)} saved={scenarios.filter((s) => !s.preset)} targets={targets} lastServer={lastServer}
+          onLoad={loadScenario} onEmpty={() => { setDraft(emptyScenario()); setTimeout(addCard, 0) }} onImport={() => fileRef.current?.click()} />
+        <input ref={fileRef} type="file" accept=".yaml,.yml,.json" className="hidden" onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = '' }} />
+        {showHistory && <HistoryPanel runs={historyRows} onClose={() => setShowHistory(false)} onLoad={(r) => historyLoad(r)} onRunAgain={(r) => historyLoad(r, true)} onView={historyView} onCompare={historyCompare} />}
+        {dialog}
+        <Toast toast={toast} onAction={undo} onClose={() => setToast(null)} />
+      </div>
+    )
+  }
 
   return (
-    <div className="space-y-4">
-      {err && (
-        <div className="flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
-          <Icon.Bell size={16} /> {err}
+    <div className="space-y-3" onDragOver={(e) => e.preventDefault()}>
+      <Patterns />
+      <input ref={fileRef} type="file" accept=".yaml,.yml,.json" className="hidden" onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = '' }} />
+
+      {/* The run bar. */}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-surface px-3 py-2">
+        <div className="relative flex min-w-0 items-center gap-1">
+          {draft && !readOnly ? (
+            <input aria-label="Scenario name" value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+              className="w-56 min-w-0 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-sm font-semibold hover:border-border focus:border-primary focus:outline-none" />
+          ) : <span className="px-1.5 text-sm font-semibold">{run?.scenario || draft?.name || 'Run'}</span>}
+          <button type="button" aria-label="Scenario menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)} className="rounded px-1.5 py-1 text-muted hover:bg-surface2">▾</button>
+          {menu && (
+            <ScenarioMenu onClose={() => setMenu(false)} scenarios={scenarios}
+              onNew={() => { setDraft(emptyScenario()); setRun(null); setRunId(null); setTab('draft'); setTimeout(addCard, 0) }}
+              onGallery={() => { setDraft(null); setRun(null); setRunId(null); setTab('draft'); setPast(false) }}
+              onLoad={(sc) => loadScenario(sc, lastServer)} onImport={() => fileRef.current?.click()} onExport={exportFile}
+              onCleanup={() => setCleanupOpen(true)} onDelete={async (sc) => {
+                if (await ask.confirm({ title: `Delete "${sc.name}"?`, body: 'The scenario file is removed. Runs made from it stay in History.', confirmLabel: 'Delete', danger: true })) {
+                  queryrunApi.deleteScenario(sc.name).then(loadScenarios).catch((e) => setErr(e.message))
+                }
+              }} canExport={!!draft} />
+          )}
+        </div>
+        {run && draft && (live || past || tab === 'run') && (
+          <div role="tablist" aria-label="Run or draft" className="flex items-center gap-0.5 rounded-lg border p-0.5 text-xs">
+            <button type="button" role="tab" aria-selected={tab === 'run'} onClick={() => setTab('run')} className={`rounded-md px-2 py-0.5 ${tab === 'run' ? 'bg-primary/15 font-semibold text-primary' : 'text-muted'}`}>{past ? 'Past run' : live ? 'Run' : 'Last run'}</button>
+            <button type="button" role="tab" aria-selected={tab === 'draft'} onClick={() => setTab('draft')} className={`rounded-md px-2 py-0.5 ${tab === 'draft' ? 'bg-primary/15 font-semibold text-primary' : 'text-muted'}`}>{live ? 'Draft · next run' : 'Draft'}</button>
+          </div>
+        )}
+        {live ? (
+          <Button variant="danger" size="sm" onClick={doStop} title="Stop (⌘/Ctrl+.)">■ Stop <kbd className="ml-1 font-mono text-[10px] opacity-70">⌘.</kbd></Button>
+        ) : (
+          <Button size="sm" onClick={doRun} disabled={!draft || busy || blockers.length > 0} why={runTitle} title={runTitle}>
+            ▶ {run && !past ? 'Run again' : 'Run'} <kbd className="ml-1 font-mono text-[10px] opacity-70">⌘↵</kbd>
+          </Button>
+        )}
+        {!live && draft && blockers.length > 0 && (
+          <button type="button" className="text-xs text-danger hover:underline" onClick={() => { setShowProblems(true); setOpenId(blockers.find((p) => p.card)?.card || null); setTab('draft') }}>
+            Fix {blockers.length} {blockers.length === 1 ? 'problem' : 'problems'} to run
+          </button>
+        )}
+        {run && (
+          <>
+            <span className="font-mono text-sm tabular-nums" aria-label="Run clock">{fmtClock(run.nowMs)}</span>
+            <StatusPill tone={OUTCOME_TONE[runStatus] || 'muted'} label={outcomeLabel(runStatus)} />
+            {checks.length > 0 && <span className={`text-xs ${checks.every((c) => c.pass) ? 'text-success' : 'text-danger'}`}>Expected: {checks.filter((c) => c.pass).length} of {checks.length} seen</span>}
+            {live && tab === 'run' && <Button size="sm" variant="subtle" onClick={() => setTab('draft')}>Edit for next run</Button>}
+          </>
+        )}
+        <span className="ml-auto flex items-center gap-1.5">
+          <Button size="sm" variant="ghost" onClick={() => setShowHistory(true)}><Icon.Timeline size={14} /> History</Button>
+          {draft && <Button size="sm" variant="ghost" onClick={saveScenario}>Save</Button>}
+          {run && runId && <Button size="sm" variant="ghost" onClick={() => window.open(queryrunApi.reportURL(runId, range?.[0], range?.[1]), '_blank')} title={range ? 'Markdown report of the selected range' : 'Markdown report of the run'}>Report</Button>}
+        </span>
+      </div>
+
+      {err && <ErrBar text={err} onClose={() => setErr('')} />}
+      {run?.phase === 'starting' && (
+        <div className="rounded-lg border border-info/40 bg-info/5 px-3 py-2 text-xs" role="status">
+          <p className="font-medium">Connecting {cards.filter((c) => !c.skip).reduce((a, c) => a + (Number(c.threads) || 0), 0)} sessions…</p>
+          <ol className="mt-1 list-inside list-decimal text-muted">{(run.steps || []).map((s, i) => <li key={i}>{s}</li>)}</ol>
+        </div>
+      )}
+      {run?.phase === 'finished' && run.outcome === 'failed' && run.message && (
+        <ErrBar text={`The run did not start: ${run.message}`} />
+      )}
+      {(run?.warnings || []).length > 0 && tab === 'run' && (
+        <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs text-warning">{run.warnings.map((w) => w.message).join(' · ')}</div>
+      )}
+      {past && run && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-surface2/60 px-3 py-1.5 text-xs">
+          <span>Run of {fmtTime(run.start, { seconds: false })}{run.scenario ? ` · ${run.scenario}` : ''} · read-only</span>
+          <Button size="sm" variant="subtle" onClick={() => { loadScenario(scenarioOfRun(run), '') }}>Load into editor</Button>
+          <Button size="sm" variant="subtle" onClick={() => { loadScenario(scenarioOfRun(run), ''); setTimeout(() => document.dispatchEvent(new CustomEvent('qr:run')), 50) }}>Run again</Button>
+          <Button size="sm" variant="subtle" onClick={() => setShowHistory(true)}>Compare with…</Button>
+        </div>
+      )}
+      {leftOpen.map((l) => (
+        <div key={`${l.cardId}/${l.session}`} role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-1.5 text-xs">
+          <span><code className="font-mono">{clip(l.sql, 60)}</code> is still running on {l.server} (id {l.serverId}), left by {l.label}.</span>
+          <Button size="sm" variant="danger" onClick={() => queryrunApi.kill(runId, l.cardId, l.session).then(() => flash('Kill sent')).catch((e) => setErr(e.message))}>Kill it</Button>
+          <Button size="sm" variant="subtle" onClick={() => setDismissedLeft((d) => ({ ...d, [`${l.cardId}/${l.session}`]: true }))}>Leave it</Button>
+        </div>
+      ))}
+      {compare && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs">
+          <span>Comparing with <b>{compare.title}</b> of {fmtTime(compare.at, { seconds: false })}: its lanes are outlined, its series dashed.</span>
+          <Button size="sm" variant="subtle" onClick={() => setCompare(null)}>Stop comparing</Button>
         </div>
       )}
 
-      <Card
-        title="New query run"
-        subtitle="Each query starts together and runs in parallel — point each at a different provisioned server. Each query's gate watches only its own target's processlist."
-        action={<Badge tone="muted">{nQueries} {nQueries === 1 ? 'query' : 'queries'}</Badge>}
-      >
-        <div className="space-y-4">
-          {queries.map((q, i) => (
-            <QueryCard
-              key={i} idx={i} q={q} targets={targets || []} live={liveFor(i)} canRemove={nQueries > 1}
-              onChange={(patch) => update(i, patch)} onRemove={() => removeQuery(i)}
-            />
-          ))}
+      {/* The grid: cards and lanes on one axis. */}
+      <div role="table" aria-label="Cards and their lanes" className="overflow-hidden rounded-lg border bg-surface">
+        <div role="row" className="flex items-end border-b">
+          <div role="columnheader" className="w-[300px] shrink-0 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+            Card {readOnly && <span className="font-normal normal-case">· read-only{live ? ' while running' : ''}</span>}
+          </div>
+          <div role="columnheader" ref={laneRef} className="min-w-0 flex-1 pr-3">
+            <Axis domain={domain} width={laneW - 12} now={showRun && live ? nowS : null} label={showRun ? '' : 'plan'} onRangeDrag={showRun ? onRangeDrag : undefined} />
+          </div>
         </div>
-
-        <div className="mt-4 flex items-center gap-2">
-          {running ? (
-            <Button variant="danger" onClick={doStop}>Stop</Button>
-          ) : (
-            <Button variant="primary" onClick={doRun} disabled={busy || !targets?.length}>
-              Run {nQueries} {nQueries === 1 ? 'query' : 'queries'}
-            </Button>
-          )}
-          <Button variant="subtle" onClick={addQuery} disabled={running}>
-            <Icon.Plus size={16} /> Add another query
-          </Button>
-          {!targets?.length && targets !== null && (
-            <span className="text-xs text-muted">No running MySQL/PXC or PostgreSQL nodes — deploy one first.</span>
-          )}
-        </div>
-      </Card>
-
-      <Card title="History" subtitle="Every run, kept across restarts — tick two to compare">
-        <RunHistory runs={history.map(qrHistoryRun)} metrics={QR_METRICS}
-          empty={<EmptyState icon={<Icon.Timeline size={18} />} title="No runs yet" text="Each run you start is kept here with every query's outcome against its server, even after DBCanvas restarts — run it again after a change and tick both to compare." />} />
-      </Card>
-    </div>
-  )
-}
-
-function QueryCard({ idx, q, targets, live, canRemove, onChange, onRemove }) {
-  return (
-    <div className="rounded-lg border bg-bg p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold">Query {idx + 1}</span>
-          {live && <StatusBadge status={live.status} />}
-        </div>
-        {canRemove && (
-          <button onClick={onRemove} className="text-xs text-danger hover:underline">Remove</button>
+        {cards.map((c, i) => {
+          const v = views[c.id]
+          const probs = showRun ? [] : problemsFor(c.id)
+          const nErr = probs.filter((p) => !p.warning).length
+          const open = openId === c.id
+          const p = thePlan.get(c.id)
+          const previewP = dragT?.id === c.id && p ? { ...p, start: dragT.t, end: dragT.t + (p.end - p.start), startWhy: `+${fmtMs(dragT.t * 1000)}` } : p
+          const summary = showRun ? laneSummary(c, v) : `${c.label || c.id}: ${startSentence(c, cards)}`
+          return (
+            <div key={c.id} role="row" data-card-row={c.id} className={`border-b last:border-0 ${c.skip ? 'opacity-55' : ''}`}
+              onDrop={(e) => { const id = e.dataTransfer.getData('text/qr-card'); if (id && id !== c.id) { e.preventDefault(); moveCard(id, i) } }}>
+              <div className="flex items-stretch" style={{ minHeight: LANE_H }}>
+                <div role="rowheader" className={`flex w-[300px] shrink-0 cursor-pointer items-center gap-2 px-3 ${open ? 'bg-primary/5' : 'hover:bg-surface2/60'}`}
+                  onClick={() => { setOpenId(open ? null : c.id); setOpenRule(null); setStartPreset(null) }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenId(open ? null : c.id) } }}
+                  tabIndex={0} aria-expanded={open} aria-label={`${c.label || c.id}, ${open ? 'open' : 'closed'}`}>
+                  {!readOnly && (
+                    <span aria-hidden="true" draggable className="cursor-grab select-none text-muted" title="Drag to reorder (order is for reading; start rules decide timing)"
+                      onClick={(e) => e.stopPropagation()}
+                      onDragStart={(e) => { e.dataTransfer.setData('text/qr-card', c.id); e.dataTransfer.effectAllowed = 'move' }}>⋮⋮</span>
+                  )}
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: colorOf(i) }} aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-semibold">{c.label || c.id}</span>
+                      {c.skip && <span className="text-[10px] text-muted">skipped</span>}
+                      {nErr > 0 && <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-danger" title={probs.map((x) => x.message).join('\n')}><span className="h-1.5 w-1.5 rounded-full bg-danger" />{nErr}</span>}
+                    </span>
+                    <span className="block truncate text-[11px] text-muted">
+                      {showRun && v ? <RowLive card={c} view={v} /> : <>{serverLabel(targets, c)} · {c.threads}×{Number(c.count) > 0 ? c.count : '∞'} · {startSentence(c, cards)}</>}
+                    </span>
+                  </span>
+                  {showRun && v && <StatusPill tone={OUTCOME_TONE[v.status] || 'muted'} label={outcomeLabel(v.status)} title={v.why || ''} />}
+                </div>
+                <div role="cell" className="min-w-0 flex-1 pr-3" aria-label={summary}>
+                  {showRun
+                    ? <LiveLane card={c} idx={i} view={v} domain={domain} width={laneW - 12} now={nowS} threads={Number(c.threads)}
+                        ghost={compare?.views?.[c.label] || compare?.views?.[c.id]} hover={hover} onHover={setHover} onPick={setSel} onRangeDrag={onRangeDrag} label={summary} />
+                    : <PlanLane card={c} idx={i} p={c.skip ? null : previewP} domain={domain} width={laneW - 12} onDragStart={onStartDrag(c)} label={summary} problem={nErr > 0} />}
+                </div>
+              </div>
+              {open && showRun && v && (
+                <div className="border-t bg-surface2/40 px-3 py-2">
+                  <div className="flex items-start gap-3">
+                    <div className="w-[288px] shrink-0 space-y-1 text-[11px]">
+                      <p className="font-mono text-muted">{clip(c.sql, 140)}</p>
+                      <p>{laneSummary(c, v)}</p>
+                      {(v.notes || []).map((n, k) => <p key={k} className="text-warning">{n}</p>)}
+                      <button type="button" className="text-primary hover:underline" onClick={() => { setTab('draft'); setOpenId(c.id) }}>Edit this card for the next run</button>
+                    </div>
+                    <div className="min-w-0 flex-1"><SessionStrips view={v} idx={i} domain={domain} width={laneW - 12 - 300} now={nowS} onPick={setSel} /></div>
+                  </div>
+                  {(v.results || []).length > 0 && <Results results={v.results} />}
+                </div>
+              )}
+              {open && !showRun && draft && (
+                <CardEditor card={c} cards={cards} targets={targets} problems={problemsFor(c.id)} readOnly={false}
+                  onChange={(patch) => updateCard(c.id, patch)} onRun={doRun} onDuplicate={() => duplicateCard(c.id)} onRemove={() => removeCard(c.id)}
+                  onSkip={() => updateCard(c.id, { skip: !c.skip })} openRule={openRule} setOpenRule={(r) => { setOpenRule(r); if (!r) setStartPreset(null) }} lastServer={lastServer}
+                  startPreset={startPreset} />
+              )}
+            </div>
+          )
+        })}
+        {!showRun && draft && (
+          <div role="row" className="flex items-center gap-2 border-t px-3 py-2 text-xs">
+            <Button size="sm" variant="subtle" onClick={addCard} disabled={draft.cards.length >= 16}><Icon.Plus size={13} /> Add card <kbd className="ml-1 font-mono text-[10px] text-muted">N</kbd></Button>
+            <Button size="sm" variant="ghost" onClick={() => { setDraft(null); setRun(null); setRunId(null) }}>Presets</Button>
+            <span className="ml-auto text-muted">Dashed lines are start rules. Drag a start mark to set a delay; drop it on another card to start after that card.</span>
+          </div>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Server" help={TOOL_HELP.qrServer}>
-          {/* The shared picker (components/TargetPicker.jsx). Only the first query starts on the
-              node picked last in another tool: the rest are there to point somewhere else. */}
-          <TargetPicker label="Server" targets={targets.map((t) => nodeTarget(t, targetKey(t)))}
-            value={q.target || null} onChange={(t) => onChange({ target: t.key })} adopt={idx === 0}
-            placeholder="Pick a running server" empty="No running MySQL/PXC or PostgreSQL server yet." />
-        </Field>
-        <Field label="Database" help={TOOL_HELP.qrDatabase} hint="Optional — default schema/db">
-          <input value={q.database} onChange={(e) => onChange({ database: e.target.value })} className={inputCls} placeholder="(default)" />
-        </Field>
-      </div>
-
-      <div className="mt-3">
-        <Field label="Query" help={TOOL_HELP.qrQuery}>
-          <textarea value={q.sql} onChange={(e) => onChange({ sql: e.target.value })} rows={4}
-            className={`${inputCls} font-mono`} spellCheck={false} />
-        </Field>
-      </div>
-
-      {/* Three short numbers: fields their size, side by side, not a third of the page each. */}
-      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
-        <Field label="Runs" help={TOOL_HELP.qrCount} hint="0 = until the time limit"><input type="number" min="0" value={q.count} onChange={(e) => onChange({ count: e.target.value })} className={`${inputCls} w-32`} /></Field>
-        <Field label="Threads" help={TOOL_HELP.qrThreads}><input type="number" min="1" max="64" value={q.threads} onChange={(e) => onChange({ threads: e.target.value })} className={`${inputCls} w-24`} /></Field>
-        <Field label="Time limit (seconds)" help={TOOL_HELP.qrTimeLimit}><input type="number" min="1" max="3600" value={q.timeLimitS} onChange={(e) => onChange({ timeLimitS: e.target.value })} className={`${inputCls} w-28`} /></Field>
-      </div>
-
-      <label className="mt-4 flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={q.gateOn} onChange={(e) => onChange({ gateOn: e.target.checked })} />
-        <span className="font-medium">Run condition</span>
-        <span className="text-xs text-muted">(watch this target's processlist before firing)</span>
-      </label>
-
-      {q.gateOn && (
-        <div className="mt-3 space-y-3">
-          <Field label="Pattern (regex)" help={TOOL_HELP.qrPattern} hint="Go RE2 · matched against active statements">
-            <input value={q.pattern} onChange={(e) => onChange({ pattern: e.target.value })} className={`${inputCls} font-mono`} placeholder="e.g. ALTER TABLE\s+orders" />
-          </Field>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Condition" help={TOOL_HELP.qrCondition}>
-              <select value={q.condition} onChange={(e) => onChange({ condition: e.target.value })} className={inputCls}>
-                {CONDITIONS.map((c) => <option key={c.v} value={c.v}>{c.label}</option>)}
-              </select>
-            </Field>
-            <Field label="Check" help={TOOL_HELP.qrCheck}>
-              <select value={q.check} onChange={(e) => onChange({ check: e.target.value })} className={inputCls}>
-                {CHECKS.map((c) => <option key={c.v} value={c.v}>{c.label}</option>)}
-              </select>
-            </Field>
-            <Field label="Poll (ms)" help={TOOL_HELP.qrPoll}><input type="number" min="100" value={q.pollMs} onChange={(e) => onChange({ pollMs: e.target.value })} className={inputCls} /></Field>
+      {/* Charts and drawer, on the same axis. */}
+      <div className="rounded-lg border bg-surface">
+        {showRun ? (
+          <div className="py-2 pr-3">
+            <Charts cards={cards} views={views} ghosts={compare?.views} domain={domain} width={laneW - 12} now={live ? nowS : null}
+              hover={hover} onHover={setHover} onRangeDrag={onRangeDrag} range={range} asTable={asTable} onToggleTable={() => setAsTable((x) => !x)} />
           </div>
+        ) : (
+          <p className="px-3 py-3 text-xs text-muted">Completed per second, latency and errors appear here, on the lanes' time axis, when the run starts.</p>
+        )}
+        {hover != null && showRun && <HoverLine cards={cards} views={views} t={hover} />}
+        {showRun && <Drawer runId={past ? null : runId} sel={sel} cards={cards} views={views} onClose={() => { setSel(null); setRange(null) }} onExpect={addExpect} />}
+      </div>
+
+      {compare && run && (
+        <div className="rounded-lg border bg-surface p-3">
+          <RunCompare a={compare.row} b={qrHistoryRun(run)} metrics={QR_METRICS} />
         </div>
       )}
 
-      {live && <LiveStats live={live} />}
-    </div>
-  )
-}
+      {showRun && run?.phase === 'finished'
+        ? <ExpectPanel results={checks} onWhy={(r) => {
+            const c = cards.find((x) => x.label === r.card || x.id === r.card)
+            const w = c && longestWait(views[c.id])
+            if (w) setSel({ kind: 'segment', card: c.id, session: w.session, seg: w.seg })
+            else if (c) setSel({ kind: 'second', card: c.id, t: 0 })
+          }} />
+        : <ExpectPanel draft lines={draft?.expect} onRemove={(i) => setDraft((d) => ({ ...d, expect: d.expect.filter((_, j) => j !== i) }))} />}
 
-function LiveStats({ live }) {
-  return (
-    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted">
-      <span><span className="font-semibold text-fg">{live.executed}</span> executed</span>
-      <span className={live.errors ? 'text-danger' : ''}><span className="font-semibold">{live.errors}</span> errors</span>
-      <span>avg <span className="font-semibold text-fg">{live.latAvgMs}</span> ms</span>
-      <span>p95 <span className="font-semibold text-fg">{live.latP95Ms}</span> ms</span>
-      <span>max {live.latMaxMs} ms</span>
-      {live.gated && (
-        <Badge tone={live.gateOpen ? 'primary' : 'warning'}>{live.gateOpen ? 'gate open' : 'gated'} · {live.gateWaits} waits</Badge>
+      {showRun && runId && !past && <EvidencePanel runId={runId} running={live} />}
+
+      {draft && (draft.cleanupSQL || cleanupOpen) && (
+        <section aria-label="Cleanup" className="rounded-lg border bg-surface p-3">
+          <h3 className="mb-1 text-xs font-semibold">Cleanup · run once after the run, on the first card's server</h3>
+          <textarea aria-label="Cleanup SQL" value={draft.cleanupSQL || ''} onChange={(e) => setDraft((d) => ({ ...d, cleanupSQL: e.target.value }))}
+            rows={2} spellCheck={false} className={`${inputCls} font-mono text-xs`} placeholder="ALTER TABLE t DROP COLUMN x" />
+          {draft.note && <p className="mt-2 text-xs text-muted"><b>What you will see:</b> {draft.note}</p>}
+        </section>
       )}
-      {live.lastError && <span className="text-danger" title={live.lastError}>⚠ {live.lastError.slice(0, 80)}</span>}
+      {draft && !draft.cleanupSQL && !cleanupOpen && draft.note && <p className="text-xs text-muted"><b>What you will see:</b> {draft.note}</p>}
+
+      {showHistory && (
+        <HistoryPanel runs={historyRows} currentId={runId} comparingId={compare?.id} onClose={() => setShowHistory(false)}
+          onLoad={(r) => historyLoad(r)} onRunAgain={(r) => historyLoad(r, true)} onView={historyView} onCompare={historyCompare} />
+      )}
+      {dialog}
+      <Toast toast={toast} onAction={undo} onClose={() => setToast(null)} />
     </div>
   )
 }
 
-function StatusBadge({ status }) {
-  const tone = { running: 'primary', done: 'muted', error: 'danger', stopped: 'warning', pending: 'muted' }[status] || 'muted'
-  return <Badge tone={tone}>{status}</Badge>
+function serverLabel(targets, c) {
+  const t = (targets || []).find((x) => String(x.stackId) === String(c.stackId) && x.nodeId === c.nodeId)
+  return t ? t.label : c.nodeId ? clip(c.nodeId, 16) : 'no server'
 }
 
-// QR_METRICS are what two Query Runner runs are compared on (components/RunHistory.jsx).
-const QR_METRICS = [
-  { key: 'executed', label: 'Executed', better: 'higher', digits: 0 },
-  { key: 'errors', label: 'Errors', better: 'lower', digits: 0 },
-  { key: 'avg', label: 'Average latency', unit: 'ms', better: 'lower', digits: 1 },
-  { key: 'p95', label: 'Worst p95 latency', unit: 'ms', better: 'lower', digits: 1 },
-  { key: 'max', label: 'Slowest query', unit: 'ms', better: 'lower', digits: 1 },
-]
+function RowLive({ card, view }) {
+  const t = sumSeconds(view.seconds)
+  const w = longestWait(view)
+  const n = view.threads || card.threads
+  if (view.status === 'waiting' || view.status === 'pending') return <>{view.why || 'waiting to start'}</>
+  if (view.status === 'not started' || view.status === 'skipped') return <>{view.why || view.status}</>
+  return (
+    <>
+      {n} {Number(n) === 1 ? 'session' : 'sessions'} · {fmtN(t.completed)} runs{t.completed ? ` · p95 ${fmtMs(t.p95)}` : ''}
+      {t.failed ? <span className="text-danger"> · {fmtN(t.failed)} failed</span> : null}
+      {w && w.seg.b - w.seg.a > 500 ? ` · waited ${fmtMs(w.seg.b - w.seg.a)}` : ''}
+    </>
+  )
+}
 
-// qrHistoryRun is one Query Runner run as a RunHistory row: its first query is the title, and
-// where the queries ran is the line under it.
-export function qrHistoryRun(h) {
-  const qs = h.queries || []
-  const sum = (f) => qs.reduce((a, q) => a + (f(q) || 0), 0)
-  const executed = sum((q) => q.executed)
-  const first = (qs[0]?.sql || '').replace(/\s+/g, ' ').trim()
-  const where = [...new Set(qs.map((q) => `${q.stackName ? `${q.stackName} › ` : ''}${q.label}`))]
-  return {
-    id: h.id, at: h.start, status: h.status,
-    title: first ? (first.length > 48 ? `${first.slice(0, 47)}…` : first) : `${qs.length} queries`,
-    sub: `${qs.length} ${qs.length === 1 ? 'query' : 'queries'} · ${where.join(', ')}`,
-    stack: qs[0]?.stackId ? { id: qs[0].stackId, name: qs[0].stackName } : null,
-    metrics: {
-      executed, errors: sum((q) => q.errors),
-      avg: executed ? sum((q) => q.latAvgMs * q.executed) / executed : null,
-      p95: qs.length ? Math.max(...qs.map((q) => q.latP95Ms || 0)) : null,
-      max: qs.length ? Math.max(...qs.map((q) => q.latMaxMs || 0)) : null,
-    },
-    raw: h,
-  }
+function HoverLine({ cards, views, t }) {
+  const s = Math.floor(t)
+  const rows = cards.map((c) => ({ c, p: (views[c.id]?.seconds || []).find((x) => x.t === s) })).filter((r) => r.p)
+  if (!rows.length) return null
+  return (
+    <div className="border-t px-3 py-1 text-[11px] text-muted" aria-live="polite">
+      <span className="font-medium text-fg">{s}–{s + 1} s</span>{' '}
+      {rows.map(({ c, p }) => `${c.label}: ${fmtN(p.completed)} done${p.failed ? `, ${fmtN(p.failed)} failed` : ''}${p.running ? `, ${p.running} running` : ''}${p.waiting ? `, ${p.waiting} waiting` : ''}${p.gated ? `, ${p.gated} gated` : ''}`).join(' · ')}
+    </div>
+  )
+}
+
+function Results({ results }) {
+  return (
+    <div className="mt-2 max-h-48 overflow-auto rounded border bg-bg p-2">
+      <p className="mb-1 text-[11px] font-semibold">Kept results</p>
+      {results.slice(0, 12).map((r, i) => (
+        <div key={i} className="mb-2 text-[11px]">
+          <p className="font-mono text-muted">session {r.session} · run {r.iteration} · {clip(r.sql, 80)}{r.rowsAffected != null ? ` · ${fmtN(r.rowsAffected)} rows affected` : ''}</p>
+          {r.columns?.length > 0 && (
+            <table className="font-mono">
+              <thead><tr>{r.columns.map((c) => <th key={c} scope="col" className="pr-3 text-left text-muted">{c}</th>)}</tr></thead>
+              <tbody>{(r.rows || []).slice(0, 10).map((row, j) => <tr key={j}>{row.map((v, k) => <td key={k} className="pr-3">{clip(v, 40)}</td>)}</tr>)}</tbody>
+            </table>
+          )}
+          {r.more && <p className="text-muted">more rows not kept</p>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PageTitle({ onImport, onHistory }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <h1 className="text-lg font-semibold">Query Runner</h1>
+        <p className="text-sm text-muted">Run sessions against each other and watch who waits for whom.</p>
+      </div>
+      <Button size="sm" variant="outline" onClick={onImport}>Import scenario</Button>
+      <Button size="sm" variant="outline" onClick={onHistory}><Icon.Timeline size={14} /> History</Button>
+    </div>
+  )
+}
+
+function ErrBar({ text, onClose }) {
+  return (
+    <div role="alert" className="flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+      <Icon.Bell size={16} /> <span className="min-w-0 flex-1">{text}</span>
+      {onClose && <button type="button" onClick={onClose} aria-label="Dismiss" className="rounded px-1 hover:bg-danger/10">✕</button>}
+    </div>
+  )
+}
+
+function Toast({ toast, onAction, onClose }) {
+  if (!toast) return null
+  return (
+    <div role="status" className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-lg bg-fg px-4 py-2 text-sm text-bg shadow-lg">
+      <span>{toast.text}</span>
+      {toast.action && <button type="button" className="font-semibold underline" onClick={onAction}>{toast.action}</button>}
+      <button type="button" aria-label="Dismiss" onClick={onClose} className="opacity-70">✕</button>
+    </div>
+  )
+}
+
+function ScenarioMenu({ onClose, scenarios, onNew, onGallery, onLoad, onImport, onExport, onCleanup, onDelete, canExport }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose() }
+    const t = setTimeout(() => document.addEventListener('pointerdown', close), 0)
+    return () => { clearTimeout(t); document.removeEventListener('pointerdown', close) }
+  }, [])
+  const item = 'block w-full rounded px-2 py-1 text-left text-sm hover:bg-surface2'
+  const go = (f) => () => { onClose(); f() }
+  const saved = scenarios.filter((s) => !s.preset)
+  const presets = scenarios.filter((s) => s.preset)
+  return (
+    <div ref={ref} role="menu" className="absolute left-0 top-full z-40 mt-1 max-h-[70vh] w-72 overflow-auto rounded-lg border bg-surface p-1.5 shadow-lg" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <button type="button" role="menuitem" className={item} onClick={go(onNew)}>New, from empty</button>
+      <button type="button" role="menuitem" className={item} onClick={go(onGallery)}>Presets…</button>
+      <button type="button" role="menuitem" className={item} onClick={go(onImport)}>Import YAML…</button>
+      <button type="button" role="menuitem" className={item} onClick={go(onExport)} disabled={!canExport}>Export YAML</button>
+      <button type="button" role="menuitem" className={item} onClick={go(onCleanup)} disabled={!canExport}>Cleanup statement…</button>
+      {saved.length > 0 && <p className="mt-1 border-t px-2 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Saved</p>}
+      {saved.map((s) => (
+        <div key={s.name} className="flex items-center">
+          <button type="button" role="menuitem" className={item} onClick={go(() => onLoad(s))}>{s.name}</button>
+          <button type="button" aria-label={`Delete ${s.name}`} className="rounded px-1.5 text-muted hover:text-danger" onClick={go(() => onDelete(s))}>✕</button>
+        </div>
+      ))}
+      {presets.length > 0 && <p className="mt-1 border-t px-2 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Presets</p>}
+      {presets.map((s) => <button key={s.name} type="button" role="menuitem" className={item} onClick={go(() => onLoad(s))}>{s.name}</button>)}
+    </div>
+  )
 }

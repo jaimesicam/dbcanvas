@@ -1,0 +1,35 @@
+name: Hot row (PostgreSQL)
+engines: [postgres]
+creates: schema qr_lab with table t (1 row) in the server's default database; Cleanup drops the schema
+note: |
+  The same row updated by 1 session, then by 16 at once. With 16, each update waits for the
+  transaction ahead of it: pg_stat_activity shows them with wait_event_type Lock and
+  wait_event transactionid (or tuple), and pg_blocking_pids names the one they wait for.
+  Throughput hardly rises while latency grows with the queue.
+cards:
+  - id: one
+    label: 1 session
+    setupSQL: |
+      CREATE SCHEMA IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.t (id int PRIMARY KEY, v int NOT NULL DEFAULT 0);
+      INSERT INTO qr_lab.t (id, v) VALUES (1, 0) ON CONFLICT DO NOTHING;
+    sql: UPDATE qr_lab.t SET v = v + 1 WHERE id = 1
+    threads: 1
+    count: 0
+    timeLimitS: 5
+  - id: many
+    label: 16 sessions
+    sql: UPDATE qr_lab.t SET v = v + 1 WHERE id = 1
+    threads: 16
+    count: 0
+    timeLimitS: 5
+    start: {kind: card, card: one, event: finishes}
+cleanupSQL: DROP SCHEMA IF EXISTS qr_lab CASCADE
+expect:
+  - card: one
+    errors: {lt: 1}
+  - card: many
+    completed: {gt: 0}
+  - card: many
+    p95Ms: {gt: 1}
+    note: each update waits for the transaction ahead of it

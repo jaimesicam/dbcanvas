@@ -1,0 +1,37 @@
+name: Redo log too small
+engines: [mysql]
+creates: database qr_lab with table big (empty at start, 600,000 rows written by the run); Cleanup drops the database
+note: |
+  One INSERT … SELECT writes 600,000 rows of about 200 bytes, moving the redo log by more than
+  innodb_redo_log_capacity (100 MiB by default on 8.4). The clients see nothing unusual and no
+  error; the only trace is one warning in the error log, MY-014084 "Threads are unable to reserve
+  space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging
+  behind", about a second into the statement. Its time, laid on the lane, names the statement.
+  A larger innodb_redo_log_capacity makes the warning go away.
+cards:
+  - id: bulk
+    label: bulk insert
+    setupSQL: |
+      CREATE DATABASE IF NOT EXISTS qr_lab;
+      DROP TABLE IF EXISTS qr_lab.big;
+      CREATE TABLE qr_lab.big (id INT PRIMARY KEY AUTO_INCREMENT, v INT NOT NULL DEFAULT 0, pad CHAR(200) NOT NULL DEFAULT '');
+      SET SESSION cte_max_recursion_depth = 1000000;
+    sql: |
+      INSERT INTO qr_lab.big (v, pad) WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 600000) SELECT 0, REPEAT('x', 200) FROM s;
+    threads: 1
+    count: 1
+    timeLimitS: 300
+  - id: probe
+    label: probe
+    sql: SELECT 1
+    threads: 1
+    count: 0
+    timeLimitS: 300
+    pace: {perS: 10}
+    stop: {afterCard: bulk}
+cleanupSQL: DROP DATABASE IF EXISTS qr_lab
+expect:
+  - card: bulk
+    status: done
+  - card: probe
+    errors: {lt: 1}

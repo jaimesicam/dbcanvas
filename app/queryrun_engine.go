@@ -333,9 +333,21 @@ func (run *qrRun) prepare() error {
 		s := &qrServer{key: k, label: t.label, engine: t.engine, proxy: t.proxy, db: db,
 			token: qrMarker + "-poll-" + run.id, poll: 200 * time.Millisecond}
 		run.servers[k] = s
-		pctx, pcancel := context.WithTimeout(ctx, 15*time.Second)
-		err = db.PingContext(pctx)
-		pcancel()
+		// A VM node's link to its stack network can take a minute or two to come back
+		// after DBCanvas restarts, so the first connection is retried for a while.
+		for wait := 2 * time.Second; ; wait *= 2 {
+			pctx, pcancel := context.WithTimeout(ctx, 15*time.Second)
+			err = db.PingContext(pctx)
+			pcancel()
+			if err == nil || wait > 32*time.Second || ctx.Err() != nil {
+				break
+			}
+			run.step(fmt.Sprintf("Waiting for %s to answer (%v)", t.label, err))
+			select {
+			case <-ctx.Done():
+			case <-time.After(wait):
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("%s: cannot connect: %v", t.label, err)
 		}
@@ -495,6 +507,15 @@ func (run *qrRun) execute() {
 	run.outcome = run.computeOutcome()
 	run.phase = "finished"
 	run.mu.Unlock()
+	for _, c := range run.cards {
+		c.mu.Lock()
+		for _, l := range c.left {
+			if !l.Ended {
+				run.addNote("%s left `%s` running on %s (id %d).", c.label, qrClip(l.SQL, 80), l.Server, l.ServerID)
+			}
+		}
+		c.mu.Unlock()
+	}
 	run.checkExpectations()
 	run.runCleanup()
 	run.cancel() // the pollers
@@ -814,7 +835,10 @@ func (run *qrRun) killStatement(c *qrCard, s *qrSession, id int64, since time.Ti
 		var ok bool
 		err = srv.db.QueryRowContext(ctx, fmt.Sprintf("/* %s */ SELECT pg_cancel_backend(%d)", srv.token, id)).Scan(&ok)
 	}
-	if err != nil {
+	s.mu.Lock()
+	still := s.inFlight != ""
+	s.mu.Unlock()
+	if err != nil && still {
 		c.note("session %d: could not end its statement on %s: %v", s.idx+1, srv.label, err)
 	}
 }
@@ -1258,14 +1282,17 @@ func (c *qrCard) finalStatus() {
 		c.status, c.why = "stopped", "the run was stopped"
 	case t.Completed == 0 && t.Failed > 0:
 		c.status, c.why = "failed", "every iteration failed"
-	case c.lastCut && reason != "finished":
-		c.status, c.why = "cut", "cut by "+reason
 	case t.Failed > 0 || c.lostConn.Load():
 		c.status, c.why = "done with errors", fmt.Sprintf("%d of %d iterations failed", t.Failed, t.Completed+t.Failed)
+	case c.lastCut && strings.HasPrefix(reason, "time limit"):
+		c.status, c.why = "cut", "cut by its "+reason
 	default:
 		c.status = "done"
 		if reason != "" && reason != "finished" {
-			c.why = "stopped by " + reason
+			c.why = "stopped: " + reason
+			if t.Cut > 0 {
+				c.why += fmt.Sprintf(" (%d statement(s) cut)", t.Cut)
+			}
 		}
 	}
 }

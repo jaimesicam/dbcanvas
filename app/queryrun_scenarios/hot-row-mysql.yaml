@@ -1,0 +1,38 @@
+# Hot row (MySQL). The PostgreSQL version is hot-row-postgres.yaml: presets are one engine
+# per file, so every statement can be written for its engine.
+name: Hot row (MySQL)
+engines: [mysql]
+creates: database qr_lab with table t (1 row); Cleanup drops the database
+note: |
+  The same row updated by 1 session, then by 16 at once. With one session each update takes a
+  commit; with 16, each waits for the row lock of the ones ahead of it, so throughput hardly
+  rises while latency grows with the queue. In INNODB_TRX the waiters are LOCK WAIT; in the
+  processlist they show only as "updating" (a row-lock wait has no state of its own), and
+  Innodb_row_lock_current_waits counts them.
+cards:
+  - id: one
+    label: 1 session
+    setupSQL: |
+      CREATE DATABASE IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.t (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0);
+      INSERT IGNORE INTO qr_lab.t (id, v) VALUES (1, 0);
+    sql: UPDATE qr_lab.t SET v = v + 1 WHERE id = 1
+    threads: 1
+    count: 0
+    timeLimitS: 5
+  - id: many
+    label: 16 sessions
+    sql: UPDATE qr_lab.t SET v = v + 1 WHERE id = 1
+    threads: 16
+    count: 0
+    timeLimitS: 5
+    start: {kind: card, card: one, event: finishes}
+cleanupSQL: DROP DATABASE IF EXISTS qr_lab
+expect:
+  - card: one
+    errors: {lt: 1}
+  - card: many
+    completed: {gt: 0}
+  - card: many
+    p95Ms: {gt: 1}
+    note: each update waits for the row lock of the ones ahead of it

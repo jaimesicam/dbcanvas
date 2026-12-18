@@ -1065,11 +1065,14 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say, selRe
       {conn && ['mysql', 'postgres'].includes(conn.engine) && (
         <button
           onClick={() => {
-            sendHandoff('qr-sql', JSON.stringify({ stackId: conn.stackId, nodeId: conn.nodeId, database: tab.database, sql: tab.sql }))
+            // The selection when there is one, else the whole editor: the Query Runner adds it
+            // as a card labelled from its first statement.
+            const picked = selRef && selRef.current ? selRef.current() : ''
+            sendHandoff('qr-sql', JSON.stringify({ stackId: conn.stackId, nodeId: conn.nodeId, database: tab.database, sql: picked || tab.sql }))
             location.hash = 'queryrun'
           }}
           className="rounded-md border px-2 py-1 text-xs hover:bg-surface2"
-          title="Take this statement to the Query Runner, which runs it repeatedly and in parallel."
+          title="Take the selection (or the whole editor) to the Query Runner as a new card, on this server and database."
         >
           Open in Query Runner
         </button>

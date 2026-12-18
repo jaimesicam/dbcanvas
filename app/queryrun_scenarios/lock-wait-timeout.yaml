@@ -1,0 +1,41 @@
+name: Lock wait timeout
+engines: [mysql]
+creates: database qr_lab with table t (1 row); Cleanup drops the database
+note: |
+  holder updates row 1 in a transaction and keeps it open for 8 s. The waiters, with
+  innodb_lock_wait_timeout set to 3 s for their sessions, update the same row: each waits 3 s
+  and fails with 1205 Lock wait timeout exceeded, then tries again. The processlist shows them
+  only as "updating"; INNODB_TRX shows LOCK WAIT, data_lock_waits the queue, and
+  Innodb_row_lock_time_max reaches the timeout, which is how a timeout shows in a pt-stalk
+  capture even when no sample caught it.
+cards:
+  - id: holder
+    label: holder
+    setupSQL: |
+      CREATE DATABASE IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.t (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0);
+      INSERT IGNORE INTO qr_lab.t (id, v) VALUES (1, 0);
+    sql: |
+      BEGIN;
+      UPDATE qr_lab.t SET v = v + 1 WHERE id = 1;
+      -- @sleep 8s
+      COMMIT;
+    threads: 1
+    count: 1
+    timeLimitS: 30
+  - id: waiters
+    label: waiters
+    setupSQL: SET SESSION innodb_lock_wait_timeout = 3
+    sql: UPDATE qr_lab.t SET v = v + 1 WHERE id = 1
+    threads: 3
+    count: 0
+    timeLimitS: 30
+    start: {kind: card, card: holder, event: running, minRunningMs: 300}
+    stop: {afterCard: holder}
+cleanupSQL: DROP DATABASE IF EXISTS qr_lab
+expect:
+  - card: waiters
+    errors: {class: lock wait timeout, gt: 0}
+    note: 1205 after 3 s each
+  - card: holder
+    status: done

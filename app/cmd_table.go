@@ -165,6 +165,17 @@ var cliCommands = []cliCommand{
 	{Name: "perfsim compare", Args: "STACK [SIM] A B", Stack: 1, Service: true,
 		Summary: "run B measured against run A: throughput, latency, errors by kind, lag, the same stressors side by side",
 		Flags:   []cliFlag{jsonFlag}},
+	{Name: "queryrun presets", Service: true, Summary: "the Query Runner's presets and your saved scenarios: name, engines, cards, longest duration",
+		Flags: []cliFlag{jsonFlag}},
+	{Name: "queryrun show", Args: "NAME", Service: true, Summary: "print a preset's or a saved scenario's YAML, to read or to copy and change"},
+	{Name: "queryrun run", Args: "FILE|NAME", Service: true,
+		Summary: "run a Query Runner scenario, printing each second and the report; exit status 0 when every expectation passes, 1 when one fails, 2 when the run could not start",
+		Flags: []cliFlag{
+			{Name: "server", Kind: "string", Value: "STACK/NODE", Help: "the server for every card that names none (a stack's name or id, a node's label or id)"},
+			{Name: "card", Kind: "list", Value: "ID=STACK/NODE", Help: "the server for one card, e.g. member2=pxc/pxc-2 (repeatable)"},
+			{Name: "quiet", Kind: "bool", Help: "print only the report"},
+			jsonFlag,
+		}},
 	{Name: "token create", Args: "NAME", Service: true,
 		Summary: "an API token for a script or another user of this computer",
 		Flags: []cliFlag{

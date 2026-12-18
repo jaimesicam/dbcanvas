@@ -1,0 +1,38 @@
+name: Deadlock pair (MySQL)
+engines: [mysql]
+creates: database qr_lab with table t (2 rows); Cleanup drops the database
+note: |
+  Two groups of sessions update rows 1 and 2 in one transaction each, in opposite order, so
+  they keep taking one row each and waiting for the other: InnoDB picks a victim each time
+  (1213 Deadlock found). The rate is in the clients' errors and in INNODB_METRICS lock_deadlocks;
+  SHOW ENGINE INNODB STATUS keeps only the LATEST DETECTED DEADLOCK, one of thousands, and the
+  error log prints them only with innodb_print_all_deadlocks = ON and log_error_verbosity = 3.
+cards:
+  - id: asc
+    label: 1 then 2
+    setupSQL: |
+      CREATE DATABASE IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.t (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0);
+      INSERT IGNORE INTO qr_lab.t (id, v) VALUES (1, 0), (2, 0);
+    sql: |
+      UPDATE qr_lab.t SET v = v + 1 WHERE id = 1;
+      UPDATE qr_lab.t SET v = v + 1 WHERE id = 2;
+    txn: {mode: iteration}
+    threads: 8
+    count: 0
+    timeLimitS: 6
+  - id: desc
+    label: 2 then 1
+    sql: |
+      UPDATE qr_lab.t SET v = v + 1 WHERE id = 2;
+      UPDATE qr_lab.t SET v = v + 1 WHERE id = 1;
+    txn: {mode: iteration}
+    threads: 8
+    count: 0
+    timeLimitS: 6
+cleanupSQL: DROP DATABASE IF EXISTS qr_lab
+expect:
+  - errors: {class: deadlock, gt: 0}
+    note: deadlocks by second on both lanes
+  - card: asc
+    completed: {gt: 0}

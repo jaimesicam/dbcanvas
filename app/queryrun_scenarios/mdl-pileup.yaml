@@ -1,0 +1,54 @@
+# Metadata-lock pile-up (MySQL). Spec appendix A1 and B1.
+name: Metadata-lock pile-up
+engines: [mysql]
+creates: database qr_lab with table t (3 rows); Cleanup drops the database
+note: |
+  holder opens a transaction that reads t and keeps it open for 8 s. The ALTER asks for an
+  exclusive metadata lock and waits behind it ("Waiting for table metadata lock"). The probes
+  then queue behind the ALTER's pending EXCLUSIVE request, not behind holder, whose SHARED_READ
+  would have let them in: they all wait until holder commits, then burst. In
+  performance_schema.metadata_locks the ALTER's EXCLUSIVE is PENDING and the probes' SHARED_READ
+  are PENDING; InnoDB knows nothing of it (no lock wait in SHOW ENGINE INNODB STATUS) and the
+  error log stays empty. Killing the ALTER frees the probes at once; killing holder lets the
+  ALTER finish first.
+cards:
+  - id: holder
+    label: holder
+    setupSQL: |
+      CREATE DATABASE IF NOT EXISTS qr_lab;
+      CREATE TABLE IF NOT EXISTS qr_lab.t (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0);
+      INSERT IGNORE INTO qr_lab.t (id, v) VALUES (1, 0), (2, 0), (3, 0);
+    sql: |
+      BEGIN;
+      SELECT * FROM qr_lab.t LIMIT 1;
+      -- @sleep 8s
+      COMMIT;
+    threads: 1
+    count: 1
+    timeLimitS: 30
+  - id: alter
+    label: ALTER
+    sql: ALTER TABLE qr_lab.t ADD COLUMN x INT
+    threads: 1
+    count: 1
+    timeLimitS: 30
+    start: {kind: card, card: holder, event: running, minRunningMs: 500}
+  - id: probe
+    label: probe
+    sql: SELECT COUNT(*) FROM qr_lab.t
+    threads: 4
+    count: 0
+    timeLimitS: 20
+    start: {kind: card, card: alter, event: starts}
+    stop: {afterCard: alter}
+cleanupSQL: DROP DATABASE IF EXISTS qr_lab
+expect:
+  - card: alter
+    waitedMs: {gt: 3000}
+    note: it queues behind holder's open transaction
+  - card: probe
+    waitedMs: {gt: 3000}
+    note: the probes queue behind the ALTER, not behind holder
+  - card: probe
+    errors: {lt: 1}
+    note: nothing fails; everything only waits
