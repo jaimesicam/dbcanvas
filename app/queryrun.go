@@ -294,6 +294,7 @@ func (a *App) handleQueryRunStart(w http.ResponseWriter, r *http.Request) {
 func (a *App) qrNewRun(sc qrScenario) (*qrRun, qrProblems) {
 	problems := qrValidate(sc.Cards)
 	problems = append(problems, qrValidateExpect(sc.Expect, sc.Cards)...)
+	problems = append(problems, qrValidateEvidence(sc.Evidence, sc.Cards)...)
 	if _, err := qrParseScript(sc.CleanupSQL); err != nil {
 		problems = append(problems, qrProblem{Field: "cleanupSQL", Message: err.Error()})
 	}
