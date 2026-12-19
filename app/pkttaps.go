@@ -249,9 +249,29 @@ func (a *App) pktStackHosts(ctx context.Context, stackIDs []int64) map[string]pk
 
 // pktStartTaps starts tcpdump on every tap, in parallel, and reports the first failure.
 // A tap that failed is marked; the caller decides whether to go on without it.
+//
+// It runs in two rounds. Installing tcpdump can take a node half a minute while another
+// already has it, and each tap's duration runs from its own start; started in one round,
+// the quick taps would be finished before the slow one was listening. So every node gets
+// tcpdump first, and only then do all the captures start, within a second of each other.
 func (a *App) pktStartTaps(ctx context.Context, c *pktCapture) {
 	var wg sync.WaitGroup
+	for _, t := range c.Taps {
+		wg.Add(1)
+		go func(t *pktTap) {
+			defer wg.Done()
+			if err := a.pktEnsureTcpdump(ctx, t.containerID); err != nil {
+				c.mu.Lock()
+				t.State, t.Error = "error", "tcpdump: "+err.Error()
+				c.mu.Unlock()
+			}
+		}(t)
+	}
+	wg.Wait()
 	for i, t := range c.Taps {
+		if t.State == "error" {
+			continue
+		}
 		wg.Add(1)
 		go func(i int, t *pktTap) {
 			defer wg.Done()
