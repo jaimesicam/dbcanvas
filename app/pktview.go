@@ -585,6 +585,18 @@ func (m *pktModel) lifelines(rows []pktLadderRow) []pktLifeline {
 		see(r.FromIP, r.Depth*2)
 		see(r.ToIP, r.Depth*2+1)
 	}
+	// A closed chain is one row, but its lifelines are every host it touched: the
+	// directory a login asked is on the Ladder before the login is opened.
+	for _, r := range rows {
+		if r.Kind != "chain" || r.Chain < 0 || r.Chain >= len(m.Chains) {
+			continue
+		}
+		for _, id := range m.Chains[r.Chain].members {
+			x := m.Exchanges[id]
+			see(m.host(x.Client), (r.Depth+x.Depth)*2)
+			see(m.host(x.Server), (r.Depth+x.Depth)*2+1)
+		}
+	}
 	ips := make([]string, 0, len(rank))
 	for ip := range rank {
 		ips = append(ips, ip)

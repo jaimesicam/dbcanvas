@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -131,5 +132,19 @@ func TestPktViewEndpoints(t *testing.T) {
 	}
 	if !secret {
 		t.Fatal("no LDAP message row flagged as carrying a secret")
+	}
+}
+
+// A closed chain's row brings the lifelines of every host it touched: the directory is on
+// the Ladder before the login is opened.
+func TestPktLadderClosedChainShowsItsHosts(t *testing.T) {
+	m := pktLabModel(t, "slow")
+	rows, _ := m.ladderRows("chain", pktViewQuery{Limit: 50, To: 1e18}, nil)
+	var names []string
+	for _, l := range m.lifelines(rows) {
+		names = append(names, l.Name)
+	}
+	if strings.Join(names, " ") != "ps-02 ps-01 intranet-01" {
+		t.Errorf("lifelines of the closed login chain: %v", names)
 	}
 }
