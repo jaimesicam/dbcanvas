@@ -76,6 +76,28 @@ export const pktApi = {
   // is the address the i-th file was taken on, '' to let the server work it out from the
   // addresses in the file. A server log and a port apply to one file only, so they are
   // not sent here.
+  // Reading a capture as exchanges and chains (pktview.go). `q` is {filter, from, to,
+  // limit, offset, folded}; filter is the filter language of pktfilter.go, and a filter
+  // the server cannot read answers 400 with the reason, which the page shows inline.
+  exchanges: (id, q) => request('GET', `/api/pktinspect/captures/${id}/exchanges${qs(q)}`),
+  chains: (id, q) => request('GET', `/api/pktinspect/captures/${id}/chains${qs(q)}`),
+  // delay is {host: ms}: the network delay set on a host, so the time attribution can say
+  // what it includes ("what if").
+  chain: (id, cid, delay) => request('GET', `/api/pktinspect/captures/${id}/chains/${cid}${qs({ delay: delayParam(delay) })}`),
+  findings: (id) => request('GET', `/api/pktinspect/captures/${id}/findings`),
+  overview: (id, q) => request('GET', `/api/pktinspect/captures/${id}/overview${qs(q)}`),
+  // q: {level: chain|exchange|message|frame, open: [chain ids], filter, from, to, limit}.
+  ladder: (id, q) => request('GET', `/api/pktinspect/captures/${id}/ladder${qs({ ...q, open: (q?.open || []).join(',') })}`),
+  // Paths, recipes, expectations and Try it (pktpath.go, pktrecipe.go, pktexpect.go,
+  // pkttryit.go).
+  paths: (stackId, from, to, include) => request('GET', `/api/pktinspect/paths${qs({ stackId, from, to, include: (include || []).join(',') })}`),
+  recipes: () => request('GET', '/api/pktinspect/recipes'),
+  recipe: (name) => request('GET', `/api/pktinspect/recipes/${encodeURIComponent(name)}`),
+  expect: (id) => request('GET', `/api/pktinspect/captures/${id}/expect`),
+  expectLines: (id, expect) => request('POST', `/api/pktinspect/captures/${id}/expect`, { expect }),
+  // body: {node: {stackId, nodeId}, delayMs, confirm, password?}. The password is sent
+  // here and nowhere else; the server does not keep it.
+  tryIt: (id, body) => request('POST', `/api/pktinspect/captures/${id}/tryit`, body),
   uploadMany: async (files, hosts, engine) => {
     const fd = new FormData()
     files.forEach((f, i) => {
@@ -95,6 +117,14 @@ export const pktApi = {
     }
     return data
   },
+}
+
+// delayParam writes {host: ms} as the chain endpoint reads it: "intranet-01:200,ps-01:5".
+export function delayParam(delay) {
+  return Object.entries(delay || {})
+    .filter(([h, ms]) => h && Number(ms) > 0)
+    .map(([h, ms]) => `${h}:${Number(ms)}`)
+    .join(',')
 }
 
 export const pktTargetKey = (t) => `${t.stackId}:${t.nodeId}`

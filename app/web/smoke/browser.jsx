@@ -24,6 +24,13 @@ import LogSummary from '../src/pages/LogSummary.jsx'
 import FTDCSummary from '../src/pages/FTDCSummary.jsx'
 import StalkSummary from '../src/pages/StalkSummary.jsx'
 import PacketInspector from '../src/pages/PacketInspector.jsx'
+import pktViewsFx from './pkt-views.json'
+import { ReadingViews as PktReadingViews } from '../src/components/packets/ReadingViews.jsx'
+import { ChainPanel as PktChainPanel } from '../src/components/packets/ChainPanel.jsx'
+import { RecipePanel as PktRecipePanel } from '../src/components/packets/RecipePanel.jsx'
+import { ExpectReport as PktExpectReport } from '../src/components/packets/ExpectReport.jsx'
+import { TryIt as PktTryIt } from '../src/components/packets/TryIt.jsx'
+import { Compare as PktCompare } from '../src/components/packets/Compare.jsx'
 import K8sStates from '../src/pages/K8sStates.jsx'
 import DatabaseExplorer from '../src/pages/DatabaseExplorer.jsx'
 import Scratchboard from '../src/pages/Scratchboard.jsx'
@@ -133,7 +140,24 @@ const dbxPMM = {
   capabilities: { ...dbxConnection.capabilities, editableRows: false },
 }
 
+// The Packets reading views read the lab's slow login (smoke/pkt-views.json).
+const pktViewPayload = (url) => {
+  const fx = pktViewsFx
+  if (url.includes('/pktinspect/captures/lab/ladder')) return fx.ladderOpen
+  if (url.includes('/pktinspect/captures/lab/chains/')) return fx.chain0
+  if (url.includes('/pktinspect/captures/lab/chains')) return fx.chains
+  if (url.includes('/pktinspect/captures/lab/findings')) return fx.findings
+  if (url.includes('/pktinspect/captures/lab/overview')) return fx.overview
+  if (url.includes('/pktinspect/captures/lab/exchanges')) return { exchanges: [], matched: 0 }
+  if (url.includes('/pktinspect/captures/lab/expect')) return fx.expect
+  if (url.includes('/pktinspect/captures/lab2')) return { ...fx.capture, id: 'lab2', comparedWith: 'lab', tryIt: { node: 'intranet-01', delayMs: 200, state: 'removed' } }
+  if (url.includes('/pktinspect/recipes/')) return fx.recipe
+  if (url.includes('/pktinspect/recipes')) return fx.recipes
+  return null
+}
 const payloadFor = (url) => {
+  const pv = url.includes('/pktinspect/') ? pktViewPayload(url) : null
+  if (pv) return pv
   if (url.includes('/dbexplorer/connections') && url.includes('/databases')) {
     return { nodes: [{ id: 'shop', name: 'shop', kind: 'database', hasChildren: true, bytes: 40960 }] }
   }
@@ -237,6 +261,25 @@ class Boundary extends Component {
   render() { return this.state.err ? null : this.props.children }
 }
 
+function PacketViewsMount() {
+  const cap = { ...pktViewsFx.capture, id: 'lab', recipe: 'slow-dependency', comparedWith: 'lab2', action: { kind: 'login', state: 'done', passwordGiven: true } }
+  const [view, setView] = useState('')
+  const [chain, setChain] = useState(0)
+  return (
+    <div>
+      <PktRecipePanel taps={[]} recipe="slow-dependency" setRecipe={() => {}} onPlan={() => {}} />
+      <PktExpectReport cap={cap} />
+      <PktCompare cap={cap} onOpen={() => {}} />
+      <PktTryIt cap={{ ...cap, comparedWith: '' }} onStarted={() => {}} />
+      {['ladder', 'waterfall', 'map'].map((v) => (
+        <PktReadingViews key={v} cap={cap} view={view || v} setView={setView} table={null} onPickFrame={() => {}}
+          chainId={chain} onOpenChain={setChain} onCloseChain={() => setChain(null)} />
+      ))}
+      {chain !== null && <PktChainPanel capId="lab" cid={chain} onClose={() => setChain(null)} onPickFrame={() => {}} onTryIt={() => {}} />}
+    </div>
+  )
+}
+
 const soon = new Date(Date.now() + 30 * 60e3).toISOString()
 const homeStacks = [
   { id: 1, name: 'lab', status: 'deployed', ttl: '4h', expiresAt: soon, createdAt: '2026-11-27T09:00:00Z', labels: { team: 'dba' }, nodes: { total: 3, running: 3, error: 0 }, types: { ps: 2, intranet: 1 } },
@@ -256,6 +299,9 @@ const PAGES = [
   ['FTDCSummary', FTDCSummary],
   ['StalkSummary', StalkSummary],
   ['PacketInspector', PacketInspector],
+  // The Packets reading views on an open capture of three taps: every view's fetch runs in
+  // an effect, which the SSR check never executes.
+  ['PacketViews', PacketViewsMount],
   // The states canvas polls on a timer and draws from a live sample, so mounting it here is
   // the only check that its effects — the poll, the highlight clock, the wheel listener —
   // survive StrictMode's double invocation.

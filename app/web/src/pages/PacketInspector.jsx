@@ -2,6 +2,13 @@ import { useHandoff } from '../lib/handoff.js'
 import { PathForm, emptyPathOpts, tapHint } from '../components/packets/PathForm.jsx'
 import { TapLines, TapsLine, TapDownloads } from '../components/packets/TapLines.jsx'
 import { PeersPanel } from '../components/packets/PeersPanel.jsx'
+import { ReadingViews } from '../components/packets/ReadingViews.jsx'
+import { ChainPanel } from '../components/packets/ChainPanel.jsx'
+import { RecipePanel, ActionForm } from '../components/packets/RecipePanel.jsx'
+import { ExpectReport } from '../components/packets/ExpectReport.jsx'
+import { TryIt } from '../components/packets/TryIt.jsx'
+import { Compare } from '../components/packets/Compare.jsx'
+import { pktPathSelection, pktTapsBody, pktRecipeAction, pktActionBody, pktActionProblem } from '../lib/pktViews.js'
 import {
   PKT_MAX_TAPS, PKT_MIN_PATH_TAPS, pktHostMap, pktNameAddr, pktTapLabels, pktIsMultiTap, pktSeenText,
   pktDuration, pktTargetsAsTaps, pktStartFailedTaps,
@@ -89,9 +96,20 @@ export default function PacketInspector() {
   // without them (skipFailed) instead of only reporting the refusal.
   const [pathFailed, setPathFailed] = useState('')
   const cardRef = useRef(null)
-  // VIEWS: the packet list's reading views (Ladder · Waterfall · Map · Table) go in a tab
-  // strip above the list; Table is today's list and stays the default.
-  const [view] = useState('table')
+  // The Packets card's reading views (Ladder · Waterfall · Map · Table, ReadingViews.jsx).
+  // '' until the person picks one: then the Ladder for a capture of several taps or with
+  // chains, the Table otherwise. The choice is kept for the page, not stored.
+  const [view, setView] = useState('')
+  // The chain open in the chain panel (right column), null for none.
+  const [chainId, setChainId] = useState(null)
+  // A path's recipe (its file name, '' for none) and its action. The action's password is
+  // held apart from the draft, sent in the start body only, and cleared once it started.
+  const [pathRecipe, setPathRecipe] = useState('')
+  const [actionDraft, setActionDraft] = useState({ kind: 'none' })
+  const [actionPassword, setActionPassword] = useState('')
+  const [actionConfirm, setActionConfirm] = useState('')
+  // The chain panel's what-if can hand a node and a delay to Try it.
+  const [tryPreset, setTryPreset] = useState(null)
 
   // Every running node, database or not (/taps); database nodes first, as the old list.
   // A server without /taps still has /targets, which is the database nodes alone.
@@ -182,14 +200,18 @@ export default function PacketInspector() {
   async function startPath(skipFailed = false, sel = pathSel) {
     setErr(''); setPathFailed(''); setBusy(true); setSelected(null); setTimeline(null)
     try {
-      const c = await pktApi.start({
-        taps: sel.map((t) => {
-          const [stackId, ...rest] = t.key.split(':')
-          return { stackId: Number(stackId), nodeId: rest.join(':'), iface: '', filter: t.filter || '', allPorts: !!t.allPorts }
-        }),
+      // A proposed path's taps carry their role and computed filter (pathFilter); the action
+      // and the recipe, when there are any, ride along.
+      const body = {
+        taps: pktTapsBody(sel),
         seconds: Number(pathOpts.seconds), packets: Number(pathOpts.packets),
         snaplen: Number(pathOpts.snaplen), skipFailed,
-      })
+      }
+      const action = sel === pathSel ? pktActionBody(actionDraft, actionPassword, actionConfirm) : null
+      if (action) body.action = action
+      if (pathRecipe && sel === pathSel) body.recipe = pathRecipe
+      const c = await pktApi.start(body)
+      setActionPassword(''); setActionConfirm('')
       setRange(emptyRange())
       setCapId(c.id); setCap(c)
       refreshCaptures()
@@ -225,10 +247,13 @@ export default function PacketInspector() {
   }
 
   async function openCapture(id) {
-    setErr(''); setSelected(null); setTimeline(null); setRange(emptyRange())
+    setErr(''); setSelected(null); setTimeline(null); setRange(emptyRange()); setChainId(null)
     setCapId(id)
     try { setCap(await pktApi.get(id)) } catch (e) { setErr(e.message) }
   }
+  // Another capture on screen closes the chain panel: its chain ids are the other one's.
+  useEffect(() => { setChainId(null) }, [cap?.id])
+
   // A Kanban card's capture chip (lib/kanbanLinks.js) opens its capture here.
   useHandoff('pkt.open', (id) => { if (id) openCapture(id) })
 
@@ -288,6 +313,22 @@ export default function PacketInspector() {
   const tapLabels = useMemo(() => pktTapLabels(cap?.taps), [cap?.taps])
   const many = capFiles.length > 1
   const pathReady = pathSel.length >= PKT_MIN_PATH_TAPS && pathSel.length <= PKT_MAX_TAPS
+  // A proposed path fills the tap list with roles and filters, and the recipe's action.
+  const usePlan = (plan, recipe) => {
+    setPathSel(pktPathSelection(plan)); setPathFailed('')
+    if (recipe?.seconds) setPathOpts((o) => ({ ...o, seconds: recipe.seconds }))
+    setActionDraft(pktRecipeAction(recipe, plan) || { kind: 'none' })
+    setActionConfirm('')
+  }
+  const tapLabel = (key) => {
+    const t = (targets || []).find((x) => pktTargetKey(x) === key)
+    return t ? (t.label || t.nodeId) : key
+  }
+  const actionProblem = pktActionProblem(actionDraft, actionConfirm, tapLabel)
+  const openTryIt = (node, ms) => {
+    setTryPreset({ node, ms, at: Date.now() })
+    document.getElementById('pkt-tryit')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  }
 
   return (
     <div className="space-y-4">
@@ -402,8 +443,14 @@ export default function PacketInspector() {
 
         <div role="tabpanel" id={`pkt-mode-panel-${mode}`} aria-labelledby={`pkt-mode-${mode}`}>
         {mode === 'path' ? (
-          <PathForm taps={targets} selection={pathSel} setSelection={(v) => { setPathSel(v); setPathFailed('') }}
-            opts={pathOpts} setOpts={setPathOpts} disabled={!!live || busy} />
+          <div className="space-y-3">
+            <RecipePanel taps={targets} recipe={pathRecipe} setRecipe={setPathRecipe} onPlan={usePlan} disabled={!!live || busy} />
+            <PathForm taps={targets} selection={pathSel} setSelection={(v) => { setPathSel(v); setPathFailed('') }}
+              opts={pathOpts} setOpts={setPathOpts} disabled={!!live || busy} />
+            <ActionForm draft={actionDraft} setDraft={setActionDraft} password={actionPassword} setPassword={setActionPassword}
+              confirm={actionConfirm} setConfirm={setActionConfirm} disabled={!!live || busy}
+              nodes={pathSel.map((x) => ({ key: x.key, label: tapLabel(x.key) }))} />
+          </div>
         ) : (
         <>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -464,8 +511,8 @@ export default function PacketInspector() {
             </Button>
           ) : (
             mode === 'path' ? (
-              <Button variant="primary" onClick={() => startPath(false)} disabled={busy || !pathReady}
-                why={`Tick ${PKT_MIN_PATH_TAPS} to ${PKT_MAX_TAPS} nodes`}>
+              <Button variant="primary" onClick={() => startPath(false)} disabled={busy || !pathReady || !!actionProblem}
+                why={pathReady ? actionProblem : `Tick ${PKT_MIN_PATH_TAPS} to ${PKT_MAX_TAPS} nodes`}>
                 <Icon.Play size={15} /> Start capture on {pathSel.length} {pathSel.length === 1 ? 'tap' : 'taps'}
               </Button>
             ) : (
@@ -602,6 +649,11 @@ export default function PacketInspector() {
         <>
           <SummaryStrip cap={cap} range={range} setRange={setRange} />
 
+          {/* A path capture's recipe or action, its Try it repeat, and the two compared. */}
+          <ExpectReport cap={cap} />
+          <Compare cap={cap} onOpen={openCapture} />
+          <TryIt cap={cap} preset={tryPreset} onStarted={(id) => { refreshCaptures(); openCapture(id) }} />
+
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
             <div className="min-w-0 space-y-4">
               <Card
@@ -635,22 +687,29 @@ export default function PacketInspector() {
                   </label>
                 }
               >
-                {/* VIEWS TAB STRIP goes here: Ladder · Waterfall · Map · Table, above the packet
-                    list, driven by `view` (declared with the page's state, default 'table').
-                    Table is the list below and stays the default; the other views render in
-                    its place when picked. */}
-                {view === 'table' && (
-                  <PacketList
-                    packets={page.packets} first={s.firstTs} timeMode={timeMode}
-                    selectedNo={selected?.packet?.no} onSelect={selectPacket} markTs={logMarkTs}
-                    hosts={hostMap} tapLabels={multi ? tapLabels : null}
-                  />
-                )}
-                <Pager page={page} onPage={(o) => reload(o)} />
+                {/* The view strip: Ladder · Waterfall · Map · Table (ReadingViews.jsx). The
+                    Table is the packet list below, unchanged. */}
+                <ReadingViews cap={cap} view={view} setView={setView}
+                  onPickFrame={selectPacket} chainId={chainId}
+                  onOpenChain={setChainId} onCloseChain={() => setChainId(null)}
+                  table={(
+                    <>
+                      <PacketList
+                        packets={page.packets} first={s.firstTs} timeMode={timeMode}
+                        selectedNo={selected?.packet?.no} onSelect={selectPacket} markTs={logMarkTs}
+                        hosts={hostMap} tapLabels={multi ? tapLabels : null}
+                      />
+                      <Pager page={page} onPage={(o) => reload(o)} />
+                    </>
+                  )} />
               </Card>
             </div>
 
             <div className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
+              {chainId !== null && (
+                <ChainPanel capId={cap.id} cid={chainId} onClose={() => setChainId(null)} onPickFrame={selectPacket}
+                  onTryIt={cap.source === 'node' && multi && cap.state === 'ready' && !cap.tryIt ? openTryIt : null} />
+              )}
               <Card title="Packet Inspection" subtitle={selected ? `Frame #${selected.packet.no}` : 'Select a packet'}>
                 {selected
                   ? <PacketDetails d={selected} first={s.firstTs} hosts={hostMap} tapLabels={multi ? tapLabels : null} />

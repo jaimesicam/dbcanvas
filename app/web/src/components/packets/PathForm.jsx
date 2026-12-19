@@ -12,7 +12,9 @@ import { PKT_MAX_TAPS, PKT_MIN_PATH_TAPS, pktGroupTaps, pktPathBudget } from '..
 // is named after and whose peers are listed first. Each tap may narrow or widen its own
 // filter; the duration, packet ceiling and snaplen apply to every tap.
 //
-// selection: [{ key: 'stackId:nodeId', filter, allPorts }].
+// selection: [{ key: 'stackId:nodeId', filter, allPorts, pathFilter?, role? }]. pathFilter
+// and role come from a proposed path (RecipePanel): the tap's computed filter, which
+// replaces its port terms, and its part in the path.
 
 export const emptyPathOpts = () => ({ seconds: 20, packets: 50000, snaplen: 65535 })
 
@@ -64,8 +66,16 @@ export function PathForm({ taps, selection, setSelection, opts, setOpts, disable
                           onChange={() => toggle(key)} />
                         <span className="font-medium">{t.label || t.nodeId}</span>
                         <span className="min-w-0 truncate text-xs text-muted">{tapHint(t)}</span>
-                        {on && <span className="ml-auto shrink-0"><Badge tone="primary">{`t${at + 1}`}</Badge></span>}
+                        {on && sel.role && <span className="ml-auto shrink-0 text-[11px] text-muted">{sel.role}</span>}
+                        {on && <span className={`${sel.role ? '' : 'ml-auto '}shrink-0`}><Badge tone="primary">{`t${at + 1}`}</Badge></span>}
                       </label>
+                      {on && sel.pathFilter && !sel.allPorts && (
+                        <div className="mt-1 pl-6 text-[11px] text-muted">
+                          path filter{' '}
+                          <code className="break-all rounded bg-surface2 px-1 font-mono text-[10px] text-fg">{sel.pathFilter}</code>
+                          {' '}· your filter below is ANDed onto it
+                        </div>
+                      )}
                       {on && (
                         <div className="mt-1 grid grid-cols-1 gap-2 pl-6 sm:grid-cols-[1fr_auto]">
                           <input aria-label={`Extra BPF filter for ${t.label || t.nodeId}`}

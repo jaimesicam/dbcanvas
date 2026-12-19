@@ -157,6 +157,24 @@ import {
 import { PathForm as PktPathForm } from '../src/components/packets/PathForm.jsx'
 import { TapLines as PktTapLines, TapsLine as PktTapsLine, TapDownloads as PktTapDownloads } from '../src/components/packets/TapLines.jsx'
 import { PeersPanel as PktPeersPanel } from '../src/components/packets/PeersPanel.jsx'
+import pktViewsFx from './pkt-views.json' with { type: 'json' }
+import { Ladder as PktLadder } from '../src/components/packets/Ladder.jsx'
+import { Waterfall as PktWaterfall } from '../src/components/packets/Waterfall.jsx'
+import { MapView as PktMapView } from '../src/components/packets/MapView.jsx'
+import { ChainDetail as PktChainDetail, ChainPanel as PktChainPanel } from '../src/components/packets/ChainPanel.jsx'
+import { FindingsStrip as PktFindingsStrip } from '../src/components/packets/FindingsStrip.jsx'
+import { FilterBar as PktFilterBar } from '../src/components/packets/FilterBar.jsx'
+import { ReadingViews as PktReadingViews, pktDefaultView } from '../src/components/packets/ReadingViews.jsx'
+import { RecipePanel as PktRecipePanel, PlanSummary as PktPlanSummary, ActionForm as PktActionForm } from '../src/components/packets/RecipePanel.jsx'
+import { ExpectCard as PktExpectCard } from '../src/components/packets/ExpectReport.jsx'
+import { TryIt as PktTryIt } from '../src/components/packets/TryIt.jsx'
+import { CompareCard as PktCompareCard } from '../src/components/packets/Compare.jsx'
+import {
+  pktMs, pktTicks, pktLanePos, pktArrow, pktPredict, pktTreeRows, pktWaterfall, pktMapModel, pktEdgeFilter,
+  pktPathSelection, pktTapsBody, pktRecipeAction, pktActionBody, pktActionProblem, pktAlign, pktCompare,
+  pktCompareOrder, pktMainChain, pktWeakText, pktRowFrame,
+} from '../src/lib/pktViews.js'
+import { delayParam as pktDelayParam } from '../src/lib/pktApi.js'
 import OperatorDebugger, {
   PanelMaximize as DbgMaximize,
   Header as DbgHeader, NoTargets as DbgNoTargets, SessionBanner as DbgBanner,
@@ -1732,6 +1750,183 @@ check('packets taps: path form', () => {
     opts={{ seconds: 20, packets: 50000, snaplen: 65535 }} setOpts={noop} />)
   if (!none.includes('No node is running')) throw new Error('empty path form says nothing')
   return html
+})
+
+
+// --- Packets: reading views -------------------------------------------------------
+//
+// The fixtures in pkt-views.json are what the Go endpoints answer for the lab's slow
+// directory login (app/testdata/packets-lab/mysql-ldap, three taps, 200 ms on the
+// directory): /chains, /chains/0?delay=intranet-01:200, /findings, /overview, /ladder at
+// two levels, a refused filter, /expect, /recipes and /recipes/slow-dependency.
+const pvx = pktViewsFx
+const pvPlan = {
+  stackId: 7, from: 'n2', to: 'n1', include: ['directory', 'dns'],
+  taps: [
+    { stackId: 7, nodeId: 'n2', label: 'ps-02', type: 'percona', role: 'client', address: '10.112.1.4', filter: '(host 10.112.1.3 and port 3306) or port 53', why: 'the client', running: true },
+    { stackId: 7, nodeId: 'n1', label: 'ps-01', type: 'percona', role: 'server', address: '10.112.1.3', port: 3306, engine: 'mysql', filter: '(host 10.112.1.4 and port 3306) or (host 10.112.1.2 and (port 389 or port 636)) or port 53', why: 'the server', running: true },
+    { stackId: 7, nodeId: 'n3', label: 'intranet-01', type: 'intranet', role: 'directory', alsoRoles: ['dns'], address: '10.112.1.2', filter: '(host 10.112.1.3 and (port 389 or port 636)) or port 53', why: 'ps-01 authenticates against it', running: true },
+  ],
+  left: [{ stackId: 7, nodeId: 'p1', label: 'pmm-01', role: 'monitor', why: 'not on the path' }],
+  hosts: [], notes: ['intranet-01 also answers DNS'],
+}
+const pvTaps = pvPlan.taps.map((t) => ({ stackId: 7, stackName: 'pkt-lab', nodeId: t.nodeId, label: t.label, type: t.type, database: t.role === 'server', engine: t.engine, port: t.port }))
+
+check('packets views: numbers', () => {
+  const want = [[pktMs(0.0639), '0.06 ms'], [pktMs(1811.45), '1,811.5 ms'], [pktMs(0.004), '<0.01 ms'], [pktMs(12400), '12.4 s']]
+  for (const [got, w] of want) if (got !== w) throw new Error(`pktMs: ${got}, want ${w}`)
+  const t = pktTicks(5653, 6)
+  if (t[0] !== 0 || t[t.length - 1] < 5000 || t.length > 8) throw new Error(`ticks ${t}`)
+  if (pktDelayParam({ 'intranet-01': 200, 'ps-01': 0 }) !== 'intranet-01:200') throw new Error('delay param')
+  return 'ok'
+})
+check('packets views: ladder geometry from /ladder', () => {
+  const d = pvx.ladderOpen
+  const pos = pktLanePos(d.lifelines)
+  if (d.lifelines.map((l) => l.name).join() !== 'ps-02,ps-01,intranet-01') throw new Error('lifelines out of path order')
+  const dns = d.rows.find((r) => r.proto === 'DNS' && r.from === 'ps-02')
+  const a = pktArrow(dns, pos)
+  if (!a.right || Math.round(a.left) !== 17 || Math.round(a.width) !== 67) throw new Error(`arrow ${JSON.stringify(a)}`)
+  const back = pktArrow({ fromIp: '10.112.1.2', toIp: '10.112.1.4' }, pos)
+  if (back.right) throw new Error('an answer to the left points right')
+  if (!pktArrow({ fromIp: '10.112.1.3', toIp: '10.112.1.3' }, pos).self) throw new Error('a row within one host is not a stub')
+  if (pktRowFrame(dns) !== dns.frames[0]) throw new Error('row frame')
+  return 'ok'
+})
+check('packets views: ladder renders lifelines, chains, arrows, errors and weak links', () => {
+  const d = { ...pvx.ladderOpen, rows: pvx.ladderOpen.rows.map((r, i) => (i === 3 ? { ...r, weak: true } : r)) }
+  const weakEx = d.rows[3].exchange
+  const exById = { [weakEx]: { id: weakEx, label: 'Login', link: { rule: 'window', strength: 'weak', why: 'two logins waited at once', candidates: [2, 25] } }, 25: { id: 25, label: 'Login over TLS' } }
+  const html = renderToString(<PktLadder data={d} level="chain" setLevel={noop} open={[0]} onToggle={noop} onOpenChain={noop}
+    onPickRow={noop} chainId={0} firstTs={pvx.capture.summary.firstTs} exById={exById} />)
+  for (const want of ['ps-02', 'ps-01', 'intranet-01', 'tap t3', 'Login of testuser01', 'aria-expanded="true"', 'dashed', '(weak link)',
+    'Candidates: #2', 'password hidden', 'Chains', 'Frames', 'error']) {
+    if (!html.includes(want)) throw new Error(`ladder lacks ${want}`)
+  }
+  if ((html.match(/data-prow/g) || []).length !== d.rows.length) throw new Error('not one focusable row per ladder row')
+  if (!pktWeakText(exById[weakEx], exById).includes('#25 Login over TLS')) throw new Error('weak tooltip lacks the candidates')
+  const err = d.rows.find((r) => r.outcome === 'error')
+  if (!err) throw new Error('the lab login has an error row (1064)')
+  const one = renderToString(<PktLadder data={{ lifelines: [d.lifelines[1]], rows: [] }} level="exchange" setLevel={noop} open={[]} />)
+  if (!one.includes('Nothing matches')) throw new Error('empty ladder says nothing')
+  return html
+})
+check('packets views: waterfall from /chains and exchange rows', () => {
+  const m = pktWaterfall(pvx.chains.chains, pvx.ladderOpen.rows.filter((r) => r.kind === 'exchange'))
+  if (m.rows[0].kind !== 'chain' || Math.round(m.spanMs) < 1800) throw new Error(`waterfall ${m.rows.length} rows, ${m.spanMs} ms`)
+  if (m.rows.some((r) => r.left < 0 || r.left > 100 || r.left + r.width > 100.01)) throw new Error('a bar is off the axis')
+  const html = renderToString(<PktWaterfall model={m} onOpenChain={noop} onPickRow={noop} />)
+  for (const want of ['Login of testuser01', 'Time axis', 'took', 'DNS']) if (!html.includes(want)) throw new Error(`waterfall lacks ${want}`)
+  return html
+})
+check('packets views: map from /overview', () => {
+  const m = pktMapModel(pvx.capture, pvx.overview.lanes, pvx.ladderOpen.lifelines)
+  if (m.nodes.length !== 3 || m.edges.length !== 3 || !m.nodes.every((n) => n.tapped)) throw new Error(`map ${m.nodes.length} nodes ${m.edges.length} edges`)
+  const f = pktEdgeFilter(m.edges[0])
+  if (!/^host:\S+ host:\S+$/.test(f)) throw new Error(`edge filter ${f}`)
+  const html = renderToString(<PktMapView model={m} filter={f} onFilter={noop} />)
+  for (const want of ['tapped · t1', 'exchanges', 'aria-pressed="true"', 'Filter to this pair']) if (!html.includes(want)) throw new Error(`map lacks ${want}`)
+  const untapped = pktMapModel({ ...pvx.capture, taps: pvx.capture.taps.slice(0, 2), hosts: pvx.capture.hosts.map((h) => (h.name === 'intranet-01' ? { ...h, tap: '' } : h)) }, pvx.overview.lanes, [])
+  if (untapped.nodes.find((n) => n.name === 'intranet-01').tapped) throw new Error('an untapped host is drawn tapped')
+  if (!renderToString(<PktMapView model={untapped} filter="" onFilter={noop} />).includes('not tapped')) throw new Error('map does not say not tapped')
+  return html
+})
+check('packets views: chain panel from /chains/0', () => {
+  const d = pvx.chain0
+  const tree = pktTreeRows(d.tree)
+  if (tree.length !== d.tree.length || tree[0].level !== 0 || !tree.some((x) => x.level >= 2)) throw new Error('tree depth')
+  const p = pktPredict(d, { 'intranet-01': 200 })
+  // 8 round trips ps-01 ⇄ intranet-01 and 1 ps-02 ⇄ intranet-01, each carrying 200 ms.
+  if (p.added !== 1800 || Math.round(p.predicted) !== Math.round(d.time.totalMs + 1800)) throw new Error(`prediction ${JSON.stringify(p)}`)
+  const html = renderToString(<PktChainDetail detail={d} applied={{ 'intranet-01': 200 }} onApply={noop} onPickFrame={noop} onTryIt={noop} />)
+  for (const want of ['Where the time went', 'waiting on intranet-01', '99.8 %', 'includes the 200 ms delay', 'Round trips in sequence',
+    'ps-01 and intranet-01', 'Findings', 'Secret in the clear', 'Delay on ps-01, in milliseconds', 'Predicted', 'Try it for real', 'Exchanges']) {
+    if (!html.includes(want)) throw new Error(`chain panel lacks ${want}`)
+  }
+  const shell = renderToString(<PktChainPanel capId="x" cid={0} onClose={noop} />)
+  if (!shell.includes('Close the chain panel')) throw new Error('chain panel has no named close button')
+  return html
+})
+check('packets views: findings strip and filter bar', () => {
+  const html = renderToString(<PktFindingsStrip data={pvx.findings} onOpen={noop} />)
+  for (const want of ['What this capture shows', 'Secret in the clear', 'Error', 'show all', 'per-frame issue']) if (!html.includes(want)) throw new Error(`findings lack ${want}`)
+  const bad = renderToString(<PktFilterBar value="colour:red" error={pvx.badFilter.error} onApply={noop} />)
+  if (!bad.includes('role="alert"') || !bad.includes('unknown filter token') || !bad.includes('aria-invalid="true"')) throw new Error('filter error not shown inline')
+  return html
+})
+check('packets views: view strip defaults', () => {
+  if (pktDefaultView(pvx.capture, 0) !== 'ladder') throw new Error('a capture of three taps does not open on the Ladder')
+  const one = { ...pvx.capture, taps: pvx.capture.taps.slice(0, 1) }
+  if (pktDefaultView(one, 0) !== 'table' || pktDefaultView(one, 2) !== 'ladder') throw new Error('default view of one tap')
+  const html = renderToString(<PktReadingViews cap={pvx.capture} view="" setView={noop} table={<p>THE-TABLE</p>} onPickFrame={noop} chainId={null} onOpenChain={noop} onCloseChain={noop} />)
+  for (const want of ['role="tablist"', 'Ladder', 'Waterfall', 'Map', 'Table', 'aria-selected="true" aria-controls="pkt-view-panel" tabindex="0"', 'Filter']) {
+    if (!html.includes(want)) throw new Error(`view strip lacks ${want}`)
+  }
+  if (html.includes('THE-TABLE')) throw new Error('the table shows under the Ladder')
+  const tbl = renderToString(<PktReadingViews cap={one} view="" setView={noop} table={<p>THE-TABLE</p>} />)
+  if (!tbl.includes('THE-TABLE')) throw new Error('a one-node capture does not open on the Table')
+  return html
+})
+check('packets views: recipe, proposed path and action', () => {
+  const sel = pktPathSelection(pvPlan)
+  if (sel.length !== 3 || sel[2].role !== 'directory' || !sel[1].pathFilter.includes('389')) throw new Error('selection from plan')
+  const body = pktTapsBody(sel)
+  if (body[1].pathFilter !== pvPlan.taps[1].filter || body[0].role !== 'client' || body[0].nodeId !== 'n2') throw new Error(`taps body ${JSON.stringify(body)}`)
+  const d = pktRecipeAction(pvx.recipe, pvPlan)
+  if (d.kind !== 'login' || d.nodeKey !== '7:n2' || d.targetKey !== '7:n1' || d.user !== 'testuser01' || d.auth !== 'ldap' || d.stopAfterMs !== 3000) throw new Error(`draft ${JSON.stringify(d)}`)
+  if ('password' in d) throw new Error('the draft holds a password')
+  const a = pktActionBody(d, 'Example-Pass1')
+  if (a.password !== 'Example-Pass1' || a.node.nodeId !== 'n2' || a.target.nodeId !== 'n1' || a.tls !== false) throw new Error(`action ${JSON.stringify(a)}`)
+  if ('password' in pktActionBody(d, '')) throw new Error('an empty password is sent')
+  if (pktActionBody({ kind: 'none' }) !== null) throw new Error('no action sends one')
+  const labels = { '7:n1': 'ps-01', '7:n2': 'ps-02' }
+  if (pktActionProblem({ ...d, disruptive: true }, 'ps-0', (k) => labels[k]) === '') throw new Error('a disruptive action starts unconfirmed')
+  if (pktActionProblem({ ...d, disruptive: true }, 'ps-01', (k) => labels[k]) !== '') throw new Error('a confirmed action is refused')
+  const html = renderToString(<PktRecipePanel taps={pvTaps} recipe="" setRecipe={noop} onPlan={noop} />)
+  for (const want of ['What do you want to see', 'Propose path', 'pkt-lab', 'From (client)']) if (!html.includes(want)) throw new Error(`recipe panel lacks ${want}`)
+  const plan = renderToString(<PktPlanSummary plan={pvPlan} />)
+  for (const want of ['directory + dns', 'port 389', 'Left out: pmm-01', 'also answers DNS']) if (!plan.includes(want)) throw new Error(`plan lacks ${want}`)
+  const form = renderToString(<PktActionForm draft={d} setDraft={noop} password="" setPassword={noop} confirm="" setConfirm={noop}
+    nodes={[{ key: '7:n2', label: 'ps-02' }, { key: '7:n1', label: 'ps-01' }]} />)
+  for (const want of ['type="password"', 'autoComplete="new-password"'.toLowerCase(), 'never stored', 'testuser01', 'TLS off']) if (!form.toLowerCase().includes(want.toLowerCase())) throw new Error(`action form lacks ${want}`)
+  const pf = renderToString(<PktPathForm taps={pvTaps} selection={sel} setSelection={noop} opts={{ seconds: 30, packets: 50000, snaplen: 65535 }} setOpts={noop} />)
+  if (!pf.includes('path filter') || !pf.includes('directory')) throw new Error('path form does not show the role and path filter')
+  return html
+})
+check('packets views: expectations', () => {
+  const rep = { ...pvx.expect, results: [...pvx.expect.results, { expect: 'exchange ldap bind result 0', seen: 'bindResponse success', state: 'pass', by: 'packets', approximate: true }] }
+  const cap = { ...pvx.capture, recipe: 'slow-dependency', action: { kind: 'login', node: 'ps-02', target: 'ps-01', user: 'testuser01', tls: false, state: 'done', exit: 0, passwordGiven: true, secretChecked: true, secretSeenAt: ['t1', 't2'] } }
+  const html = renderToString(<PktExpectCard cap={cap} rep={rep} err="" />)
+  for (const want of ['Expected and seen', 'fail', 'unknown', 'pass', '≈ approximate', ' as testuser01', 'crossed in the clear at t1, t2']) {
+    if (!html.includes(want)) throw new Error(`expectations lack ${want}`)
+  }
+  return html
+})
+check('packets views: try it and compare', () => {
+  const cap = { ...pvx.capture, action: { kind: 'login', passwordGiven: true } }
+  const html = renderToString(<PktTryIt cap={cap} onStarted={noop} />)
+  for (const want of ['Try it', 'Delay on', 'ps-02', 'intranet-01', 'password, again', 'Confirm']) if (!html.includes(want)) throw new Error(`try it lacks ${want}`)
+  if (renderToString(<PktTryIt cap={{ ...cap, state: 'capturing' }} />) !== '') throw new Error('Try it offered on a running capture')
+  if (renderToString(<PktTryIt cap={{ ...cap, source: 'upload' }} />) !== '') throw new Error('Try it offered on an upload')
+  // The capture without the delay: the same chain, each exchange answered by intranet-01
+  // 200 ms faster.
+  const after = pvx.chain0
+  const fast = (x) => ({ ...x, durMs: x.durMs > 150 ? x.durMs - 200 * Math.floor(x.durMs / 200) + 0.2 : x.durMs })
+  const before = { ...after, tree: after.tree.map(fast), time: { ...after.time, totalMs: 3.6, buckets: after.time.buckets.map((b) => ({ ...b, note: '' })), clientGap: { ms: 0.7 } } }
+  const ti = { node: 'intranet-01', delayMs: 200, state: 'removed', applied: 'delay 200ms' }
+  const m = pktCompare(before, after, ti)
+  if (m.roundTripsOnNode !== 9 || Math.round(m.predicted) !== 1804 || m.with !== after.time.totalMs) throw new Error(`compare ${JSON.stringify({ ...m, rows: m.rows.length })}`)
+  if (!m.rows.some((r) => r.grew) || m.rows.some((r) => !r.a || !r.b)) throw new Error('alignment of the same chain')
+  if (pktAlign(before.tree, after.tree.slice(0, -1)).filter((r) => !r.b).length !== 1) throw new Error('a missing exchange is not paired with nothing')
+  const o = pktCompareOrder({ id: 'b', tryIt: ti }, { id: 'a' })
+  if (o.before.id !== 'a' || o.after.id !== 'b') throw new Error('compare order')
+  if (pktMainChain(pvx.chains.chains).id !== 0) throw new Error('main chain')
+  const cc = renderToString(<PktCompareCard before={{ id: 'a' }} after={{ id: 'b', tryIt: ti, action: {} }} model={m} label="Login of testuser01" current="a" onOpen={noop} />)
+  for (const want of ['without and with 200 ms on intranet-01', 'Without the delay', '3.6 ms', 'Predicted with 200 ms', '1,803.6 ms', 'Measured with 200 ms',
+    'Round trips in sequence', 'Exchange by exchange', 'Whole chain', 'was removed', 'Open the capture with the delay']) {
+    if (!cc.includes(want)) throw new Error(`compare lacks ${want}`)
+  }
+  return cc
 })
 
 
