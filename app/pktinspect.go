@@ -111,11 +111,11 @@ type pktCapture struct {
 	action    *pktActionSpec
 	actionRun *pktActionRun
 
-	// A flight recording (pktrecorder.go): its ring and triggers, and the time of the
-	// last frame already checked against them.
+	// A flight recording (pktrecorder.go): its ring and triggers, and the frames already
+	// checked against them.
 	ring        *pktRing
 	triggers    []pktTrigger
-	ringChecked float64
+	ringChecked map[string]bool
 }
 
 // pktSummary is the headline the UI shows above the timeline.

@@ -65,25 +65,27 @@ func TestPktRecorderTriggers(t *testing.T) {
 	login := dec("login-server-ps-01.cap")
 	slow := dec("slow-server-ps-01.cap")
 	ldap49 := []pktTrigger{{Kind: pktTrigError, Proto: "ldap", Code: "49"}}
-	hit := pktCheckTriggers(login, ldap49, 0)
+	hit := pktCheckTriggers(login, ldap49, map[string]bool{})
 	if hit == nil || !strings.Contains(hit.What, "invalidCredentials") {
 		t.Fatalf("LDAP 49: %+v", hit)
 	}
-	if again := pktCheckTriggers(login, ldap49, hit.TS); again != nil {
+	seen := map[string]bool{}
+	pktCheckTriggers(login, ldap49, seen)
+	if again := pktCheckTriggers(login, ldap49, seen); again != nil {
 		t.Errorf("a frame already checked fires again: %+v", again)
 	}
 	slowBind := []pktTrigger{{Kind: pktTrigSlow, Proto: "ldap", ThresholdMs: 150}}
-	if h := pktCheckTriggers(slow, slowBind, 0); h == nil || !strings.Contains(h.What, "LDAP answered in") {
+	if h := pktCheckTriggers(slow, slowBind, map[string]bool{}); h == nil || !strings.Contains(h.What, "LDAP answered in") {
 		t.Errorf("slow LDAP: %+v", h)
 	}
-	if h := pktCheckTriggers(login, slowBind, 0); h != nil {
+	if h := pktCheckTriggers(login, slowBind, map[string]bool{}); h != nil {
 		t.Errorf("the healthy capture has no LDAP answer over 150 ms: %+v", h)
 	}
 	text := []pktTrigger{{Kind: pktTrigText, Filter: `proto:ldap "invalidCredentials"`}}
 	if _, err := pktParseFilter(text[0].Filter, nil); err != nil {
 		text[0].Filter = "invalidCredentials"
 	}
-	if h := pktCheckTriggers(login, text, 0); h == nil {
+	if h := pktCheckTriggers(login, text, map[string]bool{}); h == nil {
 		t.Errorf("text trigger %q did not fire", text[0].Filter)
 	}
 }

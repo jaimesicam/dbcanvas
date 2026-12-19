@@ -80,7 +80,12 @@ func pktRecorderSupported(ring *pktRing, triggers []pktTrigger) error {
 }
 
 // pktRingListScript lists a tap's slice files, oldest first.
-const pktRingListScript = `cd "$DIR" 2>/dev/null && ls -1 "$ID".*.cap 2>/dev/null; exit 0`
+// Each line is "<name> <mtime>", then "now <epoch>", so a slice that has been idle longer
+// than a slice is known to be closed: tcpdump only starts the next file when a packet
+// arrives, so on a quiet node the newest slice may never be followed by another.
+const pktRingListScript = `cd "$DIR" 2>/dev/null || exit 0
+for f in "$ID".*.cap; do [ -f "$f" ] && echo "$f $(stat -c %Y "$f")"; done
+echo "now $(date +%s)"; exit 0`
 
 // pktRingTakeScript prints one slice as base64 and deletes it.
 const pktRingTakeScript = `f="$DIR/$NAME"; [ -f "$f" ] && base64 -w0 "$f" && rm -f "$f"; exit 0`
@@ -97,12 +102,22 @@ func (a *App) pktRingTake(ctx context.Context, containerID, id string, all bool)
 		return nil, err
 	}
 	type named struct {
-		name string
-		ts   int64
+		name      string
+		ts, mtime int64
 	}
 	var files []named
-	for _, l := range strings.Split(res.Stdout, "\n") {
-		l = strings.TrimSpace(l)
+	var now int64
+	for _, line := range strings.Split(res.Stdout, "\n") {
+		f := strings.Fields(line)
+		if len(f) != 2 {
+			continue
+		}
+		if f[0] == "now" {
+			now, _ = strconv.ParseInt(f[1], 10, 64)
+			continue
+		}
+		l := f[0]
+		mtime, _ := strconv.ParseInt(f[1], 10, 64)
 		if !pktRingSliceName.MatchString(l) || !strings.HasPrefix(l, id+".") {
 			continue
 		}
@@ -110,11 +125,11 @@ func (a *App) pktRingTake(ctx context.Context, containerID, id string, all bool)
 		if err != nil {
 			continue
 		}
-		files = append(files, named{l, ts})
+		files = append(files, named{l, ts, mtime})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].ts < files[j].ts })
-	if !all && len(files) > 0 {
-		files = files[:len(files)-1] // tcpdump is still writing the newest
+	if n := len(files); !all && n > 0 && (now == 0 || now-files[n-1].mtime <= pktRingSlice) {
+		files = files[:n-1] // tcpdump may still be writing the newest
 	}
 	var out []pktRingSliceData
 	for _, f := range files {
@@ -214,9 +229,16 @@ func (a *App) pktRingPoll(ctx context.Context, c *pktCapture, hosts map[string]p
 	if rec.State != "armed" || c.decoded == nil {
 		return false
 	}
+	if c.ringChecked == nil {
+		c.ringChecked = map[string]bool{}
+	}
 	hit := pktCheckTriggers(c.decoded, c.triggers, c.ringChecked)
-	if n := len(c.decoded.Packets); n > 0 {
-		c.ringChecked = c.decoded.Packets[n-1].TSUnix
+	// Forget frames that have left the window.
+	if len(c.ringChecked) > 200000 {
+		c.ringChecked = map[string]bool{}
+		for _, p := range c.decoded.Packets {
+			c.ringChecked[pktCheckedKey(&p)] = true
+		}
 	}
 	if hit != nil {
 		rec.State, rec.Hit = "triggered", hit
@@ -227,8 +249,16 @@ func (a *App) pktRingPoll(ctx context.Context, c *pktCapture, hosts map[string]p
 	return false
 }
 
-// pktCheckTriggers looks at frames after since for the first that fires a trigger.
-func pktCheckTriggers(d *pktDecoded, triggers []pktTrigger, since float64) *pktRecorderHit {
+// pktCheckedKey names a frame across re-decodes of a growing window: the frame numbers
+// change as slices arrive from each tap, its time and addresses do not.
+func pktCheckedKey(p *pktPacket) string {
+	return fmt.Sprintf("%.6f|%s|%s|%d", p.TSUnix, p.Src, p.Dst, p.FrameLen)
+}
+
+// pktCheckTriggers looks at frames not yet in checked for the first that fires a trigger,
+// and adds every frame it looked at to checked. Frames from one tap can arrive after
+// later frames from another, so "checked" is by identity, not by time.
+func pktCheckTriggers(d *pktDecoded, triggers []pktTrigger, checked map[string]bool) *pktRecorderHit {
 	filters := make([]*pktFilter, len(triggers))
 	for i, t := range triggers {
 		if t.Kind == pktTrigText {
@@ -238,12 +268,14 @@ func pktCheckTriggers(d *pktDecoded, triggers []pktTrigger, since float64) *pktR
 	retrans := map[int64]int{}
 	for i := range d.Packets {
 		p := &d.Packets[i]
-		if p.TSUnix <= since {
+		key := pktCheckedKey(p)
+		if checked[key] {
 			if p.hasIssue("TCP retransmission") {
 				retrans[int64(p.TSUnix)]++
 			}
 			continue
 		}
+		checked[key] = true
 		for ti, t := range triggers {
 			what := pktTriggerFires(t, p, filters[ti], retrans)
 			if what != "" {
