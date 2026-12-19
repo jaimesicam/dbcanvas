@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"sort"
@@ -80,6 +81,10 @@ type pktCapture struct {
 	// Hosts names every address the capture holds.
 	Taps  []*pktTap `json:"taps,omitempty"`
 	Hosts []pktHost `json:"hosts,omitempty"`
+	// Stored is set once the capture is kept on disk (pktstore.go) and survives a restart.
+	Stored bool `json:"stored"`
+	// Live is set while a running capture's frames so far can be read (pktlive.go).
+	Live bool `json:"live,omitempty"`
 
 	raw        []byte
 	logEntries []pktLogEntry
@@ -127,18 +132,50 @@ var pktCaptures = struct {
 const pktKeep = 12
 
 func pktRemember(c *pktCapture) {
+	pktStoreLoad()
 	pktCaptures.Lock()
 	defer pktCaptures.Unlock()
 	pktCaptures.m[c.ID] = c
 	pktCaptures.order = append(pktCaptures.order, c.ID)
-	for len(pktCaptures.order) > pktKeep {
-		old := pktCaptures.order[0]
+	// Only the newest pktKeep stay decoded in memory. Older ones kept on disk keep their
+	// record and are decoded again when opened (pktstore.go); one that is not kept goes.
+	inMemory := 0
+	for i := len(pktCaptures.order) - 1; i >= 0; i-- {
+		id := pktCaptures.order[i]
+		old := pktCaptures.m[id]
+		if old == nil {
+			continue
+		}
+		old.mu.Lock()
+		decoded := old.decoded != nil || old.State == "capturing" || old.State == "decoding"
+		stored := old.Stored
+		old.mu.Unlock()
+		if !decoded {
+			continue
+		}
+		if inMemory++; inMemory <= pktKeep {
+			continue
+		}
+		if stored {
+			old.mu.Lock()
+			old.raw, old.decoded = nil, nil
+			for _, t := range old.Taps {
+				t.raw, t.decoded = nil, nil
+			}
+			old.mu.Unlock()
+			continue
+		}
+		delete(pktCaptures.m, id)
+		pktCaptures.order = append(pktCaptures.order[:i], pktCaptures.order[i+1:]...)
+	}
+	for len(pktCaptures.order) > pktStoreKeep+pktKeep {
+		delete(pktCaptures.m, pktCaptures.order[0])
 		pktCaptures.order = pktCaptures.order[1:]
-		delete(pktCaptures.m, old)
 	}
 }
 
 func pktGet(id string) *pktCapture {
+	pktStoreLoad()
 	pktCaptures.Lock()
 	defer pktCaptures.Unlock()
 	return pktCaptures.m[id]
@@ -146,6 +183,7 @@ func pktGet(id string) *pktCapture {
 
 // pktList returns the caller's captures, newest first.
 func pktList() []*pktCapture {
+	pktStoreLoad()
 	pktCaptures.Lock()
 	defer pktCaptures.Unlock()
 	out := []*pktCapture{}
@@ -647,6 +685,7 @@ func (c *pktCapture) finish(buf []byte, serverPort int, roles map[int]string, en
 	c.Engine = d.Engine
 	c.State = "ready"
 	c.End = time.Now().UTC().Format(time.RFC3339)
+	go pktSave(c)
 }
 
 // public is a copy safe to serialise (no mutex, no payload bytes).
@@ -1200,6 +1239,26 @@ func pktHexDump(b []byte) string {
 // snapshot returns the decode, or nil when the capture is not ready.
 func (c *pktCapture) snapshot() *pktDecoded {
 	c.mu.Lock()
+	d, rehydrate := c.decoded, c.decoded == nil && c.State == "ready" && c.Stored
+	c.mu.Unlock()
+	if !rehydrate {
+		return d
+	}
+	// A kept capture that is no longer in memory: decode it again from its files, and
+	// count it as the newest in memory so it is not the next one dropped.
+	if err := pktRehydrate(c); err != nil {
+		log.Printf("packets: reopen capture %s: %v", c.ID, err)
+		return nil
+	}
+	pktCaptures.Lock()
+	for i, id := range pktCaptures.order {
+		if id == c.ID {
+			pktCaptures.order = append(append(pktCaptures.order[:i:i], pktCaptures.order[i+1:]...), id)
+			break
+		}
+	}
+	pktCaptures.Unlock()
+	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.decoded
 }
@@ -1214,12 +1273,18 @@ func (a *App) handlePktDownload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	c.snapshot() // a kept capture's files are read back first
 	c.mu.Lock()
-	raw, name := c.raw, c.Label
-	// A capture of several taps is one file per tap: ?tap=t2, else the first.
-	if len(c.Taps) > 0 {
-		if t := c.tapByID(r.URL.Query().Get("tap")); t != nil && t.raw != nil {
-			raw, name = t.raw, t.Label
+	raw, name, ext, ctype := c.raw, c.Label, ".pcap", "application/vnd.tcpdump.pcap"
+	// A capture of several taps: ?tap=t2 is that tap's file as it came off the node;
+	// without it, all of them as one pcapng file with an interface per tap.
+	if len(c.Taps) > 1 {
+		if id := r.URL.Query().Get("tap"); id != "" {
+			if t := c.tapByID(id); t != nil && t.raw != nil {
+				raw, name = t.raw, t.Label
+			}
+		} else {
+			raw, ext, ctype = pktWritePCAPNG(c.Taps), ".pcapng", "application/x-pcapng"
 		}
 	}
 	c.mu.Unlock()
@@ -1227,8 +1292,8 @@ func (a *App) handlePktDownload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "capture has no bytes yet")
 		return
 	}
-	w.Header().Set("Content-Type", "application/vnd.tcpdump.pcap")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+"-"+c.ID+".pcap"))
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", pktFileName(name)+"-"+c.ID+ext))
 	w.Write(raw)
 }
 

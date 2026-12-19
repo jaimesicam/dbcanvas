@@ -820,6 +820,8 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Start a tcpdump capture on a node, bounded by duration, size or packet count; with taps, on several nodes at once, read as one capture."},
 		{Method: "POST", Path: "/api/pktinspect/upload", Group: gPkt, Media: mediaMultipart, Handler: m((*App).handlePktUpload),
 			Summary: "Upload a `.pcap` captured elsewhere and decode it here, optionally with the server log beside it; several files are read as one capture, a tap each."},
+		{Method: "DELETE", Path: "/api/pktinspect/captures/{id}", Group: gPkt, Handler: m((*App).handlePktDelete),
+			Summary: "Delete a capture, from memory and from the data folder."},
 		{Method: "GET", Path: "/api/pktinspect/captures/{id}", Group: gPkt, Handler: m((*App).handlePktGet),
 			Summary: "A capture's state, its summary counters and what protocol was decoded."},
 		{Method: "POST", Path: "/api/pktinspect/captures/{id}/stop", Group: gPkt, Handler: m((*App).handlePktStop),

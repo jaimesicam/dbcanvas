@@ -76,6 +76,7 @@ type pktTap struct {
 	req         pktCapRequest
 	raw         []byte
 	decoded     *pktDecoded
+	liveRaw     []byte // the file as read so far while the capture runs (pktlive.go)
 }
 
 // pktTapSpec is one tap as the browser asks for it.
@@ -292,6 +293,8 @@ func (a *App) pktRunTaps(ctx context.Context, cancel context.CancelFunc, c *pktC
 		}
 		return out
 	}
+	hosts := a.pktStackHosts(ctx, c.stackIDs())
+	lastLive := time.Now()
 poll:
 	for {
 		select {
@@ -320,6 +323,10 @@ poll:
 		c.refreshTotals()
 		if ended || time.Now().After(deadline) || ctx.Err() != nil {
 			break poll
+		}
+		if time.Since(lastLive) >= pktLiveEvery {
+			a.pktLiveUpdate(context.WithoutCancel(ctx), c, hosts)
+			lastLive = time.Now()
 		}
 	}
 
@@ -360,7 +367,6 @@ poll:
 		}(t)
 	}
 	wg.Wait()
-	hosts := a.pktStackHosts(fetchCtx, c.stackIDs())
 	c.finishTaps(hosts)
 }
 
@@ -417,7 +423,7 @@ func (c *pktCapture) finishTaps(hosts map[string]pktHost) {
 	d := pktMerge(ready, hosts)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.decoded = d
+	c.decoded, c.Live = d, false
 	if len(ready) == 1 {
 		c.raw = ready[0].raw
 	}
@@ -428,6 +434,7 @@ func (c *pktCapture) finishTaps(hosts map[string]pktHost) {
 	}
 	c.State = "ready"
 	c.End = time.Now().UTC().Format(time.RFC3339)
+	go pktSave(c)
 }
 
 // pktTapLabelPrefix shortens labels for a tap id when nothing better exists.
