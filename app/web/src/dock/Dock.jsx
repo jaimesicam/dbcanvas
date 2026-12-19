@@ -879,9 +879,13 @@ function TabStrip({ w, tabs, shown, c, name, handlers, onChoose, onClose, onTabD
   }, [more])
   const vis = visibleTabs(tabs.map((p) => p.id), shown, width, moreW)
   const hidden = tabs.length - vis.length
+  // Measured again after every render as well as by the observer: a window given a new rect
+  // re-renders before the observer's next delivery, and the strip must fit in that same frame.
   useLayoutEffect(() => {
     const w = moreRef.current?.offsetWidth
     if (w && w !== moreW) setMoreW(w)
+    const sw = ref.current?.clientWidth
+    if (sw && sw !== width) setWidth(sw)
   })
   return (
     <div ref={ref} className="relative flex min-w-0 flex-1 items-center" style={{ gap: TAB_GAP }}>

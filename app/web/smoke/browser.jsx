@@ -1288,7 +1288,7 @@ async function driveDock() {
     if (!more || seen.length >= 6) throw new Error(`six tabs in a narrow window: ${seen.length} shown, more=${!!more}`)
     if (!/\d more/.test(more.textContent) || Number(more.textContent.match(/\d+/)[0]) + seen.length !== 6) throw new Error(`"${more.textContent}" with ${seen.length} shown`)
     if (!seen.some((t) => t.textContent.includes('node-f'))) throw new Error('the newest (active) tab is not in view')
-    if (strip.scrollWidth > strip.clientWidth + 1) throw new Error('the tab strip scrolls')
+    if (strip.scrollWidth > strip.clientWidth + 1) throw new Error(`the tab strip scrolls: ${strip.scrollWidth} > ${strip.clientWidth} px, ${seen.length} tabs of ${seen.map((t) => t.getBoundingClientRect().width.toFixed(1)).join('/')} px, "N more" ${more.getBoundingClientRect().width.toFixed(1)} px, strip box ${strip.parentElement.clientWidth} px`)
     more.click()
     await wait(() => document.querySelectorAll('[role="menu"][aria-label="All tabs"] [role="menuitem"]').length === 6)
     const item = [...document.querySelectorAll('[role="menu"][aria-label="All tabs"] [role="menuitem"]')].find((m) => m.textContent.includes('ps-01'))

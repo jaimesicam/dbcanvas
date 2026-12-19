@@ -501,6 +501,10 @@ func vkBusMsg(typ uint16, sender string, currentEpoch, configEpoch, offset uint6
 		msg[valkeyBusSlotsAt+i/8] |= 1 << (i % 8)
 	}
 	copy(msg[2128:2168], primary)
+	if primary != "" {
+		// A replica says so in its flags; the primary it names is not enough (pktvalkeybus.go).
+		binary.BigEndian.PutUint16(msg[valkeyBusFlagsAt:], valkeyBusReplica)
+	}
 	return msg
 }
 
