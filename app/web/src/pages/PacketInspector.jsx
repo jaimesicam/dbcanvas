@@ -1,7 +1,14 @@
 import { useHandoff } from '../lib/handoff.js'
+import { PathForm, emptyPathOpts, tapHint } from '../components/packets/PathForm.jsx'
+import { TapLines, TapsLine, TapDownloads } from '../components/packets/TapLines.jsx'
+import { PeersPanel } from '../components/packets/PeersPanel.jsx'
+import {
+  PKT_MAX_TAPS, PKT_MIN_PATH_TAPS, pktHostMap, pktNameAddr, pktTapLabels, pktIsMultiTap, pktSeenText,
+  pktDuration, pktTargetsAsTaps, pktStartFailedTaps,
+} from '../lib/pktTaps.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
-import { Card, Button, Badge, Field, inputCls, EngineChip } from '../components/ui.jsx'
+import { Card, Button, Badge, Field, inputCls, EngineChip, pageTab } from '../components/ui.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { getSharedTarget, investigate } from '../lib/sharedTarget.js'
 import { NODE_TOOLS, toolsFor, toolAddress } from '../lib/nodeTools.js'
@@ -68,10 +75,28 @@ export default function PacketInspector() {
   const [logMarkTs, setLogMarkTs] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const [capFile, setCapFile] = useState(null)
+  // One file uploads as today; several are read as one capture with a tap each, and
+  // each may say which host it was taken on (an address; blank lets the server tell).
+  const [capFiles, setCapFiles] = useState([])
+  const capFile = capFiles[0] || null
+  const [fileHosts, setFileHosts] = useState([])
   const [logFile, setLogFile] = useState(null)
+  // 'node' is One node, today's form; 'path' is A path, taps on several nodes at once.
+  const [mode, setMode] = useState('node')
+  const [pathSel, setPathSel] = useState([]) // [{key, filter, allPorts}], t1 first
+  const [pathOpts, setPathOpts] = useState(emptyPathOpts)
+  // The taps that could not start, as the server said, so the page can offer to start
+  // without them (skipFailed) instead of only reporting the refusal.
+  const [pathFailed, setPathFailed] = useState('')
+  const cardRef = useRef(null)
+  // VIEWS: the packet list's reading views (Ladder · Waterfall · Map · Table) go in a tab
+  // strip above the list; Table is today's list and stays the default.
+  const [view] = useState('table')
 
-  const loadTargets = () => pktApi.targets()
+  // Every running node, database or not (/taps); database nodes first, as the old list.
+  // A server without /taps still has /targets, which is the database nodes alone.
+  const loadTargets = () => pktApi.taps()
+    .catch((e) => (e.status === 404 ? pktApi.targets().then(pktTargetsAsTaps) : Promise.reject(e)))
     .then((t) => {
       const list = Array.isArray(t) ? t : []
       setTargets(list)
@@ -112,6 +137,12 @@ export default function PacketInspector() {
     if (cap?.state === 'ready') { refreshCaptures(); reload(0) }
   }, [cap?.state, cap?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // While a capture runs, the server decodes what has arrived so far (cap.live); the list
+  // follows it each time the count grows, unless the person has paged away from the top.
+  useEffect(() => {
+    if (cap?.state === 'capturing' && cap?.live && !(page?.offset > 0)) reload(0)
+  }, [cap?.live, cap?.summary?.packets]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Reload whenever the range or bucket count changes.
   useEffect(() => {
     if (cap?.state === 'ready') reload(0)
@@ -145,6 +176,50 @@ export default function PacketInspector() {
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
 
+  // startPath starts a capture on every ticked node at once. A tap that cannot start
+  // makes the server refuse the whole capture (502) and name it; skipFailed starts the
+  // rest without it, which the person chooses after reading which one failed.
+  async function startPath(skipFailed = false, sel = pathSel) {
+    setErr(''); setPathFailed(''); setBusy(true); setSelected(null); setTimeline(null)
+    try {
+      const c = await pktApi.start({
+        taps: sel.map((t) => {
+          const [stackId, ...rest] = t.key.split(':')
+          return { stackId: Number(stackId), nodeId: rest.join(':'), iface: '', filter: t.filter || '', allPorts: !!t.allPorts }
+        }),
+        seconds: Number(pathOpts.seconds), packets: Number(pathOpts.packets),
+        snaplen: Number(pathOpts.snaplen), skipFailed,
+      })
+      setRange(emptyRange())
+      setCapId(c.id); setCap(c)
+      refreshCaptures()
+    } catch (e) {
+      if (pktStartFailedTaps(e)) setPathFailed(e.message)
+      else setErr(e.message)
+    } finally { setBusy(false) }
+  }
+
+  // captureAgain repeats what produced the capture on screen: the same taps for a path
+  // capture, the picked node for one node.
+  function captureAgain() {
+    if (pktIsMultiTap(cap) && cap.source !== 'upload') {
+      const sel = cap.taps.filter((t) => t.stackId && t.nodeId)
+        .map((t) => ({ key: `${t.stackId}:${t.nodeId}`, filter: '', allPorts: false }))
+      setMode('path'); setPathSel(sel)
+      startPath(false, sel)
+      return
+    }
+    startCapture()
+  }
+
+  // openPath is Peers seen's Capture again with these tapped: the A path tab, with the
+  // tap's node and the ticked peers filled in, for the person to check and start.
+  function openPath(keys) {
+    setMode('path'); setPathFailed('')
+    setPathSel(keys.slice(0, PKT_MAX_TAPS).map((key) => ({ key, filter: '', allPorts: false })))
+    cardRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  }
+
   async function stopCapture() {
     try { setCap(await pktApi.stop(cap.id)) } catch (e) { setErr(e.message) }
   }
@@ -160,16 +235,21 @@ export default function PacketInspector() {
 
   async function upload() {
     if (!capFile) { setErr('choose a capture file to upload'); return }
+    if (capFiles.length > PKT_MAX_TAPS) { setErr(`at most ${PKT_MAX_TAPS} files can be read as one capture`); return }
     setErr(''); setBusy(true)
     try {
-      const c = await pktApi.upload(capFile, Number(uploadPort) || 0, logFile, uploadEngine)
+      const c = capFiles.length > 1
+        ? await pktApi.uploadMany(capFiles, fileHosts, uploadEngine)
+        : await pktApi.upload(capFile, Number(uploadPort) || 0, logFile, uploadEngine)
       await refreshCaptures()
       await openCapture(c.id)
       setUploadOpen(false)
-      setCapFile(null)
+      setCapFiles([])
+      setFileHosts([])
       setLogFile(null)
     } catch (e2) { setErr(e2.message) } finally { setBusy(false) }
   }
+  const pickFiles = (files) => { setCapFiles(files || []); setFileHosts([]) }
 
   // The server's own error log, for the events no packet can carry.
   const loadServerLog = useCallback(async (all) => {
@@ -203,6 +283,11 @@ export default function PacketInspector() {
 
   const s = cap?.summary
   const span = s && s.lastTs > s.firstTs ? s.lastTs - s.firstTs : 0
+  const multi = pktIsMultiTap(cap)
+  const hostMap = useMemo(() => pktHostMap(cap?.hosts), [cap?.hosts])
+  const tapLabels = useMemo(() => pktTapLabels(cap?.taps), [cap?.taps])
+  const many = capFiles.length > 1
+  const pathReady = pathSel.length >= PKT_MIN_PATH_TAPS && pathSel.length <= PKT_MAX_TAPS
 
   return (
     <div className="space-y-4">
@@ -213,9 +298,12 @@ export default function PacketInspector() {
         </div>
       )}
 
+      <div ref={cardRef}>
       <Card
         title="Capture"
-        subtitle="tcpdump runs inside the database node, on the interface carrying its stack address — the only place that sees what the server actually received."
+        subtitle={mode === 'path'
+          ? 'tcpdump runs on every tapped node at once, each on the interface carrying its stack address, and the files are read as one capture on one clock.'
+          : 'tcpdump runs inside the database node, on the interface carrying its stack address — the only place that sees what the server actually received.'}
         action={
           <Button variant="subtle" size="sm" onClick={() => setUploadOpen((v) => !v)} disabled={busy}>
             <Icon.Upload size={14} /> Upload a capture
@@ -225,13 +313,19 @@ export default function PacketInspector() {
         {uploadOpen && (
           <div className="mb-4 rounded-lg border bg-bg p-3">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label="Capture file" help={TOOL_HELP.piCaptureFile} hint=".pcap · .pcapng · .cap">
-                <FilePick id="pkt-upload-cap" accept=".pcap,.cap,.pcapng,.dmp"
-                  file={capFile} onPick={setCapFile} placeholder="Choose a capture, or drop it here" />
+              <Field label="Capture file" help={TOOL_HELP.piCaptureFile}
+                hint={many ? `${capFiles.length} files, read as one capture with a tap each` : '.pcap · .pcapng · .cap · several files become one capture'}>
+                <FilePick id="pkt-upload-cap" accept=".pcap,.cap,.pcapng,.dmp" multiple
+                  file={many ? { name: `${capFiles.length} files`, size: capFiles.reduce((n, f) => n + (f.size || 0), 0) } : capFile}
+                  onPick={(f) => pickFiles(f ? [f] : [])} onPickMany={pickFiles}
+                  placeholder="Choose a capture (or several), or drop them here" />
               </Field>
-              <Field label="Server log" help={TOOL_HELP.piServerLog} hint="optional — MySQL, PostgreSQL, MongoDB or Valkey, correlated with the timeline">
-                <FilePick id="pkt-upload-log" accept=".log,.err,.txt,text/plain"
-                  file={logFile} onPick={setLogFile} placeholder="Choose a log, or drop it here" />
+              <Field label="Server log" help={TOOL_HELP.piServerLog}
+                hint={many ? 'for one file only: not read with several' : 'optional — MySQL, PostgreSQL, MongoDB or Valkey, correlated with the timeline'}>
+                {many
+                  ? <div className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted">Upload a single capture to read a server log beside it.</div>
+                  : <FilePick id="pkt-upload-log" accept=".log,.err,.txt,text/plain"
+                    file={logFile} onPick={setLogFile} placeholder="Choose a log, or drop it here" />}
               </Field>
               <Field label="Protocol" help={TOOL_HELP.piProtocol} hint="detected from the bytes unless you say">
                 <select className={inputCls} value={uploadEngine}
@@ -244,12 +338,34 @@ export default function PacketInspector() {
                 </select>
               </Field>
               <Field label="Server port" help={TOOL_HELP.piServerPort}
-                hint={`blank = ${DEFAULT_PORTS[uploadEngine] || 'the protocol default'}`}>
-                <input type="number" min="1" max="65535" className={inputCls} value={uploadPort}
-                  placeholder={DEFAULT_PORTS[uploadEngine] || 'detected'}
+                hint={many ? 'with several files every known port is read' : `blank = ${DEFAULT_PORTS[uploadEngine] || 'the protocol default'}`}>
+                <input type="number" min="1" max="65535" className={inputCls} value={many ? '' : uploadPort}
+                  disabled={many}
+                  placeholder={many ? 'every known port' : DEFAULT_PORTS[uploadEngine] || 'detected'}
                   onChange={(e) => setUploadPort(e.target.value)} />
               </Field>
             </div>
+            {many && (
+              <div className="mt-3 space-y-1.5">
+                <p className="text-[11px] text-muted">
+                  Each file is a tap. Say which host each was taken on (its address), or leave it
+                  blank and the address that is an endpoint of most of its frames is taken. Clocks
+                  are aligned from frames two files both recorded.
+                </p>
+                {capFiles.length > PKT_MAX_TAPS && (
+                  <p role="alert" className="text-[11px] text-danger">At most {PKT_MAX_TAPS} files can be read as one capture; remove {capFiles.length - PKT_MAX_TAPS}.</p>
+                )}
+                {capFiles.map((f, i) => (
+                  <div key={`${f.name}-${i}`} className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[auto_1fr_14rem]">
+                    <span className="font-mono text-[11px] text-muted">t{i + 1}</span>
+                    <span className="min-w-0 truncate text-xs" title={f.name}>{f.name} <span className="text-muted">· {pktBytesFmt(f.size)}</span></span>
+                    <input className={`${inputCls} py-1 font-mono`} aria-label={`Host ${f.name} was taken on`}
+                      placeholder="taken on, e.g. 10.112.1.3" value={fileHosts[i] || ''}
+                      onChange={(e) => setFileHosts((h) => { const n = [...h]; n[i] = e.target.value; return n })} />
+                  </div>
+                ))}
+              </div>
+            )}
             <p className="mt-2 text-[11px] text-muted">
               The server log is where aborted connections, DNS, TLS and listener failures live — a
               capture cannot contain them. Upload the server&apos;s log covering the same period and
@@ -257,19 +373,44 @@ export default function PacketInspector() {
               traffic was not on the default one; the protocol is read out of the capture itself.
             </p>
             <div className="mt-3 flex gap-2">
-              <Button variant="primary" size="sm" onClick={upload} disabled={busy || !capFile}>
-                Upload and decode
+              <Button variant="primary" size="sm" onClick={upload} disabled={busy || !capFile || capFiles.length > PKT_MAX_TAPS}>
+                {many ? `Upload ${capFiles.length} files as one capture` : 'Upload and decode'}
               </Button>
               <Button variant="subtle" size="sm" onClick={() => setUploadOpen(false)} disabled={busy}>Cancel</Button>
             </div>
           </div>
         )}
 
+        {/* One node is today's form, unchanged; A path is several taps at once (spec 7.0). */}
+        <div role="tablist" aria-label="Where to capture" className="mb-3 flex items-center gap-1 border-b">
+          {[['node', 'One node'], ['path', 'A path']].map(([id, label]) => (
+            <button key={id} type="button" role="tab" id={`pkt-mode-${id}`} aria-selected={mode === id}
+              aria-controls={`pkt-mode-panel-${id}`} tabIndex={mode === id ? 0 : -1}
+              onClick={() => setMode(id)}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+                e.preventDefault()
+                const next = mode === 'node' ? 'path' : 'node'
+                setMode(next)
+                document.getElementById(`pkt-mode-${next}`)?.focus()
+              }}
+              className={pageTab(mode === id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div role="tabpanel" id={`pkt-mode-panel-${mode}`} aria-labelledby={`pkt-mode-${mode}`}>
+        {mode === 'path' ? (
+          <PathForm taps={targets} selection={pathSel} setSelection={(v) => { setPathSel(v); setPathFailed('') }}
+            opts={pathOpts} setOpts={setPathOpts} disabled={!!live || busy} />
+        ) : (
+        <>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Database node" help={TOOL_HELP.piNode}>
-            <TargetPicker label="Database node" value={target || null} onChange={(t) => setTarget(t.key)}
-              targets={(targets || []).map((t) => ({ ...nodeTarget(t, pktTargetKey(t)), hint: `${ENGINE_LABEL[t.engine] || t.engine} · port ${t.port}` }))}
-              placeholder="Pick a running database node" empty="No running MySQL, PostgreSQL, MongoDB or Valkey node yet." />
+          <Field label="Node" help={TOOL_HELP.piNode}>
+            <TargetPicker label="Node" value={target || null} onChange={(t) => setTarget(t.key)}
+              targets={(targets || []).map((t) => ({ ...nodeTarget(t, pktTargetKey(t)), hint: tapHint(t) }))}
+              placeholder="Pick a running node" empty="No running node yet." />
           </Field>
           <Field label="Duration (s)" help={TOOL_HELP.piDuration} hint="1–3600 (up to an hour)">
             <input type="number" min="1" max="3600" className={inputCls} value={opts.seconds}
@@ -302,6 +443,19 @@ export default function PacketInspector() {
             <span>All ports <span className="text-xs text-muted">(drop the port filter)</span></span>
           </label>
         </div>
+        </>
+        )}
+        </div>
+
+        {pathFailed && mode === 'path' && (
+          <div role="alert" className="mt-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+            <div className="text-warning">{pathFailed.replace(/ — start again with skipFailed.*$/, '')}</div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" onClick={() => startPath(true)} disabled={busy}>Start without them</Button>
+              <Button size="sm" variant="subtle" onClick={() => setPathFailed('')} disabled={busy}>Cancel</Button>
+            </div>
+          </div>
+        )}
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {live ? (
@@ -309,22 +463,27 @@ export default function PacketInspector() {
               <Icon.Bell size={16} /> Stop {cap.state === 'capturing' ? 'capture' : 'and decode'}
             </Button>
           ) : (
-            <Button variant="primary" onClick={startCapture} disabled={busy || !target}>
-              <Icon.Play size={15} /> Start capture
-            </Button>
+            mode === 'path' ? (
+              <Button variant="primary" onClick={() => startPath(false)} disabled={busy || !pathReady}
+                why={`Tick ${PKT_MIN_PATH_TAPS} to ${PKT_MAX_TAPS} nodes`}>
+                <Icon.Play size={15} /> Start capture on {pathSel.length} {pathSel.length === 1 ? 'tap' : 'taps'}
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={startCapture} disabled={busy || !target}>
+                <Icon.Play size={15} /> Start capture
+              </Button>
+            )
           )}
           {cap && <CaptureState cap={cap} />}
-          {cap?.state === 'ready' && (
-            <a className="text-xs underline text-muted hover:text-fg" href={pktApi.downloadURL(cap.id)}>
-              download .pcap
-            </a>
-          )}
+          {cap?.state === 'ready' && <TapDownloads cap={cap} />}
           {!targets?.length && targets !== null && (
-            <span className="text-xs text-muted">No running MySQL, PostgreSQL, MongoDB or Valkey nodes — deploy one first.</span>
+            <span className="text-xs text-muted">No running nodes — deploy a stack first.</span>
           )}
         </div>
 
-        {cap?.command && (
+        {/* A path capture's taps, one line each, with the command that ran on each node. */}
+        <TapLines cap={cap} />
+        {cap?.command && !multi && (
           <pre className="mt-3 overflow-x-auto rounded-md bg-surface2 px-2 py-1.5 font-mono text-[11px] text-muted">{cap.command}</pre>
         )}
         {cap?.engine === 'mongodb' && cap?.summary?.protos && (
@@ -349,7 +508,9 @@ export default function PacketInspector() {
             </div>
           </div>
         )}
-        {cap?.ports && Object.keys(cap.ports).length > 1 && (
+        {/* A path capture's taps listen on every known port; their filters are in the tap
+            lines above, so this one-node explanation is left out for it. */}
+        {cap?.ports && Object.keys(cap.ports).length > 1 && !multi && (
           <div className="mt-2 rounded-lg border bg-bg px-3 py-2 text-[11px]">
             <div className="mb-1 text-muted">
               {cap.nodeType === 'pxc' || cap.nodeType === 'mariadbgalera'
@@ -384,10 +545,11 @@ export default function PacketInspector() {
           </div>
         )}
       </Card>
+      </div>
 
       {/* The result on screen is of the node it was captured on. When another node is picked
           above, say so: the page used to show psm-01's packets under a picker that said ps-01. */}
-      {cap?.state === 'ready' && cap.source !== 'upload' && target && cap.nodeId && pktTargetKey(cap) !== target && (
+      {cap?.state === 'ready' && cap.source !== 'upload' && !multi && mode === 'node' && target && cap.nodeId && pktTargetKey(cap) !== target && (
         <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
           <span>These packets were captured on <span className="font-medium">{cap.label || cap.nodeId}</span>, not on the node picked above.</span>
           <Button size="sm" variant="subtle" onClick={startCapture} disabled={busy}>Capture the picked node</Button>
@@ -402,6 +564,24 @@ export default function PacketInspector() {
               No client talked to {cap.label || 'this node'} while tcpdump was listening, so there is nothing to decode.
               Put some load on it — a benchmark, or a few queries — and capture again while it runs.
             </p>
+            {/* Which taps saw nothing, and what may be why: a filter too narrow, the wrong
+                interface, a tap that never started, or simply no traffic. */}
+            {multi && (
+              <ul className="space-y-0.5 text-xs" aria-label="What each tap recorded">
+                {cap.taps.map((t) => (
+                  <li key={t.id} className="flex flex-wrap gap-2">
+                    <span className="font-mono text-muted">{t.id}</span>
+                    <span className="font-medium">{t.label}</span>
+                    <span className="text-muted">
+                      {t.state === 'skipped' || t.state === 'error'
+                        ? `did not record: ${t.error || t.state}`
+                        : `${(t.nodePackets || t.packets || 0).toLocaleString()} packets on ${t.iface || 'its interface'}` +
+                          (t.filter ? ` with filter ${t.filter}` : '')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="flex flex-wrap gap-2">
               {/* Only the tools that can reach this node's engine, and opened on this node:
                   "Run queries on it" used to open Query Runner on whichever node it had last,
@@ -412,13 +592,13 @@ export default function PacketInspector() {
                   {tool.id === 'benchmark' ? 'Start a benchmark on it' : tool.id === 'queryrun' ? 'Run queries on it' : 'Run statements on it'}
                 </Button>
               ))}
-              <Button size="sm" variant="subtle" onClick={startCapture} disabled={busy || !target}>Capture again</Button>
+              <Button size="sm" variant="subtle" onClick={captureAgain} disabled={busy || (!multi && !target)}>Capture again</Button>
             </div>
           </div>
         </Card>
       )}
 
-      {cap?.state === 'ready' && s && s.packets > 0 && (
+      {(cap?.state === 'ready' || (cap?.state === 'capturing' && cap?.live)) && s && s.packets > 0 && (
         <>
           <SummaryStrip cap={cap} range={range} setRange={setRange} />
 
@@ -455,10 +635,17 @@ export default function PacketInspector() {
                   </label>
                 }
               >
-                <PacketList
-                  packets={page.packets} first={s.firstTs} timeMode={timeMode}
-                  selectedNo={selected?.packet?.no} onSelect={selectPacket} markTs={logMarkTs}
-                />
+                {/* VIEWS TAB STRIP goes here: Ladder · Waterfall · Map · Table, above the packet
+                    list, driven by `view` (declared with the page's state, default 'table').
+                    Table is the list below and stays the default; the other views render in
+                    its place when picked. */}
+                {view === 'table' && (
+                  <PacketList
+                    packets={page.packets} first={s.firstTs} timeMode={timeMode}
+                    selectedNo={selected?.packet?.no} onSelect={selectPacket} markTs={logMarkTs}
+                    hosts={hostMap} tapLabels={multi ? tapLabels : null}
+                  />
+                )}
                 <Pager page={page} onPage={(o) => reload(o)} />
               </Card>
             </div>
@@ -466,7 +653,7 @@ export default function PacketInspector() {
             <div className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
               <Card title="Packet Inspection" subtitle={selected ? `Frame #${selected.packet.no}` : 'Select a packet'}>
                 {selected
-                  ? <PacketDetails d={selected} first={s.firstTs} />
+                  ? <PacketDetails d={selected} first={s.firstTs} hosts={hostMap} tapLabels={multi ? tapLabels : null} />
                   : (
                     <div className="flex flex-col items-center justify-center gap-3 py-16 text-muted">
                       <Icon.Monitor size={40} className="opacity-40" />
@@ -474,6 +661,8 @@ export default function PacketInspector() {
                     </div>
                   )}
               </Card>
+
+              <PeersPanel key={cap.id} cap={cap} onCaptureAgain={openPath} />
 
               {srvLog && (
                 <ServerLogCard log={srvLog} onReload={loadServerLog}
@@ -702,6 +891,8 @@ export function SummaryStrip({ cap, range, setRange }) {
           ))}
         </div>
       )}
+      {/* Each tap's packets and clock, for a capture of several taps. */}
+      <TapsLine cap={cap} />
       {s.tlsStreams > 0 && (
         <div className="mt-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
           <span className="font-medium text-warning">
@@ -1128,7 +1319,10 @@ export function ServerLogCard({ log, onReload, selectedTs, selectedNo, onPick })
 
 // ---------------------------------------------------------------- list
 
-export function PacketList({ packets, first, selectedNo, onSelect, timeMode = 'relative', markTs = null }) {
+// hosts names the addresses (pktHostMap of the capture's hosts): "ps-01:3306" for a node's
+// address, the address itself for anything else, with the address in the tooltip either
+// way. tapLabels is set for a capture of several taps, and adds the Seen at column.
+export function PacketList({ packets, first, selectedNo, onSelect, timeMode = 'relative', markTs = null, hosts = null, tapLabels = null }) {
   if (!packets.length) {
     return <div className="py-10 text-center text-sm text-muted">No packets in the selected range.</div>
   }
@@ -1141,6 +1335,7 @@ export function PacketList({ packets, first, selectedNo, onSelect, timeMode = 'r
             <th className="py-1.5 pr-2">Source</th>
             <th className="py-1.5 pr-2">Destination</th>
             <th className="py-1.5 pr-2">Protocol</th>
+            {tapLabels && <th className="py-1.5 pr-2">Seen at</th>}
             <th className="py-1.5 pr-2">Info</th>
             <th className="py-1.5">Issues</th>
           </tr>
@@ -1159,9 +1354,14 @@ export function PacketList({ packets, first, selectedNo, onSelect, timeMode = 'r
                 {pktFormatTime(timeMode, p.ts, first, packets[i - 1]?.ts)}
                 <span className="ml-1 opacity-60">#{p.no}</span>
               </td>
-              <td className="whitespace-nowrap py-1.5 pr-2 font-mono text-[11px] text-muted">{p.src}</td>
-              <td className="whitespace-nowrap py-1.5 pr-2 font-mono text-[11px] text-muted">{p.dst}</td>
+              <td className="whitespace-nowrap py-1.5 pr-2 font-mono text-[11px] text-muted" title={p.src}>{pktNameAddr(p.src, hosts)}</td>
+              <td className="whitespace-nowrap py-1.5 pr-2 font-mono text-[11px] text-muted" title={p.dst}>{pktNameAddr(p.dst, hosts)}</td>
               <td className="py-1.5 pr-2"><Badge tone={PROTO_TONE[p.proto] || 'muted'}>{p.proto}</Badge></td>
+              {tapLabels && (
+                <td className={`whitespace-nowrap py-1.5 pr-2 text-[11px] ${p.seen?.length > 1 ? 'text-fg' : 'text-muted'}`}>
+                  {pktSeenText(p, tapLabels)}
+                </td>
+              )}
               <td className="max-w-[26rem] truncate py-1.5 pr-2" title={p.info}>{p.info}</td>
               <td className="py-1.5">
                 {p.issues?.length ? (
@@ -1199,7 +1399,7 @@ export function Pager({ page, onPage }) {
 
 // ---------------------------------------------------------------- detail
 
-export function PacketDetails({ d, first }) {
+export function PacketDetails({ d, first, hosts = null, tapLabels = null }) {
   const p = d.packet
   const lagTone = p.lagMs >= 100 ? 'text-danger' : p.lagMs >= 20 ? 'text-warning' : 'text-success'
   const bad = (p.status || '').startsWith('Error') || p.issues?.some(isSevereIssue)
@@ -1257,8 +1457,32 @@ export function PacketDetails({ d, first }) {
         </pre>
       </div>
 
+      {/* Where the frame was recorded, in a capture of several taps: each tap's time on the
+          capture's clock, and the transit between the sender's tap and the receiver's. */}
+      {tapLabels && (
+        <div className="rounded-lg border bg-bg px-3 py-2 text-[11px]">
+          <div className="text-[10px] uppercase tracking-wide text-muted">Seen at</div>
+          {p.seen?.length > 1 ? (
+            <ul className="mt-1 space-y-0.5 font-mono">
+              {p.seen.slice().sort((a, b) => a.ts - b.ts).map((x) => (
+                <li key={x.tap} className="flex gap-2">
+                  <span className="text-muted">{x.tap}</span>
+                  <span>{tapLabels[x.tap] || x.tap}</span>
+                  <span className="ml-auto text-muted">+{(x.ts - first).toFixed(6)} s</span>
+                </li>
+              ))}
+              {p.transitUs !== null && p.transitUs !== undefined && (
+                <li className="flex gap-2"><span className="text-muted">transit</span><span className="ml-auto">{pktDuration(p.transitUs)}</span></li>
+              )}
+            </ul>
+          ) : (
+            <div className="mt-1">{pktSeenText(p, tapLabels) || '—'}</div>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg border bg-bg p-2 font-mono text-[11px]">
-        <Row k="src" v={p.src} /><Row k="dst" v={p.dst} />
+        <Row k="src" v={pktNameAddr(p.src, hosts)} title={p.src} /><Row k="dst" v={pktNameAddr(p.dst, hosts)} title={p.dst} />
         <Row k="flags" v={p.flags || '—'} /><Row k="window" v={p.window ?? '—'} />
         <Row k="seq" v={p.seq ?? '—'} /><Row k="ack" v={p.ack ?? '—'} />
         {p.errCode ? <Row k="error" v={p.errCode} /> : null}
@@ -1276,8 +1500,8 @@ export function PacketDetails({ d, first }) {
   )
 }
 
-function Row({ k, v }) {
-  return <div className="flex gap-2"><span className="text-muted">{k}</span><span className="min-w-0 truncate">{String(v)}</span></div>
+function Row({ k, v, title }) {
+  return <div className="flex gap-2"><span className="text-muted">{k}</span><span className="min-w-0 truncate" title={title}>{String(v)}</span></div>
 }
 
 // sqlHighlight is a light touch: SQL keywords bolded, nothing more. The mock used

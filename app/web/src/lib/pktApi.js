@@ -37,6 +37,9 @@ function qs(params) {
 
 export const pktApi = {
   targets: () => request('GET', '/api/pktinspect/targets'),
+  // Every running node of every stack, database or not: what a tap can be put on
+  // (pkttaps.go). Database nodes come first, as /targets lists them.
+  taps: () => request('GET', '/api/pktinspect/taps'),
   list: () => request('GET', '/api/pktinspect/captures'),
   start: (body) => request('POST', '/api/pktinspect/captures', body),
   get: (id) => request('GET', `/api/pktinspect/captures/${id}`),
@@ -44,7 +47,8 @@ export const pktApi = {
   packets: (id, range) => request('GET', `/api/pktinspect/captures/${id}/packets${qs(range)}`),
   packet: (id, no) => request('GET', `/api/pktinspect/captures/${id}/packets/${no}`),
   timeline: (id, range) => request('GET', `/api/pktinspect/captures/${id}/timeline${qs(range)}`),
-  downloadURL: (id) => `/api/pktinspect/captures/${id}/download`,
+  // A capture of several taps is one file per tap: tap picks it (t1, t2…), else the first.
+  downloadURL: (id, tap) => `/api/pktinspect/captures/${id}/download${tap ? `?tap=${encodeURIComponent(tap)}` : ''}`,
   // The error-log side: records a capture cannot contain by construction (aborted
   // connections, DNS, TLS, listener), narrowed to the capture's own window.
   serverLog: (id, opts) => request('GET', `/api/pktinspect/captures/${id}/serverlog${qs(opts)}`),
@@ -56,6 +60,29 @@ export const pktApi = {
     fd.append('file', file)
     if (logFile) fd.append('log', logFile)
     if (port) fd.append('port', String(port))
+    if (engine) fd.append('engine', engine)
+    const res = await fetch('/api/pktinspect/upload', { method: 'POST', body: fd, credentials: 'same-origin' })
+    const text = await res.text()
+    let data = null
+    try { data = JSON.parse(text) } catch { /* non-JSON error body */ }
+    if (!res.ok) {
+      const err = new Error((data && data.error) || `Upload failed (${res.status})`)
+      err.status = res.status
+      throw err
+    }
+    return data
+  },
+  // Several files dropped together are one capture with a tap each (pkttaps.go). hosts[i]
+  // is the address the i-th file was taken on, '' to let the server work it out from the
+  // addresses in the file. A server log and a port apply to one file only, so they are
+  // not sent here.
+  uploadMany: async (files, hosts, engine) => {
+    const fd = new FormData()
+    files.forEach((f, i) => {
+      fd.append('file', f)
+      const h = String((hosts || [])[i] || '').trim()
+      if (h) fd.append(`host_${i + 1}`, h)
+    })
     if (engine) fd.append('engine', engine)
     const res = await fetch('/api/pktinspect/upload', { method: 'POST', body: fd, credentials: 'same-origin' })
     const text = await res.text()

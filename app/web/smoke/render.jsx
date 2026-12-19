@@ -150,6 +150,13 @@ import PacketInspector, {
   FilePick as PktFilePick,
 } from '../src/pages/PacketInspector.jsx'
 import { PORT_ROLE_TEXT, MONGO_KIND_TEXT, isSevereIssue } from '../src/lib/pktApi.js'
+import {
+  pktNameAddr, pktHostMap, pktSeenText, pktClockText, pktDuration, pktPathBudget, pktPeersToPath,
+  pktGroupTaps, pktTapLabels, pktHostOf, pktStartFailedTaps,
+} from '../src/lib/pktTaps.js'
+import { PathForm as PktPathForm } from '../src/components/packets/PathForm.jsx'
+import { TapLines as PktTapLines, TapsLine as PktTapsLine, TapDownloads as PktTapDownloads } from '../src/components/packets/TapLines.jsx'
+import { PeersPanel as PktPeersPanel } from '../src/components/packets/PeersPanel.jsx'
 import OperatorDebugger, {
   PanelMaximize as DbgMaximize,
   Header as DbgHeader, NoTargets as DbgNoTargets, SessionBanner as DbgBanner,
@@ -1572,6 +1579,158 @@ check('packet inspector: server error log (window mismatch)', () => {
       logFrom: 1785000000, logTo: 1785000600, windowFrom: 1785775330, windowTo: 1785775402,
       entries: [], top: [] }} />)
   if (!html.includes('none of them fall in this capture')) throw new Error('mismatch warning not shown')
+  return html
+})
+
+// --------------------------------------------------------------- Packets: taps and paths
+//
+// A capture with several taps (pkttaps.go, pktmerge.go): the MySQL login through OpenLDAP
+// of the lab run, ps-02 the client, ps-01 the server, intranet-01 the directory and DNS.
+// The fixtures follow the JSON the server writes; the page cannot be run against one here.
+
+const tapHosts = [
+  { ip: '10.112.1.3', name: 'ps-01', nodeId: 'ps1', stackId: 7, type: 'percona', tap: 't2', frames: 300 },
+  { ip: '10.112.1.4', name: 'ps-02', nodeId: 'ps2', stackId: 7, type: 'percona', tap: 't1', frames: 120 },
+  { ip: '10.112.1.2', name: 'intranet-01', nodeId: 'in1', stackId: 7, type: 'intranet', tap: 't3', frames: 180 },
+]
+const tapPeers = [
+  { ip: '10.112.1.2', name: 'intranet-01', nodeId: 'in1', stackId: 7, type: 'intranet',
+    protos: { LDAP: 3, DNS: 12 }, connections: 3, frames: 140, errors: 0, tapped: true },
+  { ip: '10.112.1.4', name: 'ps-02', nodeId: 'ps2', stackId: 7, type: 'percona',
+    protos: { MySQL: 1 }, connections: 1, frames: 40, errors: 1, tapped: true },
+  { ip: '192.168.5.9', protos: { TCP: 1 }, connections: 1, frames: 2, errors: 0, tapped: false },
+]
+const tapList = [
+  { id: 't1', label: 'ps-02', source: 'node', stackId: 7, nodeId: 'ps2', state: 'ready', iface: 'eth0',
+    bytes: 40960, nodePackets: 120, kernelDropped: 0, packets: 120, command: "tcpdump -i eth0 -n '(port 3306) or port 53'",
+    clock: { how: 'reference', offsetUs: 0 }, peers: tapPeers.slice(1) },
+  { id: 't2', label: 'ps-01', source: 'node', stackId: 7, nodeId: 'ps1', state: 'ready', iface: 'eth0',
+    bytes: 90112, nodePackets: 300, kernelDropped: 2, packets: 300, command: "tcpdump -i eth0 -n '(port 3306 or port 389) or port 53'",
+    clock: { how: 'shared', offsetUs: 0 }, peers: tapPeers },
+  { id: 't3', label: 'intranet-01', source: 'node', stackId: 7, nodeId: 'in1', state: 'ready', iface: 'eth0', vm: true,
+    bytes: 50000, nodePackets: 180, kernelDropped: 0, packets: 180, command: "tcpdump -i eth0 -n 'port 389 or port 53'",
+    clock: { how: 'matched', offsetUs: 2500000, boundUs: 80, frames: 41 }, peers: [] },
+]
+const tapCap = {
+  ...pktFixtureCap, id: 'path1', label: 'ps-02 · ps-01 · intranet-01', taps: tapList, hosts: tapHosts,
+  summary: { ...pktFixtureSummary, tlsStreams: 0 },
+}
+const tapPackets = [
+  { no: 1, ts: 1785775360.1, stream: 0, dir: 'c2s', src: '10.112.1.3:41236', dst: '10.112.1.2:389', proto: 'LDAP',
+    info: 'bindRequest cn=admin', frameLen: 120, payloadLen: 54, tap: 't2',
+    seen: [{ tap: 't3', ts: 1785775360.100005 }, { tap: 't2', ts: 1785775360.1 }], transitUs: 5 },
+  { no: 2, ts: 1785775360.2, stream: 1, dir: 'c2s', src: '10.112.1.4:5000', dst: '10.112.1.3:3306', proto: 'MySQL',
+    info: 'Login', frameLen: 90, payloadLen: 30, tap: 't2' },
+  { no: 3, ts: 1785775360.3, stream: 2, dir: 'c2s', src: '192.168.5.9:6000', dst: '10.112.1.3:3306', proto: 'TCP',
+    info: 'SYN', frameLen: 60, payloadLen: 0, tap: 't2', issues: ['Not seen at ps-02 — lost between ps-02 and ps-01, or dropped by that tap'] },
+]
+
+check('packets taps: helpers name hosts, sightings, clocks and budgets', () => {
+  const hm = pktHostMap(tapHosts)
+  const eq = (a, b, what) => { if (a !== b) throw new Error(`${what}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`) }
+  eq(pktHostOf('10.112.1.3:3306'), '10.112.1.3', 'host of ip:port')
+  eq(pktHostOf('10.112.1.3'), '10.112.1.3', 'host of a bare address')
+  eq(pktNameAddr('10.112.1.3:3306', hm), 'ps-01:3306', 'named address keeps its port')
+  eq(pktNameAddr('10.112.1.2', hm), 'intranet-01', 'named address without a port')
+  eq(pktNameAddr('192.168.5.9:6000', hm), '192.168.5.9:6000', 'an unnamed address is left alone')
+  eq(pktNameAddr('10.112.1.3:3306', null), '10.112.1.3:3306', 'no hosts, no change')
+  const labels = pktTapLabels(tapList)
+  eq(pktSeenText(tapPackets[0], labels), 'ps-01 → intranet-01 +5 µs', 'two sightings with transit')
+  eq(pktSeenText(tapPackets[1], labels), 'only at ps-01', 'one sighting')
+  eq(pktSeenText({ seen: [{ tap: 't1', ts: 2 }, { tap: 't2', ts: 1 }, { tap: 't3', ts: 3 }] }, labels),
+    'ps-01 → ps-02 → intranet-01', 'three sightings, no transit, in time order')
+  eq(pktSeenText({}, labels), '', 'a one-tap frame has no Seen at')
+  eq(pktClockText({ how: 'shared' }), 'shared clock', 'shared clock')
+  eq(pktClockText({ how: 'matched', offsetUs: 2500000, boundUs: 80, frames: 41 }), 'offset +2.5 s ± 80 µs from 41 frames', 'matched clock')
+  eq(pktClockText({ how: 'none' }), 'no common frames: clock not aligned', 'no common frames')
+  eq(pktDuration(1409.7), '1.41 ms', 'ms')
+  eq(pktDuration(-120, true), '−120 µs', 'negative µs')
+  let b = pktPathBudget(3, 50000)
+  eq(b.packets, 50000, 'three taps keep 50,000 each'); eq(b.lowered, false, 'not lowered')
+  b = pktPathBudget(8, 100000)
+  eq(b.packets, 50000, 'eight taps share 400,000'); eq(b.lowered, true, 'lowered')
+  eq(b.bytes, Math.floor(192 * 1024 * 1024 / 8), 'size budget divided')
+  eq(pktPeersToPath(tapList[1], tapPeers, { '10.112.1.2': true, '192.168.5.9': true }).join(','), '7:ps1,7:in1',
+    'the tap first, then the ticked nodes; an address outside every stack is dropped')
+  eq(pktPeersToPath({ label: 'x.pcap' }, tapPeers, { '10.112.1.4': true }).join(','), '7:ps2', 'an uploaded tap has no node')
+  const g = pktGroupTaps([
+    { stackId: 7, stackName: 'pkt-lab', nodeId: 'in1', label: 'intranet-01', type: 'intranet', database: false },
+    { stackId: 7, stackName: 'pkt-lab', nodeId: 'ps2', label: 'ps-02', type: 'percona', engine: 'mysql', port: 3306, database: true },
+    { stackId: 7, stackName: 'pkt-lab', nodeId: 'ps1', label: 'ps-01', type: 'percona', engine: 'mysql', port: 3306, database: true },
+    { stackId: 9, stackName: 'other', nodeId: 'a', label: 'aa', type: 'client', database: false },
+  ])
+  eq(g.map((x) => x.stackName).join(','), 'pkt-lab,other', 'grouped by stack')
+  eq(g[0].nodes.map((n) => n.label).join(','), 'ps-02,ps-01,intranet-01', 'database nodes first, in the server order')
+  const e = new Error('could not start every tap: intranet-01: no tcpdump — start again with skipFailed to capture without them')
+  e.status = 502
+  eq(pktStartFailedTaps(e), true, 'a 502 naming failed taps is recognised')
+  eq(pktStartFailedTaps(new Error('x')), false, 'any other error is not')
+  return 'ok'
+})
+check('packets taps: list names hosts and has Seen at', () => {
+  const html = renderToString(<PktList packets={tapPackets} first={1785775360} selectedNo={null} onSelect={noop}
+    hosts={pktHostMap(tapHosts)} tapLabels={pktTapLabels(tapList)} />)
+  for (const want of ['Seen at', 'ps-01:3306', 'intranet-01:389', 'ps-02:5000', '192.168.5.9:6000', 'only at ps-01', '+5 µs']) {
+    if (!html.includes(want)) throw new Error(`list lacks ${want}`)
+  }
+  return html
+})
+check('packets taps: one-tap list keeps its columns', () => {
+  const html = renderToString(<PktList packets={pktFixturePackets} first={pktFixtureSummary.firstTs} selectedNo={null} onSelect={noop} />)
+  if (html.includes('Seen at')) throw new Error('a one-tap capture must not get a Seen at column')
+  return html
+})
+check('packets taps: details show sightings and names', () => {
+  const html = renderToString(<PktDetails d={{ packet: tapPackets[0], stream: null, hex: '', bytes: 120 }}
+    first={1785775360} hosts={pktHostMap(tapHosts)} tapLabels={pktTapLabels(tapList)} />)
+  for (const want of ['Seen at', 'intranet-01', 'ps-01:41236', 'transit', '5 µs']) {
+    if (!html.includes(want)) throw new Error(`details lack ${want}`)
+  }
+  return html
+})
+check('packets taps: summary has the Taps line', () => {
+  const html = renderToString(<PktSummary cap={tapCap} range={pktRange} setRange={noop} />)
+  for (const want of ['Taps:', 'shared clock', 'offset +2.5 s ± 80 µs from 41 frames', 'reference clock']) {
+    if (!html.includes(want)) throw new Error(`summary lacks ${want}`)
+  }
+  return html
+})
+check('packets taps: one line per tap while capturing', () => {
+  const live = { ...tapCap, state: 'capturing', taps: tapList.map((t, i) => ({ ...t, state: i === 2 ? 'skipped' : 'capturing', error: i === 2 ? 'tcpdump not found' : '' })) }
+  const html = renderToString(<PktTapLines cap={live} />)
+  for (const want of ['ps-02', 'capturing', 'skipped', 'tcpdump not found', '40.0 KB', 'tcpdump -i eth0']) {
+    if (!html.includes(want)) throw new Error(`tap lines lack ${want}`)
+  }
+  if (renderToString(<PktTapLines cap={pktFixtureCap} />) !== '') throw new Error('a one-node capture has no tap lines')
+  return html
+})
+check('packets taps: download per tap', () => {
+  const html = renderToString(<PktTapDownloads cap={tapCap} />)
+  if (!html.includes('per tap')) throw new Error('no per-tap download menu')
+  const one = renderToString(<PktTapDownloads cap={pktFixtureCap} />)
+  if (!one.includes('download .pcap') || !one.includes('/download"')) throw new Error('one-node download changed')
+  return html
+})
+check('packets taps: peers seen', () => {
+  const html = renderToString(<PktPeersPanel cap={{ ...tapCap, taps: [tapList[1], tapList[0], tapList[2]] }} onCaptureAgain={noop} />)
+  for (const want of ['Peers seen', 'intranet-01', 'LDAP 3', 'not a node of a stack', 'Capture again', 'tapped']) {
+    if (!html.includes(want)) throw new Error(`peers lack ${want}`)
+  }
+  return html
+})
+check('packets taps: path form', () => {
+  const taps = [
+    { stackId: 7, stackName: 'pkt-lab', nodeId: 'ps1', label: 'ps-01', type: 'percona', engine: 'mysql', port: 3306, database: true },
+    { stackId: 7, stackName: 'pkt-lab', nodeId: 'in1', label: 'intranet-01', type: 'intranet', database: false },
+  ]
+  const html = renderToString(<PktPathForm taps={taps} selection={[{ key: '7:ps1', filter: '', allPorts: false }]}
+    setSelection={noop} opts={{ seconds: 20, packets: 50000, snaplen: 65535 }} setOpts={noop} />)
+  for (const want of ['pkt-lab', 'ps-01', 'intranet-01', 'not a database', 't1', 'for one, use the One node tab', 'Budget for the capture', 'Extra BPF filter for ps-01']) {
+    if (!html.includes(want)) throw new Error(`path form lacks ${want}`)
+  }
+  const none = renderToString(<PktPathForm taps={[]} selection={[]} setSelection={noop}
+    opts={{ seconds: 20, packets: 50000, snaplen: 65535 }} setOpts={noop} />)
+  if (!none.includes('No node is running')) throw new Error('empty path form says nothing')
   return html
 })
 
