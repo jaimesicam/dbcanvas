@@ -838,6 +838,20 @@ func buildAPIRoutes() []apiRoute {
 		// construction (aborted connections, DNS, TLS, listener).
 		{Method: "GET", Path: "/api/pktinspect/captures/{id}/serverlog", Group: gPkt, Handler: m((*App).handlePktServerLog),
 			Summary: "The server-log records from the capture's window that no capture could see — aborts, TLS, DNS, listener."},
+		// Paths, actions, recipes, expectations and Try it (pktpath.go, pktaction.go,
+		// pktrecipe.go, pktexpect.go, pkttryit.go).
+		{Method: "GET", Path: "/api/pktinspect/paths", Group: gPkt, Handler: m((*App).handlePktPaths),
+			Summary: "Proposed taps for a path from one node to another, from the stack's design: the two ends, the server's directory, KDC, DNS, vault and proxy, cluster members on request, and the narrowest filter for each tap."},
+		{Method: "GET", Path: "/api/pktinspect/recipes", Group: gPkt, Handler: m((*App).handlePktRecipes),
+			Summary: "The capture recipes: a path, an action, expectations and what you will see, for a directory login, a proxy, a failover and more."},
+		{Method: "GET", Path: "/api/pktinspect/recipes/{name}", Group: gPkt, Handler: m((*App).handlePktRecipe),
+			Summary: "One capture recipe in full; `?format=yaml` gives its file."},
+		{Method: "GET", Path: "/api/pktinspect/captures/{id}/expect", Group: gPkt, Handler: m((*App).handlePktExpect),
+			Summary: "The capture's recipe expectations, expected against seen."},
+		{Method: "POST", Path: "/api/pktinspect/captures/{id}/expect", Group: gPkt, Handler: m((*App).handlePktExpect),
+			Summary: "Check the given expectations against a finished capture."},
+		{Method: "POST", Path: "/api/pktinspect/captures/{id}/tryit", Group: gPkt, Handler: m((*App).handlePktTryIt),
+			Summary: "Add a delay to one node for one run, confirmed with its name, repeat the capture with the same taps and action, remove the delay, and link the two captures."},
 
 		// --- Log Summary --------------------------------------------------------
 		{Method: "GET", Path: "/api/logsummary/targets", Group: gLog, Handler: m((*App).handleLogTargets),

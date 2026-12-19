@@ -272,7 +272,9 @@ func (a *App) pktStartCapture(ctx context.Context, containerID, id string, req p
 	if !pktSafeName.MatchString(id) {
 		return "", "", fmt.Errorf("invalid capture id")
 	}
-	if err := pktValidateFilter(req.Filter); err != nil {
+	// A path's filter (pktpath.go) is longer than a typed one; handlePktStart has already
+	// held the typed part to pktValidateFilter.
+	if err := pktValidatePathFilter(req.Filter); err != nil {
 		return "", "", err
 	}
 	if err := a.pktEnsureTcpdump(ctx, containerID); err != nil {

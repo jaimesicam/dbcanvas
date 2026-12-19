@@ -1,0 +1,30 @@
+name: Through a proxy
+note: >-
+  One statement sent to the proxy in front of the server: ProxySQL or HAProxy for MySQL,
+  PgBouncer or HAProxy for PostgreSQL. The statement carries a marker, so the same text
+  can be found on the client's connection to the proxy and on the proxy's connection to
+  the backend that got it. The gap between the two is the time the proxy added; a backend
+  connection that predates the capture is the pool reusing one.
+engines: [mysql, postgres]
+path:
+  from: client
+  to: server
+  include: [proxy, dns]
+  requires: [proxy]
+seconds: 30
+action:
+  kind: statement
+  target: proxy
+  tls: false
+  statement: SELECT 'dbcanvas-path-probe'
+  stopAfterMs: 1500
+expect:
+  - chain: statement
+    outcome: ok
+  - text: dbcanvas-path-probe
+    count: {atLeast: 2}
+    note: the statement is seen on the client's side of the proxy and on a backend's
+shows:
+  - Which backend got the statement
+  - The time added by the proxy
+  - Pool reuse

@@ -1,0 +1,36 @@
+name: Patroni failover
+note: >-
+  Patroni on the chosen member is paused (SIGSTOP) for 40 seconds, longer than the
+  leader key's TTL, then resumed. If that member is the leader, its key in etcd expires,
+  the replicas race for it, one promotes, and the old leader demotes itself when it wakes.
+  Pick the current leader as the server. The pause is undone by a watchdog on the node
+  even if DBCanvas stops.
+engines: [postgres]
+path:
+  from: client
+  to: server
+  include: [etcd, dns]
+  requires: [members]
+seconds: 90
+action:
+  kind: command
+  at: server
+  disruptive: true
+  timeoutS: 70
+  command: >-
+    PID=$(systemctl show -p MainPID --value patroni 2>/dev/null);
+    [ -n "$PID" ] && [ "$PID" != 0 ] || { echo "Patroni is not running under systemd here"; exit 1; };
+    setsid nohup sh -c "sleep 40; kill -CONT $PID" >/dev/null 2>&1 </dev/null &
+    kill -STOP "$PID" && echo "Patroni ($PID) paused for 40 s";
+    sleep 45; echo "resumed"
+  stopAfterMs: 15000
+expect:
+  - text: leader
+    note: the leader key is read or written on etcd or the REST API
+  - chain: failover
+    outcome: ok
+    note: a new leader was elected (needs chains)
+shows:
+  - Leader key expiry
+  - The race
+  - The promotion

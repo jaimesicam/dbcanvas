@@ -1,0 +1,35 @@
+name: Directory login
+note: >-
+  One login as an LDAP user, without TLS so every message is readable. Expect the server
+  to ask the directory before it answers the client: a bind as its search account, a
+  search for the user, a bind as the user. MySQL asks for the password in the clear
+  (mysql_clear_password), PostgreSQL searches and binds, MongoDB's saslStart PLAIN causes
+  the same bind. The client's lookup of the server and the server's of the client and
+  the directory are DNS on the Intranet.
+engines: [mysql, postgres, mongodb]
+path:
+  from: client
+  to: server
+  include: [directory, dns]
+  requires: [directory]
+seconds: 30
+action:
+  kind: login
+  user: testuser01
+  tls: false
+  auth: ldap
+  stopAfterMs: 1500
+expect:
+  - chain: login
+    outcome: ok
+    note: the client was let in
+  - exchange: {proto: ldap, op: bind, dn: "uid=testuser01*"}
+    result: 0
+    note: the directory accepted the user's own bind
+  - chain: login
+    roundTrips: {between: [database, directory], atMost: 8}
+    note: the server needs no more than eight round trips to the directory per login
+shows:
+  - The lab run of section 3 of the specification
+  - PostgreSQL's search and bind
+  - MongoDB's saslStart PLAIN and the bind it causes

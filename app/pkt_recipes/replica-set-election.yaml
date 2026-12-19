@@ -1,0 +1,29 @@
+name: Replica-set election
+note: >-
+  The chosen member, the primary, steps down for 30 seconds. Its heartbeats say so, the
+  electable members send replSetRequestVotes and collect the votes, the new primary's
+  first hello announces it, and a client that writes to the old primary in between gets
+  NotWritablePrimary.
+engines: [mongodb]
+path:
+  from: client
+  to: server
+  include: [members, dns]
+  requires: [members]
+seconds: 60
+action:
+  kind: statement
+  disruptive: true
+  statement: '{"replSetStepDown": 30, "secondaryCatchUpPeriodSecs": 10}'
+  stopAfterMs: 15000
+expect:
+  - text: replSetRequestVotes
+    note: a member asked for votes
+  - chain: election
+    outcome: ok
+    note: a new primary (needs chains)
+shows:
+  - Missed heartbeats
+  - replSetRequestVotes and the votes
+  - The new primary's first hello
+  - The clients' NotWritablePrimary

@@ -98,6 +98,8 @@ func runCLI(args []string) int {
 		err = cliPerfSim(rest)
 	case "queryrun":
 		err = cliQueryRun(rest)
+	case "packets":
+		err = cliPackets(rest)
 	case "kinds":
 		err = cliKinds(rest)
 	case "commands":

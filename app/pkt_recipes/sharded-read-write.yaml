@@ -1,0 +1,28 @@
+name: Sharded read or write
+note: >-
+  One find and one insert through a mongos. The mongos routes each to a shard with the
+  collection's shard version; a stale version is answered with StaleConfig, which makes
+  the mongos refresh its routing table from the config servers and try again. A slow
+  shard is the one whose reply arrives last.
+engines: [mongodb]
+path:
+  from: client
+  to: server
+  include: [config, shards, dns]
+  requires: [config]
+seconds: 30
+action:
+  kind: statement
+  database: dbcanvas_pkt
+  statement: '{"find": "probe", "filter": {}, "limit": 5}'
+  stopAfterMs: 2000
+expect:
+  - chain: statement
+    outcome: ok
+  - chain: routed
+    roundTrips: {between: [server, shard], atLeast: 1}
+    note: the mongos sent the command on to a shard
+shows:
+  - Routing and shard versions
+  - StaleConfig and the refresh it causes
+  - The slow shard

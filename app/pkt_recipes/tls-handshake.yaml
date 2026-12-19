@@ -1,0 +1,24 @@
+name: TLS handshake
+note: >-
+  One login with TLS required. The handshake is readable even though nothing after it
+  is: the versions offered and chosen, the cipher, the certificate's names and expiry, and
+  at the end who closed the connection and why (a close_notify, an alert, or a reset).
+engines: [mysql, postgres, mongodb, valkey]
+path:
+  from: client
+  to: server
+  include: [dns]
+seconds: 30
+action:
+  kind: login
+  tls: true
+  stopAfterMs: 1500
+expect:
+  - chain: login
+    outcome: ok
+  - text: ServerHello
+    note: the server answered the client's hello
+  - noReset: true
+shows:
+  - Versions, cipher, certificate names and expiry
+  - Who closed and why

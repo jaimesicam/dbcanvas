@@ -1,0 +1,30 @@
+name: Galera write-set
+note: >-
+  One write on a PXC or MariaDB Galera member. Before the commit returns, the write-set
+  goes to every other member on group communication (4567) and is certified; a member
+  that cannot keep up sends flow control, which pauses every writer.
+engines: [mysql]
+path:
+  from: client
+  to: server
+  include: [members, dns]
+  requires: [members]
+seconds: 30
+action:
+  kind: statement
+  tls: false
+  statement: >-
+    CREATE DATABASE IF NOT EXISTS dbcanvas_pkt;
+    CREATE TABLE IF NOT EXISTS dbcanvas_pkt.probe (id BIGINT AUTO_INCREMENT PRIMARY KEY, at TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6));
+    INSERT INTO dbcanvas_pkt.probe () VALUES ()
+  stopAfterMs: 2000
+expect:
+  - chain: commit
+    outcome: ok
+  - exchange: {proto: galera/gcs}
+    count: {atLeast: 1}
+    note: group communication carried the write-set
+shows:
+  - Replication to each member
+  - Certification
+  - Flow control

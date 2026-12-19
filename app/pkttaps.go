@@ -71,6 +71,7 @@ type pktTap struct {
 	LastTS        float64   `json:"lastTs,omitempty"`
 	Clock         pktClock  `json:"clock"`
 	Peers         []pktPeer `json:"peers,omitempty"`
+	Role          string    `json:"role,omitempty"` // its part in a path: client, server, directory… (pktpath.go)
 
 	containerID string
 	req         pktCapRequest
@@ -86,6 +87,10 @@ type pktTapSpec struct {
 	Iface    string `json:"iface"`
 	Filter   string `json:"filter"`
 	AllPorts bool   `json:"allPorts"`
+	// PathFilter is a path's computed filter (pktpath.go): it replaces the port terms,
+	// and Filter is ANDed onto it. Role is the tap's part in the path (client, server…).
+	PathFilter string `json:"pathFilter,omitempty"`
+	Role       string `json:"role,omitempty"`
 }
 
 // pktKnownPortRoles is every port whose protocol the decoder reads, with that protocol.
@@ -295,6 +300,8 @@ func (a *App) pktStartTaps(ctx context.Context, c *pktCapture) {
 // back, decodes each, and merges them.
 func (a *App) pktRunTaps(ctx context.Context, cancel context.CancelFunc, c *pktCapture) {
 	defer cancel()
+	// Every tap is listening: the action's traffic is in the capture (pktaction.go).
+	go a.pktRunAction(ctx, c)
 	seconds := 0
 	for _, t := range c.Taps {
 		if t.req.Seconds > seconds {

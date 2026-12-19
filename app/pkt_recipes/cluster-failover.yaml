@@ -1,0 +1,26 @@
+name: Cluster failover
+note: >-
+  A coordinated failover asked of the chosen node, a replica: it asks its primary to stop
+  writes, catches up, sends FAILOVER_AUTH_REQUEST on the bus, collects the primaries'
+  FAILOVER_AUTH_ACKs and takes the higher epoch. Clients of the old primary then get MOVED
+  or READONLY. Pick a replica as the server.
+engines: [valkey]
+path:
+  from: client
+  to: server
+  include: [members, dns]
+  requires: [members]
+seconds: 60
+action:
+  kind: statement
+  disruptive: true
+  statement: CLUSTER FAILOVER
+  stopAfterMs: 10000
+expect:
+  - text: FAILOVER_AUTH_REQUEST
+  - text: FAILOVER_AUTH_ACK
+shows:
+  - FAIL on the bus
+  - FAILOVER_AUTH_REQUEST and its ACKs
+  - The epoch change
+  - The clients' MOVED and READONLY

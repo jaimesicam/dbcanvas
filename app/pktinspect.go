@@ -86,6 +86,14 @@ type pktCapture struct {
 	// Live is set while a running capture's frames so far can be read (pktlive.go).
 	Live bool `json:"live,omitempty"`
 
+	// What the capture was for (pktaction.go, pktrecipe.go, pkttryit.go): the action run
+	// once every tap listened, the recipe it came from, and the capture it repeats with a
+	// delay added (Try it).
+	Action       *pktActionResult `json:"action,omitempty"`
+	Recipe       string           `json:"recipe,omitempty"`
+	ComparedWith string           `json:"comparedWith,omitempty"`
+	TryIt        *pktTryItInfo    `json:"tryIt,omitempty"`
+
 	raw        []byte
 	logEntries []pktLogEntry
 	decoded    *pktDecoded
@@ -94,6 +102,12 @@ type pktCapture struct {
 	// copying a lock (go vet rejects that, rightly: two copies of a mutex protect
 	// nothing). Everything unexported here is skipped by encoding/json.
 	mu *sync.Mutex
+
+	// start is the request that started the capture, for Try it to repeat; action is its
+	// action with the password, which pktRunAction clears once the action has run.
+	start     pktStartBody
+	action    *pktActionSpec
+	actionRun *pktActionRun
 }
 
 // pktSummary is the headline the UI shows above the timeline.
@@ -488,6 +502,13 @@ type pktStartBody struct {
 	// SkipFailed starts the capture without the taps that could not start, instead of
 	// refusing it.
 	SkipFailed bool `json:"skipFailed"`
+	// Action runs once every tap is listening (pktaction.go); Recipe names the recipe the
+	// capture follows (pktrecipe.go). Ring and Triggers are the flight recorder's
+	// (pkttrigger.go): checked, then refused until the recorder is built.
+	Action   *pktActionSpec `json:"action,omitempty"`
+	Recipe   string         `json:"recipe,omitempty"`
+	Ring     *pktRing       `json:"ring,omitempty"`
+	Triggers []pktTrigger   `json:"triggers,omitempty"`
 }
 
 func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
@@ -537,21 +558,31 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if err := pktValidatePathFilter(sp.PathFilter); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		t, err := a.pktTapTarget(sp.StackID, sp.NodeID, !single)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		t.ID = fmt.Sprintf("t%d", i+1)
+		t.ID, t.Role = fmt.Sprintf("t%d", i+1), sp.Role
+		// "All ports" keeps the user's own filter but drops the port term, for chasing
+		// something that is not on the database port at all (a health check, DNS). A
+		// path's filter replaces the port term the same way (pktTapFilter).
+		filter, noFilter := pktTapFilter(sp)
 		t.req = pktCapRequest{
 			Engine: t.Engine, Seconds: seconds, Packets: packets, Snaplen: snaplen,
-			Port: t.Port, Roles: t.Ports, Filter: sp.Filter, Iface: strings.TrimSpace(sp.Iface),
-			// "All ports" keeps the user's own filter but drops the port term, for chasing
-			// something that is not on the database port at all (a health check, DNS).
-			NoFilter: sp.AllPorts,
+			Port: t.Port, Roles: t.Ports, Filter: filter, Iface: strings.TrimSpace(sp.Iface),
+			NoFilter: noFilter,
 		}
 		t.Filter = pktBPF(t.req)
 		c.Taps = append(c.Taps, t)
+	}
+	if err := a.pktPrepareAction(&body, c); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	first := c.Taps[0]
 	c.StackID, c.Stack, c.NodeID, c.Label, c.Engine, c.Port = first.StackID, first.Stack, first.NodeID, first.Label, first.Engine, first.Port

@@ -1,0 +1,30 @@
+name: Kerberos login
+note: >-
+  One login as a Kerberos principal. The client gets a ticket from the Samba AD DC first
+  (AS exchange), then a service ticket for the database (TGS exchange), then presents it
+  to the server, which needs no round trip of its own to the directory. A clock skew or
+  an unknown principal shows as a KRB-ERROR on port 88.
+engines: [postgres, mongodb]
+path:
+  from: client
+  to: server
+  include: [kdc, dns]
+  requires: [kdc]
+seconds: 30
+action:
+  kind: login
+  user: testuser01
+  tls: false
+  auth: kerberos
+  stopAfterMs: 1500
+expect:
+  - chain: login
+    outcome: ok
+  - exchange: {proto: kerberos, op: as-req}
+    note: the client asked the KDC for a ticket-granting ticket
+  - exchange: {proto: kerberos, op: tgs-req}
+    result: 0
+    note: the KDC issued the service ticket for the database
+shows:
+  - AS and TGS exchanges
+  - Clock skew and unknown-principal errors

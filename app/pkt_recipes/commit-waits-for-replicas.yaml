@@ -1,0 +1,43 @@
+name: A commit that waits for replicas
+note: >-
+  One write whose reply waits for the cluster: MySQL's semi-sync ACK, PostgreSQL's
+  synchronous standby flush position, Galera's certification, MongoDB's
+  replSetUpdatePosition under w: majority, Valkey's REPLCONF ACK under WAIT. The time
+  between the write arriving at the server and its reply leaving is the time the
+  replicas took; the members' taps show what they were doing in it.
+engines: [mysql, postgres, mongodb, valkey]
+path:
+  from: client
+  to: server
+  include: [members, dns]
+  requires: [members]
+seconds: 30
+action:
+  kind: statement
+  tls: false
+  databases: {mongodb: dbcanvas_pkt}
+  statements:
+    mysql: >-
+      CREATE DATABASE IF NOT EXISTS dbcanvas_pkt;
+      CREATE TABLE IF NOT EXISTS dbcanvas_pkt.probe (id BIGINT AUTO_INCREMENT PRIMARY KEY, at TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6));
+      INSERT INTO dbcanvas_pkt.probe () VALUES ()
+    postgres: >-
+      CREATE TABLE IF NOT EXISTS dbcanvas_pkt_probe (id bigserial PRIMARY KEY, at timestamptz DEFAULT now());
+      INSERT INTO dbcanvas_pkt_probe DEFAULT VALUES
+    mongodb: '{"insert": "probe", "documents": [{"probe": 1}], "writeConcern": {"w": "majority", "wtimeout": 10000}}'
+    valkey: |-
+      SET dbcanvas:pkt:probe 1
+      WAIT 1 2000
+  stopAfterMs: 2000
+expect:
+  - chain: commit
+    outcome: ok
+  - chain: commit
+    roundTrips: {between: [server, member], atLeast: 1}
+    note: the server talked to a replica while the client waited
+shows:
+  - "MySQL: the semi-sync ACK"
+  - "PostgreSQL: the standby's flush position"
+  - "Galera: certification"
+  - "MongoDB: replSetUpdatePosition under w: majority"
+  - "Valkey: REPLCONF ACK under WAIT"

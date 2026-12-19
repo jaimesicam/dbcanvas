@@ -1,0 +1,34 @@
+name: One transaction to a replica
+note: >-
+  One committed insert on the source, followed to a replica: the commit on the source,
+  the binlog event or WAL record sent to the replica, and the replica's acknowledgement
+  of what it has written and applied.
+engines: [mysql, postgres]
+path:
+  from: client
+  to: server
+  include: [members, dns]
+  requires: [members]
+seconds: 30
+action:
+  kind: statement
+  tls: false
+  statements:
+    mysql: >-
+      CREATE DATABASE IF NOT EXISTS dbcanvas_pkt;
+      CREATE TABLE IF NOT EXISTS dbcanvas_pkt.probe (id BIGINT AUTO_INCREMENT PRIMARY KEY, at TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6));
+      INSERT INTO dbcanvas_pkt.probe () VALUES ()
+    postgres: >-
+      CREATE TABLE IF NOT EXISTS dbcanvas_pkt_probe (id bigserial PRIMARY KEY, at timestamptz DEFAULT now());
+      INSERT INTO dbcanvas_pkt_probe DEFAULT VALUES
+  stopAfterMs: 2000
+expect:
+  - chain: commit
+    outcome: ok
+  - chain: commit
+    roundTrips: {between: [server, member], atLeast: 1}
+    note: the source sent the change to a replica and heard back
+shows:
+  - Commit
+  - Binlog or WAL send
+  - Apply acknowledgement

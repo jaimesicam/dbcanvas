@@ -1,0 +1,29 @@
+name: Cluster redirect
+note: >-
+  A GET for a key whose slot lives on another node, sent without following redirects:
+  the node answers MOVED with the slot and the node that owns it. With follow on, the
+  client's second attempt goes there; a client that never learns the slot map pays the
+  extra round trip on every command.
+engines: [valkey]
+path:
+  from: client
+  to: server
+  include: [members, dns]
+  requires: [members]
+seconds: 30
+action:
+  kind: statement
+  follow: false
+  statement: |-
+    GET dbcanvas:pkt:a
+    GET dbcanvas:pkt:b
+    GET dbcanvas:pkt:c
+    GET dbcanvas:pkt:d
+  stopAfterMs: 1500
+expect:
+  - text: MOVED
+    note: at least one of the four keys lives on another node
+shows:
+  - The redirect
+  - The second attempt
+  - A client that never learns the slot map

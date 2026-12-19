@@ -1,0 +1,30 @@
+name: Slow dependency
+note: >-
+  The directory login, run twice: as it is, then with 200 ms of delay on the directory.
+  The second run is Try it: it is confirmed with the directory's name typed, the delay is
+  removed at the end, and the two captures open side by side. The login's time grows by
+  the delay times the round trips the server makes to the directory, and the delay shows
+  inside the directory's own tap as time it took to answer.
+engines: [mysql, postgres, mongodb]
+path:
+  from: client
+  to: server
+  include: [directory, dns]
+  requires: [directory]
+seconds: 30
+action:
+  kind: login
+  user: testuser01
+  tls: false
+  auth: ldap
+  stopAfterMs: 3000
+delay:
+  role: directory
+  ms: 200
+expect:
+  - chain: login
+    outcome: ok
+  - chain: login
+    roundTrips: {between: [database, directory], atMost: 8}
+shows:
+  - Section 8.6 of the specification
