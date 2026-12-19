@@ -249,6 +249,23 @@ their own, beside the client's:
 | **commit** | the semi-sync ACK, the Galera write-set at every member, the PostgreSQL standby's flush report, the secondaries' `replSetUpdatePosition` that released a `w:majority`, Valkey `WAIT` |
 | **routed**, **redirect** | mongos, ProxySQL, PgBouncer or HAProxy forwarding a request; Valkey `MOVED`/`ASK` and the retry |
 | **sync** | `PSYNC` answered `+CONTINUE` or `+FULLRESYNC` (and why), a binlog dump, `START_REPLICATION` |
+| **migration** | a MongoDB chunk moving between shards, by its `sessionId`: donor, recipient, each phase with its time, the config server's commit, and the first StaleConfig after it with its refresh and retry |
+
+Other things the chains say:
+
+- A MySQL login refused with 1045 carries the directory's own reason: the LDAP result and,
+  on Active Directory, its sub-code (`data 52e` invalid credentials, `525` no such user,
+  `533` disabled, `775` locked…), which the client never sees.
+- `KILL QUERY n` sits under the statement that was running on thread n; an answer ProxySQL
+  gave itself (`select @@version_comment`) says it had no backend exchange.
+- Galera flow control reads as pauses per member ("replication paused 12.3 ms by
+  10.112.1.5"); a Valkey cluster failover starts at the first node that gossiped PFAIL.
+- A PostgreSQL commit is credited to the synchronous standby that released it, named from
+  Patroni's `/sync` key or `synchronous_standby_names`, never to an asynchronous one that
+  happened to confirm first. PgBouncer's TLS back connections are linked by order only, and
+  say so.
+- A MongoDB server on a port the tap does not know is still read as MongoDB, from its
+  messages.
 
 A Patroni member talks to the etcd on its own node over loopback, so **Propose path** taps
 Patroni members on every interface (`-i any`).
