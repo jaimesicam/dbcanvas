@@ -75,6 +75,12 @@ type pktCapture struct {
 	// Decode results.
 	Summary pktSummary `json:"summary"`
 
+	// Taps are where the capture recorded (pkttaps.go): one for a capture of one node,
+	// several for a path. The fields above describe the first tap, as they always have.
+	// Hosts names every address the capture holds.
+	Taps  []*pktTap `json:"taps,omitempty"`
+	Hosts []pktHost `json:"hosts,omitempty"`
+
 	raw        []byte
 	logEntries []pktLogEntry
 	decoded    *pktDecoded
@@ -438,6 +444,12 @@ type pktStartBody struct {
 	Filter   string `json:"filter"`
 	Iface    string `json:"iface"`
 	AllPorts bool   `json:"allPorts"`
+	// Taps asks for a capture on several nodes at once (pkttaps.go). Empty is the capture
+	// of one node above. Duration, packets and snaplen apply to every tap.
+	Taps []pktTapSpec `json:"taps"`
+	// SkipFailed starts the capture without the taps that could not start, instead of
+	// refusing it.
+	SkipFailed bool `json:"skipFailed"`
 }
 
 func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
@@ -451,62 +463,109 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	engine, containerID, label, _, _, port, err := a.pktResolveTarget(body.StackID, body.NodeID)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+	specs := body.Taps
+	single := len(specs) == 0
+	if single {
+		specs = []pktTapSpec{{StackID: body.StackID, NodeID: body.NodeID, Iface: body.Iface, Filter: body.Filter, AllPorts: body.AllPorts}}
+	}
+	if len(specs) > pktMaxTaps {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("a capture has at most %d taps", pktMaxTaps))
 		return
 	}
-	switch engine {
-	case pktEngineMySQL, pktEnginePostgres, pktEngineMongoDB, pktEngineValkey:
-	default:
-		writeErr(w, http.StatusBadRequest,
-			"the Packet Inspector decodes MySQL, PostgreSQL, MongoDB and Valkey traffic; pick one of those targets")
-		return
+	seconds := pktClamp(body.Seconds, 1, pktMaxSeconds, 20)
+	// The packet ceiling is per capture: shared between the taps, so a path of four
+	// nodes decodes no more than one node may.
+	packets := pktClamp(body.Packets, 100, pktMaxCapPackets, 50000)
+	if n := len(specs); n > 1 {
+		packets = pktClamp(pktMaxPackets/n, 100, pktMaxCapPackets, packets)
+		if p := pktClamp(body.Packets, 100, pktMaxCapPackets, 50000); p < packets {
+			packets = p
+		}
 	}
-	if err := pktValidateFilter(body.Filter); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
+	snaplen := pktClamp(body.Snaplen, 64, 262144, 65535)
 
-	roles, nodeType := a.pktTargetRoles(body.StackID, body.NodeID, port, engine)
-	req := pktCapRequest{
-		Engine:  engine,
-		Seconds: pktClamp(body.Seconds, 1, pktMaxSeconds, 20),
-		Packets: pktClamp(body.Packets, 100, pktMaxCapPackets, 50000),
-		Snaplen: pktClamp(body.Snaplen, 64, 262144, 65535),
-		Port:    port,
-		Roles:   roles,
-		Filter:  body.Filter,
-		Iface:   strings.TrimSpace(body.Iface),
-	}
-	// "All ports" keeps the user's own filter but drops the port term, for chasing
-	// something that is not on the database port at all (a health check, DNS).
-	req.NoFilter = body.AllPorts
-
-	st, _ := a.store.GetStack(body.StackID)
 	id := qrNewID()
-	c := &pktCapture{
-		ID: id, StackID: body.StackID, Stack: st.Name, NodeID: body.NodeID, Label: label,
-		Engine: engine, Port: port, Filter: pktBPF(req), Source: "node",
-		NodeType: nodeType, Ports: roles,
-		State: "capturing", Start: time.Now().UTC().Format(time.RFC3339), Wanted: req.Seconds,
-		mu: &sync.Mutex{},
+	c := &pktCapture{ID: id, Source: "node", State: "capturing", Wanted: seconds,
+		Start: time.Now().UTC().Format(time.RFC3339), mu: &sync.Mutex{}}
+	seen := map[string]bool{}
+	for i, sp := range specs {
+		key := fmt.Sprintf("%d/%s", sp.StackID, sp.NodeID)
+		if seen[key] {
+			writeErr(w, http.StatusBadRequest, "the same node is tapped twice: "+sp.NodeID)
+			return
+		}
+		seen[key] = true
+		if err := pktValidateFilter(sp.Filter); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		t, err := a.pktTapTarget(sp.StackID, sp.NodeID, !single)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		t.ID = fmt.Sprintf("t%d", i+1)
+		t.req = pktCapRequest{
+			Engine: t.Engine, Seconds: seconds, Packets: packets, Snaplen: snaplen,
+			Port: t.Port, Roles: t.Ports, Filter: sp.Filter, Iface: strings.TrimSpace(sp.Iface),
+			// "All ports" keeps the user's own filter but drops the port term, for chasing
+			// something that is not on the database port at all (a health check, DNS).
+			NoFilter: sp.AllPorts,
+		}
+		t.Filter = pktBPF(t.req)
+		c.Taps = append(c.Taps, t)
+	}
+	first := c.Taps[0]
+	c.StackID, c.Stack, c.NodeID, c.Label, c.Engine, c.Port = first.StackID, first.Stack, first.NodeID, first.Label, first.Engine, first.Port
+	c.NodeType, c.Ports, c.Filter = first.NodeType, first.Ports, first.Filter
+	if len(c.Taps) > 1 {
+		labels := make([]string, len(c.Taps))
+		for i, t := range c.Taps {
+			labels[i] = t.Label
+		}
+		c.Label = strings.Join(labels, " · ")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(req.Seconds+120)*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(seconds+120)*time.Second)
 	c.cancel = cancel
-	cmdLine, iface, err := a.pktStartCapture(ctx, containerID, id, req)
-	if err != nil {
+	a.pktStartTaps(ctx, c)
+	var failed []string
+	started := 0
+	for _, t := range c.Taps {
+		if t.State == "capturing" {
+			started++
+		} else {
+			failed = append(failed, t.Label+": "+t.Error)
+		}
+	}
+	if len(failed) > 0 && (started == 0 || !body.SkipFailed) {
+		for _, t := range c.Taps {
+			if t.State == "capturing" {
+				a.pktStopCapture(context.Background(), t.containerID, c.ID+"-"+t.ID)
+				a.pktFetchCapture(context.Background(), t.containerID, c.ID+"-"+t.ID) // removes the file
+			}
+		}
 		cancel()
-		writeErr(w, http.StatusBadGateway, err.Error())
+		if single {
+			writeErr(w, http.StatusBadGateway, first.Error)
+			return
+		}
+		writeErr(w, http.StatusBadGateway, "could not start every tap: "+strings.Join(failed, "; ")+
+			" — start again with skipFailed to capture without them")
 		return
 	}
-	c.Command, c.Iface = cmdLine, iface
+	for _, t := range c.Taps {
+		if t.State != "capturing" {
+			t.State = "skipped"
+		}
+	}
+	c.Command, c.Iface = first.Command, first.Iface
 	pktRemember(c)
 
-	// The capture runs on the node; this goroutine watches it, then reads the file
-	// back and decodes it. The browser polls the capture until it is ready.
-	go a.pktRunCapture(ctx, cancel, c, containerID, req)
+	// The capture runs on the nodes; this goroutine watches it, then reads each file
+	// back, decodes it and merges the taps. The browser polls the capture until it is
+	// ready.
+	go a.pktRunTaps(ctx, cancel, c)
 
 	writeJSON(w, http.StatusAccepted, c.public())
 }
@@ -596,6 +655,14 @@ func (c *pktCapture) public() pktCapture {
 	defer c.mu.Unlock()
 	cp := *c
 	cp.raw, cp.decoded, cp.cancel = nil, nil, nil
+	if len(c.Taps) > 0 {
+		cp.Taps = make([]*pktTap, len(c.Taps))
+		for i, t := range c.Taps {
+			tc := *t
+			tc.raw, tc.decoded = nil, nil
+			cp.Taps[i] = &tc
+		}
+	}
 	return cp
 }
 
@@ -1066,6 +1133,9 @@ func (a *App) handlePktPacket(w http.ResponseWriter, r *http.Request) {
 	}
 	c.mu.Lock()
 	raw := c.raw
+	if p.tap >= 0 && p.tap < len(c.Taps) && c.Taps[p.tap].raw != nil {
+		raw = c.Taps[p.tap].raw
+	}
 	c.mu.Unlock()
 	frame := []byte(nil)
 	if p.off >= 0 && p.off+p.cap <= len(raw) {
@@ -1145,14 +1215,20 @@ func (a *App) handlePktDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.mu.Lock()
-	raw := c.raw
+	raw, name := c.raw, c.Label
+	// A capture of several taps is one file per tap: ?tap=t2, else the first.
+	if len(c.Taps) > 0 {
+		if t := c.tapByID(r.URL.Query().Get("tap")); t != nil && t.raw != nil {
+			raw, name = t.raw, t.Label
+		}
+	}
 	c.mu.Unlock()
 	if len(raw) == 0 {
 		writeErr(w, http.StatusConflict, "capture has no bytes yet")
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.tcpdump.pcap")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", c.Label+"-"+c.ID+".pcap"))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+"-"+c.ID+".pcap"))
 	w.Write(raw)
 }
 
@@ -1167,6 +1243,12 @@ func (a *App) handlePktUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		writeErr(w, http.StatusBadRequest, "expected a multipart upload with a 'file' part")
+		return
+	}
+	// Several files together are one capture with a tap each (pkttaps.go): captures of
+	// one moment taken on different hosts, read as one.
+	if files := r.MultipartForm.File["file"]; len(files) > 1 {
+		a.pktUploadTaps(w, r, files)
 		return
 	}
 	f, hdr, err := r.FormFile("file")

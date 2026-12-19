@@ -89,9 +89,21 @@ type pktPacket struct {
 	ErrState string  `json:"errState,omitempty"`
 	LagMS    float64 `json:"lagMs,omitempty"` // request→response for a response; SYN→SYN,ACK for a handshake
 
+	// Several taps (pktmerge.go): the tap this row's decode comes from, every tap that
+	// recorded the frame with its time there, and the time between leaving the sender
+	// and reaching the receiver when both were tapped. Empty in a capture of one tap.
+	Tap       string        `json:"tap,omitempty"`
+	Seen      []pktSighting `json:"seen,omitempty"`
+	TransitUs *float64      `json:"transitUs,omitempty"`
+
 	// Offset/length of the frame inside the capture buffer, so the detail endpoint
 	// can produce a hex dump without a second copy of every packet in memory.
 	off, cap int
+	// ipid is the IPv4 identification field: with the TCP sequence numbers it is what
+	// recognises one frame recorded at two taps (pktmerge.go).
+	ipid uint16
+	// tap is the index of the tap whose buffer off/cap point into (pktmerge.go).
+	tap int
 }
 
 // pktStream is one TCP connection seen in the capture.
@@ -112,6 +124,8 @@ type pktStream struct {
 	Database  string  `json:"database"`  // schema named at connect / by COM_INIT_DB
 	Version   string  `json:"version"`   // server version from the greeting
 	Reset     bool    `json:"reset"`     // ended with RST
+	// Taps is every tap that recorded this connection, in a capture of several taps.
+	Taps []string `json:"taps,omitempty"`
 }
 
 // pktDecoded is a whole decoded capture.
@@ -279,6 +293,7 @@ func (r *pktReader) nextNG() (ts time.Time, data []byte, origLen, off int, ok bo
 // pktL3 is the network-layer result: the IP payload and who sent it.
 type pktL3 struct {
 	srcIP, dstIP string
+	id           uint16 // IPv4 identification; 0 for IPv6
 	proto        uint8
 	payload      []byte
 	frag         bool
@@ -356,7 +371,7 @@ func pktParseIP(etherType uint16, b []byte) pktL3 {
 		}
 		fragOff := binary.BigEndian.Uint16(b[6:])
 		return pktL3{
-			srcIP: pktIPv4(b[12:16]), dstIP: pktIPv4(b[16:20]),
+			srcIP: pktIPv4(b[12:16]), dstIP: pktIPv4(b[16:20]), id: binary.BigEndian.Uint16(b[4:]),
 			proto: b[9], payload: b[ihl:end],
 			frag: fragOff&0x1fff != 0 || fragOff&0x2000 != 0, ok: true,
 		}
@@ -587,6 +602,11 @@ type pktDecodeOpts struct {
 	// needs: the file arrives with no node behind it to ask.
 	Engine     string
 	MaxPackets int
+	// NoDefault leaves a connection on a port with no declared role as plain TCP,
+	// instead of reading it as Engine. A tap on a node that is not a database server
+	// (a client, an Intranet, a proxy's host) captures many protocols, and a port it
+	// does not know is not evidence of any of them.
+	NoDefault bool
 }
 
 // Engine names, as they arrive from the node's own record (queryrun.go's qrTarget).
@@ -635,6 +655,10 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 		}
 	}
 	defaultRole := pktRoleMySQL
+	switch {
+	case opts.NoDefault:
+		engine = ""
+	}
 	switch engine {
 	case pktEnginePostgres:
 		defaultRole = pktRolePostgres
@@ -642,6 +666,9 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 		defaultRole = pktRoleMongo
 	case pktEngineValkey:
 		defaultRole = pktRoleValkey
+	}
+	if opts.NoDefault {
+		defaultRole = pktRoleTCP
 	}
 	out := &pktDecoded{LinkType: r.linkType, Format: r.format, Engine: engine}
 	conns := map[string]*pktConn{}
@@ -689,7 +716,7 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 			out.Packets = append(out.Packets, p)
 			continue
 		}
-		p.Src, p.Dst = l3.srcIP, l3.dstIP
+		p.Src, p.Dst, p.ipid = l3.srcIP, l3.dstIP, l3.id
 		switch l3.proto {
 		case 6: // TCP
 		case 17:
@@ -812,6 +839,8 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 		// this connection actually carries.
 		if len(tcp.payload) > 0 && !p.hasIssue("TCP retransmission") {
 			switch c.role {
+			case pktRoleTCP, pktRoleDNS, pktRoleLDAP, pktRoleLDAPS, pktRoleKerberos, pktRoleKpasswd:
+				// Plain TCP: no application protocol is known for this port.
 			case pktRoleMySQL:
 				pktAppDecode(&p, c, dir, fromClient, tcp.payload, ts)
 			case pktRolePostgres:
@@ -891,8 +920,16 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 // engines keep their own label functions (pktgalera.go, pktpgha.go) so neither can
 // answer for the other's roles; this is the one place that has to know both.
 func pktRoleAnyLabel(role string) string {
-	if role == pktRoleMongo {
+	switch role {
+	case pktRoleMongo:
 		return "MongoDB"
+	case pktRoleTCP:
+		return "TCP"
+	case pktRoleDNS:
+		return "DNS"
+	}
+	if l := pktExtraRoleLabel(role); l != "" {
+		return l
 	}
 	if l := pktValkeyRoleLabel(role); l != "" {
 		return l
