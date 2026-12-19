@@ -4618,6 +4618,7 @@ check('windows: a terminal shows on every page; other windows stay where they we
     if (inScope(files, scope)) throw new Error(`the file manager shows on ${scope.page}`)
   }
   if (!inScope(files, { page: 'stack-designer', stackId: 70 })) throw new Error('the file manager is hidden on its own stack')
+  return 'ok'
 })
 
 check('shell: a page opens once and is kept; the rail reaches every page', () => {

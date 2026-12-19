@@ -69,13 +69,16 @@ export default function CaseAnalysis() {
       </header>
       {dialog}
       {error && <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{error}</div>}
-      <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-        <Card title="Investigations" action={<div className="flex gap-1">
-          <Button size="sm" variant="ghost" onClick={() => importRef.current?.click()} disabled={!!busy} why="Import an exported investigation (.case.tar.gz)">Import</Button>
-          <Button size="sm" onClick={create} disabled={!!busy}>New investigation</Button>
+      <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
+        {/* The buttons sit on a row of their own under the title: beside it, in a column this
+            narrow, "New investigation" wrapped and squeezed the title at some widths. */}
+        <Card title="Investigations">
+          <div className="-mt-1 mb-2 flex items-center gap-1.5">
+          <Button size="sm" className="flex-1 whitespace-nowrap" onClick={create} disabled={!!busy}>New investigation</Button>
+          <Button size="sm" variant="ghost" className="shrink-0" onClick={() => importRef.current?.click()} disabled={!!busy} why="Import an exported investigation (.case.tar.gz)">Import</Button>
           <input ref={importRef} type="file" accept=".gz,.tgz" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) act('Importing', async () => { const r = await casesApi.importCase(f); setCur(r.case); setNote(r.dropped?.length ? `Left out (missing or altered): ${r.dropped.join(', ')}` : 'Imported.'); reload() }) }} />
-        </div>}>
-          <ul className="max-h-[70vh] space-y-0.5 overflow-auto p-2 text-xs">
+          </div>
+          <ul className="-mx-2 max-h-[70vh] space-y-0.5 overflow-auto text-xs">
             {list.length === 0 && <li className="p-2 text-muted">No investigations yet.</li>}
             {list.map((c) => (
               <li key={c.id} className={`group flex items-center gap-1 rounded px-2 py-1.5 ${cur?.id === c.id ? 'bg-surface2' : 'hover:bg-surface2'}`}>
