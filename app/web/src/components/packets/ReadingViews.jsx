@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { pageTab } from '../ui.jsx'
 import { pktApi } from '../../lib/pktApi.js'
-import { pktLadderKey, pktRowFrame, pktWaterfall, pktMapModel } from '../../lib/pktViews.js'
+import { pktLadderKey, pktRowFrame, pktWaterfall, pktMapModel, pktRowForFrame, pktExchangeForFrame } from '../../lib/pktViews.js'
 import { FilterBar } from './FilterBar.jsx'
 import { FindingsStrip } from './FindingsStrip.jsx'
 import { Ladder } from './Ladder.jsx'
@@ -16,6 +16,11 @@ import { MapView } from './MapView.jsx'
 // view is the page's choice ('' until the person picks one): the Ladder for a capture of
 // several taps or with any chain, the Table otherwise. While a capture runs and its frames
 // are readable (cap.live), the view on screen is fetched again as the packet count grows.
+//
+// focusFrame ({ capId, frame, ts, n }, n changing on every request) asks for a frame to be
+// selected in the Ladder: the chain that holds it is opened (in the Ladder and in the
+// chain panel), and its row selected and scrolled to. A frame that is in no exchange stays
+// in the Table. The page uses it for a flight recorder's hit.
 
 export const PKT_VIEWS = [['ladder', 'Ladder'], ['waterfall', 'Waterfall'], ['map', 'Map'], ['table', 'Table']]
 
@@ -23,7 +28,7 @@ export const PKT_VIEWS = [['ladder', 'Ladder'], ['waterfall', 'Waterfall'], ['ma
 export const pktDefaultView = (cap, chainCount) =>
   ((cap?.taps?.length || 0) > 1 || chainCount > 0 ? 'ladder' : 'table')
 
-export function ReadingViews({ cap, view, setView, table, onPickFrame, chainId, onOpenChain, onCloseChain }) {
+export function ReadingViews({ cap, view, setView, table, onPickFrame, chainId, onOpenChain, onCloseChain, focusFrame }) {
   const [filter, setFilter] = useState('')
   const [filterErr, setFilterErr] = useState('')
   const [loadErr, setLoadErr] = useState('')
@@ -36,6 +41,11 @@ export function ReadingViews({ cap, view, setView, table, onPickFrame, chainId, 
   const [chainCount, setChainCount] = useState(0)
   const [exById, setExById] = useState(null)
   const [selKey, setSelKey] = useState('')
+  const [axis, setAxis] = useState('rows')
+  // The frame asked for by focusFrame, until the Ladder shows its row; then reveal is the
+  // row to scroll to and focus.
+  const [want, setWant] = useState(null)
+  const [reveal, setReveal] = useState({ key: '', n: 0 })
 
   const id = cap?.id
   const liveNow = cap?.state === 'capturing' && !!cap?.live
@@ -48,7 +58,7 @@ export function ReadingViews({ cap, view, setView, table, onPickFrame, chainId, 
   // A new capture starts with no filter, nothing open and nothing selected.
   useEffect(() => {
     setFilter(''); setFilterErr(''); setOpen([]); setLadder(null); setWf(null); setMap(null)
-    setFindings(null); setChainCount(0); setExById(null); setSelKey(''); setLoadErr('')
+    setFindings(null); setChainCount(0); setExById(null); setSelKey(''); setLoadErr(''); setWant(null)
   }, [id])
 
   const fail = (e) => {
@@ -79,7 +89,7 @@ export function ReadingViews({ cap, view, setView, table, onPickFrame, chainId, 
         .then(([c, x]) => { if (!gone) { setWf(pktWaterfall(c?.chains || [], x?.rows || [])); ok() } })
         .catch((e) => { if (!gone) fail(e) })
     } else if (shown === 'map') {
-      pktApi.overview(id, { filter, buckets: 40 })
+      pktApi.overview(id, { filter, buckets: 120 })
         .then((o) => { if (!gone) { setMap(o); ok() } })
         .catch((e) => { if (!gone) fail(e) })
     }
@@ -97,6 +107,38 @@ export function ReadingViews({ cap, view, setView, table, onPickFrame, chainId, 
   }, [id, hasWeak]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const mapModel = useMemo(() => (map ? pktMapModel(cap, map.lanes, ladder?.lifelines) : null), [map, cap?.hosts, cap?.taps, ladder?.lifelines]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A frame asked for from outside: find its exchange, open its chain, and wait for the row.
+  useEffect(() => {
+    if (!focusFrame || !id || (focusFrame.capId && focusFrame.capId !== id)) return undefined
+    const { frame, ts } = focusFrame
+    let gone = false
+    const near = ts ? { from: (Number(ts) - 1).toFixed(6), to: (Number(ts) + 1).toFixed(6) } : {}
+    pktApi.exchanges(id, { ...near, limit: 5000, folded: 1 })
+      .then((d) => {
+        if (gone) return
+        const x = pktExchangeForFrame(d?.exchanges, frame, ts)
+        if (!x) { setView('table'); return }
+        setFilter(''); setFilterErr('')
+        if (level === 'chain' && x.chain >= 0) setOpen((o) => (o.includes(x.chain) ? o : [...o, x.chain]))
+        if (x.chain >= 0) onOpenChain?.(x.chain)
+        setWant({ frame, exchange: x.id, n: focusFrame.n })
+        setView('ladder')
+      })
+      .catch(() => { if (!gone) setView('table') })
+    return () => { gone = true }
+  }, [focusFrame?.n, id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!want || !ladder?.rows) return
+    let i = pktRowForFrame(ladder.rows, want.frame)
+    if (i < 0) i = ladder.rows.findIndex((r) => r.kind !== 'chain' && r.exchange === want.exchange)
+    if (i < 0) return
+    const key = pktLadderKey(ladder.rows[i])
+    setSelKey(key)
+    setReveal({ key, n: want.n })
+    setWant(null)
+  }, [ladder, want])
 
   const toggle = (cid) => setOpen((o) => (o.includes(cid) ? o.filter((x) => x !== cid) : [...o, cid]))
   const openChain = (cid) => {
@@ -149,13 +191,13 @@ export function ReadingViews({ cap, view, setView, table, onPickFrame, chainId, 
         {shown === 'ladder' && (
           <Ladder data={ladder} level={level} setLevel={setLevel} open={open} onToggle={toggle}
             onOpenChain={openChain} onPickRow={pickRow} onClose={onCloseChain} chainId={chainId}
-            selectedKey={selKey}
+            selectedKey={selKey} axis={axis} setAxis={setAxis} revealKey={reveal.key} revealN={reveal.n}
             firstTs={cap?.summary?.firstTs} exById={exById} live={liveNow} />
         )}
         {shown === 'waterfall' && (
           <Waterfall model={wf} onOpenChain={openChain} onPickRow={pickRow} selectedKey={selKey} chainId={chainId} onClose={onCloseChain} />
         )}
-        {shown === 'map' && <MapView model={mapModel} filter={filter} onFilter={(f) => { setFilterErr(''); setFilter(f) }} />}
+        {shown === 'map' && <MapView model={mapModel} overview={map} filter={filter} onFilter={(f) => { setFilterErr(''); setFilter(f) }} />}
         {shown === 'table' && (
           <>
             <p className="mb-2 text-[11px] text-muted">Every frame once, with where it was seen. The range and filters in the Traffic Timeline above narrow it.</p>

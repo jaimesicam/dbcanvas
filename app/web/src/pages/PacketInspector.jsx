@@ -104,6 +104,8 @@ export default function PacketInspector() {
   const [view, setView] = useState('')
   // The chain open in the chain panel (right column), null for none.
   const [chainId, setChainId] = useState(null)
+  // A frame to select in the Ladder ({ frame, ts, n }): a flight recorder's hit.
+  const [ladderFocus, setLadderFocus] = useState(null)
   // A path's recipe (its file name, '' for none) and its action. The action's password is
   // held apart from the draft, sent in the start body only, and cleared once it started.
   const [pathRecipe, setPathRecipe] = useState('')
@@ -317,16 +319,19 @@ export default function PacketInspector() {
   }
 
   // jumpToHit opens the frame that fired a flight recording: the list moves to the page
-  // around its time and the frame opens in Packet Inspection. The hit's frame number is
-  // the one of the window decoded when it fired; the final decode can number frames
-  // differently, so the frame is found by its time first.
+  // around its time, the frame opens in Packet Inspection, and the Ladder selects its row
+  // with its chain open (the Table when the frame is in no exchange). The hit's frame
+  // number is the one of the window decoded when it fired; the final decode can number
+  // frames differently, so the frame is found by its time first.
   async function jumpToHit(hit) {
     if (!cap?.id || !hit) return
-    setErr(''); setLogMarkTs(hit.ts); setView('table')
+    setErr(''); setLogMarkTs(hit.ts)
     try {
       const pg = await pktApi.packets(cap.id, { ...range, buckets, limit: PAGE, around: Number(hit.ts).toFixed(6) })
       setPage({ ...pg, offset: pg.offset })
-      await selectPacket(pg.nearestNo || hit.frame)
+      const no = pg.nearestNo || hit.frame
+      setLadderFocus({ capId: cap.id, frame: no, ts: hit.ts, n: Date.now() })
+      await selectPacket(no)
       document.getElementById('pkt-inspection')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
     } catch (e) { setErr(e.message) }
   }
@@ -742,7 +747,7 @@ export default function PacketInspector() {
                 {/* The view strip: Ladder · Waterfall · Map · Table (ReadingViews.jsx). The
                     Table is the packet list below, unchanged. */}
                 <ReadingViews cap={cap} view={view} setView={setView}
-                  onPickFrame={selectPacket} chainId={chainId}
+                  onPickFrame={selectPacket} chainId={chainId} focusFrame={ladderFocus}
                   onOpenChain={setChainId} onCloseChain={() => setChainId(null)}
                   table={(
                     <>

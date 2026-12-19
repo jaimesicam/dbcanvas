@@ -179,6 +179,7 @@ import {
   pktMs, pktTicks, pktLanePos, pktArrow, pktPredict, pktTreeRows, pktWaterfall, pktMapModel, pktEdgeFilter,
   pktPathSelection, pktTapsBody, pktRecipeAction, pktActionBody, pktActionProblem, pktAlign, pktCompare,
   pktCompareOrder, pktMainChain, pktWeakText, pktRowFrame,
+  pktMeasure, pktMeasureText, pktScaleLayout, pktPlayAt, pktPlayStep, pktGroupFindings, pktRowForFrame, pktExchangeForFrame, pktLadderKey,
 } from '../src/lib/pktViews.js'
 import { delayParam as pktDelayParam } from '../src/lib/pktApi.js'
 import OperatorDebugger, {
@@ -1858,6 +1859,100 @@ check('packets views: findings strip and filter bar', () => {
   for (const want of ['What this capture shows', 'Secret in the clear', 'Error', 'show all', 'per-frame issue']) if (!html.includes(want)) throw new Error(`findings lack ${want}`)
   const bad = renderToString(<PktFilterBar value="colour:red" error={pvx.badFilter.error} onApply={noop} />)
   if (!bad.includes('role="alert"') || !bad.includes('unknown filter token') || !bad.includes('aria-invalid="true"')) throw new Error('filter error not shown inline')
+  return html
+})
+check('packets views: ladder measure between two rows', () => {
+  const d = pvx.ladderOpen
+  const ia = d.rows.findIndex((r) => r.proto === 'DNS' && r.from === 'ps-02')
+  const ib = d.rows.findIndex((r) => r.label.startsWith('LDAP bind cn=admin'))
+  const m = pktMeasure(d.rows, ib, ia)
+  // From the client's DNS lookup (0 ms) to the first LDAP bind (603 ms), whichever is picked first.
+  if (m.from !== d.rows[ia] || Math.round(m.dtMs) !== 603) throw new Error(`measure Δ ${m.dtMs}`)
+  if (!(m.between.exchange >= 5) || m.frames !== 26 - 1 - 1) throw new Error(`in between ${JSON.stringify(m.between)} frames ${m.frames}`)
+  const txt = pktMeasureText(m)
+  if (!txt.startsWith('Δ 603.') || !txt.includes('exchanges in between') || !txt.includes('24 frames apart')) throw new Error(txt)
+  if (pktMeasure(d.rows, ia, ia) !== null) throw new Error('a row measured against itself')
+  const ka = pktLadderKey(d.rows[ia])
+  const kb = pktLadderKey(d.rows[ib])
+  const html = renderToString(<PktLadder data={d} level="chain" setLevel={noop} open={[0]} onToggle={noop} onOpenChain={noop}
+    onPickRow={noop} chainId={null} firstTs={pvx.capture.summary.firstTs} measure={{ a: ka, b: kb }} setMeasure={noop} />)
+  for (const want of ['data-pmeasure', 'aria-live="polite"', 'Δ 603.', '┌ from', '└ to', ', measure from', ', measure to', 'Clear the measure (Esc)', 'Shift-click a second row']) {
+    if (!html.includes(want)) throw new Error(`measure lacks ${want}`)
+  }
+  const half = renderToString(<PktLadder data={d} level="chain" setLevel={noop} open={[0]} measure={{ a: ka, b: '' }} setMeasure={noop} />)
+  if (!half.includes('shift-click another row')) throw new Error('a half measure does not say what to do next')
+  const none = renderToString(<PktLadder data={d} level="chain" setLevel={noop} open={[0]} />)
+  if (none.includes('data-pmeasure') || !none.includes('aria-live="polite"')) throw new Error('the live region is not there before a measure, or a measure shows without one')
+  return html
+})
+check('packets views: ladder time axis to scale', () => {
+  const d = pvx.ladderOpen
+  const L = pktScaleLayout(d.rows)
+  if (L.order.length !== d.rows.length || new Set(L.order).size !== d.rows.length) throw new Error('to scale loses or repeats rows')
+  for (let k = 1; k < L.order.length; k++) if (d.rows[L.order[k]].t < d.rows[L.order[k - 1]].t) throw new Error('to scale is not in time order')
+  // The two logins are two seconds apart: that gap is cut, the 200 ms waits on the directory are drawn.
+  const cut = L.gaps.filter((g) => g.brk)
+  if (cut.length !== 1 || Math.round(cut[0].ms) < 1900) throw new Error(`cuts ${JSON.stringify(cut)}`)
+  if (!L.gaps.some((g) => !g.brk && g.px >= 40)) throw new Error('no 200 ms gap drawn to scale')
+  if (L.gaps.some((g) => !g.brk && g.px > L.unitPx * 3)) throw new Error('a drawn gap is taller than three units')
+  const html = renderToString(<PktLadder data={d} level="chain" setLevel={noop} open={[0]} axis="scale" setAxis={noop} firstTs={pvx.capture.summary.firstTs} />)
+  for (const want of ['data-pgap="break"', '≈ 2,0', 'cut', 'to scale', 'after a cut gap of', 'aria-pressed="true"']) if (!html.includes(want)) throw new Error(`to scale lacks ${want}`)
+  if ((html.match(/data-prow/g) || []).length !== d.rows.length) throw new Error('to scale is not one focusable row per row')
+  const rows = renderToString(<PktLadder data={d} level="chain" setLevel={noop} open={[0]} />)
+  if (rows.includes('data-pgap') || !rows.includes('to scale')) throw new Error('the default axis is not rows, or the switch is missing')
+  return html
+})
+check('packets views: map playback', () => {
+  const m = pktMapModel(pvx.capture, pvx.overview.lanes, pvx.ladderOpen.lifelines)
+  const ov = pvx.overview
+  const err = m.edges.find((e) => e.errors)
+  const eb = err.errorsAt.findIndex((x) => x > 0)
+  const at = pktPlayAt(m.edges, ov, eb * ov.bucketMs + 1, 0)
+  if (at.bucket !== eb || !at.active[err.key]?.errors) throw new Error(`play at the error ${JSON.stringify(at)}`)
+  // The lab's first moment is the client's DNS lookup only.
+  const first = pktPlayAt(m.edges, ov, 0, 0)
+  if (Object.keys(first.active).length !== 1 || !first.active[m.edges.find((e) => e.aName === 'intranet-01' && e.bName === 'ps-02').key]) throw new Error(`first moment ${JSON.stringify(first.active)}`)
+  const next = pktPlayStep(m.edges, ov, 0, 1)
+  if (!(next > 0) || !Object.keys(pktPlayAt(m.edges, ov, next, 0).active).length) throw new Error(`step to ${next}`)
+  if (pktPlayStep(m.edges, ov, next, -1) !== 0 || pktPlayStep(m.edges, ov, 0, -1) !== 0) throw new Error('step back does not reach the first moment, or moves before it')
+  const idle = renderToString(<PktMapView model={m} overview={ov} filter="" onFilter={noop} reducedMotion={false} />)
+  for (const want of ['data-pplay', 'Play', '1×', '10×', '100×', 'Playback position', 'aria-live="polite"', 'The whole capture']) if (!idle.includes(want)) throw new Error(`map play lacks ${want}`)
+  const html = renderToString(<PktMapView model={m} overview={ov} filter="" onFilter={noop} reducedMotion={false} startAt={eb * ov.bucketMs + 1} />)
+  for (const want of ['data-pedge="error"', '✕ error', 'Paused', ' of 5.65 s', 'now: ', 'Show the whole capture', 'animate-pulse']) if (!html.includes(want)) throw new Error(`playing map lacks ${want}`)
+  const still = renderToString(<PktMapView model={m} overview={ov} filter="" onFilter={noop} reducedMotion startAt={eb * ov.bucketMs + 1} />)
+  if (still.includes('aria-pressed="false">') && still.includes('>Play<')) throw new Error('reduced motion still offers Play')
+  if (still.includes('animate-pulse') || !still.includes('Reduced motion is on') || !still.includes('Step')) throw new Error('reduced motion flashes or has no steps')
+  return html
+})
+check('packets views: recorder hit selects in the Ladder', () => {
+  const d = pvx.ladderOpen
+  const ex = d.rows.filter((r) => r.kind === 'exchange').map((r) => ({ id: r.exchange, chain: r.chain, kind: r.label.startsWith('LDAP connection') ? 'connection' : 'command', frames: r.frames, start: r.t, end: r.end, durMs: r.durMs }))
+  // Frame 26 is the LDAP bind's: its connection lists it too, the bind is the shorter.
+  const x = pktExchangeForFrame(ex, 26, 0)
+  if (!x || !d.rows.find((r) => r.exchange === x.id).label.startsWith('LDAP bind')) throw new Error(`exchange for frame 26: ${JSON.stringify(x)}`)
+  if (pktExchangeForFrame(ex, 999999, 0) !== null) throw new Error('a frame in no exchange found one')
+  const i = pktRowForFrame(d.rows, 26)
+  if (i < 0 || d.rows[i].exchange !== x.id) throw new Error(`row for frame 26: ${i}`)
+  if (pktRowForFrame(d.rows, 999999) !== -1) throw new Error('a frame in no row found one')
+  const key = pktLadderKey(d.rows[i])
+  const html = renderToString(<PktLadder data={d} level="chain" setLevel={noop} open={[0]} selectedKey={key} revealKey={key} revealN={1} />)
+  const at = html.indexOf(`data-pkey="${key}"`)
+  if (at < 0 || !html.slice(at, at + 400).includes('aria-pressed="true"')) throw new Error('the hit row is not selected')
+  const rv = renderToString(<PktReadingViews cap={pvx.capture} view="ladder" setView={noop} table={null} focusFrame={{ capId: 'x', frame: 26, ts: 1, n: 1 }} />)
+  if (!rv.includes('Ladder')) throw new Error('the views do not take focusFrame')
+  return html
+})
+check('packets views: findings grouped by title', () => {
+  const g = pktGroupFindings(pvx.findings.findings)
+  const sec = g.find((x) => x.title === 'Secret in the clear')
+  if (g.length !== 5 || sec.items.length !== 5 || g[0] !== sec) throw new Error(`groups ${g.map((x) => `${x.title}×${x.items.length}`)}`)
+  const html = renderToString(<PktFindingsStrip data={pvx.findings} onOpen={noop} />)
+  for (const want of ['<span class="font-semibold">×5</span>', 'aria-expanded="false"', '5 times in 2 chains', 'show all 5', 'in 2 chains']) {
+    if (!html.includes(want)) throw new Error(`grouped findings lack ${want}`)
+  }
+  if ((html.match(/Secret in the clear/g) || []).length > 2) throw new Error('duplicate titles are listed one by one')
+  const one = renderToString(<PktFindingsStrip data={{ findings: [pvx.findings.findings[5]], issueCount: 0 }} onOpen={noop} />)
+  if (one.includes('×') || !one.includes('Open chain 0')) throw new Error('a single finding is grouped')
   return html
 })
 check('packets views: view strip defaults', () => {

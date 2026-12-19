@@ -148,7 +148,12 @@ const pktViewPayload = (url) => {
   if (url.includes('/pktinspect/captures/lab/chains')) return fx.chains
   if (url.includes('/pktinspect/captures/lab/findings')) return fx.findings
   if (url.includes('/pktinspect/captures/lab/overview')) return fx.overview
-  if (url.includes('/pktinspect/captures/lab/exchanges')) return { exchanges: [], matched: 0 }
+  if (url.includes('/pktinspect/captures/lab/exchanges')) {
+    // The lab's exchanges, as far as the ladder rows tell them: enough to find a frame's.
+    const exchanges = fx.ladderOpen.rows.filter((r) => r.kind === 'exchange')
+      .map((r) => ({ id: r.exchange, chain: r.chain, kind: r.label.startsWith('LDAP connection') ? 'connection' : 'command', label: r.label, frames: r.frames, start: r.t, end: r.end, durMs: r.durMs }))
+    return { exchanges, matched: exchanges.length }
+  }
   if (url.includes('/pktinspect/captures/lab/expect')) return fx.expect
   if (url.includes('/pktinspect/captures/lab2')) return { ...fx.capture, id: 'lab2', comparedWith: 'lab', tryIt: { node: 'intranet-01', delayMs: 200, state: 'removed' } }
   if (url.includes('/pktinspect/recipes/')) return fx.recipe
@@ -1517,11 +1522,102 @@ async function drivePanelTabs() {
 }
 drivePanelTabs().catch((err) => record('panel tabs', err))
 
+// The Packets reading views, driven: measure on the Ladder (shift-click, Esc, Shift+↓), the
+// to-scale axis, a flight recorder's hit selected in the Ladder, and the Map's playback.
+let pktDone = false
+async function drivePacketViews() {
+  const host = document.createElement('div')
+  // Fixed and scrolling on its own, so revealing a row never scrolls the page under the other drives.
+  host.style.cssText = 'position:fixed;left:0;top:0;width:1100px;height:600px;overflow:auto;z-index:-1'
+  document.body.appendChild(host)
+  const cap = { ...pktViewsFx.capture, id: 'lab' }
+  let setFocus = null
+  let setV = null
+  function Mount() {
+    const [view, setView] = useState('ladder')
+    const [focus, setF] = useState(null)
+    const [chain, setChain] = useState(null)
+    setFocus = setF
+    setV = setView
+    return <PktReadingViews cap={cap} view={view} setView={setView} table={<p>TABLE</p>} onPickFrame={() => {}}
+      chainId={chain} onOpenChain={setChain} onCloseChain={() => setChain(null)} focusFrame={focus} />
+  }
+  const root = createRoot(host)
+  root.render(<Mount />)
+  const wait = async (ok) => { for (let i = 0; i < 150 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)) }
+  const rows = () => [...host.querySelectorAll('[data-prow]')]
+  const click = (el, shift) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: !!shift }))
+  const key = (el, k, shift) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, shiftKey: !!shift }))
+  const bar = () => host.querySelector('[data-pmeasure]')
+  try {
+    await wait(() => rows().length > 10)
+    if (rows().length <= 10) throw new Error('the Ladder never drew its rows')
+    const dns = rows().find((b) => b.getAttribute('aria-label')?.includes('DNS A, AAAA'))
+    const bind = rows().find((b) => b.getAttribute('aria-label')?.includes('LDAP bind cn=admin'))
+    click(dns)
+    click(bind, true)
+    await wait(() => bar())
+    if (!bar()?.textContent.includes('Δ 603.')) throw new Error(`shift-click did not measure: ${bar()?.textContent}`)
+    const live = bar().closest('[aria-live]')
+    if (!live) throw new Error('the measure is not in a live region')
+    bind.focus()
+    key(bind, 'Escape')
+    await wait(() => !bar())
+    if (bar()) throw new Error('Esc did not clear the measure')
+    key(bind, 'ArrowDown', true)
+    await wait(() => bar()?.textContent.includes('Δ'))
+    if (!bar()?.textContent.includes('Δ')) throw new Error('Shift+↓ did not measure')
+    if (document.activeElement === bind || !document.activeElement?.dataset?.prow) throw new Error('Shift+↓ did not move the focus to the next row')
+    key(document.activeElement, 'Escape')
+    await wait(() => !bar())
+
+    const scale = [...host.querySelectorAll('button')].find((b) => b.textContent === 'to scale')
+    click(scale)
+    await wait(() => host.querySelector('[data-pgap="break"]'))
+    if (!host.querySelector('[data-pgap="break"]')) throw new Error('to scale drew no cut gap')
+    if (rows().length !== pktViewsFx.ladderOpen.rows.length) throw new Error('to scale lost rows')
+    click([...host.querySelectorAll('button')].find((b) => b.textContent === 'rows'))
+    await wait(() => !host.querySelector('[data-pgap]'))
+
+    const b = pktViewsFx.ladderOpen.rows.find((r) => r.label.startsWith('LDAP bind cn=admin'))
+    setFocus({ capId: 'lab', frame: 26, ts: b.t, n: 1 })
+    const hit = () => rows().find((x) => x.getAttribute('aria-label')?.includes('LDAP bind cn=admin') && x.getAttribute('aria-pressed') === 'true')
+    await wait(() => hit() && document.activeElement === hit())
+    if (!hit()) throw new Error('the hit did not select its row in the Ladder')
+    if (document.activeElement !== hit()) throw new Error('the hit row did not get the focus')
+
+    setV('map')
+    const play = () => [...host.querySelectorAll('[data-pplay] button')].find((x) => /Play|Pause/.test(x.textContent))
+    await wait(() => play())
+    if (!play()) throw new Error('the Map has no Play')
+    click(play())
+    await wait(() => /Playing at 1×: \d\.\d*[1-9]/.test(host.querySelector('[data-pstatus]')?.textContent || ''))
+    const st = host.querySelector('[data-pstatus]')?.textContent || ''
+    if (!/^Playing at 1×: \d\.\d*[1-9]/.test(st)) throw new Error(`playback did not move: ${st}`)
+    const fast = [...host.querySelectorAll('[data-pplay] button')].find((x) => x.textContent === '100×')
+    click(fast)
+    await wait(() => fast.getAttribute('aria-pressed') === 'true')
+    if (fast.getAttribute('aria-pressed') !== 'true') throw new Error('the speed did not switch to 100×')
+    if (play()?.textContent.includes('Pause')) click(play())
+    const said = () => host.querySelector('[data-pplay] [aria-live]')?.textContent || ''
+    await wait(() => /^(Paused|Played to the end)/.test(said()))
+    if (!/^(Paused|Played to the end)/.test(said())) throw new Error(`pausing was not announced: ${said()}`)
+    click([...host.querySelectorAll('[data-pplay] button')].find((x) => x.getAttribute('aria-label') === 'Step to the next moment with traffic'))
+    await wait(() => (host.querySelector('[data-pplay] [aria-live]')?.textContent || '').startsWith('Stepped'))
+    if (!host.querySelector('[data-pedge="active"], [data-pedge="error"]')) throw new Error('stepping lit no edge')
+  } finally {
+    root.unmount()
+    host.remove()
+    pktDone = true
+  }
+}
+drivePacketViews().catch((err) => record('packet views', err))
+
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
 // driven check has finished, or at 13 s (inside browser.mjs's 16 s virtual-time budget). A
 // fixed 2.5 s report cut short a check whose timers ran late on a busy machine, and 8 s became
 // too tight once the drives grew (the dock drive alone is a long chain of waits).
-const allDone = () => fitDone && menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone
+const allDone = () => fitDone && menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone && pktDone
 const reportAt = (t) => setTimeout(() => (allDone() || t >= 13000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
 // unnamed lists the buttons and links on the mounted pages that a screen reader would announce
@@ -1592,6 +1688,9 @@ function report() {
   }
   if (!accountDone && !failures.some((f) => f.startsWith('account menu'))) {
     record('account menu', new Error('never finished'))
+  }
+  if (!pktDone && !failures.some((f) => f.startsWith('packet views'))) {
+    record('packet views', new Error('never finished'))
   }
   if (!finderDone && !failures.some((f) => f.startsWith('rail menu'))) {
     record('rail menu', new Error('never finished'))

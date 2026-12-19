@@ -153,6 +153,94 @@ export function pktRowFrame(r) {
   return f.length ? f[0] : -1
 }
 
+// pktRowHasFrame says whether a ladder row carries a frame.
+export const pktRowHasFrame = (r, no) => !!no && (r?.frame === no || (r?.frames || []).includes(no))
+
+// pktRowForFrame is the row of the Ladder to select for a frame: the most specific row that
+// carries it (a frame, else a message, else an exchange), -1 for none. A chain row carries
+// no frames, so a closed chain never matches.
+export function pktRowForFrame(rows, no) {
+  const rank = { frame: 0, message: 1, exchange: 2 }
+  let best = -1
+  ;(rows || []).forEach((r, i) => {
+    if (!pktRowHasFrame(r, no)) return
+    if (best < 0 || (rank[r.kind] ?? 9) < (rank[rows[best].kind] ?? 9)) best = i
+  })
+  return best
+}
+
+// pktExchangeForFrame is the exchange a frame belongs to, from /exchanges: the one that
+// lists the frame (the shortest when several do, a child before its connection), else the
+// shortest exchange whose window holds ts. null for none.
+export function pktExchangeForFrame(exchanges, no, ts) {
+  const list = (exchanges || []).filter((x) => x && x.kind !== 'connection')
+  const all = exchanges || []
+  const by = (xs) => xs.slice().sort((a, b) => (a.durMs || 0) - (b.durMs || 0))[0] || null
+  const has = no ? by(list.filter((x) => (x.frames || []).includes(no))) || by(all.filter((x) => (x.frames || []).includes(no))) : null
+  if (has) return has
+  if (!ts) return null
+  return by(list.filter((x) => x.start <= ts && (x.end || x.start) >= ts))
+}
+
+// pktMeasure is what lies between two rows of the Ladder (ia, ib are row indices): the time
+// from the earlier row's start to the later one's, the time from the first start to the
+// last end, and the rows and frames in between. Rows are counted in time (start strictly
+// between the two), by kind; frames by number when both rows carry frames.
+export function pktMeasure(rows, ia, ib) {
+  const list = rows || []
+  const A = list[ia]
+  const B = list[ib]
+  if (!A || !B || ia === ib) return null
+  const [p, q] = (A.t || 0) <= (B.t || 0) ? [A, B] : [B, A]
+  const dtMs = ((q.t || 0) - (p.t || 0)) * 1000
+  const spanMs = (Math.max(p.end || p.t || 0, q.end || q.t || 0) - (p.t || 0)) * 1000
+  const between = {}
+  let n = 0
+  list.forEach((r, i) => {
+    if (i === ia || i === ib || !r.t) return
+    if (r.t > p.t && r.t < q.t) { between[r.kind] = (between[r.kind] || 0) + 1; n++ }
+  })
+  const fa = pktRowFrame(p)
+  const fb = pktRowFrame(q)
+  const frames = fa > 0 && fb > 0 ? Math.max(0, Math.abs(fb - fa) - 1) : null
+  return { from: p, to: q, dtMs, spanMs, rows: n, between, frames }
+}
+
+const KIND_WORDS = { chain: ['chain', 'chains'], exchange: ['exchange', 'exchanges'], message: ['message', 'messages'], frame: ['frame', 'frames'] }
+
+// pktMeasureText writes a measure in words: "Δ 200.3 ms · from first start to last end
+// 201.9 ms · 3 exchanges in between · 6 frames in between".
+export function pktMeasureText(m) {
+  if (!m) return ''
+  const parts = [`Δ ${pktMs(m.dtMs)}`]
+  if (Math.abs(m.spanMs - m.dtMs) >= 0.005) parts.push(`${pktMs(m.spanMs)} from the first start to the last end`)
+  const kinds = Object.entries(m.between).filter(([, v]) => v > 0)
+  parts.push(kinds.length
+    ? `${kinds.map(([k, v]) => `${v.toLocaleString('en-US')} ${(KIND_WORDS[k] || [k, k])[v === 1 ? 0 : 1]}`).join(', ')} in between`
+    : 'nothing in between')
+  if (m.frames !== null && m.frames !== undefined) parts.push(`${m.frames.toLocaleString('en-US')} frame${m.frames === 1 ? '' : 's'} apart`)
+  return parts.join(' · ')
+}
+
+// pktScaleLayout lays the Ladder's rows out "to scale": in time order, each row at least
+// its own height apart, and the gap before it drawn in proportion to the time it covers.
+// The unit is the 90th percentile of the gaps, drawn `unitPx` tall; a gap of more than
+// `breakAt` units is compressed to a break marked ≈ with its length. Returns the row order
+// (indices into rows) and, per position, the gap before that row: { ms, px, brk }.
+export function pktScaleLayout(rows, { unitPx = 48, breakAt = 3 } = {}) {
+  const list = rows || []
+  const order = list.map((_, i) => i).sort((a, b) => (list[a].t || 0) - (list[b].t || 0) || a - b)
+  const raw = order.map((idx, k) => (k === 0 ? 0 : Math.max(0, ((list[idx].t || 0) - (list[order[k - 1]].t || 0)) * 1000)))
+  const nz = raw.filter((g) => g > 0).sort((a, b) => a - b)
+  const unit = nz.length ? nz[Math.min(nz.length - 1, Math.floor(nz.length * 0.9))] : 0
+  const gaps = raw.map((ms) => {
+    if (!(ms > 0) || !(unit > 0)) return { ms, px: 0, brk: false }
+    if (ms > unit * breakAt) return { ms, px: 0, brk: true }
+    return { ms, px: Math.round((ms / unit) * unitPx), brk: false }
+  })
+  return { order, gaps, unitMs: unit, unitPx }
+}
+
 // --- the Waterfall -------------------------------------------------------------------
 
 // pktWaterfall lays chains and their exchanges on one time axis. chains are /chains rows,
@@ -225,12 +313,48 @@ export function pktMapModel(cap, lanes, lifelines, w = 640, h = 300) {
     return {
       key: `${l.a}|${l.b}`, a: l.a, b: l.b, aName: a?.name || l.aName || l.a, bName: b?.name || l.bName || l.b,
       exchanges: l.exchanges || 0, errors: l.errors || 0, protos: l.protos || {},
+      counts: l.counts || [], errorsAt: l.errorsAt || [],
       x1: a?.x, y1: a?.y, x2: b?.x, y2: b?.y,
       width: 1.5 + 6 * ((l.exchanges || 0) / max),
     }
   })
   return { nodes, edges, w, h }
 }
+
+// pktPlayAt is the Map at one moment of playback: posMs after the overview's fromTs, with
+// an edge active while any of its exchanges started in the last glowMs (at least one
+// bucket). edges are pktMapModel's edges, ov the /overview answer. Returns the bucket,
+// each active edge's exchanges and errors in the glow, and the window's length.
+export function pktPlayAt(edges, ov, posMs, glowMs = 0) {
+  const n = Number(ov?.buckets) || Math.max(0, ...(edges || []).map((e) => (e.counts || []).length))
+  const spanMs = ov?.toTs > ov?.fromTs ? (ov.toTs - ov.fromTs) * 1000 : 0
+  const bms = Number(ov?.bucketMs) || (n ? spanMs / n : 0)
+  if (!n || !(bms > 0)) return { bucket: -1, active: {}, spanMs, bucketMs: 0, buckets: 0 }
+  const pos = Math.max(0, Math.min(spanMs, Number(posMs) || 0))
+  const hi = Math.min(n - 1, Math.floor(pos / bms))
+  const lo = Math.max(0, Math.floor((pos - Math.max(0, glowMs)) / bms))
+  const active = {}
+  for (const e of edges || []) {
+    let ex = 0
+    let er = 0
+    for (let b = lo; b <= hi; b++) { ex += e.counts?.[b] || 0; er += e.errorsAt?.[b] || 0 }
+    if (ex || er) active[e.key] = { exchanges: ex, errors: er }
+  }
+  return { bucket: hi, active, spanMs, bucketMs: bms, buckets: n }
+}
+
+// pktPlayStep is the start of the next (dir 1) or previous (dir -1) bucket with any
+// exchange on the Map, in ms after fromTs; the same position when there is none.
+export function pktPlayStep(edges, ov, posMs, dir) {
+  const p = pktPlayAt(edges, ov, posMs)
+  if (p.bucket < 0) return posMs
+  const busy = (b) => (edges || []).some((e) => (e.counts?.[b] || 0) > 0)
+  for (let b = p.bucket + dir; b >= 0 && b < p.buckets; b += dir) if (busy(b)) return b * p.bucketMs
+  return posMs
+}
+
+// pktSecs writes a playback position: "0.20 s".
+export const pktSecs = (ms) => `${nf((Number(ms) || 0) / 1000, 2)} s`
 
 const quoteTok = (s) => (/[\s"]/.test(s) ? `"${String(s).replace(/"/g, '')}"` : s)
 
@@ -241,6 +365,23 @@ export const pktEdgeFilter = (e) => `host:${quoteTok(e.aName || e.a)} host:${quo
 export const pktProtoText = (protos) => Object.entries(protos || {})
   .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   .map(([k, v]) => `${k} ${v}`).join(' · ')
+
+// --- the findings strip ------------------------------------------------------------------
+
+// pktGroupFindings groups findings of one severity and title ("Secret in the clear" five
+// times), in the order the first of each came. Each group is { key, title, severity,
+// items }.
+export function pktGroupFindings(list) {
+  const groups = []
+  const by = new Map()
+  for (const f of list || []) {
+    const k = `${f.severity}|${f.title}`
+    let g = by.get(k)
+    if (!g) { g = { key: k, title: f.title, severity: f.severity, items: [] }; by.set(k, g); groups.push(g) }
+    g.items.push(f)
+  }
+  return groups
+}
 
 // --- the chain panel -------------------------------------------------------------------
 
