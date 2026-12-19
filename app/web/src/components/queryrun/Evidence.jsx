@@ -3,6 +3,10 @@ import { Button } from '../ui.jsx'
 import { queryrunApi } from '../../lib/queryrunApi.js'
 import { scaleX } from './Timeline.jsx'
 import { fmtN, fmtMs, fmtS, clip } from './model.js'
+import { sendHandoff, nudgeHandoff } from '../../lib/handoff.js'
+
+// The case made from each run's evidence, so a second click opens it again.
+const caseOfRun = {}
 
 // Query Runner — evidence from the server (spec 7.3, 7.4, 8.13): under the charts, on the
 // same time axis, one row per source that had something to say. Processlist states are
@@ -117,11 +121,20 @@ export function EvidenceSection({ runId, run, evidence, inMemory, live, domain, 
       if (sn) setSel({ server: server.key, snapshot: sn })
     } catch (e) { onError?.(e.message) } finally { setBusy('') }
   }
+  // One case per run: a second click opens the case made by the first rather than
+  // making another copy.
   const toCase = async () => {
     setBusy('case')
     try {
-      const r = await queryrunApi.evidenceCase(runId)
-      onFlash?.(`Case ${r.caseId} created with ${r.added?.length ?? r.added ?? 0} file(s): open it in Case Analysis`)
+      let id = caseOfRun[runId]
+      if (!id) {
+        const r = await queryrunApi.evidenceCase(runId)
+        id = r.caseId
+        caseOfRun[runId] = id
+      }
+      sendHandoff('case.open', String(id))
+      location.hash = 'diagnose/analysis'
+      nudgeHandoff()
     } catch (e) { onError?.(e.message) } finally { setBusy('') }
   }
   const copyMd = async () => {

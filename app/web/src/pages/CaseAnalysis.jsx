@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Card, Button } from '../components/ui.jsx'
 import { casesApi } from '../lib/casesApi.js'
-import { sendHandoff } from '../lib/handoff.js'
+import { sendHandoff, useHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { useDialog } from '../components/Dialog.jsx'
 import { fmtDateTime } from '../lib/time.js'
@@ -48,6 +48,8 @@ export default function CaseAnalysis() {
     try { return await fn() } catch (e) { setError(e.message) } finally { setBusy('') }
   }
   const open = (id) => act('Opening', async () => setCur(await casesApi.get(id)))
+  // Another page (Query Runner's "Open in Case Analysis") hands over a case to open.
+  useHandoff('case.open', (v) => { const id = Number(v); if (id) { open(id); reload() } })
   const create = () => act('Creating', async () => { const c = await casesApi.create(''); setCur(c); reload() })
   const drop = (id) => act('Deleting', async () => { await casesApi.remove(id); if (cur?.id === id) setCur(null); reload() })
   const add = (opts) => act('Reading the evidence', async () => {

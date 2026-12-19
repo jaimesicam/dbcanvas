@@ -194,6 +194,20 @@ func caseRead(c *caseRecord) *caseReadingOut {
 	out.Gaps = caseGaps(c, out)
 	out.caps = nil // the models are large; nothing after this needs them
 	sort.SliceStable(out.Readings, func(i, j int) bool { return out.Readings[i].At < out.Readings[j].At })
+	// Lists are never null: a case with nothing read yet (e.g. only Query Runner snapshots)
+	// answered null and the page's .map crashed.
+	if out.Readings == nil {
+		out.Readings = []caseReading{}
+	}
+	if out.Incidents == nil {
+		out.Incidents = []caseIncident{}
+	}
+	if out.Questions == nil {
+		out.Questions = []caseQuestion{}
+	}
+	if out.Gaps == nil {
+		out.Gaps = []caseGap{}
+	}
 	if key != "" {
 		caseReadCache.Store(key, out)
 	}
