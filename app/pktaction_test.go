@@ -80,7 +80,11 @@ func TestPktActionScriptsHandThePasswordToTheClient(t *testing.T) {
 	stub := func(name, body string) {
 		os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/bash\n"+body+"\n"), 0o755)
 	}
-	stub("mysql", `[ "$1" = --version ] && { echo "mysql  Ver 8.4"; exit 0; }; echo "PWD=$MYSQL_PWD ARGS=$*"`)
+	// mysql reads the password from the option file it is given (--defaults-file), which
+	// a password in the node's own ~/.my.cnf cannot override; the stub prints it from there.
+	stub("mysql", `[ "$1" = --version ] && { echo "mysql  Ver 8.4"; exit 0; }
+f=""; case "$1" in --defaults-file=*) f=${1#--defaults-file=};; esac
+echo "PWD=$(sed -n 's/^password="\(.*\)"$/\1/p' "$f" 2>/dev/null) FILE=$f ARGS=$*"`)
 	stub("psql", `echo "PWD=$PGPASSWORD HOST=$PGHOST USER=$PGUSER SSL=$PGSSLMODE ARGS=$*"`)
 	stub("valkey-cli", `echo "PWD=$REDISCLI_AUTH ARGS=$*"; cat`)
 	stub("mongosh", `echo "PWD=$DBCANVAS_PW ARGS=$1 $2 $3 $4 $5"`)
@@ -108,6 +112,12 @@ func TestPktActionScriptsHandThePasswordToTheClient(t *testing.T) {
 		}
 		if args := string(out)[strings.Index(string(out), "ARGS="):]; strings.Contains(args, pktTestSecret) {
 			t.Errorf("%s: the password is in argv: %s", engine, args)
+		}
+		if i := strings.Index(string(out), "FILE="); i >= 0 {
+			f := strings.Fields(string(out)[i+5:])[0]
+			if _, err := os.Stat(f); err == nil {
+				t.Errorf("%s: the option file %s is left behind", engine, f)
+			}
 		}
 	}
 }

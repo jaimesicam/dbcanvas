@@ -134,9 +134,23 @@ type pktActionRun struct {
 const pktActionPreamble = `IFS= read -r PW || true
 `
 
-const pktMySQLScript = pktActionPreamble + `[ -n "$PW" ] && export MYSQL_PWD="$PW"; unset PW
-C=$(command -v mysql || command -v mariadb) || { echo "no mysql client on this node"; exit 127; }
-set -- -h "$H" -P "$P" --connect-timeout=10
+// The password goes in an option file of its own, readable by this user only and removed
+// when the client exits: MYSQL_PWD would be overridden by a password in the node's own
+// ~/.my.cnf (option files win over the environment), and the login would quietly use
+// that account's password instead. --defaults-file reads that file and no other.
+const pktMySQLScript = pktActionPreamble + `C=$(command -v mysql || command -v mariadb) || { echo "no mysql client on this node"; exit 127; }
+CNF=
+if [ -n "$PW" ]; then
+  CNF=$(mktemp) && chmod 600 "$CNF" || exit 1
+  E=${PW//\\/\\\\}; E=${E//\"/\\\"}
+  printf '[client]\npassword="%s"\n' "$E" > "$CNF"
+  unset E
+  set -- --defaults-file="$CNF"
+else
+  set --
+fi
+unset PW
+set -- "$@" -h "$H" -P "$P" --connect-timeout=10
 [ -n "$U" ] && set -- "$@" -u "$U"
 if "$C" --version 2>/dev/null | grep -qi mariadb; then
   if [ "$TLS" = 1 ]; then set -- "$@" --ssl; else set -- "$@" --skip-ssl; fi
@@ -147,7 +161,10 @@ else
   set -- "$@" --enable-cleartext-plugin
 fi
 [ -n "$DB" ] && set -- "$@" -D "$DB"
-exec "$C" "$@" -e "$Q"
+"$C" "$@" -e "$Q"
+rc=$?
+[ -n "$CNF" ] && rm -f "$CNF"
+exit $rc
 `
 
 const pktPostgresScript = pktActionPreamble + `C=$(command -v psql || ls /usr/pgsql-*/bin/psql /usr/lib/postgresql/*/bin/psql 2>/dev/null | tail -1)
