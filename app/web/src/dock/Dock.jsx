@@ -836,10 +836,12 @@ function MinPill({ w, dock }) {
 const TAB_MIN = 76
 const TAB_GAP = 3
 const MORE_W = 84
-export function visibleTabs(ids, shown, width) {
+// moreW is the "N more" button as drawn, when it is: its text is wider in some fonts than
+// MORE_W allows for, and a strip that reserves too little for it scrolls.
+export function visibleTabs(ids, shown, width, moreW = MORE_W) {
   const n = ids.length
   if (!width || n * (TAB_MIN + TAB_GAP) <= width) return ids
-  const k = Math.max(1, Math.floor((width - MORE_W) / (TAB_MIN + TAB_GAP)))
+  const k = Math.max(1, Math.floor((width - 1 - Math.max(moreW, MORE_W) - TAB_GAP) / (TAB_MIN + TAB_GAP)))
   const must = ids.filter((id) => shown.includes(id))
   const vis = ids.slice(0, k)
   for (const m of must) {
@@ -856,6 +858,7 @@ function TabStrip({ w, tabs, shown, c, name, handlers, onChoose, onClose, onTabD
   const ref = useRef(null)
   const moreRef = useRef(null)
   const [width, setWidth] = useState(0)
+  const [moreW, setMoreW] = useState(MORE_W)
   const [more, setMore] = useState(false)
   useLayoutEffect(() => {
     const el = ref.current
@@ -874,8 +877,12 @@ function TabStrip({ w, tabs, shown, c, name, handlers, onChoose, onClose, onTabD
     addEventListener('keydown', key)
     return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key) }
   }, [more])
-  const vis = visibleTabs(tabs.map((p) => p.id), shown, width)
+  const vis = visibleTabs(tabs.map((p) => p.id), shown, width, moreW)
   const hidden = tabs.length - vis.length
+  useLayoutEffect(() => {
+    const w = moreRef.current?.offsetWidth
+    if (w && w !== moreW) setMoreW(w)
+  })
   return (
     <div ref={ref} className="relative flex min-w-0 flex-1 items-center" style={{ gap: TAB_GAP }}>
       <div role="tablist" aria-label={`${name} tabs`} className="flex min-w-0 flex-1 items-center overflow-hidden" style={{ gap: TAB_GAP }}>
