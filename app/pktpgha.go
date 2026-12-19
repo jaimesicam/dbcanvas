@@ -142,6 +142,7 @@ func pktPatroniDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient boo
 		return
 	}
 	if fromClient {
+		pktHTTPMarkAuthorization(p, payload)
 		method, path := pktHTTPRequest(line)
 		if method == "" {
 			p.Info = pktEllipsis(line, 120)

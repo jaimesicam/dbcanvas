@@ -1187,6 +1187,11 @@ func (a *App) handlePktPacket(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	// Secrets (passwords, scrambles) are masked in the hex dump unless the request
+	// asks for the original bytes with reveal=1 (pktsecret.go).
+	if r.URL.Query().Get("reveal") != "1" {
+		frame = pktMaskFrame(frame, p)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"packet": p,
 		"stream": stream,

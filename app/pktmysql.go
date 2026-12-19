@@ -155,6 +155,7 @@ func pktAppDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, p
 			p.Issues = append(p.Issues,
 				"TLS alert — handshake or session rejected, client sees 2026 CR_SSL_CONNECTION_ERROR")
 		}
+		pktTLSDetail(p, c, fromClient, payload)
 		if !c.tlsSealed && pktTLSSeals(payload) {
 			c.tlsSealed = true
 		}
@@ -175,6 +176,7 @@ func pktAppDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, p
 		p.Proto = "TLS"
 		p.Info = pktTLSInfo(payload, false)
 		p.Status = "Encrypted"
+		pktTLSDetail(p, c, fromClient, payload)
 		c.tlsSealed = pktTLSSeals(payload)
 		return
 	}
@@ -318,6 +320,11 @@ func pktDecodeClient(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 		dir.greeted = true
 		return pktDecodeHandshakeResponse(p, c, msg)
 	}
+	// Later auth-phase packets are the answer to an AuthSwitchRequest or AuthMoreData:
+	// a password or a scramble, never a command (pktsecret.go).
+	if c.authPhase && c.synced && dir.greeted {
+		return pktMySQLAuthData(p, c, msg)
+	}
 	// Joined mid-connection: a command is only believable if it looks like one.
 	// Anything else is the tail of something the capture never saw the start of,
 	// and saying so beats decoding a fragment as a command.
@@ -451,8 +458,12 @@ func pktDecodeHandshakeResponse(p *pktPacket, c *pktConn, msg []byte) string {
 	// The handshake response can also carry CLIENT_SSL when TLS is not actually
 	// used (the flag is negotiated, the switch is what counts) — only the short
 	// SSLRequest above flips the connection.
+	secret := pktMySQLHandshakeSecret(p, c, msg)
 	if c.user != "" {
 		p.Query = "-- login as " + c.user
+		if secret != "" {
+			return "Login request: user " + c.user + ", auth response " + secret
+		}
 		return "Login request: user " + c.user
 	}
 	return "Handshake response"
@@ -503,6 +514,7 @@ func pktDecodeServer(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 			if i := bytesIndexZero(msg[1:]); i > 0 {
 				name = pktPrintable(string(msg[1 : 1+i]))
 			}
+			c.extState().mysqlPlugin = name
 			return "Auth switch request: " + name
 		case msg[0] == 0x01: // AuthMoreData: plugin-specific continuation
 			what := "continuation"
@@ -710,6 +722,7 @@ func pktDecodeGreeting(p *pktPacket, c *pktConn, msg []byte) string {
 	}
 	c.version = pktPrintable(string(rest[:i]))
 	c.authPhase = true
+	c.extState().mysqlPlugin = pktMySQLGreetingPlugin(rest[i+1:])
 	p.Query = "-- server greeting: MySQL " + c.version
 	out := fmt.Sprintf("Server greeting: %s (protocol %d)", c.version, proto)
 	if len(rest) > i+5 {

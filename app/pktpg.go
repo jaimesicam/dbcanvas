@@ -168,6 +168,7 @@ func pktPGDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, pa
 			p.Issues = append(p.Issues,
 				"TLS alert — handshake or session rejected; the client reports an SSL error and the connection ends")
 		}
+		pktTLSDetail(p, c, fromClient, payload)
 		if !c.tlsSealed && pktTLSSeals(payload) {
 			c.tlsSealed = true
 		}
@@ -219,6 +220,7 @@ func pktPGDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, pa
 		c.tls = true
 		p.Proto, p.Status = "TLS", "Encrypted"
 		p.Info = pktTLSInfo(payload, false)
+		pktTLSDetail(p, c, fromClient, payload)
 		c.tlsSealed = pktTLSSeals(payload)
 		return
 	}
@@ -711,9 +713,9 @@ func pgPasswordInfo(p *pktPacket, pc *pktPGConn, body []byte) string {
 		}
 		return fmt.Sprintf("SASLResponse, %d bytes", len(body))
 	case pc.authMethod == "cleartext password":
-		return "PasswordMessage (cleartext)"
+		return "PasswordMessage (cleartext): " + pgMarkPassword(p, body, "password")
 	case pc.authMethod == "MD5 password":
-		return "PasswordMessage (md5 hash)"
+		return "PasswordMessage (md5 hash): " + pgMarkPassword(p, body, "password hash")
 	case strings.HasPrefix(pc.authMethod, "GSSAPI"), strings.HasPrefix(pc.authMethod, "SSPI"):
 		return fmt.Sprintf("GSSResponse, %d bytes", len(body))
 	}

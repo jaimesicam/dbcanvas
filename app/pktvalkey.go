@@ -201,6 +201,7 @@ func pktValkeyDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool
 			p.Issues = append(p.Issues,
 				"TLS alert — handshake or session rejected; the client reports an SSL error and the connection ends")
 		}
+		pktTLSDetail(p, c, fromClient, payload)
 		if !c.tlsSealed && pktTLSSeals(payload) {
 			c.tlsSealed = true
 		}
@@ -212,6 +213,7 @@ func pktValkeyDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool
 		c.tls, c.tlsSealed = true, pktTLSSeals(payload)
 		p.Proto, p.Status = "TLS", "Encrypted"
 		p.Info = pktTLSInfo(payload, false)
+		pktTLSDetail(p, c, fromClient, payload)
 		return
 	}
 
@@ -862,6 +864,9 @@ func valkeyClassify(p *pktPacket, c *pktConn, name string, args []string) {
 			p.Issues = append(p.Issues,
 				"AUTH on an unencrypted connection — Valkey sends the password as a plain RESP bulk string, so it is in this capture. Only a TLS port (tls-port) prevents that")
 		}
+		if len(args) >= 1 {
+			pktValkeyMarkPassword(p, args[len(args)-1])
+		}
 		if len(args) >= 2 {
 			vc.authUser = args[0]
 			c.user = args[0]
@@ -877,6 +882,9 @@ func valkeyClassify(p *pktPacket, c *pktConn, name string, args []string) {
 		}
 		// HELLO can carry AUTH, which puts the password on the wire just the same.
 		for i, a := range args {
+			if strings.EqualFold(a, "AUTH") && i+2 < len(args) {
+				pktValkeyMarkPassword(p, args[i+2])
+			}
 			if strings.EqualFold(a, "AUTH") && i+2 < len(args) && !c.tls {
 				p.Issues = append(p.Issues,
 					"HELLO … AUTH on an unencrypted connection — the password is a plain RESP bulk string in this capture")

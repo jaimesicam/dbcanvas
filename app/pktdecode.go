@@ -95,6 +95,10 @@ type pktPacket struct {
 	Tap       string        `json:"tap,omitempty"`
 	Seen      []pktSighting `json:"seen,omitempty"`
 	TransitUs *float64      `json:"transitUs,omitempty"`
+	// Secrets names the secret values this frame carries (a password, a scramble),
+	// without the values: the decoders never put them in Info or Query, and the
+	// detail endpoint masks secretRanges in the hex dump (pktsecret.go).
+	Secrets []pktSecret `json:"secrets,omitempty"`
 
 	// Offset/length of the frame inside the capture buffer, so the detail endpoint
 	// can produce a hex dump without a second copy of every packet in memory.
@@ -104,6 +108,12 @@ type pktPacket struct {
 	ipid uint16
 	// tap is the index of the tap whose buffer off/cap point into (pktmerge.go).
 	tap int
+	// secretRanges are the secret bytes' frame-relative ranges; payload and payOff
+	// are the TCP/UDP payload and its offset in the frame, set only while the frame
+	// is being decoded so pktMarkSecret can place a secret (pktsecret.go).
+	secretRanges []pktRange
+	payload      []byte
+	payOff       int
 }
 
 // pktStream is one TCP connection seen in the capture.
@@ -582,6 +592,8 @@ type pktConn struct {
 	// Valkey state (pktvalkey.go, pktvalkeybus.go).
 	valkey    *pktValkeyConn
 	valkeybus *pktValkeyBusConn
+	// LDAP, Kerberos, TLS-handshake and MySQL auth-plugin state (pkttls.go).
+	ext *pktConnExt
 }
 
 // pktDecodeOpts controls a decode run.
@@ -654,6 +666,9 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 			roles = pktGaleraPortRoles(opts.ServerPort)
 		}
 	}
+	// LDAP, LDAPS and Kerberos on their well-known ports, whatever the engine: a login
+	// through a directory crosses them (pktldap.go, pktkrb.go). Never overrides a role.
+	roles = pktWithDirectoryRoles(roles)
 	defaultRole := pktRoleMySQL
 	switch {
 	case opts.NoDefault:
@@ -678,6 +693,7 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 	samePortClient := map[string]string{}
 	var order []*pktConn
 	net := newPktNetState()
+	krbUDP := newPktKrbUDPState()
 	no := 0
 
 	for {
@@ -731,6 +747,13 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 				// explains a failure no packet on the database port can.
 				if sp == 53 || dp == 53 {
 					pktDNSDecode(&p, l3.payload[8:], p.TSUnix, net)
+					p.Issues = pktDedupe(p.Issues)
+					out.Packets = append(out.Packets, p)
+					continue
+				}
+				// Kerberos over UDP: one message per datagram (pktkrb.go).
+				if pktKrbPort(sp) || pktKrbPort(dp) {
+					pktKrbUDPDecode(&p, l3.payload[8:], sp, dp, ts, krbUDP)
 					p.Issues = pktDedupe(p.Issues)
 					out.Packets = append(out.Packets, p)
 					continue
@@ -838,8 +861,9 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 		// Application decode runs on payload bytes only, and only for the protocol
 		// this connection actually carries.
 		if len(tcp.payload) > 0 && !p.hasIssue("TCP retransmission") {
+			p.payload, p.payOff = tcp.payload, cap(data)-cap(tcp.payload)
 			switch c.role {
-			case pktRoleTCP, pktRoleDNS, pktRoleLDAP, pktRoleLDAPS, pktRoleKerberos, pktRoleKpasswd:
+			case pktRoleTCP, pktRoleDNS:
 				// Plain TCP: no application protocol is known for this port.
 			case pktRoleMySQL:
 				pktAppDecode(&p, c, dir, fromClient, tcp.payload, ts)
@@ -855,9 +879,14 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 				pktPatroniDecode(&p, c, dir, fromClient, tcp.payload)
 			case pktRoleEtcdClient, pktRoleEtcdPeer:
 				pktEtcdDecode(&p, c, dir, c.role, fromClient, tcp.payload)
+			case pktRoleLDAP, pktRoleLDAPS:
+				pktLDAPDecode(&p, c, dir, fromClient, tcp.payload, ts)
+			case pktRoleKerberos, pktRoleKpasswd:
+				pktKrbDecode(&p, c, dir, fromClient, tcp.payload, ts)
 			default:
 				pktGaleraDecode(&p, c, dir, c.role, tcp.payload)
 			}
+			p.payload = nil
 		}
 		if p.Info == "" {
 			p.Info = pktTCPInfo(p, tcp)
@@ -928,7 +957,7 @@ func pktRoleAnyLabel(role string) string {
 	case pktRoleDNS:
 		return "DNS"
 	}
-	if l := pktExtraRoleLabel(role); l != "" {
+	if l := pktDirectoryRoleLabel(role); l != "" {
 		return l
 	}
 	if l := pktValkeyRoleLabel(role); l != "" {

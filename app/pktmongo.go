@@ -187,6 +187,7 @@ func pktMongoDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool,
 			p.Issues = append(p.Issues,
 				"TLS alert — handshake or session rejected; the driver reports an SSL error and the connection ends")
 		}
+		pktTLSDetail(p, c, fromClient, payload)
 		if !c.tlsSealed && pktTLSSeals(payload) {
 			c.tlsSealed = true
 		}
@@ -198,6 +199,7 @@ func pktMongoDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool,
 		c.tls, c.tlsSealed = true, pktTLSSeals(payload)
 		p.Proto, p.Status = "TLS", "Encrypted"
 		p.Info = pktTLSInfo(payload, false)
+		pktTLSDetail(p, c, fromClient, payload)
 		return
 	}
 
@@ -661,6 +663,9 @@ func pktMongoCommand(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem,
 	}
 
 	p.Command, p.Query = cmd, ns
+	if cmd == "saslStart" {
+		pktMongoMarkSASL(p, doc)
+	}
 	mc.pending[h.RequestID] = mongoPending{command: cmd, ns: ns, ts: ts}
 
 	// The line itself: command, namespace, and the arguments that matter for the
