@@ -1028,10 +1028,11 @@ async function driveDock() {
   if (wr.width < layer.width * 0.85) throw new Error('a web page did not open at about 90% of the page')
   const shown = (probe) => { const el = host.querySelector(`[data-probe="${probe}"]`); return !!el && el.offsetParent !== null }
   if (!shown('toolbar')) throw new Error('the web window shows no toolbar')
-  // Somewhere else: the windows hide, nothing is unmounted, the list still has them all.
+  // Somewhere else: the terminal window comes along, the others hide, nothing is unmounted,
+  // the list still has them all.
   api.setScope({ page: 'benchmark', stackId: null })
-  await wait(() => wins().length === 0)
-  if (wins().length) throw new Error('the windows show on a page they do not belong to')
+  await wait(() => wins().length === 1)
+  if (wins().length !== 1 || !winOf('term')) throw new Error(`on another page: ${wins().map((w) => w.dataset.window).join(', ') || 'no windows'}, want only the terminal window`)
   const listBtn = () => host.querySelector('button[aria-label^="Open windows"]')
   // It counts windows (two consoles share one), not tabs.
   if (!listBtn() || !/: 3$/.test(listBtn().getAttribute('aria-label'))) throw new Error(`the top bar list counts ${listBtn()?.getAttribute('aria-label')}, want 3 windows`)
@@ -1222,10 +1223,10 @@ async function driveDock() {
   }
   await new Promise((r) => setTimeout(r, 120))
   if (loads !== 1) throw new Error(`moving windows around reloaded the iframe (${loads} loads)`)
-  // Another stack: not its windows.
+  // Another stack: not its windows, except the terminal window, which shows everywhere.
   api.setScope({ page: 'stack-designer', stackId: 7 })
-  await wait(() => wins().length === 0)
-  if (wins().length) throw new Error('stack 6\'s windows show on stack 7')
+  await wait(() => wins().length === 1)
+  if (wins().length !== 1 || !winOf('term')) throw new Error('stack 6\'s file manager or web window shows on stack 7')
   // Six consoles in a narrow window: tabs that fit, the newest (active) among them, the rest under
   // "N more", and no scrollbar under the strip.
   api.setScope({ page: 'stack-designer', stackId: 6 })
