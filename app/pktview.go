@@ -451,7 +451,7 @@ func (m *pktModel) exchangeRow(x *pktExchange) pktLadderRow {
 	r := pktLadderRow{Kind: "exchange", T: x.Start, End: x.End, From: m.name(x.Client), To: m.name(x.Server),
 		FromIP: m.host(x.Client), ToIP: m.host(x.Server), Label: x.Label, Proto: x.Proto, Outcome: x.Outcome,
 		Result: x.Result, DurMS: x.DurMS, Chain: x.Chain, Exchange: x.ID, Message: -1, Depth: x.Depth,
-		Secret: len(x.Secrets) > 0, Weak: x.Link != nil && x.Link.Strength == "weak", Frames: x.Frames}
+		Secret: pktHasClearSecret(x.Secrets), Weak: x.Link != nil && x.Link.Strength == "weak", Frames: x.Frames}
 	return r
 }
 
@@ -472,7 +472,7 @@ func (m *pktModel) ladderRows(level string, q pktViewQuery, open map[int]bool) (
 			rows = append(rows, pktLadderRow{Kind: "message", T: msg.Sent, End: msg.Arrived, From: m.name(msg.From), To: m.name(msg.To),
 				FromIP: m.host(msg.From), ToIP: m.host(msg.To), Label: msg.Label, Proto: msg.Proto, Outcome: x.Outcome,
 				DurMS: (msg.Arrived - msg.Sent) * 1000, Chain: x.Chain, Exchange: x.ID, Message: msg.ID, Depth: x.Depth,
-				Secret: len(msg.Secrets) > 0, Frames: msg.Frames})
+				Secret: pktHasClearSecret(msg.Secrets), Frames: msg.Frames})
 		}
 	case "frame":
 		d := m.in.D
@@ -488,7 +488,7 @@ func (m *pktModel) ladderRows(level string, q pktViewQuery, open map[int]bool) (
 			}
 			row := pktLadderRow{Kind: "frame", T: sent, End: arr, From: m.name(p.Src), To: m.name(p.Dst), FromIP: pktHostOf(p.Src),
 				ToIP: pktHostOf(p.Dst), Label: p.Info, Proto: p.Proto, DurMS: (arr - sent) * 1000, Chain: -1, Exchange: -1,
-				Message: m.frameMsg[p.No], Frame: p.No, Secret: len(p.Secrets) > 0, Frames: []int{p.No}}
+				Message: m.frameMsg[p.No], Frame: p.No, Secret: pktHasClearSecret(p.Secrets), Frames: []int{p.No}}
 			if x != nil {
 				row.Chain, row.Exchange, row.Depth, row.Outcome = x.Chain, x.ID, x.Depth, x.Outcome
 			}
@@ -510,7 +510,7 @@ func (m *pktModel) ladderRows(level string, q pktViewQuery, open map[int]bool) (
 			r := m.exchangeRow(root)
 			r.Kind, r.T, r.End, r.DurMS, r.Label = "chain", c.Start, c.End, c.DurMS, c.Label
 			r.Outcome, r.Result, r.Open = c.Outcome, c.Result, open[c.ID]
-			r.Secret = c.Secrets > 0
+			r.Secret = c.ClearSecrets > 0
 			r.Weak = c.WeakLinks > 0
 			r.Frames = nil
 			rows = append(rows, r)
@@ -600,4 +600,16 @@ func (m *pktModel) lifelines(rows []pktLadderRow) []pktLifeline {
 		out = append(out, pktLifeline{IP: ip, Name: m.nameIP(ip), Tap: m.in.TapOf[ip], Tapped: m.tapped(ip)})
 	}
 	return out
+}
+
+// pktHasClearSecret says whether secrets hold a password or an Authorization header, the
+// kinds that give the secret away. A scramble or a hash is marked and masked too, but it
+// is not the password: the Ladder's "password crossed in the clear" is not shown for it.
+func pktHasClearSecret(ss []pktSecret) bool {
+	for _, s := range ss {
+		if s.Kind == "password" || s.Kind == "authorization" {
+			return true
+		}
+	}
+	return false
 }

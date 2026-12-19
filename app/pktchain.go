@@ -518,7 +518,9 @@ type pktChain struct {
 	Errors    int      `json:"errors"`
 	WeakLinks int      `json:"weakLinks"`
 	Secrets   int      `json:"secrets"`
-	Folded    bool     `json:"folded,omitempty"`
+	// ClearSecrets counts the passwords and Authorization headers among Secrets.
+	ClearSecrets int  `json:"clearSecrets"`
+	Folded       bool `json:"folded,omitempty"`
 
 	members []int
 }
@@ -561,6 +563,11 @@ func (m *pktModel) buildChains() {
 				c.WeakLinks++
 			}
 			c.Secrets += len(x.Secrets)
+			for _, sc := range x.Secrets {
+				if sc.Kind == "password" || sc.Kind == "authorization" {
+					c.ClearSecrets++
+				}
+			}
 			for _, ch := range x.Children {
 				walk(ch, depth+1)
 			}
