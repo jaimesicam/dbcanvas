@@ -1,3 +1,4 @@
+import { useStacksGone } from '../lib/stackGone.js'
 import { useHandoff } from '../lib/handoff.js'
 import { PathForm, emptyPathOpts, tapHint } from '../components/packets/PathForm.jsx'
 import { TapLines, TapsLine, TapDownloads } from '../components/packets/TapLines.jsx'
@@ -143,6 +144,16 @@ export default function PacketInspector() {
   useEffect(() => {
     loadTargets()
     refreshCaptures()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Stacks come and go while the page stays open (a deploy from the CLI, a stack deleted
+  // in another tab): the node lists follow them every 15 s while the page is visible, and
+  // at once when this browser deletes a stack.
+  const stacksGone = useStacksGone()
+  useEffect(() => { if (stacksGone) loadTargets() }, [stacksGone]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const id = setInterval(() => { if (document.visibilityState === 'visible') loadTargets() }, 15000)
+    return () => clearInterval(id)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const refreshCaptures = useCallback(() => pktApi.list()

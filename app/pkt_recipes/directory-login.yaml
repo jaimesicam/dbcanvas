@@ -28,7 +28,10 @@ expect:
     note: the directory accepted the user's own bind
   - chain: login
     roundTrips: {between: [database, directory], atMost: 8}
-    note: the server needs no more than eight round trips to the directory per login
+    note: >-
+      the server needs no more than eight round trips to the directory per login. The first
+      login after the database starts opens its LDAP connection pool and needs about three
+      more (11 on Percona Server 8.4): run it again before reading this line as a failure
 shows:
   - The lab run of section 3 of the specification
   - PostgreSQL's search and bind
