@@ -364,7 +364,10 @@ export default function PacketInspector() {
     const dir = x.role === 'directory' || /intranet|ldap|directory/i.test(t?.type || '')
     return [t?.database ? t.engine : '', dir ? 'ldap' : ''].filter(Boolean)
   }))]
-  const recProblem = pktRecorderProblem(mode === 'path' ? recPath : recNode)
+  // The nodes a log trigger may read the server log of: the ones being recorded.
+  const pathRecNodes = pathSel.map((x) => ({ key: x.key, label: tapLabel(x.key) }))
+  const nodeRecNodes = target ? [{ key: target, label: tapLabel(target) }] : []
+  const recProblem = mode === 'path' ? pktRecorderProblem(recPath, pathRecNodes) : pktRecorderProblem(recNode, nodeRecNodes)
   const recording = (mode === 'path' ? recPath : recNode).on
   const recRunning = !!cap?.recorder && !!live
   const openTryIt = (node, ms) => {
@@ -492,7 +495,7 @@ export default function PacketInspector() {
             <ActionForm draft={actionDraft} setDraft={setActionDraft} password={actionPassword} setPassword={setActionPassword}
               confirm={actionConfirm} setConfirm={setActionConfirm} disabled={!!live || busy}
               nodes={pathSel.map((x) => ({ key: x.key, label: tapLabel(x.key) }))} />
-            <RecorderForm rec={recPath} setRec={setRecPath} engines={pathEngines}
+            <RecorderForm rec={recPath} setRec={setRecPath} engines={pathEngines} nodes={pathRecNodes}
               legend="4 · Record until… (optional)" disabled={!!live || busy} />
           </div>
         ) : (
@@ -536,7 +539,7 @@ export default function PacketInspector() {
           </label>
         </div>
         <div className="mt-3">
-          <RecorderForm rec={recNode} setRec={setRecNode} engines={nodeEngines} disabled={!!live || busy} />
+          <RecorderForm rec={recNode} setRec={setRecNode} engines={nodeEngines} nodes={nodeRecNodes} disabled={!!live || busy} />
         </div>
         </>
         )}

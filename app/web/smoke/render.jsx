@@ -2051,11 +2051,12 @@ check('packets recorder: form and its limits', () => {
   const html = recHtml(<PktRecorderForm rec={rec} setRec={noop} engines={['mysql']} legend="4 · Record until… (optional)" />)
   for (const want of ['4 · Record until', 'Keep the last (s)', 'Keep after (s)', 'Wait up to (s)', 'Access denied / login failed', 'Connection reset', 'Slow answer over',
     'Add trigger', 'Remove trigger 4', 'per second', 'proto:ldap issue:error', 'cannot see an error inside TLS', 'only on frames the decoder can read',
-    'not available yet', 'Fires on MySQL error 1045.', 'Fires on 20 TCP retransmissions in one second.', 'Fires on PostgreSQL answer slower than 250 ms.']) {
+    'Re-arm after each hit', 'Fires on MySQL error 1045.', 'Fires on 20 TCP retransmissions in one second.', 'Fires on PostgreSQL answer slower than 250 ms.']) {
     if (!html.includes(want)) throw new Error(`recorder form lacks ${want}`)
   }
-  // The kinds the server refuses are listed, but cannot be picked.
-  for (const k of ['log', 'queryrun']) if (!new RegExp(`value="${k}" disabled=""`).test(html)) throw new Error(`${k} trigger is offered`)
+  // Every kind can be picked: the log and Query Runner triggers are built.
+  for (const k of ['log', 'queryrun']) if (!html.includes(`value="${k}"`) || new RegExp(`value="${k}" disabled=""`).test(html)) throw new Error(`${k} trigger is not offered`)
+  if (html.includes('not available yet') || html.includes('Hits to keep')) throw new Error('the form still refuses, or shows max hits without re-arm')
   if (pktRecorderProblem(rec) !== '') throw new Error(`a good recorder is refused: ${pktRecorderProblem(rec)}`)
   const body = pktRecorderBody(rec)
   if (JSON.stringify(body) !== JSON.stringify({ ring: { seconds: 30, afterS: 5 }, triggers: [
@@ -2071,7 +2072,10 @@ check('packets recorder: form and its limits', () => {
     [{ triggers: [{ kind: 'tcp', event: 'syn' }] }, 'reset, refused'],
     [{ triggers: [{ kind: 'slow', proto: 'mysql', thresholdMs: 0 }] }, 'threshold'],
     [{ triggers: [{ kind: 'text', filter: '  ' }] }, 'filter'], [{ triggers: [{ kind: 'text', filter: 'x'.repeat(501) }] }, '500'],
-    [{ triggers: [{ kind: 'log', pattern: 'x' }] }, 'not available yet'], [{ triggers: [{ kind: 'queryrun', runId: 'r' }] }, 'not available yet'],
+    [{ triggers: [{ kind: 'log', node: '', pattern: 'x' }] }, 'pick the node'], [{ triggers: [{ kind: 'log', node: '7:n1', pattern: '(' }] }, 'not a regular expression'],
+    [{ triggers: [{ kind: 'log', node: '7:n1', pattern: ' ' }] }, 'write the pattern'], [{ triggers: [{ kind: 'log', node: '7:n1', pattern: 'x'.repeat(501) }] }, 'at most 500'],
+    [{ triggers: [{ kind: 'queryrun', runId: '' }] }, 'pick the Query Runner run'],
+    [{ rearm: true, maxHits: 0 }, 'Keep 1 to 100 hits'], [{ rearm: true, maxHits: 101 }, 'Keep 1 to 100 hits'], [{ rearm: true, maxHits: 2.5 }, 'Keep 1 to 100 hits'],
   ]
   for (const [p, want] of bad) {
     const got = pktRecorderProblem({ ...rec, ...p })
@@ -2084,6 +2088,31 @@ check('packets recorder: form and its limits', () => {
   if (!/<button[^>]*disabled=""[^>]*>Access denied/.test(none)) throw new Error('access denied is offered for an engine without a code')
   if (/<button[^>]*disabled=""[^>]*>Access denied/.test(html)) throw new Error('access denied is not offered for MySQL')
   if (!none.includes('No trigger yet')) throw new Error('an empty list says nothing')
+  return html
+})
+check('packets recorder: log, Query Runner and re-arm in the form', () => {
+  const nodes = [{ key: '7:n1', label: 'ps-01' }, { key: '7:n2', label: 'app-01' }]
+  const runs = [{ id: 'qr1', scenario: 'hot-row-mysql', phase: 'running', start: '2026-12-19T10:00:00Z' }]
+  const rec = {
+    on: true, seconds: 30, afterS: 5, waitS: 600, rearm: true, maxHits: 5,
+    triggers: [{ kind: 'log', node: '7:n1', pattern: 'Aborted connection' }, { kind: 'queryrun', runId: 'qr1' }],
+  }
+  const html = recHtml(<PktRecorderForm rec={rec} setRec={noop} engines={['mysql']} nodes={nodes} runs={runs} />)
+  for (const want of ['Re-arm after each hit', 'Hits to keep before the recording ends', 'hits (1–100)', 'Trigger 1 node', '>ps-01</option>', '>app-01</option>',
+    'Trigger 1 log pattern', 'value="Aborted connection"', 'Trigger 2 Query Runner run', 'hot-row-mysql · qr1', 'server log matching Aborted connection.',
+    'Fires on Query Runner run qr1 (its evidence trigger or first card error).', 'reads only the lines written after the recording starts',
+    'start the run first, then the recording', 'every hit&#x27;s window joined']) {
+    if (!html.includes(want)) throw new Error(`form lacks ${want}`)
+  }
+  if (!/<option value="7:n1" selected="">ps-01<\/option>/.test(html)) throw new Error('the log node is not picked')
+  if (pktRecorderProblem(rec, nodes) !== '') throw new Error(`a good recorder is refused: ${pktRecorderProblem(rec, nodes)}`)
+  if (!pktRecorderProblem(rec, [nodes[1]]).includes('its node is not recorded')) throw new Error('a log trigger on a node not recorded')
+  const body = pktRecorderBody(rec)
+  if (JSON.stringify(body) !== JSON.stringify({ ring: { seconds: 30, afterS: 5, rearm: true, maxHits: 5 }, triggers: [
+    { kind: 'log', node: { stackId: 7, nodeId: 'n1' }, pattern: 'Aborted connection' }, { kind: 'queryrun', runId: 'qr1' }], seconds: 600 })) throw new Error(`body ${JSON.stringify(body)}`)
+  // A run that has gone stays named; an empty list says there is none.
+  const gone = recHtml(<PktRecorderForm rec={{ ...rec, triggers: [{ kind: 'queryrun', runId: 'old' }] }} setRec={noop} nodes={nodes} runs={[]} />)
+  if (!gone.includes('old (not running now)') || !gone.includes('no Query Runner run is running')) throw new Error('a run no longer running')
   return html
 })
 check('packets recorder: armed', () => {
@@ -2105,6 +2134,42 @@ check('packets recorder: triggered', () => {
   }
   if (!/\.\d{3}$/.test(at)) throw new Error(`time of the hit is not to the millisecond: ${at}`)
   if (pktHitWhere({ frame: 5 }, {}) !== 'frame 5') throw new Error('hit without a tap')
+  return html
+})
+// Re-armed: the strip counts the hits, and the done banner lists every one.
+const pktRecHits = (n) => Array.from({ length: n }, (_, i) => {
+  const ts = pktRecFx.triggered.recorder.hit.ts + i * 60
+  return { ...pktRecFx.triggered.recorder.hit, ts, from: ts - 30, to: ts + 5, frame: i ? 0 : 812, tap: i ? '' : 't1', what: i === 2 ? 'ps-01 log: Aborted connection 12' : pktRecFx.triggered.recorder.hit.what }
+})
+check('packets recorder: re-armed strip', () => {
+  const ring = { seconds: 30, afterS: 5, rearm: true, maxHits: 5 }
+  const [h1, h2] = pktRecHits(2)
+  const armed = { ...pktRecFx.armed, recorder: { ...pktRecFx.armed.recorder, ring, hit: h1, hits: [h1] } }
+  const a = recHtml(<PktRecorderStrip cap={armed} tapLabels={{ t1: 'ps-01' }} onStop={noop} now={pktRecFx.nowArmedMs} />)
+  for (const want of ['armed', 'hit 2 of 5', '1 hit kept', 'Stop and keep the 1 hit so far']) if (!a.includes(want)) throw new Error(`re-armed strip lacks ${want}`)
+  const trig = { ...pktRecFx.triggered, recorder: { ...pktRecFx.triggered.recorder, ring, hit: h1, hits: [h1, h2] } }
+  const t = recHtml(<PktRecorderStrip cap={trig} tapLabels={{ t1: 'ps-01' }} onStop={noop} now={(h2.ts + 2) * 1000} />)
+  for (const want of ['triggered', 'hit 2 of 5', `Fired at <span class="font-mono">${pktTimeOfDayR(h2.ts, 3)}</span>`, 'recording 3 s more', 'then re-arming']) {
+    if (!t.includes(want)) throw new Error(`triggered re-armed strip lacks ${want}`)
+  }
+  const last = { ...trig, recorder: { ...trig.recorder, ring: { ...ring, maxHits: 2 } } }
+  if (recHtml(<PktRecorderStrip cap={last} onStop={noop} now={(h2.ts + 2) * 1000} />).includes('then re-arming')) throw new Error('the last hit re-arms')
+  if (recHtml(<PktRecorderStrip cap={pktRecFx.armed} onStop={noop} now={pktRecFx.nowArmedMs} />).match(/hit \d+ of/)) throw new Error('a recording that does not re-arm counts hits')
+  return a + t
+})
+check('packets recorder: done with every hit', () => {
+  const hits = pktRecHits(3)
+  const cap = { ...pktRecFx.done, recorder: { ...pktRecFx.done.recorder, ring: { seconds: 30, afterS: 5, rearm: true, maxHits: 5 }, hit: hits[0], hits,
+    ended: 'memory', endNote: 'the segments kept on ps-01 reached 64 MB after 3 hit(s)', notes: ['trigger 2: Query Runner run qr1 finished (done)'] } }
+  const html = recHtml(<PktRecorderHit cap={cap} tapLabels={{ t1: 'ps-01' }} onJump={noop} />)
+  for (const want of ['fired 3 times', 'hit 1', 'hit 2', 'hit 3', 'frame 812, at ps-01', 'ps-01 log: Aborted connection 12', 'the capture is those windows joined',
+    `Kept ${pktTimeOfDayR(hits[1].from)} to ${pktTimeOfDayR(hits[1].to)}.`, 'Show the frame of hit 3', 'It stopped to bound memory: the segments kept on ps-01 reached 64 MB',
+    'Query Runner run qr1 finished (done)']) {
+    if (!html.includes(want)) throw new Error(`done banner lacks ${want}`)
+  }
+  if ((html.match(/>Show the frame</g) || []).length !== 3) throw new Error('one Show the frame per hit')
+  const waited = recHtml(<PktRecorderHit cap={{ ...pktRecFx.doneNoHit, recorder: { ...pktRecFx.doneNoHit.recorder, ended: 'wait' } }} />)
+  if (!waited.includes('The wait limit came first.')) throw new Error('why a recording with no hit ended')
   return html
 })
 check('packets recorder: done', () => {

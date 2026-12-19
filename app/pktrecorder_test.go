@@ -90,16 +90,16 @@ func TestPktRecorderTriggers(t *testing.T) {
 	}
 }
 
-func TestPktRecorderRefusesWhatIsNotBuilt(t *testing.T) {
-	ring := &pktRing{Seconds: 30, Rearm: true}
-	if err := pktRecorderSupported(ring, []pktTrigger{{Kind: pktTrigTCP, Event: "reset"}}); err == nil {
-		t.Errorf("re-arming is refused")
+func TestPktRecorderSupportsRearmLogAndQueryRun(t *testing.T) {
+	ring := &pktRing{Seconds: 30, Rearm: true, MaxHits: 3}
+	trig := []pktTrigger{{Kind: pktTrigLog, Pattern: "x", Node: &pktNodeRef{NodeID: "n"}}, {Kind: pktTrigQueryRun, RunID: "r1"}}
+	if err := pktValidateRecorder(ring, trig); err != nil {
+		t.Fatal(err)
 	}
-	ring.Rearm = false
-	if err := pktRecorderSupported(ring, []pktTrigger{{Kind: pktTrigLog, Pattern: "x", Node: &pktNodeRef{NodeID: "n"}}}); err == nil {
-		t.Errorf("a log trigger is refused")
+	if err := pktRecorderSupported(ring, trig); err != nil {
+		t.Errorf("re-arm, log and queryrun are built: %v", err)
 	}
-	if err := pktRecorderSupported(ring, []pktTrigger{{Kind: pktTrigTCP, Event: "reset"}}); err != nil {
-		t.Errorf("a reset trigger: %v", err)
+	if err := pktRecorderSupported(ring, []pktTrigger{{Kind: pktTrigText, Filter: "bogus:x"}}); err == nil {
+		t.Errorf("a filter that does not parse is refused")
 	}
 }

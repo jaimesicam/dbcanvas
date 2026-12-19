@@ -293,6 +293,7 @@ func (run *qrRun) launch() {
 			run.phase, run.outcome, run.message = "finished", "failed", err.Error()
 			run.end = time.Now()
 			run.mu.Unlock()
+			qrPktNotify(run.id, "finished", "failed")
 			run.closeAll()
 			run.save()
 			return
@@ -522,7 +523,9 @@ func (run *qrRun) execute() {
 	run.end = end
 	run.outcome = run.computeOutcome()
 	run.phase = "finished"
+	outcome := run.outcome
 	run.mu.Unlock()
+	qrPktNotify(run.id, "finished", outcome)
 	for _, c := range run.cards {
 		c.mu.Lock()
 		for _, l := range c.left {
@@ -1210,6 +1213,7 @@ func (run *qrRun) exec(c *qrCard, s *qrSession, sql string, iteration int64, ste
 				class = qrClassOther // ended on the server by someone else
 			}
 			if c.rec.errorSeen(end, class, code, res.err.Error(), sql) {
+				qrPktNotify(run.id, "card-error", c.label+" first error: "+qrClip(res.err.Error(), 120))
 				run.evidenceEvent("first-error", c)
 			}
 		}

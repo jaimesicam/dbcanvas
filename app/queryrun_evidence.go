@@ -392,6 +392,9 @@ func (s *qrEvServer) second(ev *qrEvidenceState) {
 		}
 		s.prevState[key] = holds
 	}
+	if fired := why[len(pending):]; len(fired) > 0 {
+		qrPktNotify(s.run.id, "evidence", strings.Join(fired, "; "))
+	}
 	if len(why) > 0 {
 		s.snapshot(why...)
 	}
@@ -412,6 +415,9 @@ func (run *qrRun) evidenceEvent(kind string, c *qrCard) {
 			continue
 		}
 		why = fmt.Sprintf("%s %s", c.label, strings.ReplaceAll(kind, "-", " "))
+	}
+	if why != "" {
+		qrPktNotify(run.id, "evidence", why)
 	}
 	if kind == "first-error" && why == "" {
 		why = c.label + " first error" // always, by default

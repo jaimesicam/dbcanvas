@@ -6,9 +6,7 @@ package main
 // moment. A capture with a ring records continuously on every tap into rotating files and
 // keeps the last N seconds, until a trigger fires; then it keeps the seconds before and
 // after and ends, or re-arms. This file defines what a request may say and checks it; the
-// recorder itself (rotating tcpdump files, watching the decode for a trigger) is not built
-// yet, so a request that asks for one is checked and then refused, rather than run as a
-// plain capture that would end before the problem came.
+// recorder itself is pktrecorder.go, and the log and queryrun triggers pktrectrig.go.
 
 import (
 	"fmt"
@@ -22,8 +20,8 @@ type pktRing struct {
 	Seconds int `json:"seconds"`
 	// AfterS is how long it goes on recording after the trigger fires.
 	AfterS int `json:"afterS,omitempty"`
-	// Rearm starts a new window after a trigger instead of ending the capture; MaxHits
-	// bounds how often (0 is 1).
+	// Rearm keeps each trigger's window as a segment and starts a new window instead of
+	// ending the capture; MaxHits (1 to 100) is how many hits end it.
 	Rearm   bool `json:"rearm,omitempty"`
 	MaxHits int  `json:"maxHits,omitempty"`
 }
@@ -75,6 +73,9 @@ func pktValidateRecorder(ring *pktRing, triggers []pktTrigger) error {
 	if ring.MaxHits < 0 || ring.MaxHits > 100 {
 		return fmt.Errorf("ring: maxHits is 0 to 100")
 	}
+	if ring.Rearm && ring.MaxHits < 1 {
+		return fmt.Errorf("ring: re-arming needs maxHits, 1 to 100: how many hits to keep before the recording ends")
+	}
 	if len(triggers) == 0 {
 		return fmt.Errorf("a ring needs at least one trigger")
 	}
@@ -110,8 +111,8 @@ func pktValidateRecorder(ring *pktRing, triggers []pktTrigger) error {
 			if t.Node == nil || t.Node.NodeID == "" {
 				return fmt.Errorf("%s: a log trigger names the node whose log it reads", field)
 			}
-			if _, err := regexp.Compile(t.Pattern); err != nil || t.Pattern == "" {
-				return fmt.Errorf("%s: pattern is not a regular expression", field)
+			if _, err := regexp.Compile(t.Pattern); err != nil || t.Pattern == "" || len(t.Pattern) > 500 {
+				return fmt.Errorf("%s: pattern is not a regular expression of at most 500 characters", field)
 			}
 		case pktTrigQueryRun:
 			if t.RunID == "" {

@@ -116,6 +116,7 @@ type pktCapture struct {
 	ring        *pktRing
 	triggers    []pktTrigger
 	ringChecked map[string]bool
+	recRun      *pktRecRun // segments, followed logs, watched runs (pktrectrig.go)
 }
 
 // pktSummary is the headline the UI shows above the timeline.
@@ -512,7 +513,7 @@ type pktStartBody struct {
 	SkipFailed bool `json:"skipFailed"`
 	// Action runs once every tap is listening (pktaction.go); Recipe names the recipe the
 	// capture follows (pktrecipe.go). Ring and Triggers are the flight recorder's
-	// (pkttrigger.go): checked, then refused until the recorder is built.
+	// (pkttrigger.go, pktrecorder.go).
 	Action   *pktActionSpec `json:"action,omitempty"`
 	Recipe   string         `json:"recipe,omitempty"`
 	Ring     *pktRing       `json:"ring,omitempty"`
@@ -601,6 +602,10 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 		for _, t := range c.Taps {
 			t.req.RingSlice = pktRingSlice
 		}
+		if err := a.pktRecorderStart(r.Context(), c); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	first := c.Taps[0]
 	c.StackID, c.Stack, c.NodeID, c.Label, c.Engine, c.Port = first.StackID, first.Stack, first.NodeID, first.Label, first.Engine, first.Port
@@ -652,6 +657,7 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 	// The capture runs on the nodes; this goroutine watches it, then reads each file
 	// back, decodes it and merges the taps. The browser polls the capture until it is
 	// ready.
+	a.pktRecorderArm(ctx, c)
 	go a.pktRunTaps(ctx, cancel, c)
 
 	writeJSON(w, http.StatusAccepted, c.public())
@@ -743,6 +749,10 @@ func (c *pktCapture) public() pktCapture {
 	defer c.mu.Unlock()
 	cp := *c
 	cp.raw, cp.decoded, cp.cancel = nil, nil, nil
+	if c.Recorder != nil {
+		rec := *c.Recorder // the recorder goes on changing while the copy is written out
+		cp.Recorder = &rec
+	}
 	if len(c.Taps) > 0 {
 		cp.Taps = make([]*pktTap, len(c.Taps))
 		for i, t := range c.Taps {

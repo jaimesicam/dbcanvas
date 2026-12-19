@@ -1,7 +1,8 @@
 // pktRecorder.js — the flight recorder's settings on the page (spec 7.7), as data.
 //
 // A capture with a ring records continuously on every tap and keeps the last N seconds,
-// until a trigger fires; then it keeps afterS seconds more and ends. The server's checks
+// until a trigger fires; then it keeps afterS seconds more and ends, or, re-armed, keeps
+// that window as a segment and rolls on until maxHits. The server's checks
 // are in app/pkttrigger.go (pktValidateRecorder) and app/pktrecorder.go
 // (pktRecorderSupported); the limits below are the same, so the form says what is wrong
 // before the server refuses it.
@@ -12,16 +13,17 @@ export const PKT_RING_MAX_AFTER_S = 600
 export const PKT_RING_MAX_WAIT_S = 3600 // pktRingMaxLife
 export const PKT_MAX_TRIGGERS = 16
 export const PKT_TRIGGER_MAX_FILTER = 500
+export const PKT_TRIGGER_MAX_PATTERN = 500
+export const PKT_RING_MAX_HITS = 100
 
-// The kinds a trigger may be. log and queryrun are defined by the server and refused
-// until they are built: shown, disabled, with that reason.
+// The kinds a trigger may be.
 export const PKT_TRIGGER_KINDS = [
   { v: 'error', label: 'An error', hint: 'an engine error code or class, an LDAP or Kerberos result, a TLS alert' },
   { v: 'tcp', label: 'A TCP event', hint: 'a reset, a refused connection, or retransmissions per second' },
   { v: 'slow', label: 'A slow answer', hint: 'an exchange of a protocol taking longer than a threshold' },
   { v: 'text', label: 'A filter matches', hint: 'a frame matches a filter in the filter language of the views' },
-  { v: 'log', label: 'A server log line', off: 'not available yet: the server refuses it' },
-  { v: 'queryrun', label: 'A Query Runner run', off: 'not available yet: the server refuses it' },
+  { v: 'log', label: 'A server log line', hint: 'a new line in the server log of a recorded node matches a regular expression' },
+  { v: 'queryrun', label: 'A Query Runner run', hint: 'a running Query Runner run: its evidence trigger fires, or a card sees its first error' },
 ]
 
 // Protocols, as the decoder labels them: the server compares a trigger's proto with a
@@ -46,7 +48,7 @@ export const PKT_TCP_EVENTS = [
   { v: 'retrans', label: 'retransmissions reach a rate' },
 ]
 
-export const emptyRecorder = () => ({ on: false, seconds: 30, afterS: 5, waitS: 600, triggers: [] })
+export const emptyRecorder = () => ({ on: false, seconds: 30, afterS: 5, waitS: 600, rearm: false, maxHits: 5, triggers: [] })
 
 // A new trigger of a kind, with the fields its kind asks for.
 export function pktNewTrigger(kind, engine = '') {
@@ -55,8 +57,28 @@ export function pktNewTrigger(kind, engine = '') {
     case 'tcp': return { kind, event: 'reset', perSecond: 10 }
     case 'slow': return { kind, proto: pktEngineProto(engine) || 'mysql', op: '', thresholdMs: 500 }
     case 'text': return { kind, filter: '' }
+    case 'log': return { kind, node: '', pattern: '' }
+    case 'queryrun': return { kind, runId: '' }
     default: return { kind }
   }
+}
+
+// A log trigger's node is a "stackId:nodeId" key, as the capture forms name nodes.
+export function pktNodeRefOf(key) {
+  const k = String(key || '')
+  const i = k.indexOf(':')
+  if (i <= 0) return null
+  return { stackId: Number(k.slice(0, i)), nodeId: k.slice(i + 1) }
+}
+
+// pktPatternProblem checks a log pattern as far as the page can: the server's are Go
+// regular expressions, which JavaScript reads alike for everything but a few constructs.
+function pktPatternProblem(p) {
+  const s = String(p || '')
+  if (!s.trim()) return 'write the pattern a log line must match'
+  if (s.length > PKT_TRIGGER_MAX_PATTERN) return `a pattern is at most ${PKT_TRIGGER_MAX_PATTERN} characters`
+  try { new RegExp(s) } catch { return 'the pattern is not a regular expression' }
+  return ''
 }
 
 // The access-denied codes of each protocol: MySQL's ER_ACCESS_DENIED_ERROR, PostgreSQL's
@@ -102,8 +124,11 @@ export function pktTriggerProblem(t) {
       return ''
     }
     case 'log':
+      if (!pktNodeRefOf(t.node)) return 'pick the node whose server log it reads'
+      return pktPatternProblem(t.pattern)
     case 'queryrun':
-      return `the ${t.kind} trigger is not available yet`
+      if (!String(t.runId || '').trim()) return 'pick the Query Runner run'
+      return ''
     default:
       return 'pick what fires it'
   }
@@ -115,17 +140,21 @@ const intIn = (v, lo, hi) => {
 }
 
 // pktRecorderProblem says why a recording cannot start, '' when it can (or it is off).
-export function pktRecorderProblem(rec) {
+// nodes, when given, are the nodes the capture records ({ key }): a log trigger reads
+// the log of one of them.
+export function pktRecorderProblem(rec, nodes = null) {
   if (!rec?.on) return ''
   if (!intIn(rec.seconds, PKT_RING_MIN_S, PKT_RING_MAX_S)) return `Keep between ${PKT_RING_MIN_S} and ${PKT_RING_MAX_S} seconds before the trigger`
   if (!intIn(rec.afterS, 0, PKT_RING_MAX_AFTER_S)) return `Keep 0 to ${PKT_RING_MAX_AFTER_S} seconds after the trigger`
   if (!intIn(rec.waitS, 1, PKT_RING_MAX_WAIT_S)) return `Wait 1 to ${PKT_RING_MAX_WAIT_S} seconds for the trigger`
+  if (rec.rearm && !intIn(rec.maxHits, 1, PKT_RING_MAX_HITS)) return `Keep 1 to ${PKT_RING_MAX_HITS} hits when re-arming`
   const ts = rec.triggers || []
   if (!ts.length) return 'Add at least one trigger: what ends the recording'
   if (ts.length > PKT_MAX_TRIGGERS) return `At most ${PKT_MAX_TRIGGERS} triggers`
   for (let i = 0; i < ts.length; i++) {
     const p = pktTriggerProblem(ts[i])
     if (p) return `Trigger ${i + 1}: ${p}`
+    if (ts[i].kind === 'log' && nodes && !nodes.some((n) => n.key === ts[i].node)) return `Trigger ${i + 1}: its node is not recorded by this capture`
   }
   return ''
 }
@@ -153,6 +182,8 @@ export function pktTriggerBody(t) {
       return b
     }
     case 'text': return { kind: 'text', filter: s(t.filter) }
+    case 'log': return { kind: 'log', node: pktNodeRefOf(t.node), pattern: String(t.pattern || '') }
+    case 'queryrun': return { kind: 'queryrun', runId: s(t.runId) }
     default: return { kind: t.kind }
   }
 }
@@ -163,11 +194,13 @@ export function pktRecorderBody(rec) {
   if (!rec?.on) return null
   const ring = { seconds: Number(rec.seconds) }
   if (Number(rec.afterS) > 0) ring.afterS = Number(rec.afterS)
+  if (rec.rearm) Object.assign(ring, { rearm: true, maxHits: Number(rec.maxHits) })
   return { ring, triggers: (rec.triggers || []).map(pktTriggerBody), seconds: Number(rec.waitS) }
 }
 
-// pktTriggerText says a trigger in words: "MySQL error 1045", "a TCP reset".
-export function pktTriggerText(t) {
+// pktTriggerText says a trigger in words: "MySQL error 1045", "a TCP reset". nodeLabels
+// names a log trigger's node by its key or its nodeId.
+export function pktTriggerText(t, nodeLabels = null) {
   if (!t) return ''
   const proto = PROTO_LABEL[String(t.proto || '').toLowerCase()] || t.proto || ''
   switch (t.kind) {
@@ -183,17 +216,38 @@ export function pktTriggerText(t) {
       return `${proto || 'an'}${t.op ? ` ${t.op}` : ''} answer slower than ${t.thresholdMs} ms`
     case 'text':
       return `a frame matching ${t.filter}`
-    case 'log':
-      return `a server log line matching ${t.pattern || '?'}`
+    case 'log': {
+      const key = typeof t.node === 'string' ? t.node : t.node ? `${t.node.stackId}:${t.node.nodeId}` : ''
+      const who = nodeLabels?.[key] || (typeof t.node === 'object' ? t.node?.nodeId : '') || ''
+      return `a line in ${who ? `${who}'s` : 'the'} server log matching ${t.pattern || '?'}`
+    }
     case 'queryrun':
-      return 'a Query Runner run'
+      return `Query Runner run ${t.runId || '?'} (its evidence trigger or first card error)`
     default:
       return t.kind || '?'
   }
 }
 
 // pktTriggersText is the list in one line: "MySQL error 1045 or a TCP reset".
-export const pktTriggersText = (ts) => (ts || []).map(pktTriggerText).join(' or ')
+export const pktTriggersText = (ts, nodeLabels = null) => (ts || []).map((t) => pktTriggerText(t, nodeLabels)).join(' or ')
+
+// pktRecorderHits is every hit of a recording, oldest first: hits, or the one hit of a
+// recording made before re-arming existed.
+export const pktRecorderHits = (r) => (r?.hits?.length ? r.hits : r?.hit ? [r.hit] : [])
+
+// pktMaxHits is how many hits end a recording.
+export const pktMaxHits = (r) => (r?.ring?.rearm ? Math.max(1, Number(r.ring.maxHits) || 1) : 1)
+
+// pktRecorderEnded says in words why a finished recording ended.
+export function pktRecorderEnded(r) {
+  switch (r?.ended) {
+    case 'hits': return pktMaxHits(r) > 1 ? `It kept ${pktMaxHits(r)} hits, as many as it was asked to.` : ''
+    case 'wait': return 'The wait limit came first.'
+    case 'stopped': return 'It was stopped before the wait limit.'
+    case 'memory': return `It stopped to bound memory: ${r.endNote || 'the kept segments reached the limit'}.`
+    default: return ''
+  }
+}
 
 // pktNeedsDecode says whether any trigger reads a decoded message (an error, a slow
 // answer, a filter): those cannot fire on what TLS hides, and the form says so.

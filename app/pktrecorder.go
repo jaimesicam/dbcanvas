@@ -11,13 +11,17 @@ package main
 // from N seconds before it, records afterS more, then ends; the slices are joined into
 // one pcap per tap and decoded as any capture is.
 //
-// Not built yet, and refused rather than ignored: re-arming after a trigger, and the
-// triggers on a server log line or a Query Runner run.
+// With re-arm, a hit keeps its window [hit-seconds, hit+afterS] as a segment and the
+// recorder goes on rolling until maxHits or the wait limit; the capture is every
+// segment joined per tap. Segments count toward pktRingMaxBytes per tap. Besides the
+// frames, a trigger may watch a tapped node's server log or a Query Runner run
+// (pktrectrig.go).
 
 import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -26,14 +30,17 @@ import (
 )
 
 const (
-	pktRingSlice    = 2               // seconds per slice file
-	pktRingMaxBytes = 64 << 20        // per tap, whatever the window
-	pktRingMaxLife  = pktMaxSeconds   // the longest a recorder waits for its trigger
-	pktRingPollGap  = 2 * time.Second // how often closed slices are read and checked
-	pktRingSliceRe  = `^[A-Za-z0-9_-]+\.[0-9]+\.cap$`
+	pktRingSlice   = 2               // seconds per slice file
+	pktRingMaxLife = pktMaxSeconds   // the longest a recorder waits for its trigger
+	pktRingPollGap = 2 * time.Second // how often closed slices are read and checked
+	pktRingSliceRe = `^[A-Za-z0-9_-]+\.[0-9]+\.cap$`
 )
 
 var pktRingSliceName = regexp.MustCompile(pktRingSliceRe)
+
+// pktRingMaxBytes bounds what a recorder keeps per tap, whatever the window: the rolling
+// window and, with re-arm, every segment kept. A variable for the tests.
+var pktRingMaxBytes = 64 << 20
 
 // pktRingSliceData is one slice file read off a node: its start (from the file name)
 // and its bytes, a whole pcap with its own file header.
@@ -47,10 +54,21 @@ type pktRecorderInfo struct {
 	Ring     pktRing      `json:"ring"`
 	Triggers []pktTrigger `json:"triggers"`
 	State    string       `json:"state"` // armed | triggered | done
-	// Hit is the trigger that fired: which, when, and the frame that fired it.
-	Hit *pktRecorderHit `json:"hit,omitempty"`
+	// Hit is the first trigger that fired: which, when, and the frame that fired it. Hits
+	// is every one, in order, each with the window kept around it; a recording that does
+	// not re-arm has at most one.
+	Hit  *pktRecorderHit  `json:"hit,omitempty"`
+	Hits []pktRecorderHit `json:"hits,omitempty"`
 	// Kept is the window held so far, in seconds, over every tap.
 	KeptS float64 `json:"keptS"`
+	// Ended says why the recording ended: hits (the last hit allowed was kept), wait (the
+	// wait limit came first), stopped (stopped by hand, or a tap ended), memory (the kept
+	// segments reached pktRingMaxBytes on a tap); EndNote says it in words when needed.
+	Ended   string `json:"ended,omitempty"`
+	EndNote string `json:"endNote,omitempty"`
+	// Notes are what the page should know but is not a hit: a Query Runner run that
+	// finished without firing, a server log that could no longer be read.
+	Notes []string `json:"notes,omitempty"`
 }
 
 type pktRecorderHit struct {
@@ -59,18 +77,26 @@ type pktRecorderHit struct {
 	What    string  `json:"what"`
 	Frame   int     `json:"frame"`
 	Tap     string  `json:"tap,omitempty"`
+	// From and To are the window kept around the hit, epoch seconds: Seconds before it
+	// and AfterS after it.
+	From float64 `json:"from,omitempty"`
+	To   float64 `json:"to,omitempty"`
 }
 
-// pktRecorderSupported refuses what is validated but not built.
-func pktRecorderSupported(ring *pktRing, triggers []pktTrigger) error {
-	if ring.Rearm {
-		return fmt.Errorf("ring: re-arming after a trigger is not available yet; the recording ends at the first one")
+// maxHits is how many hits a ring keeps before the recording ends.
+func (r *pktRing) maxHits() int {
+	if r == nil || !r.Rearm || r.MaxHits < 1 {
+		return 1
 	}
+	return r.MaxHits
+}
+
+// pktRecorderSupported refuses what is validated but cannot run: a text trigger whose
+// filter does not parse. Everything a log or queryrun trigger needs from the capture (a
+// tapped node, a run still going) is checked by pktRecorderStart.
+func pktRecorderSupported(ring *pktRing, triggers []pktTrigger) error {
 	for i, t := range triggers {
-		switch t.Kind {
-		case pktTrigLog, pktTrigQueryRun:
-			return fmt.Errorf("triggers[%d]: the %s trigger is not available yet; use an error, tcp, slow or text trigger", i, t.Kind)
-		case pktTrigText:
+		if t.Kind == pktTrigText {
 			if _, err := pktParseFilter(t.Filter, nil); err != nil {
 				return fmt.Errorf("triggers[%d]: %v", i, err)
 			}
@@ -167,22 +193,35 @@ func pktJoinSlices(slices []pktRingSliceData) []byte {
 // keepRing drops a tap's slices that start before cutoff (unix seconds), and the oldest
 // beyond the byte ceiling, but always keeps the newest.
 func (t *pktTap) keepRing(cutoff int64) {
+	t.keepRingBudget(cutoff, pktRingMaxBytes)
+}
+
+// keepRingBudget is keepRing with a byte budget of its own: what the tap's closed
+// segments leave of pktRingMaxBytes.
+func (t *pktTap) keepRingBudget(cutoff int64, budget int) {
 	for len(t.ring) > 1 && t.ring[0].TS+pktRingSlice < cutoff {
 		t.ring = t.ring[1:]
 	}
-	total := 0
-	for _, s := range t.ring {
-		total += len(s.Data)
-	}
-	for len(t.ring) > 1 && total > pktRingMaxBytes {
+	total := pktSlicesBytes(t.ring)
+	for len(t.ring) > 1 && total > budget {
 		total -= len(t.ring[0].Data)
 		t.ring = t.ring[1:]
 	}
 }
 
-// pktRingPoll reads the closed slices of every tap, trims the window, publishes the
-// frames kept so far and checks the new ones against the triggers. It returns true once
-// the recording should end: a trigger fired and afterS has passed.
+func pktSlicesBytes(s []pktRingSliceData) int {
+	n := 0
+	for _, x := range s {
+		n += len(x.Data)
+	}
+	return n
+}
+
+// pktRingPoll reads the closed slices of every tap, closes a hit's segment once its
+// window has been read, trims the window, publishes the frames kept so far and checks
+// the new ones, the server logs and the Query Runner runs against the triggers. It
+// returns true once the recording should end: the last hit allowed has its seconds
+// after, or the kept segments reached the memory bound.
 func (a *App) pktRingPoll(ctx context.Context, c *pktCapture, hosts map[string]pktHost) bool {
 	c.mu.Lock()
 	rec, ring := c.Recorder, c.ring
@@ -196,27 +235,81 @@ func (a *App) pktRingPoll(ctx context.Context, c *pktCapture, hosts map[string]p
 	if rec == nil || ring == nil {
 		return false
 	}
-	now := time.Now()
-	if rec.State == "triggered" && rec.Hit != nil && float64(now.UnixNano())/1e9 >= rec.Hit.TS+float64(ring.AfterS) {
-		return true
-	}
-	cutoff := now.Unix() - int64(ring.Seconds)
-	if rec.Hit != nil {
-		cutoff = int64(rec.Hit.TS) - int64(ring.Seconds)
-	}
+	got := map[string][]pktRingSliceData{}
 	for _, t := range taps {
-		got, _ := a.pktRingTake(ctx, t.containerID, c.ID+"-"+t.ID, false)
-		c.mu.Lock()
-		t.ring = append(t.ring, got...)
-		t.keepRing(cutoff)
-		t.liveRaw = pktJoinSlices(t.ring)
-		c.mu.Unlock()
+		got[t.ID], _ = a.pktRingTake(ctx, t.containerID, c.ID+"-"+t.ID, false)
+	}
+	if c.ringStep(pktNow(), got) {
+		return true
 	}
 	// Decode what is kept and publish it like a live capture (pktlive.go).
 	a.pktLiveUpdate(ctx, c, hosts)
+	if hit := a.ringCheck(ctx, c, pktNow()); hit != nil {
+		return c.ringFire(*hit, pktNow())
+	}
+	return false
+}
 
+func pktNow() float64 { return float64(time.Now().UnixNano()) / 1e9 }
+
+// recState is the capture's recorder state, made on first use.
+func (c *pktCapture) recState() *pktRecRun {
+	if c.recRun == nil {
+		c.recRun = &pktRecRun{segs: map[string][]pktRingSliceData{}}
+	}
+	return c.recRun
+}
+
+// ringStep adds the slices just read (per tap ID), closes the last hit's segment once
+// its window is over and every slice of it read, then trims each tap's rolling window to
+// what its segments leave of the memory bound. It returns true when the recording ends.
+func (c *pktCapture) ringStep(now float64, got map[string][]pktRingSliceData) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	rec, ring, rr := c.Recorder, c.ring, c.recState()
+	for _, t := range c.Taps {
+		if g := got[t.ID]; len(g) > 0 {
+			t.ring = append(t.ring, g...)
+		}
+	}
+	if rec.State == "triggered" && len(rec.Hits) > rr.closedHits {
+		h := rec.Hits[len(rec.Hits)-1]
+		if now >= h.To {
+			if len(rec.Hits) >= ring.maxHits() {
+				rec.Ended = "hits"
+				return true // pktRingFinish keeps the last segment with every slice left
+			}
+			// The slice holding the window's end is read once it is closed: up to two
+			// slices later.
+			if now >= h.To+2*pktRingSlice {
+				c.closeSegment(h)
+				rec.State = "armed"
+			}
+		}
+	}
+	over := ""
+	for _, t := range c.Taps {
+		seg := pktSlicesBytes(rr.segs[t.ID])
+		if rec.State == "triggered" && len(rec.Hits) > 0 {
+			// Slices that end at or before the window's start are not in it.
+			t.keepRingBudget(int64(math.Floor(rec.Hits[len(rec.Hits)-1].From))+1, math.MaxInt)
+			if seg+pktSlicesBytes(t.ring) > pktRingMaxBytes && over == "" {
+				over = t.Label
+			}
+		} else {
+			// A little more than the window: a log line or a run event can arrive a poll
+			// after the moment it names.
+			t.keepRingBudget(int64(now)-int64(ring.Seconds)-2*pktRingSlice, pktRingMaxBytes-seg)
+			if seg >= pktRingMaxBytes && over == "" {
+				over = t.Label
+			}
+		}
+		if len(rr.segs[t.ID]) > 0 {
+			t.liveRaw = pktJoinSlices(append(append([]pktRingSliceData{}, rr.segs[t.ID]...), t.ring...))
+		} else {
+			t.liveRaw = pktJoinSlices(t.ring)
+		}
+	}
 	kept := 0.0
 	for _, t := range c.Taps {
 		if n := len(t.ring); n > 0 {
@@ -226,27 +319,194 @@ func (a *App) pktRingPoll(ctx context.Context, c *pktCapture, hosts map[string]p
 		}
 	}
 	rec.KeptS = kept
-	if rec.State != "armed" || c.decoded == nil {
-		return false
-	}
-	if c.ringChecked == nil {
-		c.ringChecked = map[string]bool{}
-	}
-	hit := pktCheckTriggers(c.decoded, c.triggers, c.ringChecked)
-	// Forget frames that have left the window.
-	if len(c.ringChecked) > 200000 {
-		c.ringChecked = map[string]bool{}
-		for _, p := range c.decoded.Packets {
-			c.ringChecked[pktCheckedKey(&p)] = true
+	if over != "" {
+		if rec.State == "triggered" && len(rec.Hits) > rr.closedHits {
+			// The open segment ends early, at what still fits.
+			for _, t := range c.Taps {
+				seg := pktSlicesBytes(rr.segs[t.ID])
+				for len(t.ring) > 0 && seg+pktSlicesBytes(t.ring) > pktRingMaxBytes {
+					t.ring = t.ring[:len(t.ring)-1]
+				}
+			}
+			c.closeSegment(rec.Hits[len(rec.Hits)-1])
 		}
-	}
-	if hit != nil {
-		rec.State, rec.Hit = "triggered", hit
-		if ring.AfterS == 0 {
-			return true
-		}
+		rr.closed = true
+		rec.Ended = "memory"
+		rec.EndNote = fmt.Sprintf("the segments kept on %s reached %d MB after %d hit(s): the recording stopped there, and the last segment may end early",
+			over, pktRingMaxBytes>>20, len(rec.Hits))
+		return true
 	}
 	return false
+}
+
+// closeSegment moves every tap's slices of a hit's window [From, To] into its segments:
+// older slices are dropped, later ones stay in the rolling window. Frames up to To are
+// not checked against the triggers again. Called with c.mu held.
+func (c *pktCapture) closeSegment(h pktRecorderHit) {
+	rr := c.recState()
+	for _, t := range c.Taps {
+		c.closeSegmentTap(t, h)
+	}
+	rr.closedHits++
+	if h.To > rr.after {
+		rr.after = h.To
+	}
+}
+
+func (c *pktCapture) closeSegmentTap(t *pktTap, h pktRecorderHit) {
+	rr := c.recState()
+	var keep, seg []pktRingSliceData
+	for _, s := range t.ring {
+		switch {
+		case float64(s.TS+pktRingSlice) <= h.From:
+		case float64(s.TS) <= h.To:
+			seg = append(seg, s)
+		default:
+			keep = append(keep, s)
+		}
+	}
+	if len(seg) > 0 {
+		rr.segs[t.ID] = append(rr.segs[t.ID], seg...)
+	}
+	t.ring = keep
+}
+
+// ringCheck looks for the next hit while the recorder is armed: the first new frame that
+// fires a trigger, a new server log line that matches, a Query Runner event. The logs
+// are read and the run events drained whatever the state, so a re-armed recorder fires
+// only on what is new. Of several, the earliest wins.
+func (a *App) ringCheck(ctx context.Context, c *pktCapture, now float64) *pktRecorderHit {
+	c.mu.Lock()
+	rec, rr := c.Recorder, c.recState()
+	armed := rec.State == "armed" && !rr.closed
+	after := rr.after
+	logs, runs := rr.logs, rr.runs
+	c.mu.Unlock()
+
+	var cands []pktRecorderHit
+	for _, w := range logs {
+		lines, err := pktLogFollow(ctx, a, w.containerID, w.engine, &w.cur)
+		if err != nil {
+			if w.err == "" {
+				w.err = err.Error()
+				c.recNote(fmt.Sprintf("trigger %d: the server log of %s could not be read: %v", w.trigger+1, w.label, err))
+			}
+			continue
+		}
+		w.err = ""
+		if !armed {
+			continue
+		}
+		for _, line := range lines {
+			line = strings.TrimRight(line, "\r")
+			if strings.TrimSpace(line) == "" || !w.re.MatchString(line) {
+				continue
+			}
+			ts := pktLogLineTS(line, w.engine, now)
+			if ts <= after {
+				continue
+			}
+			cands = append(cands, pktRecorderHit{Trigger: w.trigger, TS: ts, Tap: w.tap,
+				What: w.label + " log: " + pktTrimRunes(strings.TrimSpace(line), 160)})
+			break
+		}
+	}
+	for _, w := range runs {
+	drain:
+		for {
+			select {
+			case ev := <-w.ch:
+				ts := float64(ev.At.UnixNano()) / 1e9
+				switch {
+				case ev.Kind == "finished":
+					c.recNote(fmt.Sprintf("trigger %d: Query Runner run %s finished (%s)", w.trigger+1, w.runID, ev.What))
+				case armed && ts > after:
+					what := "Query Runner evidence trigger: "
+					if ev.Kind == "card-error" {
+						what = "Query Runner card error: "
+					}
+					cands = append(cands, pktRecorderHit{Trigger: w.trigger, TS: ts, What: what + pktTrimRunes(ev.What, 140)})
+				}
+			default:
+				break drain
+			}
+		}
+	}
+	c.mu.Lock()
+	if rec.State == "armed" && !rr.closed && c.decoded != nil {
+		if c.ringChecked == nil {
+			c.ringChecked = map[string]bool{}
+		}
+		if h := pktCheckTriggersSince(c.decoded, c.triggers, c.ringChecked, after); h != nil {
+			cands = append(cands, *h)
+		}
+		// Forget frames that have left the window.
+		if len(c.ringChecked) > 200000 {
+			c.ringChecked = map[string]bool{}
+			for _, p := range c.decoded.Packets {
+				c.ringChecked[pktCheckedKey(&p)] = true
+			}
+		}
+	}
+	c.mu.Unlock()
+	if len(cands) == 0 || !armed {
+		return nil
+	}
+	best := cands[0]
+	for _, h := range cands[1:] {
+		if h.TS < best.TS {
+			best = h
+		}
+	}
+	return &best
+}
+
+// ringFire records a hit and its window. It returns true when the recording ends at
+// once: the last hit allowed, with nothing to keep after it.
+func (c *pktCapture) ringFire(h pktRecorderHit, now float64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	rec, ring := c.Recorder, c.ring
+	h.From, h.To = h.TS-float64(ring.Seconds), h.TS+float64(ring.AfterS)
+	hits := make([]pktRecorderHit, len(rec.Hits), len(rec.Hits)+1) // the page may be reading the old one
+	copy(hits, rec.Hits)
+	rec.Hits = append(hits, h)
+	if rec.Hit == nil {
+		first := h
+		rec.Hit = &first
+	}
+	rec.State = "triggered"
+	if ring.AfterS == 0 && len(rec.Hits) >= ring.maxHits() {
+		rec.Ended = "hits"
+		return true
+	}
+	return false
+}
+
+// recNote adds a note for the page, once.
+func (c *pktCapture) recNote(s string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Recorder == nil {
+		return
+	}
+	for _, n := range c.Recorder.Notes {
+		if n == s {
+			return
+		}
+	}
+	if len(c.Recorder.Notes) < 20 {
+		c.Recorder.Notes = append(append([]string{}, c.Recorder.Notes...), s)
+	}
+}
+
+// pktTrimRunes cuts s to n runes, with an ellipsis when cut.
+func pktTrimRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 // pktCheckedKey names a frame across re-decodes of a growing window: the frame numbers
@@ -259,6 +519,12 @@ func pktCheckedKey(p *pktPacket) string {
 // and adds every frame it looked at to checked. Frames from one tap can arrive after
 // later frames from another, so "checked" is by identity, not by time.
 func pktCheckTriggers(d *pktDecoded, triggers []pktTrigger, checked map[string]bool) *pktRecorderHit {
+	return pktCheckTriggersSince(d, triggers, checked, 0)
+}
+
+// pktCheckTriggersSince is pktCheckTriggers for a re-armed recorder: frames at or before
+// after belong to a hit's segment already kept, and never fire.
+func pktCheckTriggersSince(d *pktDecoded, triggers []pktTrigger, checked map[string]bool, after float64) *pktRecorderHit {
 	filters := make([]*pktFilter, len(triggers))
 	for i, t := range triggers {
 		if t.Kind == pktTrigText {
@@ -276,6 +542,9 @@ func pktCheckTriggers(d *pktDecoded, triggers []pktTrigger, checked map[string]b
 			continue
 		}
 		checked[key] = true
+		if p.TSUnix <= after {
+			continue
+		}
 		for ti, t := range triggers {
 			what := pktTriggerFires(t, p, filters[ti], retrans)
 			if what != "" {
@@ -355,25 +624,14 @@ func pktSafeMatchFrame(f *pktFilter, p *pktPacket) (ok bool) {
 	return f.MatchFrame(&pktModel{}, p, nil)
 }
 
-// pktRingFinish reads a stopped recorder tap's last slices, trims the window to the
-// seconds before the trigger (or before now, when none fired) and returns one pcap.
+// pktRingFinish reads a stopped recorder tap's last slices and returns one pcap: the
+// tap's segments joined (every hit's window, gaps between them), or, when nothing fired,
+// the last seconds before the recording stopped.
 func (a *App) pktRingFinish(ctx context.Context, c *pktCapture, t *pktTap, id string) ([]byte, error) {
 	got, err := a.pktRingTake(ctx, t.containerID, id, true)
 	a.engCtx(ctx).Exec(ctx, t.containerID, []string{"bash", "-c", pktCleanScript},
 		[]string{"DIR=" + pktCapDir, "ID=" + id})
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	t.ring = append(t.ring, got...)
-	cutoff := time.Now().Unix() - int64(c.ring.Seconds)
-	if c.Recorder != nil && c.Recorder.Hit != nil {
-		cutoff = int64(c.Recorder.Hit.TS) - int64(c.ring.Seconds)
-	}
-	t.keepRing(cutoff)
-	buf := pktJoinSlices(t.ring)
-	t.ring, t.liveRaw = nil, nil
-	if c.Recorder != nil {
-		c.Recorder.State = "done"
-	}
+	buf := c.ringFinishTap(t, got, pktNow())
 	if len(buf) == 0 {
 		if err != nil {
 			return nil, err
@@ -381,4 +639,45 @@ func (a *App) pktRingFinish(ctx context.Context, c *pktCapture, t *pktTap, id st
 		return nil, fmt.Errorf("the recorder kept nothing on this node")
 	}
 	return buf, nil
+}
+
+// ringFinishTap is pktRingFinish once the slices are read. Taps finish one by one; the
+// recorder is done after the first.
+func (c *pktCapture) ringFinishTap(t *pktTap, got []pktRingSliceData, now float64) []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	rr := c.recState()
+	rr.stop.Do(rr.closeWatches)
+	if !rr.closed {
+		t.ring = append(t.ring, got...)
+	}
+	var buf []byte
+	rec := c.Recorder
+	hits := 0
+	if rec != nil {
+		hits = len(rec.Hits)
+	}
+	if hits > rr.closedHits && !rr.closed {
+		// The last hit's window is still open: it ends here, with what was read.
+		c.closeSegmentTap(t, rec.Hits[hits-1])
+	}
+	if hits > 0 {
+		buf = pktJoinSlices(rr.segs[t.ID])
+	} else {
+		t.keepRing(int64(now) - int64(c.ring.Seconds))
+		buf = pktJoinSlices(t.ring)
+	}
+	t.ring, t.liveRaw = nil, nil
+	if rec != nil {
+		if rec.Ended == "" {
+			rec.Ended = "stopped"
+			if hits >= c.ring.maxHits() {
+				rec.Ended = "hits"
+			} else if st, err := time.Parse(time.RFC3339, c.Start); err == nil && now >= float64(st.Unix()+int64(c.Wanted))-2 {
+				rec.Ended = "wait"
+			}
+		}
+		rec.State = "done"
+	}
+	return buf
 }
