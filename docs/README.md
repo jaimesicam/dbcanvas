@@ -35,7 +35,7 @@ configure it, [Configuration](CONFIGURATION.md); for what it exposes and who can
 
 | Guide | What it covers |
 | --- | --- |
-| [Packet Inspector](PACKET_INSPECTOR.md) | Capture traffic on a node and decode the database protocol. |
+| [Packets](PACKETS.md) | Capture traffic on one node or along a path of several, and read it as requests, chains and where the time went. |
 | [Log Summary](LOG_SUMMARY.md) | Several nodes' logs on one timeline. |
 | [Stalk Summary](STALK_SUMMARY.md) | Charts and recommendations from a pt-stalk capture. |
 | [FTDC Summary](FTDC_SUMMARY.md) | MongoDB's diagnostic data. |

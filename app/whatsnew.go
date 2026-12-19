@@ -37,6 +37,13 @@ type releaseNote struct {
 var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.4",
+		Date:    "2026-12-19",
+		Title:   "Packets: follow a request across several nodes",
+		Body:    "Packets still captures on one node as before, and now also along a path: up to eight nodes at once (a client, the server, the LDAP directory, the DNS, a proxy, cluster members), merged into one timeline where each frame shows where it was seen and how long it took between taps. Frames are read as requests and answers, and as chains across hosts: a login with the DNS lookups and LDAP binds it caused, where its time went and how many round trips it needed. Ladder, Waterfall and Map views, findings, a filter line, recipes with expectations, Try it with a delay on one node and Compare, a flight recorder that keeps the last seconds until an error or a slow answer, LDAP, Kerberos and TLS handshakes decoded with passwords masked, captures kept across restarts, one pcapng for a path, and dbcanvas packets run.",
+		Doc:     "docs/PACKETS.md",
+	},
+	{
+		Version: "0.1.4",
 		Date:    "2026-12-18",
 		Title:   "Query Runner: sessions in order on one timeline",
 		Body:    "Each card is now a group of sessions that keep their own connections, with Setup, Body and Teardown scripts, -- @sleep pauses, DELIMITER and placeholders. Cards start after one another (\"after holder has run 500 ms\"), run while a condition holds and stop when another card finishes or on errors, with no comment markers in the SQL. A cut or stopped statement is ended on the server, or left running on purpose and named. Every card is a lane on one time axis, with what each session waited for on the server, errors by class each second, a drawer of statements, Expected vs seen, a Markdown report, presets, saved scenarios as YAML and dbcanvas queryrun run with an exit status. A run also reads the server's own evidence (processlist, locks, InnoDB status, the error and slow logs) and can take stacks, a live core, or freeze or slow the disk of a VM node.",

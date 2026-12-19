@@ -1,12 +1,20 @@
-# Packet Inspector
+# Packets
 
-Packet Inspector runs `tcpdump` on a database node and decodes what it captured. You see the
+Packets runs `tcpdump` on database nodes and decodes what it captured. You see the
 statements, the responses, the response times and the network problems underneath them:
 retransmissions, gaps, resets and zero windows. Use it to find out what actually crossed the
 wire and what the server sent back, which the slow log and `SHOW PROCESSLIST` cannot tell you.
 
-Open it from **Diagnose › Packets** on the rail, at
-`#diagnose/packets`, or with **Investigate › Packets** on a node.
+There are two ways to capture, on the same form:
+
+- **One node**: capture on one database node and read whatever it was doing. Nothing to
+  decide in advance; this is how Packets has always worked.
+- **A path**: capture on up to eight nodes at once, for example a client, the MySQL server
+  it logs in to and the LDAP directory the server asks, and read them as one timeline: which
+  request caused which, how long each hop took, and where the time went.
+
+Open it from **Diagnose › Packets** on the rail, at `#diagnose/packets`, or with
+**Investigate › Packets** on a node.
 
 ![A finished capture, summarised, and clear about what TLS hides](screenshots/packet-inspector.png)
 
@@ -34,10 +42,11 @@ Where each engine puts its traffic:
 All-in-One instances use their own slot's ports instead of the defaults. The **Capture**
 card lists every port a capture covered.
 
-## Capture traffic on a node
+## Capture on one node
 
-1. In the **Capture** card, pick a **Database node**. Only running MySQL, PostgreSQL,
-   MongoDB and Valkey nodes are listed.
+1. In the **Capture** card, on the **One node** tab, pick a **Node**. Database nodes are
+   captured on their engine's ports; any other running node (an Intranet, a Samba DC, a
+   proxy) is captured on the known ports of the protocols Packets decodes.
 2. Set the limits. The capture stops at whichever is reached first:
 
    | Field | Default | Range |
@@ -53,8 +62,8 @@ card lists every port a capture covered.
 4. Click **Start capture**. The exact `tcpdump` command is shown under the button, for example:
 
    ```
-   tcpdump -i eth0 -s 65535 -n -q -c 50000 port 3306 -w …
-   tcpdump -i eth0 -s 65535 -n -q -c 50000 (port 3306 or port 4444 or port 4567 or port 4568) -w …
+   tcpdump -U -i eth0 -s 65535 -n -q -c 50000 port 3306 -w …
+   tcpdump -U -i eth0 -s 65535 -n -q -c 50000 (port 3306 or port 4444 or port 4567 or port 4568) -w …
    ```
 
 5. Click **Stop capture** to end it early. When it is ready, **download .pcap** gives you the
@@ -88,6 +97,11 @@ What to know about where the capture runs:
    was on a different port. All-in-One instances, for example, never use 3306 or 5432.
 6. Click **Upload and decode**.
 
+To read captures taken on several machines as one, choose several files at once and give
+each one the address of the host it was taken on. They are merged as a path capture, with
+their clocks aligned from the frames they share (see
+[How several captures become one](#how-several-captures-become-one)).
+
 Automatic detection reads the bytes first. When a capture holds no database payload, such
 as a Patroni capture that is all HTTP, the ports decide: 8008/2379/2380 mean PostgreSQL,
 4567/4568/4444 mean MySQL, 27017 means MongoDB and 6379/16379/26379 mean Valkey. The
@@ -101,6 +115,200 @@ tcpdump -i eth0 -s 65535 -n -q -c 50000 '(port 5432 or port 8008 or port 2379)' 
 tcpdump -i eth0 -s 65535 -n -q -c 50000 port 27017 -w /tmp/mongo.cap
 tcpdump -i eth0 -s 65535 -n -q -c 50000 '(port 6379 or port 16379)' -w /tmp/valkey.cap
 ```
+
+## Follow a path across several nodes
+
+A login that waits on a directory, a commit that waits for a replica, a query that goes
+through a proxy: the cause is on another node than the symptom. **A path** captures on every
+node involved at the same time and merges the captures.
+
+1. In the **Capture** card, open the **A path** tab.
+2. Optionally pick a **Recipe** (see [Recipes](#recipes)), then the **Stack**, the **From**
+   node (the client) and the **To** node (the server, or the proxy in front of it), and click
+   **Propose path**. DBCanvas reads the stack's design and proposes the nodes to tap, each
+   with its role and the narrowest filter that still sees its part:
+
+   | Role | Tapped because |
+   | --- | --- |
+   | **client** | it sends the request |
+   | **server** | it answers it (behind a proxy: the proxy's backends) |
+   | **proxy** | ProxySQL, HAProxy, PgBouncer or mongos between them |
+   | **directory** | the server checks logins against LDAP (Intranet or Samba AD) |
+   | **kdc** | Kerberos tickets come from it |
+   | **dns** | names are looked up on it |
+   | **member**, **shard**, **config** | cluster members that take part in a write or a route |
+
+   A node with two roles is one tap (the Intranet is both directory and DNS). Proposals over
+   eight taps list the rest under **Left out** with the reason.
+3. Or tick the nodes yourself, 2 to 8. Each tap can have its own filter and **All ports**.
+4. Optionally add an **Action**: a login, a statement or a command that DBCanvas runs on the
+   client once every tap is listening, so the capture holds exactly one occurrence. A password
+   typed here is sent only with the start request, reaches the client's tool on its standard
+   input (never its command line) and is not kept.
+5. Click **Start capture**.
+
+tcpdump is installed on every node first, then all taps start within a few milliseconds of
+each other. If a tap cannot start, the page names it and offers **Start without it**.
+
+### How several captures become one
+
+A frame that two taps recorded (sent at one, received at the other) is one row with two
+**sightings**. The **Seen at** column shows where it was recorded and the time between the
+two (the transit), for example `ps-01 → intranet-01 +5 µs`.
+
+- **Clocks.** Containers on one host share a clock, so their captures line up as they are.
+  Uploaded files from different machines are aligned from the frames they have in common,
+  and the **Taps** line says by how much and how sure, for example
+  `offset +2.5 s ± 80 µs from 41 frames`.
+- **Not seen at X.** A frame recorded by its sender but not by its receiver's tap, while
+  both were listening, is marked *Not seen at X — lost between S and X, or dropped by that
+  tap*.
+- **Peers seen.** For each tap, the hosts it talked to, with their protocols, connections,
+  frames and errors, and whether they were tapped. **Capture again with N taps** adds the
+  ones you tick.
+
+A delay added with `tc netem` on a node shows up inside that node's own tap: its sightings
+leave late, not arrive late.
+
+## Read a capture as conversations
+
+Packets groups frames into **messages**, a request and what answered it into an
+**exchange**, and exchanges that caused one another into a **chain**: a login, the DNS
+lookups it made, the LDAP connection the server opened, the bind, the search and the bind
+as the user. Above the views:
+
+- **Findings**: what the chains say, for example *The reason is on another hop* (the
+  client got 1045 because LDAP answered 49), *Time is in a dependency* (99.8 % of this login
+  was spent waiting on intranet-01), *Chatty dependency*, *No dependency was asked*,
+  *Secret in the clear*, *Not tapped*. Click one to open its chain.
+- **Filter**: one line for every view, for example
+  `proto:ldap host:intranet-01 user:testuser01 result:!0 slower:100ms "invalidCredentials" -proto:dns`.
+  Keys: `proto host from to port tap process user db dn name result error issue slower
+  larger chain conn`. A bare word or a quoted string matches the info, the statement, the DN
+  and the result. `!` before a value or `-` before a token negates it.
+
+The views:
+
+| View | Shows |
+| --- | --- |
+| **Ladder** (the default for a path) | One lifeline per host in path order, arrows between them, a row per chain that opens into its exchanges, messages and frames. Errors are marked ✕, weak links are dashed. Keys: ↑ ↓ to move, → ← to open and close, Enter to inspect, Esc to close. |
+| **Waterfall** | One row per chain, its exchanges as nested bars on one time axis. |
+| **Map** | Hosts and the pairs that talked, with exchange and error counts. Click a pair to filter by it. |
+| **Table** | The frame list, as on a one-node capture. |
+
+Clicking a chain opens its panel:
+
+- **Where the time went**: the chain's duration split by host and kind (on the wire,
+  in the server, waiting on a dependency, on the client).
+- **What if**: a delay per host, and the duration the chain would have with it, from its
+  round trips.
+- **Round trips** per pair of hosts, in sequence. A login that needs eight round trips to the
+  directory is eight times as sensitive to the directory's latency.
+- **Findings** and the exchange tree, with the rule that linked each exchange to its parent:
+  a DNS answer to the next connection, a PTR lookup to the host-name check, a MOVED to the
+  retry, a user name, or only the time window (a **weak** link, with the candidates listed).
+
+Over TLS the payload cannot be read, so exchanges are inferred from timing and the
+connection's end, and each says so.
+
+## Recipes
+
+A recipe is a path, an action and the **expectations** a healthy run meets. Pick one on the
+**A path** tab, or run it from the command line. They ship in the app:
+
+| Recipe | For |
+| --- | --- |
+| **Directory login** | a login checked against LDAP (MySQL, PostgreSQL, MongoDB) |
+| **Kerberos login** | a GSSAPI login and the KDC exchanges before it |
+| **TLS handshake** | what each side offered and chose, the certificate, alerts |
+| **Through a proxy** | ProxySQL, HAProxy or PgBouncer between client and server |
+| **Slow dependency** | where a slow login or statement spends its time |
+| **A commit that waits for replicas** | semi-sync, synchronous_commit, w:majority, WAIT |
+| **One transaction to a replica** | the event or WAL record reaching a replica |
+| **Replica sync** | a replica (re)connecting: binlog dump, PSYNC, initial sync |
+| **Galera write-set** | a commit certified across PXC members |
+| **Cluster redirect** | Valkey MOVED/ASK and the retry |
+| **Sharded read or write** | mongos routing to shards |
+| **Cluster failover**, **Replica-set election**, **Patroni failover** | who noticed, who voted, when clients recovered |
+
+After the capture, **Expected and seen** lists each expectation with *pass*, *fail* or
+*unknown*, and ≈ where the answer is approximate. Lines that need replication or routing
+link rules not built yet (elections, failovers) answer *unknown* and say so.
+
+### Try it, and compare
+
+On a finished path capture, **Try it** adds a delay to one node (confirm by typing its name),
+repeats the capture with the same taps and action, and removes the delay when the taps stop.
+A watchdog on the node removes it even if DBCanvas does not. **Compare** then shows the two
+runs side by side: duration without the delay, predicted from the round trips, and measured;
+round trips per pair; where the time went in each; and the exchanges aligned one to one.
+
+## Record until something happens
+
+A problem that happens once an hour cannot be caught by starting a capture at the right
+moment. Tick **Record until…** to make the capture a flight recording:
+
+1. **Keep the last** N seconds (5–3600) and **keep** M seconds **after** the trigger (0–600).
+   **Wait up to** sets how long it may wait.
+2. Add one or more **triggers**:
+
+   | Trigger | Fires on |
+   | --- | --- |
+   | **error** | an error of a protocol, a code or a class: MySQL `1045`, PostgreSQL `28P01`, LDAP `49`, MongoDB `NotWritablePrimary` |
+   | **tcp** | a reset, a refused connection, or N retransmissions in a second |
+   | **slow** | an answer of a protocol (and operation) over a threshold in ms |
+   | **text** | a frame matching a filter line |
+
+3. Start it. Each node records into two-second slice files; DBCanvas reads every closed slice
+   off the node and deletes it there, so a node never holds more than the slice it is
+   writing. The page shows what is kept so far and what it is waiting for.
+
+When a trigger fires, the page says which, when and on which frame, records M seconds more,
+and ends with the N seconds before the trigger and the M after, decoded as any capture.
+
+A trigger only sees what can be decoded: an error inside a TLS connection cannot fire it.
+Re-arming after a trigger, and triggers on a server log line or a Query Runner run, are not
+available yet.
+
+## Captures are kept
+
+Captures are saved under DBCanvas's data directory and are still there after a restart: the
+newest 100, up to 2 GB in all. Open one from the list under the form; delete it from the API
+with `DELETE /api/pktinspect/captures/{id}`.
+
+**Download** gives a `.pcap` for a one-node capture. A path capture downloads as one
+`.pcapng` with one interface per tap, named after the node, which Wireshark shows side by
+side; **download .pcap per tap** gives each node's own file.
+
+## Directories, Kerberos and TLS
+
+- **LDAP** (389, 3268; LDAPS on 636, 3269): binds with the DN and the method, searches with
+  the base and the filter as text, entries, results by name and code
+  (`invalidCredentials (49)`, with AD's `data 52e`), StartTLS, password modify. Flagged:
+  error results, a simple bind without TLS, anonymous binds, answers over 100 ms.
+- **Kerberos** (88, 464): AS, TGS and AP exchanges with principals, realm, service and
+  encryption types; errors by name. `PREAUTH_REQUIRED` is the normal first step and is not
+  flagged; weak encryption types (DES, 3DES, RC4) are.
+- **TLS handshakes** on every engine: versions offered and chosen, SNI, ALPN, the cipher,
+  the certificate under TLS 1.2 (subject, issuer, names, validity), and alerts by name.
+  Flagged: TLS 1.0/1.1, an expired or not-yet-valid certificate, a name that does not match
+  the SNI.
+
+Passwords, scrambles and password hashes are marked as secrets: never in the info line or
+the statement, and masked in the hex dump. *Password crossed in the clear* is shown only for
+a real password or an `Authorization` header on an unencrypted connection.
+
+## Command line
+
+```
+dbcanvas packets recipes
+dbcanvas packets show directory-login
+dbcanvas packets run directory-login --stack lab --from ps-02 --to ps-01 --user testuser01 --password -
+```
+
+`run` captures the recipe's path with its action and prints the expectations; it exits 0 when
+every one is seen, 1 when one is not and 2 when the capture could not run. `--password -`
+reads the password from standard input.
 
 ## Read the results
 
@@ -516,7 +724,7 @@ For MySQL, keep in mind:
 
 ## Encrypted traffic
 
-Packet Inspector does not decrypt anything. For a TLS connection you see the handshake
+Packets does not decrypt anything. For a TLS connection you see the handshake
 steps, record sizes, timing, response latency and every TCP problem, but not the
 statements.
 

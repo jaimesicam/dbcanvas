@@ -34,7 +34,7 @@ curl -s -H "Authorization: Bearer $DBCANVAS_TOKEN" http://127.0.0.1:8080/api/met
 
 **Running load** · [Data Generator](#data-generator) · [Query Runner](#query-runner) · [Database Explorer](#database-explorer) · [Benchmark](#benchmark) · [Stock Market Sim](#stock-market-sim) · [Sample Client Code](#sample-client-code) · [Performance Sim](#performance-sim) · [Pager Panic](#pager-panic) · [Cluster Cadet](#cluster-cadet)
 
-**Finding out what happened** · [Activity](#activity) · [Packet Inspector](#packet-inspector) · [Log Summary](#log-summary) · [FTDC Summary](#ftdc-summary) · [Stalk Summary](#stalk-summary) · [Operator Summary](#operator-summary) · [Diagnostic captures](#diagnostic-captures) · [Operator Debugger](#operator-debugger) · [Core Dump Analyzer](#core-dump-analyzer)
+**Finding out what happened** · [Activity](#activity) · [Packets](#packets) · [Log Summary](#log-summary) · [FTDC Summary](#ftdc-summary) · [Stalk Summary](#stalk-summary) · [Operator Summary](#operator-summary) · [Diagnostic captures](#diagnostic-captures) · [Operator Debugger](#operator-debugger) · [Core Dump Analyzer](#core-dump-analyzer)
 
 **Managing a node** · [Node file manager](#node-file-manager) · [Certificates](#certificates) · [Intranet mail](#intranet-mail) · [Intranet LDAP](#intranet-ldap) · [Intranet DNS](#intranet-dns) · [Samba AD DC](#samba-ad-dc) · [SeaweedFS](#seaweedfs) · [OpenBao](#openbao)
 
@@ -1097,26 +1097,37 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"session": "4711", "mode": "connection"}' "$N/activity/kill"
 ```
 
-## Packet Inspector
+## Packets
 
-`tcpdump` on a database node, decoded packet by packet — MySQL, PostgreSQL, MongoDB
-and Valkey. See [Packet Inspector](PACKET_INSPECTOR.md).
+`tcpdump` on one node or on up to eight nodes of a path at once, decoded packet by packet
+(MySQL, PostgreSQL, MongoDB, Valkey, LDAP, Kerberos, DNS, TLS handshakes) and read as
+exchanges and chains. See [Packets](PACKETS.md).
 
-![The Packet Inspector](screenshots/packet-inspector.png)
+![Packets](screenshots/packet-inspector.png)
 
 | To do this | API |
 | --- | --- |
 | Nodes that can be captured, and on which port | `GET /api/pktinspect/targets` |
-| Start a capture | `POST /api/pktinspect/captures` |
+| Every running node that can be a tap | `GET /api/pktinspect/taps` |
+| Proposed taps from one node to another | `GET /api/pktinspect/paths?stackId=&from=&to=[&include=]` |
+| Start a capture (one node, or `taps`, an `action`, a `recipe`, a flight recorder's `ring` and `triggers`) | `POST /api/pktinspect/captures` |
 | List your captures | `GET /api/pktinspect/captures` |
 | A capture's state and counters | `GET /api/pktinspect/captures/{id}` |
 | Stop and decode | `POST …/captures/{id}/stop` |
 | A page of decoded packets | `GET …/captures/{id}/packets` |
 | One packet in full | `GET …/captures/{id}/packets/{no}` |
 | The timeline | `GET …/captures/{id}/timeline` |
-| Download the `.pcap` | `GET …/captures/{id}/download` |
+| Download the `.pcap` (a path capture: one `.pcapng`, or `?tap=t2`) | `GET …/captures/{id}/download` |
+| Exchanges, filtered with the filter language | `GET …/captures/{id}/exchanges?filter=` |
+| Chains; one chain with where its time went (`?delay=node:ms`) | `GET …/captures/{id}/chains`, `GET …/chains/{cid}` |
+| Findings | `GET …/captures/{id}/findings` |
+| Host pairs over time; the Ladder's rows | `GET …/captures/{id}/overview`, `GET …/captures/{id}/ladder` |
+| Expectations, expected against seen | `GET …/captures/{id}/expect`, `POST …/captures/{id}/expect` |
+| Repeat with a delay on one node | `POST …/captures/{id}/tryit` `{node, delayMs, confirm}` |
+| Delete a capture | `DELETE /api/pktinspect/captures/{id}` |
+| Recipes; one recipe (`?format=yaml`) | `GET /api/pktinspect/recipes`, `GET /api/pktinspect/recipes/{name}` |
 | Server-log records from the same window | `GET …/captures/{id}/serverlog` |
-| Upload a `.pcap` | `POST /api/pktinspect/upload` *(multipart, field `file`)* |
+| Upload a `.pcap` (several: one `file` part each, with `host_<n>` their addresses) | `POST /api/pktinspect/upload` *(multipart, field `file`)* |
 
 ![One decoded packet in detail](screenshots/packet-inspector-detail.png)
 

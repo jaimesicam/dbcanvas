@@ -300,7 +300,7 @@ cluster misbehave on purpose and show the impact live.
 | [**Database Explorer**](docs/DATABASE_EXPLORER.md) | Browse and query MySQL, PostgreSQL, MongoDB, Valkey, and PMM's internal databases. |
 | [**Benchmark**](docs/BENCHMARK.md) | Run workloads, directly or through a proxy, and measure throughput and latency; every run is kept to compare. |
 | [**Sample Client Code**](docs/SAMPLE_CODE.md) | Generate and run client code for a node in your choice of language and driver. |
-| [**Packet Inspector**](docs/PACKET_INSPECTOR.md) | Capture traffic on a node and decode the database protocol. |
+| [**Packets**](docs/PACKETS.md) | Capture traffic on one node or along a path of several, and read it as requests, chains and where the time went. |
 | [**Log Summary**](docs/LOG_SUMMARY.md) | Several nodes' logs on one timeline, sorted into errors, warnings and the rest. |
 | [**Stalk Summary**](docs/STALK_SUMMARY.md) | Charts and recommendations from a pt-stalk capture. |
 | [**FTDC Summary**](docs/FTDC_SUMMARY.md) | Read MongoDB's diagnostic data. |

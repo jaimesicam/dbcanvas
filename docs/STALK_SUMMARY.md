@@ -98,4 +98,4 @@ catalogue and shown in the **Status** tab, and no rule judges them.
 
 ---
 
-See also: [Log Summary](LOG_SUMMARY.md) · [FTDC Summary](FTDC_SUMMARY.md) · [Packet Inspector](PACKET_INSPECTOR.md)
+See also: [Log Summary](LOG_SUMMARY.md) · [FTDC Summary](FTDC_SUMMARY.md) · [Packets](PACKETS.md)
