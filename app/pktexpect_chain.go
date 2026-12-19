@@ -5,8 +5,9 @@ package main
 //
 // The model knows what the packet checker has to guess: a login is one auth exchange
 // with the dependency's exchanges under it, even over TLS where its end is inferred; an
-// LDAP bind and its answer are one exchange with the DN and the result. Lines the model
-// cannot answer (round trips, elections, failovers) fall through to the packet checker.
+// LDAP bind and its answer are one exchange with the DN and the result. Elections,
+// failovers, commits, routed and redirected commands and syncs are derived chains
+// (pktexpect_cluster.go). Lines the model cannot answer fall through to the packet checker.
 
 import (
 	"fmt"
@@ -50,6 +51,10 @@ func (pktChainChecker) Check(env *pktExpectEnv, e pktExpect) (pktExpectResult, b
 	switch {
 	case e.Chain == "login" && e.RoundTrips == nil && (e.Outcome != "" || e.DurationMs != nil):
 		return pktCheckLoginByModel(env, e)
+	case pktDerivedKinds[e.Chain] != "":
+		return pktCheckDerivedChain(env, e)
+	case e.Chain == "statement":
+		return pktCheckStatementByModel(env, e)
 	case len(e.Exchange) > 0 && e.Count == nil && e.Seen == nil:
 		return pktCheckExchangeByModel(env, e)
 	}

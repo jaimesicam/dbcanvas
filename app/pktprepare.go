@@ -244,7 +244,7 @@ unset PW E
 const pktPrepPostgresScript = `IFS= read -r PW || true
 C=$(command -v psql || ls /usr/pgsql-*/bin/psql /usr/lib/postgresql/*/bin/psql 2>/dev/null | tail -1)
 [ -n "$C" ] || { echo "no psql on this node"; exit 127; }
-cd /tmp
+cd /tmp || exit 1
 if [ "$(id -u)" = 0 ] && id postgres >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1 &&
    runuser -u postgres -- "$C" -X -A -t -q -d postgres -c "SELECT 1" >/dev/null 2>&1; then
   unset PW

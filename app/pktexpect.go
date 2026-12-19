@@ -246,7 +246,7 @@ func pktCheckExpect(c *pktCapture, expects []pktExpect) []pktExpectResult {
 			}
 		}
 		if !answered {
-			res = pktExpectResult{State: "unknown", Seen: pktOr(why, "no checker can answer this yet: elections, failovers, commits and redirects need the replication and routing link rules, which are not built yet")}
+			res = pktExpectResult{State: "unknown", Seen: pktOr(why, "no checker can answer this line from this capture")}
 		}
 		res.Expect = desc
 		if res.Note == "" {

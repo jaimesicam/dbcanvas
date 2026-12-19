@@ -530,9 +530,17 @@ type pktChain struct {
 	// ClearSecrets counts the passwords and Authorization headers among Secrets.
 	ClearSecrets int  `json:"clearSecrets"`
 	Folded       bool `json:"folded,omitempty"`
+	// Derived chains (pktChainBuilders) are built over exchanges that stay in their own
+	// chains: an election, a failover, a commit with its replication, a routed command.
+	Derived bool        `json:"derived,omitempty"`
+	Summary string      `json:"summary,omitempty"`
+	Episode *pktEpisode `json:"episode,omitempty"`
 
 	members []int
 }
+
+// pktChainBuilders add derived chains once the ordinary ones are built (pktchain_cluster.go).
+var pktChainBuilders []func(m *pktModel)
 
 func (m *pktModel) buildChains() {
 	m.computeSpans()
@@ -616,6 +624,9 @@ func (m *pktModel) buildChains() {
 		}
 		c.Folded = c.Folded || r.Folded
 		m.Chains = append(m.Chains, c)
+	}
+	for _, b := range pktChainBuilders {
+		b(m)
 	}
 }
 
