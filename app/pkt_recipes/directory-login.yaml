@@ -23,7 +23,7 @@ expect:
   - chain: login
     outcome: ok
     note: the client was let in
-  - exchange: {proto: ldap, op: bind, dn: "uid=testuser01*"}
+  - exchange: {proto: ldap, op: bind, dn: "uid={{user}}*"}
     result: 0
     note: the directory accepted the user's own bind
   - chain: login

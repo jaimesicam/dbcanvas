@@ -157,3 +157,16 @@ func TestPktExpectCheckerOrder(t *testing.T) {
 		t.Errorf("%+v", res)
 	}
 }
+
+func TestPktExpandExpectUser(t *testing.T) {
+	lines := []pktExpect{{Exchange: map[string]string{"proto": "ldap", "dn": "uid={{user}}*"}}}
+	if got := pktExpandExpect(lines, &pktActionResult{User: "pktuser"}); got[0].Exchange["dn"] != "uid=pktuser*" {
+		t.Errorf("with an action: %v", got[0].Exchange)
+	}
+	if got := pktExpandExpect(lines, nil); got[0].Exchange["dn"] != "uid=**" {
+		t.Errorf("without one: %v", got[0].Exchange)
+	}
+	if lines[0].Exchange["dn"] != "uid={{user}}*" {
+		t.Errorf("the recipe's own lines were changed")
+	}
+}

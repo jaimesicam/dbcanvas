@@ -390,7 +390,9 @@ func cliPacketsRun(args []string) error {
 func pktCLIProgress(c pktCapture) string {
 	parts := []string{c.State}
 	for _, t := range c.Taps {
-		parts = append(parts, fmt.Sprintf("%s %d", t.Label, t.NodePackets))
+		// The node's own count only arrives when tcpdump exits; while it runs, the frames
+		// decoded so far are the count.
+		parts = append(parts, fmt.Sprintf("%s %d", t.Label, max(t.NodePackets, t.Packets)))
 	}
 	if a := c.Action; a != nil {
 		parts = append(parts, "action "+a.State)

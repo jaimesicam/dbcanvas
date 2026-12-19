@@ -745,7 +745,7 @@ func (a *App) handlePktExpect(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, err.Error())
 			return
 		}
-		lines = rc.Expect
+		lines = pktExpandExpect(rc.Expect, c.Action)
 	}
 	res := pktCheckExpect(c, lines)
 	pass, fail := pktExpectSummary(res)
@@ -779,4 +779,27 @@ func pktAnswerOf(rows []pktPacket, i int) (pktPacket, bool) {
 		}
 	}
 	return pktPacket{}, false
+}
+
+// pktExpandExpect fills a recipe's placeholders from the action that ran: {{user}} is the
+// account it logged in as, so "uid={{user}}*" follows --user rather than the recipe's
+// default; without one it matches any user.
+func pktExpandExpect(lines []pktExpect, a *pktActionResult) []pktExpect {
+	user := "*" // no action, or none that logged in: any user
+	if a != nil && a.User != "" {
+		user = a.User
+	}
+	out := make([]pktExpect, len(lines))
+	for i, e := range lines {
+		out[i] = e
+		if len(e.Exchange) > 0 {
+			m := make(map[string]string, len(e.Exchange))
+			for k, v := range e.Exchange {
+				m[k] = strings.ReplaceAll(v, "{{user}}", user)
+			}
+			out[i].Exchange = m
+		}
+		out[i].Text = strings.ReplaceAll(e.Text, "{{user}}", user)
+	}
+	return out
 }
