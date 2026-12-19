@@ -245,7 +245,7 @@ import { UpdateDialog } from '../src/components/UpdateCheck.jsx'
 import { TTL_OPTIONS as STACK_TTLS } from '../src/lib/stackApi.js'
 import { parseTTL, ttlLabel, ttlMs } from '../src/lib/ttl.js'
 import { noteStackError, unavailableNotice, markStackGone } from '../src/lib/stackGone.js'
-import { visibleTabs, resizeRect, handlesOf, pxOf, sharedEdge } from '../src/dock/Dock.jsx'
+import { visibleTabs, resizeRect, handlesOf, pxOf, sharedEdge, inScope } from '../src/dock/Dock.jsx'
 import { clampFontSize, stepFontSize, TERM_FONT_DEFAULT } from '../src/lib/terminalFont.js'
 
 const noop = () => {}
@@ -4608,6 +4608,16 @@ check('mclusteradmin: the panel owns the credentials, not a connection string', 
   if (!/mongodb:\/\/madmin/.test(html)) throw new Error('the manager does not show the URI shape')
   if (/Connection string/.test(html)) throw new Error('the manager still offers a prepared connection string')
   return 'credentials, a URI template, and no line'
+})
+
+check('windows: a terminal shows on every page; other windows stay where they were opened', () => {
+  const term = { kind: 'term', page: 'stack-designer', stackId: 70 }
+  const files = { kind: 'files', page: 'stack-designer', stackId: 70 }
+  for (const scope of [{ page: 'query-runner', stackId: null }, { page: 'case-analysis', stackId: null }, { page: 'stack-designer', stackId: 12 }]) {
+    if (!inScope(term, scope)) throw new Error(`the terminal is hidden on ${scope.page}`)
+    if (inScope(files, scope)) throw new Error(`the file manager shows on ${scope.page}`)
+  }
+  if (!inScope(files, { page: 'stack-designer', stackId: 70 })) throw new Error('the file manager is hidden on its own stack')
 })
 
 check('shell: a page opens once and is kept; the rail reaches every page', () => {

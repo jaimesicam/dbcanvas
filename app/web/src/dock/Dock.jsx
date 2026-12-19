@@ -20,9 +20,11 @@ import { TERM_FONT_DEFAULT, TERM_FONT_SIZES, setTermFontSize, stepFontSize, useT
 //   Every kind of window opens where and as big as the last one of its kind was left, in this
 //   browser.
 //
-// A window belongs to where its surfaces were opened — a page, and on Database Stacks the stack:
-// it hides when you leave and is back when you return. Minimised, it is only in the top bar's
-// list (DockMenu), where picking it brings it back.
+// Terminal windows go with you: they show on every page, so a node's shell is at hand from the
+// Query Runner or Diagnose without going back to Stacks. Every other window belongs to where its
+// surfaces were opened — a page, and on Database Stacks the stack: it hides when you leave and is
+// back when you return. Minimised, a window is only in the top bar's list (DockMenu), where
+// picking it brings it back.
 //
 // The owner of a surface keeps its content and renders a <DockPanel>; the windows are the frame.
 // The content is portalled into a holder element that is placed in the window layer once and
@@ -33,8 +35,9 @@ import { TERM_FONT_DEFAULT, TERM_FONT_SIZES, setTermFontSize, stepFontSize, useT
 const DockCtx = createContext(null)
 export const useDock = () => useContext(DockCtx)
 
-// inScope reports whether a surface shows where the user is now.
-export const inScope = (p, scope) => p.page === scope.page && (scope.page !== 'stack-designer' || (p.stackId ?? null) === (scope.stackId ?? null))
+// inScope reports whether a surface (or a window) shows where the user is now. Terminals show
+// everywhere.
+export const inScope = (p, scope) => p.kind === 'term' || (p.page === scope.page && (scope.page !== 'stack-designer' || (p.stackId ?? null) === (scope.stackId ?? null)))
 
 // addressOf is where a surface lives, as the address that shows it.
 export const addressOf = (p) => (p.page === 'stack-designer' && p.stackId != null ? pageAddress('stack-designer', stackSection(p.stackId)) : pageAddress(p.page))
