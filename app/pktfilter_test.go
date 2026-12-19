@@ -107,3 +107,14 @@ func TestPktFilterLab(t *testing.T) {
 		t.Fatal("no frame of the failed bind matched")
 	}
 }
+
+func TestPktProtoAliases(t *testing.T) {
+	for _, c := range []struct{ label, val string }{{"PostgreSQL", "postgres"}, {"PostgreSQL", "postgresql"}, {"PostgreSQL/replication", "pg"}, {"MongoDB/oplog", "mongo"}, {"Kerberos", "krb5"}} {
+		if !pktProtoIs(c.label, c.val) {
+			t.Errorf("%s should match %s", c.val, c.label)
+		}
+	}
+	if pktProtoIs("MySQL", "postgres") {
+		t.Errorf("postgres matched MySQL")
+	}
+}

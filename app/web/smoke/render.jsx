@@ -169,6 +169,12 @@ import { RecipePanel as PktRecipePanel, PlanSummary as PktPlanSummary, ActionFor
 import { ExpectCard as PktExpectCard } from '../src/components/packets/ExpectReport.jsx'
 import { TryIt as PktTryIt } from '../src/components/packets/TryIt.jsx'
 import { CompareCard as PktCompareCard } from '../src/components/packets/Compare.jsx'
+import { RecorderForm as PktRecorderForm, RecorderStrip as PktRecorderStrip, RecorderHit as PktRecorderHit, pktHitWhere } from '../src/components/packets/Recorder.jsx'
+import {
+  emptyRecorder as pktEmptyRecorder, pktRecorderProblem, pktRecorderBody, pktAccessDeniedTriggers, pktTriggerText, pktTriggersText,
+} from '../src/lib/pktRecorder.js'
+import { pktTimeOfDay as pktTimeOfDayR } from '../src/lib/pktApi.js'
+import pktRecFx from './pkt-recorder.json' with { type: 'json' }
 import {
   pktMs, pktTicks, pktLanePos, pktArrow, pktPredict, pktTreeRows, pktWaterfall, pktMapModel, pktEdgeFilter,
   pktPathSelection, pktTapsBody, pktRecipeAction, pktActionBody, pktActionProblem, pktAlign, pktCompare,
@@ -1927,6 +1933,96 @@ check('packets views: try it and compare', () => {
     if (!cc.includes(want)) throw new Error(`compare lacks ${want}`)
   }
   return cc
+})
+
+// --- Packets: flight recorder -----------------------------------------------------
+//
+// pkt-recorder.json is a path capture (ps-01 and app-01) as GET /captures/{id} answers it
+// with its recorder (pktRecorderInfo, app/pktrecorder.go) armed, triggered and done.
+const recHtml = (el) => renderToString(el).replace(/<!-- -->/g, '')
+check('packets recorder: form and its limits', () => {
+  const off = recHtml(<PktRecorderForm rec={pktEmptyRecorder()} setRec={noop} engines={['mysql']} />)
+  if (!off.includes('Record until a trigger fires') || off.includes('Keep the last')) throw new Error('the recorder is not off by default')
+  if (pktRecorderBody(pktEmptyRecorder()) !== null || pktRecorderProblem(pktEmptyRecorder()) !== '') throw new Error('an off recorder adds to the start body')
+  const rec = {
+    on: true, seconds: 30, afterS: 5, waitS: 600,
+    triggers: [
+      { kind: 'error', proto: 'mysql', code: '1045', class: '' },
+      { kind: 'tcp', event: 'retrans', perSecond: 20 },
+      { kind: 'slow', proto: 'postgresql', op: '', thresholdMs: 250 },
+      { kind: 'text', filter: 'proto:ldap issue:error' },
+    ],
+  }
+  const html = recHtml(<PktRecorderForm rec={rec} setRec={noop} engines={['mysql']} legend="4 · Record until… (optional)" />)
+  for (const want of ['4 · Record until', 'Keep the last (s)', 'Keep after (s)', 'Wait up to (s)', 'Access denied / login failed', 'Connection reset', 'Slow answer over',
+    'Add trigger', 'Remove trigger 4', 'per second', 'proto:ldap issue:error', 'cannot see an error inside TLS', 'only on frames the decoder can read',
+    'not available yet', 'Fires on MySQL error 1045.', 'Fires on 20 TCP retransmissions in one second.', 'Fires on PostgreSQL answer slower than 250 ms.']) {
+    if (!html.includes(want)) throw new Error(`recorder form lacks ${want}`)
+  }
+  // The kinds the server refuses are listed, but cannot be picked.
+  for (const k of ['log', 'queryrun']) if (!new RegExp(`value="${k}" disabled=""`).test(html)) throw new Error(`${k} trigger is offered`)
+  if (pktRecorderProblem(rec) !== '') throw new Error(`a good recorder is refused: ${pktRecorderProblem(rec)}`)
+  const body = pktRecorderBody(rec)
+  if (JSON.stringify(body) !== JSON.stringify({ ring: { seconds: 30, afterS: 5 }, triggers: [
+    { kind: 'error', proto: 'mysql', code: '1045' }, { kind: 'tcp', event: 'retrans', perSecond: 20 },
+    { kind: 'slow', proto: 'postgresql', thresholdMs: 250 }, { kind: 'text', filter: 'proto:ldap issue:error' }], seconds: 600 })) throw new Error(`body ${JSON.stringify(body)}`)
+  // The limits of pktValidateRecorder (app/pkttrigger.go).
+  const bad = [
+    [{ seconds: 4 }, 'Keep between 5 and 3600'], [{ seconds: 3601 }, 'Keep between'], [{ afterS: 601 }, '0 to 600'], [{ afterS: -1 }, '0 to 600'],
+    [{ waitS: 3601 }, 'Wait 1 to 3600'], [{ triggers: [] }, 'at least one trigger'],
+    [{ triggers: Array.from({ length: 17 }, () => ({ kind: 'tcp', event: 'reset' })) }, 'At most 16'],
+    [{ triggers: [{ kind: 'error', proto: '', code: '', class: '' }] }, 'names a protocol, a class or a code'],
+    [{ triggers: [{ kind: 'tcp', event: 'retrans', perSecond: 0 }] }, 'above 0'],
+    [{ triggers: [{ kind: 'tcp', event: 'syn' }] }, 'reset, refused'],
+    [{ triggers: [{ kind: 'slow', proto: 'mysql', thresholdMs: 0 }] }, 'threshold'],
+    [{ triggers: [{ kind: 'text', filter: '  ' }] }, 'filter'], [{ triggers: [{ kind: 'text', filter: 'x'.repeat(501) }] }, '500'],
+    [{ triggers: [{ kind: 'log', pattern: 'x' }] }, 'not available yet'], [{ triggers: [{ kind: 'queryrun', runId: 'r' }] }, 'not available yet'],
+  ]
+  for (const [p, want] of bad) {
+    const got = pktRecorderProblem({ ...rec, ...p })
+    if (!got.includes(want)) throw new Error(`${JSON.stringify(p).slice(0, 60)}: got "${got}", want "${want}"`)
+  }
+  // Access denied per engine: MySQL 1045, PostgreSQL 28P01 (as the decoder's label), LDAP 49.
+  const ad = pktAccessDeniedTriggers(['mysql', 'postgres', 'ldap', 'mongodb', 'mysql'])
+  if (ad.map((t) => `${t.proto}:${t.code}`).join() !== 'mysql:1045,postgresql:28P01,ldap:49') throw new Error(`access denied ${JSON.stringify(ad)}`)
+  const none = recHtml(<PktRecorderForm rec={{ ...rec, triggers: [] }} setRec={noop} engines={['valkey']} />)
+  if (!/<button[^>]*disabled=""[^>]*>Access denied/.test(none)) throw new Error('access denied is offered for an engine without a code')
+  if (/<button[^>]*disabled=""[^>]*>Access denied/.test(html)) throw new Error('access denied is not offered for MySQL')
+  if (!none.includes('No trigger yet')) throw new Error('an empty list says nothing')
+  return html
+})
+check('packets recorder: armed', () => {
+  const cap = pktRecFx.armed
+  const html = recHtml(<PktRecorderStrip cap={cap} tapLabels={{ t1: 'ps-01', t2: 'app-01' }} onStop={noop} now={pktRecFx.nowArmedMs} />)
+  for (const want of ['armed', 'Recording — keeping the last 30 s (12 s so far), waiting for: MySQL error 1045 or a TCP reset', 'waited 40 s of 600 s', 'Stop']) {
+    if (!html.includes(want)) throw new Error(`armed strip lacks ${want}`)
+  }
+  if (recHtml(<PktRecorderHit cap={cap} />) !== '') throw new Error('a running recording shows its outcome')
+  if (pktTriggersText(cap.recorder.triggers) !== 'MySQL error 1045 or a TCP reset') throw new Error('triggers text')
+  return html
+})
+check('packets recorder: triggered', () => {
+  const cap = pktRecFx.triggered
+  const html = recHtml(<PktRecorderStrip cap={cap} tapLabels={{ t1: 'ps-01', t2: 'app-01' }} onStop={noop} now={pktRecFx.nowTriggeredMs} />)
+  const at = pktTimeOfDayR(cap.recorder.hit.ts, 3)
+  for (const want of ['triggered', `Fired at <span class="font-mono">${at}</span> — MySQL error 1045: Access denied`, '(frame 812, at ps-01)', 'recording 3 s more', 'Stop now']) {
+    if (!html.includes(want)) throw new Error(`triggered strip lacks ${want}`)
+  }
+  if (!/\.\d{3}$/.test(at)) throw new Error(`time of the hit is not to the millisecond: ${at}`)
+  if (pktHitWhere({ frame: 5 }, {}) !== 'frame 5') throw new Error('hit without a tap')
+  return html
+})
+check('packets recorder: done', () => {
+  const cap = pktRecFx.done
+  if (recHtml(<PktRecorderStrip cap={cap} onStop={noop} />) !== '') throw new Error('a finished recording keeps its strip')
+  const html = recHtml(<PktRecorderHit cap={cap} tapLabels={{ t1: 'ps-01', t2: 'app-01' }} onJump={noop} />)
+  for (const want of ['fired', 'Fired at', 'MySQL error 1045', 'frame 812, at ps-01', 'Trigger 1: MySQL error 1045', 'Kept 30 s before it and 5 s after', 'Show the frame']) {
+    if (!html.includes(want)) throw new Error(`done banner lacks ${want}`)
+  }
+  const nohit = recHtml(<PktRecorderHit cap={pktRecFx.doneNoHit} />)
+  if (!nohit.includes('No trigger fired') || !nohit.includes('last 30 s') || nohit.includes('Show the frame')) throw new Error('a recording nothing fired')
+  if (recHtml(<PktRecorderHit cap={{ ...cap, recorder: undefined }} />) !== '') throw new Error('a plain capture shows a recorder banner')
+  return html
 })
 
 

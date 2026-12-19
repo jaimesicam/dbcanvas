@@ -8,6 +8,8 @@ import { RecipePanel, ActionForm } from '../components/packets/RecipePanel.jsx'
 import { ExpectReport } from '../components/packets/ExpectReport.jsx'
 import { TryIt } from '../components/packets/TryIt.jsx'
 import { Compare } from '../components/packets/Compare.jsx'
+import { RecorderForm, RecorderStrip, RecorderHit } from '../components/packets/Recorder.jsx'
+import { emptyRecorder, pktRecorderBody, pktRecorderProblem } from '../lib/pktRecorder.js'
 import { pktPathSelection, pktTapsBody, pktRecipeAction, pktActionBody, pktActionProblem } from '../lib/pktViews.js'
 import {
   PKT_MAX_TAPS, PKT_MIN_PATH_TAPS, pktHostMap, pktNameAddr, pktTapLabels, pktIsMultiTap, pktSeenText,
@@ -44,7 +46,7 @@ import { useLiveRefresh } from '../lib/useRefresh.jsx'
 // presets — and the server does the filtering and bucketing, so a 400k-packet capture
 // stays responsive because the browser only ever holds one page of it.
 //
-// See docs/PACKET_INSPECTOR.md.
+// See docs/PACKETS.md.
 
 const DEFAULTS = { seconds: 20, packets: 50000, snaplen: 65535, filter: '', allPorts: false }
 // Each protocol's own port, for the upload form's placeholder. Blank means the decoder
@@ -110,6 +112,10 @@ export default function PacketInspector() {
   const [actionConfirm, setActionConfirm] = useState('')
   // The chain panel's what-if can hand a node and a delay to Try it.
   const [tryPreset, setTryPreset] = useState(null)
+  // The flight recorder of each tab (Recorder.jsx): off by default, and kept apart so the
+  // engines a preset reads are the tab's own.
+  const [recNode, setRecNode] = useState(emptyRecorder)
+  const [recPath, setRecPath] = useState(emptyRecorder)
 
   // Every running node, database or not (/taps); database nodes first, as the old list.
   // A server without /taps still has /targets, which is the database nodes alone.
@@ -183,10 +189,12 @@ export default function PacketInspector() {
     setErr(''); setBusy(true); setSelected(null); setTimeline(null)
     try {
       const [stackId, nodeId] = target.split(':')
+      // A flight recording's seconds are how long it may wait for its trigger.
       const c = await pktApi.start({
         stackId: Number(stackId), nodeId,
         seconds: Number(opts.seconds), packets: Number(opts.packets),
         snaplen: Number(opts.snaplen), filter: opts.filter, allPorts: opts.allPorts,
+        ...(pktRecorderBody(recNode) || {}),
       })
       setRange(emptyRange())
       setCapId(c.id); setCap(c)
@@ -210,6 +218,8 @@ export default function PacketInspector() {
       const action = sel === pathSel ? pktActionBody(actionDraft, actionPassword, actionConfirm) : null
       if (action) body.action = action
       if (pathRecipe && sel === pathSel) body.recipe = pathRecipe
+      const rec = sel === pathSel ? pktRecorderBody(recPath) : null
+      if (rec) Object.assign(body, rec)
       const c = await pktApi.start(body)
       setActionPassword(''); setActionConfirm('')
       setRange(emptyRange())
@@ -306,6 +316,21 @@ export default function PacketInspector() {
     try { setSelected(await pktApi.packet(cap.id, no)) } catch (e) { setErr(e.message) }
   }
 
+  // jumpToHit opens the frame that fired a flight recording: the list moves to the page
+  // around its time and the frame opens in Packet Inspection. The hit's frame number is
+  // the one of the window decoded when it fired; the final decode can number frames
+  // differently, so the frame is found by its time first.
+  async function jumpToHit(hit) {
+    if (!cap?.id || !hit) return
+    setErr(''); setLogMarkTs(hit.ts); setView('table')
+    try {
+      const pg = await pktApi.packets(cap.id, { ...range, buckets, limit: PAGE, around: Number(hit.ts).toFixed(6) })
+      setPage({ ...pg, offset: pg.offset })
+      await selectPacket(pg.nearestNo || hit.frame)
+      document.getElementById('pkt-inspection')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+    } catch (e) { setErr(e.message) }
+  }
+
   const s = cap?.summary
   const span = s && s.lastTs > s.firstTs ? s.lastTs - s.firstTs : 0
   const multi = pktIsMultiTap(cap)
@@ -325,6 +350,18 @@ export default function PacketInspector() {
     return t ? (t.label || t.nodeId) : key
   }
   const actionProblem = pktActionProblem(actionDraft, actionConfirm, tapLabel)
+  // The engines a recorder's presets read: the picked node's, or every tapped node's, and
+  // LDAP when a tap is the directory.
+  const targetOf = (key) => (targets || []).find((x) => pktTargetKey(x) === key)
+  const nodeEngines = [targetOf(target)?.engine].filter(Boolean)
+  const pathEngines = [...new Set(pathSel.flatMap((x) => {
+    const t = targetOf(x.key)
+    const dir = x.role === 'directory' || /intranet|ldap|directory/i.test(t?.type || '')
+    return [t?.database ? t.engine : '', dir ? 'ldap' : ''].filter(Boolean)
+  }))]
+  const recProblem = pktRecorderProblem(mode === 'path' ? recPath : recNode)
+  const recording = (mode === 'path' ? recPath : recNode).on
+  const recRunning = !!cap?.recorder && !!live
   const openTryIt = (node, ms) => {
     setTryPreset({ node, ms, at: Date.now() })
     document.getElementById('pkt-tryit')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
@@ -446,10 +483,12 @@ export default function PacketInspector() {
           <div className="space-y-3">
             <RecipePanel taps={targets} recipe={pathRecipe} setRecipe={setPathRecipe} onPlan={usePlan} disabled={!!live || busy} />
             <PathForm taps={targets} selection={pathSel} setSelection={(v) => { setPathSel(v); setPathFailed('') }}
-              opts={pathOpts} setOpts={setPathOpts} disabled={!!live || busy} />
+              opts={pathOpts} setOpts={setPathOpts} disabled={!!live || busy} recording={recPath.on} />
             <ActionForm draft={actionDraft} setDraft={setActionDraft} password={actionPassword} setPassword={setActionPassword}
               confirm={actionConfirm} setConfirm={setActionConfirm} disabled={!!live || busy}
               nodes={pathSel.map((x) => ({ key: x.key, label: tapLabel(x.key) }))} />
+            <RecorderForm rec={recPath} setRec={setRecPath} engines={pathEngines}
+              legend="4 · Record until… (optional)" disabled={!!live || busy} />
           </div>
         ) : (
         <>
@@ -459,8 +498,9 @@ export default function PacketInspector() {
               targets={(targets || []).map((t) => ({ ...nodeTarget(t, pktTargetKey(t)), hint: tapHint(t) }))}
               placeholder="Pick a running node" empty="No running node yet." />
           </Field>
-          <Field label="Duration (s)" help={TOOL_HELP.piDuration} hint="1–3600 (up to an hour)">
-            <input type="number" min="1" max="3600" className={inputCls} value={opts.seconds}
+          <Field label="Duration (s)" help={TOOL_HELP.piDuration}
+            hint={recNode.on ? 'a flight recording waits for its trigger instead: see Wait up to, below' : '1–3600 (up to an hour)'}>
+            <input type="number" min="1" max="3600" className={inputCls} value={opts.seconds} disabled={recNode.on}
               onChange={(e) => setOpts({ ...opts, seconds: e.target.value })} />
           </Field>
           <Field label="Max packets" help={TOOL_HELP.piMaxPackets} hint="tcpdump -c · up to 100,000">
@@ -490,6 +530,9 @@ export default function PacketInspector() {
             <span>All ports <span className="text-xs text-muted">(drop the port filter)</span></span>
           </label>
         </div>
+        <div className="mt-3">
+          <RecorderForm rec={recNode} setRec={setRecNode} engines={nodeEngines} disabled={!!live || busy} />
+        </div>
         </>
         )}
         </div>
@@ -506,18 +549,18 @@ export default function PacketInspector() {
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {live ? (
-            <Button variant="danger" onClick={stopCapture}>
+            !recRunning && <Button variant="danger" onClick={stopCapture}>
               <Icon.Bell size={16} /> Stop {cap.state === 'capturing' ? 'capture' : 'and decode'}
             </Button>
           ) : (
             mode === 'path' ? (
-              <Button variant="primary" onClick={() => startPath(false)} disabled={busy || !pathReady || !!actionProblem}
-                why={pathReady ? actionProblem : `Tick ${PKT_MIN_PATH_TAPS} to ${PKT_MAX_TAPS} nodes`}>
-                <Icon.Play size={15} /> Start capture on {pathSel.length} {pathSel.length === 1 ? 'tap' : 'taps'}
+              <Button variant="primary" onClick={() => startPath(false)} disabled={busy || !pathReady || !!actionProblem || !!recProblem}
+                why={pathReady ? actionProblem || recProblem : `Tick ${PKT_MIN_PATH_TAPS} to ${PKT_MAX_TAPS} nodes`}>
+                <Icon.Play size={15} /> Start {recording ? 'recording' : 'capture'} on {pathSel.length} {pathSel.length === 1 ? 'tap' : 'taps'}
               </Button>
             ) : (
-              <Button variant="primary" onClick={startCapture} disabled={busy || !target}>
-                <Icon.Play size={15} /> Start capture
+              <Button variant="primary" onClick={startCapture} disabled={busy || !target || !!recProblem} why={recProblem}>
+                <Icon.Play size={15} /> Start {recording ? 'recording' : 'capture'}
               </Button>
             )
           )}
@@ -527,6 +570,9 @@ export default function PacketInspector() {
             <span className="text-xs text-muted">No running nodes — deploy a stack first.</span>
           )}
         </div>
+
+        {/* A flight recording's state: what it keeps and waits for, or what fired. */}
+        <RecorderStrip cap={cap} tapLabels={tapLabels} onStop={stopCapture} />
 
         {/* A path capture's taps, one line each, with the command that ran on each node. */}
         <TapLines cap={cap} />
@@ -601,6 +647,12 @@ export default function PacketInspector() {
           <span>These packets were captured on <span className="font-medium">{cap.label || cap.nodeId}</span>, not on the node picked above.</span>
           <Button size="sm" variant="subtle" onClick={startCapture} disabled={busy}>Capture the picked node</Button>
         </div>
+      )}
+
+      {/* A finished flight recording: what fired, and the way to its frame. */}
+      {cap?.recorder && (
+        <RecorderHit cap={cap} tapLabels={tapLabels}
+          onJump={cap.state === 'ready' && s?.packets > 0 ? jumpToHit : null} />
       )}
 
       {/* An empty capture is not an analysis: say why, and offer the step that fills one. */}
@@ -710,6 +762,7 @@ export default function PacketInspector() {
                 <ChainPanel capId={cap.id} cid={chainId} onClose={() => setChainId(null)} onPickFrame={selectPacket}
                   onTryIt={cap.source === 'node' && multi && cap.state === 'ready' && !cap.tryIt ? openTryIt : null} />
               )}
+              <div id="pkt-inspection">
               <Card title="Packet Inspection" subtitle={selected ? `Frame #${selected.packet.no}` : 'Select a packet'}>
                 {selected
                   ? <PacketDetails d={selected} first={s.firstTs} hosts={hostMap} tapLabels={multi ? tapLabels : null} />
@@ -720,6 +773,7 @@ export default function PacketInspector() {
                     </div>
                   )}
               </Card>
+              </div>
 
               <PeersPanel key={cap.id} cap={cap} onCaptureAgain={openPath} />
 

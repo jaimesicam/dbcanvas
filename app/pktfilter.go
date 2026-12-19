@@ -166,8 +166,17 @@ func pktContainsFold(hay, needle string) bool {
 
 // pktProtoIs matches a protocol label against a filter value: mysql matches MySQL,
 // mongodb matches MongoDB/oplog too.
+// Engine names are accepted for their protocol: postgres and pg for PostgreSQL, mongo for
+// MongoDB, redis for Valkey, krb5 for Kerberos.
 func pktProtoIs(label, val string) bool {
+	if a, ok := pktProtoAliases[strings.ToLower(val)]; ok {
+		val = a
+	}
 	return strings.EqualFold(label, val) || (len(label) > len(val) && strings.EqualFold(label[:len(val)], val) && label[len(val)] == '/')
+}
+
+var pktProtoAliases = map[string]string{
+	"postgres": "PostgreSQL", "pg": "PostgreSQL", "mongo": "MongoDB", "redis": "Valkey", "krb5": "Kerberos",
 }
 
 // Empty reports whether the filter admits everything.

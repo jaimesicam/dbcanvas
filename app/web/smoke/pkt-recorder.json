@@ -1,0 +1,427 @@
+{
+ "_note": "pktCapture JSON (app/pktinspect.go) with pktRecorderInfo (app/pktrecorder.go) in each state; hit at start + 40.123456 s",
+ "armed": {
+  "id": "rec1",
+  "stackId": 7,
+  "stackName": "pkt-lab",
+  "nodeId": "n1",
+  "label": "ps-01 \u00b7 app-01",
+  "engine": "mysql",
+  "port": 3306,
+  "iface": "",
+  "command": "",
+  "filter": "",
+  "source": "node",
+  "nodeType": "percona",
+  "state": "capturing",
+  "start": "2026-12-19T10:00:00Z",
+  "wantedSeconds": 600,
+  "bytes": 0,
+  "nodePackets": 0,
+  "kernelDropped": 0,
+  "sizeCapped": false,
+  "summary": {
+   "packets": 800,
+   "streams": 12,
+   "bytes": 91234,
+   "firstTs": 1797674428.0,
+   "lastTs": 1797674440.2,
+   "protos": {
+    "MySQL": 760,
+    "TCP": 40
+   },
+   "issueTop": [
+    {
+     "kind": "MySQL error",
+     "count": 1
+    }
+   ],
+   "queries": 120,
+   "errors": 1,
+   "tlsStreams": 0,
+   "dropped": 0,
+   "truncated": 0,
+   "format": "pcap",
+   "linkType": 1
+  },
+  "taps": [
+   {
+    "id": "t1",
+    "label": "ps-01",
+    "source": "node",
+    "stackId": 7,
+    "stackName": "pkt-lab",
+    "nodeId": "n1",
+    "nodeType": "percona",
+    "engine": "mysql",
+    "port": 3306,
+    "iface": "eth0",
+    "state": "capturing",
+    "bytes": 0,
+    "nodePackets": 0,
+    "kernelDropped": 0,
+    "packets": 412,
+    "clock": {}
+   },
+   {
+    "id": "t2",
+    "label": "app-01",
+    "source": "node",
+    "stackId": 7,
+    "stackName": "pkt-lab",
+    "nodeId": "n2",
+    "nodeType": "ubuntu",
+    "iface": "eth0",
+    "state": "capturing",
+    "bytes": 0,
+    "nodePackets": 0,
+    "kernelDropped": 0,
+    "packets": 388,
+    "clock": {}
+   }
+  ],
+  "stored": false,
+  "live": true,
+  "recorder": {
+   "ring": {
+    "seconds": 30,
+    "afterS": 5
+   },
+   "triggers": [
+    {
+     "kind": "error",
+     "proto": "mysql",
+     "code": "1045"
+    },
+    {
+     "kind": "tcp",
+     "event": "reset"
+    }
+   ],
+   "state": "armed",
+   "keptS": 12
+  }
+ },
+ "triggered": {
+  "id": "rec1",
+  "stackId": 7,
+  "stackName": "pkt-lab",
+  "nodeId": "n1",
+  "label": "ps-01 \u00b7 app-01",
+  "engine": "mysql",
+  "port": 3306,
+  "iface": "",
+  "command": "",
+  "filter": "",
+  "source": "node",
+  "nodeType": "percona",
+  "state": "capturing",
+  "start": "2026-12-19T10:00:00Z",
+  "wantedSeconds": 600,
+  "bytes": 0,
+  "nodePackets": 0,
+  "kernelDropped": 0,
+  "sizeCapped": false,
+  "summary": {
+   "packets": 800,
+   "streams": 12,
+   "bytes": 91234,
+   "firstTs": 1797674428.0,
+   "lastTs": 1797674440.2,
+   "protos": {
+    "MySQL": 760,
+    "TCP": 40
+   },
+   "issueTop": [
+    {
+     "kind": "MySQL error",
+     "count": 1
+    }
+   ],
+   "queries": 120,
+   "errors": 1,
+   "tlsStreams": 0,
+   "dropped": 0,
+   "truncated": 0,
+   "format": "pcap",
+   "linkType": 1
+  },
+  "taps": [
+   {
+    "id": "t1",
+    "label": "ps-01",
+    "source": "node",
+    "stackId": 7,
+    "stackName": "pkt-lab",
+    "nodeId": "n1",
+    "nodeType": "percona",
+    "engine": "mysql",
+    "port": 3306,
+    "iface": "eth0",
+    "state": "capturing",
+    "bytes": 0,
+    "nodePackets": 0,
+    "kernelDropped": 0,
+    "packets": 412,
+    "clock": {}
+   },
+   {
+    "id": "t2",
+    "label": "app-01",
+    "source": "node",
+    "stackId": 7,
+    "stackName": "pkt-lab",
+    "nodeId": "n2",
+    "nodeType": "ubuntu",
+    "iface": "eth0",
+    "state": "capturing",
+    "bytes": 0,
+    "nodePackets": 0,
+    "kernelDropped": 0,
+    "packets": 388,
+    "clock": {}
+   }
+  ],
+  "stored": false,
+  "live": true,
+  "recorder": {
+   "ring": {
+    "seconds": 30,
+    "afterS": 5
+   },
+   "triggers": [
+    {
+     "kind": "error",
+     "proto": "mysql",
+     "code": "1045"
+    },
+    {
+     "kind": "tcp",
+     "event": "reset"
+    }
+   ],
+   "state": "triggered",
+   "hit": {
+    "trigger": 0,
+    "ts": 1797674440.123456,
+    "what": "MySQL error 1045: Access denied for user 'app'@'10.112.1.4' (using password: YES)",
+    "frame": 812,
+    "tap": "t1"
+   },
+   "keptS": 30
+  }
+ },
+ "done": {
+  "id": "rec1",
+  "stackId": 7,
+  "stackName": "pkt-lab",
+  "nodeId": "n1",
+  "label": "ps-01 \u00b7 app-01",
+  "engine": "mysql",
+  "port": 3306,
+  "iface": "",
+  "command": "",
+  "filter": "",
+  "source": "node",
+  "nodeType": "percona",
+  "state": "ready",
+  "start": "2026-12-19T10:00:00Z",
+  "wantedSeconds": 600,
+  "bytes": 0,
+  "nodePackets": 0,
+  "kernelDropped": 0,
+  "sizeCapped": false,
+  "summary": {
+   "packets": 800,
+   "streams": 12,
+   "bytes": 91234,
+   "firstTs": 1797674428.0,
+   "lastTs": 1797674440.2,
+   "protos": {
+    "MySQL": 760,
+    "TCP": 40
+   },
+   "issueTop": [
+    {
+     "kind": "MySQL error",
+     "count": 1
+    }
+   ],
+   "queries": 120,
+   "errors": 1,
+   "tlsStreams": 0,
+   "dropped": 0,
+   "truncated": 0,
+   "format": "pcap",
+   "linkType": 1
+  },
+  "taps": [
+   {
+    "id": "t1",
+    "label": "ps-01",
+    "source": "node",
+    "stackId": 7,
+    "stackName": "pkt-lab",
+    "nodeId": "n1",
+    "nodeType": "percona",
+    "engine": "mysql",
+    "port": 3306,
+    "iface": "eth0",
+    "state": "ready",
+    "bytes": 0,
+    "nodePackets": 0,
+    "kernelDropped": 0,
+    "packets": 412,
+    "clock": {}
+   },
+   {
+    "id": "t2",
+    "label": "app-01",
+    "source": "node",
+    "stackId": 7,
+    "stackName": "pkt-lab",
+    "nodeId": "n2",
+    "nodeType": "ubuntu",
+    "iface": "eth0",
+    "state": "ready",
+    "bytes": 0,
+    "nodePackets": 0,
+    "kernelDropped": 0,
+    "packets": 388,
+    "clock": {}
+   }
+  ],
+  "stored": true,
+  "end": "2026-12-19T10:00:46Z",
+  "recorder": {
+   "ring": {
+    "seconds": 30,
+    "afterS": 5
+   },
+   "triggers": [
+    {
+     "kind": "error",
+     "proto": "mysql",
+     "code": "1045"
+    },
+    {
+     "kind": "tcp",
+     "event": "reset"
+    }
+   ],
+   "state": "done",
+   "hit": {
+    "trigger": 0,
+    "ts": 1797674440.123456,
+    "what": "MySQL error 1045: Access denied for user 'app'@'10.112.1.4' (using password: YES)",
+    "frame": 812,
+    "tap": "t1"
+   },
+   "keptS": 36
+  }
+ },
+ "doneNoHit": {
+  "id": "rec1",
+  "stackId": 7,
+  "stackName": "pkt-lab",
+  "nodeId": "n1",
+  "label": "ps-01 \u00b7 app-01",
+  "engine": "mysql",
+  "port": 3306,
+  "iface": "",
+  "command": "",
+  "filter": "",
+  "source": "node",
+  "nodeType": "percona",
+  "state": "ready",
+  "start": "2026-12-19T10:00:00Z",
+  "wantedSeconds": 600,
+  "bytes": 0,
+  "nodePackets": 0,
+  "kernelDropped": 0,
+  "sizeCapped": false,
+  "summary": {
+   "packets": 800,
+   "streams": 12,
+   "bytes": 91234,
+   "firstTs": 1797674428.0,
+   "lastTs": 1797674440.2,
+   "protos": {
+    "MySQL": 760,
+    "TCP": 40
+   },
+   "issueTop": [
+    {
+     "kind": "MySQL error",
+     "count": 1
+    }
+   ],
+   "queries": 120,
+   "errors": 1,
+   "tlsStreams": 0,
+   "dropped": 0,
+   "truncated": 0,
+   "format": "pcap",
+   "linkType": 1
+  },
+  "taps": [
+   {
+    "id": "t1",
+    "label": "ps-01",
+    "source": "node",
+    "stackId": 7,
+    "stackName": "pkt-lab",
+    "nodeId": "n1",
+    "nodeType": "percona",
+    "engine": "mysql",
+    "port": 3306,
+    "iface": "eth0",
+    "state": "ready",
+    "bytes": 0,
+    "nodePackets": 0,
+    "kernelDropped": 0,
+    "packets": 412,
+    "clock": {}
+   },
+   {
+    "id": "t2",
+    "label": "app-01",
+    "source": "node",
+    "stackId": 7,
+    "stackName": "pkt-lab",
+    "nodeId": "n2",
+    "nodeType": "ubuntu",
+    "iface": "eth0",
+    "state": "ready",
+    "bytes": 0,
+    "nodePackets": 0,
+    "kernelDropped": 0,
+    "packets": 388,
+    "clock": {}
+   }
+  ],
+  "stored": true,
+  "end": "2026-12-19T10:00:46Z",
+  "recorder": {
+   "ring": {
+    "seconds": 30,
+    "afterS": 5
+   },
+   "triggers": [
+    {
+     "kind": "error",
+     "proto": "mysql",
+     "code": "1045"
+    },
+    {
+     "kind": "tcp",
+     "event": "reset"
+    }
+   ],
+   "state": "done",
+   "keptS": 30
+  }
+ },
+ "nowArmedMs": 1797674440000,
+ "nowTriggeredMs": 1797674442124
+}

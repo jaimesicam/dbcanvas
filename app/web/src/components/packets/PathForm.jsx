@@ -18,7 +18,7 @@ import { PKT_MAX_TAPS, PKT_MIN_PATH_TAPS, pktGroupTaps, pktPathBudget } from '..
 
 export const emptyPathOpts = () => ({ seconds: 20, packets: 50000, snaplen: 65535 })
 
-export function PathForm({ taps, selection, setSelection, opts, setOpts, disabled = false }) {
+export function PathForm({ taps, selection, setSelection, opts, setOpts, disabled = false, recording = false }) {
   const groups = pktGroupTaps(taps)
   const byKey = new Map((taps || []).map((t) => [pktTargetKey(t), t]))
   const chosen = selection.map((s) => s.key)
@@ -118,8 +118,9 @@ export function PathForm({ taps, selection, setSelection, opts, setOpts, disable
       )}
 
       <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-3" disabled={disabled}>
-        <Field label="Duration (s)" help={TOOL_HELP.piDuration} hint="1–3600, the same on every tap">
-          <input type="number" min="1" max="3600" className={inputCls} value={opts.seconds}
+        <Field label="Duration (s)" help={TOOL_HELP.piDuration}
+          hint={recording ? 'a flight recording waits for its trigger instead: see Wait up to, below' : '1–3600, the same on every tap'}>
+          <input type="number" min="1" max="3600" className={inputCls} value={opts.seconds} disabled={recording}
             onChange={(e) => setOpts({ ...opts, seconds: e.target.value })} />
         </Field>
         <Field label="Max packets per tap" help={TOOL_HELP.piMaxPackets} hint={`tcpdump -c · at most ${budget.packets.toLocaleString()} with ${budget.taps} taps`}>
