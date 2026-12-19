@@ -163,12 +163,10 @@ func pktStoreLoad() {
 			if err != nil {
 				continue
 			}
-			c := &pktCapture{}
-			if json.Unmarshal(b, c) != nil || c.ID != e.Name() {
+			c := pktStoredCapture(b)
+			if c == nil || c.ID != e.Name() {
 				continue
 			}
-			c.mu = &sync.Mutex{}
-			c.Stored = true
 			if c.State != "ready" {
 				// A capture that was running when the app stopped cannot be finished.
 				continue
@@ -277,4 +275,20 @@ func (a *App) handlePktDelete(w http.ResponseWriter, r *http.Request) {
 		os.RemoveAll(filepath.Join(root, c.ID))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"removed": c.ID})
+}
+
+// pktStoredCapture reads a kept capture's capture.json.
+func pktStoredCapture(b []byte) *pktCapture {
+	c := &pktCapture{}
+	if json.Unmarshal(b, c) != nil {
+		return nil
+	}
+	c.mu = &sync.Mutex{}
+	c.Stored = true
+	// What started it, without its password (pktaction.go keeps Request that way): enough
+	// for Try it and Capture again after a restart, which ask for the password again.
+	if c.Request != nil {
+		c.start = *c.Request
+	}
+	return c
 }

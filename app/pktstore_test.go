@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sync"
@@ -58,5 +59,19 @@ func TestPktPCAPNGExport(t *testing.T) {
 		if d.Packets[i].TSUnix < d.Packets[i-1].TSUnix {
 			t.Fatalf("frame %d out of order", i+1)
 		}
+	}
+}
+
+// A kept capture remembers what started it, so Try it works after a restart.
+func TestPktStoredCaptureKeepsItsRequest(t *testing.T) {
+	c := &pktCapture{ID: "x1", Source: "node", State: "ready", mu: &sync.Mutex{},
+		Request: &pktStartBody{Recipe: "directory-login", Taps: []pktTapSpec{{StackID: 7, NodeID: "n-ps-01"}}}}
+	b, err := json.Marshal(c.public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := pktStoredCapture(b)
+	if got == nil || len(got.start.Taps) != 1 || got.start.Recipe != "directory-login" {
+		t.Fatalf("reloaded start: %+v", got)
 	}
 }
