@@ -29,6 +29,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -189,4 +190,76 @@ func pktGaleraGCS(p *pktPacket, m []byte, ut byte) string {
 		}
 	}
 	return "GCS " + name
+}
+
+// pktGaleraSender reads the 8-hex-digit sender id a Galera message summary names.
+var pktGaleraSender = regexp.MustCompile(`from ([0-9a-f]{8})\b`)
+
+// pktGaleraFinish runs once a capture is decoded:
+//
+//   - A member's sender id is shown with the address it sends from ("from 1a2b3c4d
+//     (10.112.1.5)"), learnt from the frames themselves, so a reader need not map
+//     gcomm UUIDs to members by hand; the page shows the address's node name beside it.
+//   - Flow control is read per member as pauses: the first STOP of a pause keeps its
+//     issue, repeats of it (every member receives each STOP) do not, and the CONT that
+//     ends it says how long that member held replication.
+func pktGaleraFinish(out *pktDecoded) {
+	addr := map[string]string{}
+	for i := range out.Packets {
+		p := &out.Packets[i]
+		if !strings.HasPrefix(p.Proto, "Galera") {
+			continue
+		}
+		if m := pktGaleraSender.FindStringSubmatch(p.Info); m != nil {
+			if _, ok := addr[m[1]]; !ok {
+				addr[m[1]] = pktHostOf(p.Src)
+			}
+		}
+	}
+	type pause struct {
+		start float64
+		stops int
+	}
+	paused := map[string]*pause{}
+	for i := range out.Packets {
+		p := &out.Packets[i]
+		if !strings.HasPrefix(p.Proto, "Galera") {
+			continue
+		}
+		m := pktGaleraSender.FindStringSubmatch(p.Info)
+		if m == nil {
+			continue
+		}
+		sender := m[1]
+		if a := addr[sender]; a != "" {
+			p.Info = strings.Replace(p.Info, "from "+sender, "from "+sender+" ("+a+")", 1)
+		}
+		switch p.Command {
+		case "FC_STOP":
+			if pp := paused[sender]; pp != nil {
+				pp.stops++
+				p.Issues = pktDropIssuePrefix(p.Issues, "Galera flow control STOP")
+				continue
+			}
+			paused[sender] = &pause{start: p.TSUnix, stops: 1}
+		case "FC_CONT":
+			if pp := paused[sender]; pp != nil {
+				ms := (p.TSUnix - pp.start) * 1000
+				p.Info += fmt.Sprintf(" — replication paused %.1f ms by %s", ms, pktOr(addr[sender], sender))
+				p.LagMS = ms
+				delete(paused, sender)
+			}
+		}
+	}
+}
+
+// pktDropIssuePrefix removes the issues that start with prefix.
+func pktDropIssuePrefix(issues []string, prefix string) []string {
+	out := issues[:0]
+	for _, is := range issues {
+		if !strings.HasPrefix(is, prefix) {
+			out = append(out, is)
+		}
+	}
+	return out
 }

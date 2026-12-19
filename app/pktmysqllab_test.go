@@ -324,6 +324,24 @@ func TestPktMySQLLabGalera(t *testing.T) {
 	if stops == 0 || bad > 4 || gcs < 500 {
 		t.Fatalf("flow-control slice: %d GCS frames, %d STOP, %d unframed", gcs, stops, bad)
 	}
+	// Flow control read as pauses: a STOP repeated within a pause is not flagged again,
+	// a CONT says how long its member held replication, and senders carry their address.
+	flagged, pauses, named := 0, 0, 0
+	for _, p := range d2.Packets {
+		if p.hasIssue("Galera flow control STOP") {
+			flagged++
+		}
+		if p.Command == "FC_CONT" && strings.Contains(p.Info, "replication paused") {
+			pauses++
+		}
+		if strings.Contains(p.Info, "(10.") {
+			named++
+		}
+	}
+	if flagged == 0 || flagged > stops || pauses == 0 || pauses > flagged || named == 0 {
+		t.Errorf("flow control: %d of %d STOPs flagged, %d pauses measured, %d senders with an address", flagged, stops, pauses, named)
+	}
+	t.Logf("flow control: %d of %d STOPs flagged, %d pauses measured", flagged, stops, pauses)
 }
 
 // ---------------------------------------------------------------- proxies

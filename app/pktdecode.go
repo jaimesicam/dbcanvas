@@ -937,6 +937,7 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 
 	pktNetFinish(out, net)
 	pktPGFinish(out, order)
+	pktGaleraFinish(out)
 
 	// A SYN with no SYN,ACK anywhere in the capture is a connection attempt that went
 	// unanswered — the client waits out its connect timeout and reports 2003. This

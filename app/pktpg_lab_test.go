@@ -446,3 +446,33 @@ func TestPktMergeLabCommonWindow(t *testing.T) {
 		t.Error("a negated filter must not restrict")
 	}
 }
+
+// HAProxy closes each Patroni REST check with RST once it has the answer: expected, not an
+// error (the PostgreSQL lab, s3 at haproxy-01).
+func TestPktPGLabHAProxyCheckResetIsExpected(t *testing.T) {
+	b, err := os.ReadFile("testdata/packets-lab/postgresql/s3-haproxy-01.cap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := pktDecode(b, pktDecodeOpts{ServerPort: 5432, Engine: pktEnginePostgres, PortRoles: pktKnownPortRoles()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks, bad := 0, 0
+	for _, p := range d.Packets {
+		if !strings.HasSuffix(p.Dst, ":8008") || !strings.Contains(p.Info, "RST") {
+			continue
+		}
+		checks++
+		if p.hasIssue("TCP reset") && p.Expected == "" {
+			bad++
+		}
+	}
+	if checks == 0 {
+		t.Skip("no check resets in this capture")
+	}
+	if bad != 0 {
+		t.Errorf("%d of %d check resets still count as errors", bad, checks)
+	}
+	t.Logf("%d check resets, all expected", checks)
+}

@@ -106,6 +106,11 @@ func pktExpectedReset(c *pktConn, fromClient bool) string {
 	if (c.role == pktRoleLDAP || c.role == pktRoleLDAPS) && !fromClient && c.ext != nil && c.ext.ldap != nil && c.ext.ldap.lastClientOp == "unbindRequest" && !c.haveSyn {
 		return "the directory had already closed this pooled connection (it sat in CLOSE-WAIT on the client); the unbind that retires it draws a RST — not a failure of the login"
 	}
+	// HAProxy's httpchk (and other load balancers' HTTP checks) on Patroni's REST port
+	// read the answer and close with RST rather than FIN, on every check.
+	if c.role == pktRolePatroniREST && fromClient && c.s2c.appBytes > 0 {
+		return "a health check that got its answer: the load balancer closes check connections with RST — not a failure"
+	}
 	return ""
 }
 
