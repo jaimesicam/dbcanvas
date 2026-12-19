@@ -1184,7 +1184,7 @@ func pktBuildTimeline(d *pktDecoded, q pktQuery) pktTimeline {
 			b.Queries++
 		}
 		for _, is := range p.Issues {
-			if pktSevereIssues[pktIssueKind(is)] || p.ErrCode != 0 {
+			if pktSevereIssues[pktIssueKind(is)] || (p.ErrCode != 0 && p.Expected == "") {
 				b.Errors++
 			} else {
 				b.Warnings++

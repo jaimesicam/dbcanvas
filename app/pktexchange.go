@@ -387,7 +387,7 @@ func pktNoReply(p *pktPacket) bool {
 		return false
 	}
 	switch p.Command {
-	case "COM_QUIT", "COM_STMT_CLOSE", "COM_STMT_SEND_LONG_DATA", "unbindRequest", "abandonRequest", "Terminate":
+	case "COM_QUIT", "COM_STMT_CLOSE", "COM_STMT_SEND_LONG_DATA", "unbindRequest", "abandonRequest", "Terminate", "SEMISYNC_ACK":
 		return true
 	}
 	return strings.HasPrefix(p.Info, "SSLRequest")
@@ -526,10 +526,30 @@ func (m *pktModel) streamDrafts(st *pktStream, data []int, closeD *pktDraft) []*
 			turns = append(turns, turn{client: c, msgs: []int{id}})
 		}
 	}
+	// Streams of messages nobody answers, one exchange each: Galera's group
+	// communication (a write-set, a keepalive, a flow-control message) and a binlog
+	// dump's events (a transaction, a heartbeat), so each can be linked on its own.
+	galera := pktRoleIsGalera(st.Role)
 	for i := 0; i < len(turns); i++ {
 		t := turns[i]
 		flushTLS(t.msgs[0])
+		if galera || (!t.client && m.anyBinlogEvent(t.msgs)) {
+			for _, id := range t.msgs {
+				order = append(order, &pktDraft{kind: "push", msgs: []int{id}})
+			}
+			continue
+		}
 		if !t.client {
+			// A MongoDB oplog fetcher is one request before the capture and then only
+			// replies (exhaust): each batch is its own push, or a whole oplog tail becomes
+			// one exchange and no batch can be linked to the write it carries. (A streaming
+			// hello stays one exchange: its pushes cause nothing.)
+			if st.RoleLabel == "MongoDB/oplog" {
+				for _, id := range t.msgs {
+					order = append(order, &pktDraft{kind: "push", msgs: []int{id}})
+				}
+				continue
+			}
 			order = append(order, &pktDraft{kind: "push", msgs: t.msgs})
 			continue
 		}
@@ -550,8 +570,19 @@ func (m *pktModel) streamDrafts(st *pktStream, data []int, closeD *pktDraft) []*
 		}
 		dr := &pktDraft{kind: "command", msgs: req}
 		var resp []int
+		var pushes []int
 		if i+1 < len(turns) && !turns[i+1].client {
 			resp = turns[i+1].msgs
+			switch {
+			// COM_BINLOG_DUMP is answered by its first events; what follows is the
+			// stream, one push per message.
+			case len(resp) > 1 && m.anyBinlogEvent(resp):
+				resp, pushes = resp[:1], resp[1:]
+			// MongoDB answers each request with one reply; on an oplog connection more
+			// replies than requests are the exhaust stream's batches, each its own push.
+			case st.RoleLabel == "MongoDB/oplog" && len(resp) > len(req):
+				resp, pushes = resp[:len(req)], resp[len(req):]
+			}
 			dr.msgs = append(dr.msgs, resp...)
 			i++
 		}
@@ -564,6 +595,9 @@ func (m *pktModel) streamDrafts(st *pktStream, data []int, closeD *pktDraft) []*
 			}
 		}
 		order = append(order, dr)
+		for _, id := range pushes {
+			order = append(order, &pktDraft{kind: "push", msgs: []int{id}})
+		}
 	}
 	flushTLS(-1)
 
@@ -593,6 +627,16 @@ func (m *pktModel) streamDrafts(st *pktStream, data []int, closeD *pktDraft) []*
 			}, "transaction", true)
 	}
 	return order
+}
+
+// anyBinlogEvent reports whether one of the messages is a binlog event (pktmysqlrepl.go).
+func (m *pktModel) anyBinlogEvent(ids []int) bool {
+	for _, id := range ids {
+		if m.in.D.Packets[m.Messages[id].first].Command == "BINLOG_EVENT" {
+			return true
+		}
+	}
+	return false
 }
 
 // pktIsValkey reports a Valkey client or Sentinel connection. Like MongoDB's, a Valkey
@@ -646,6 +690,9 @@ func (m *pktModel) msgError(msg *pktMessage) bool {
 		p := m.packet(no)
 		if p == nil {
 			continue
+		}
+		if p.Expected != "" {
+			continue // an error the decoder knows to be the normal result of something else
 		}
 		if p.ErrCode != 0 || p.ErrState != "" || strings.HasPrefix(p.Status, "Error") || strings.HasPrefix(p.Status, "Write error") {
 			return true
@@ -1012,6 +1059,10 @@ func (m *pktModel) describe(x *pktExchange, st *pktStream, d *pktDraft) {
 		x.Outcome = "ok"
 		for _, id := range x.Messages {
 			if m.Messages[id].ctl == "RST" {
+				if p := m.packet(m.Messages[id].Frames[0]); p != nil && p.Expected != "" {
+					x.Result, x.Note = "RST from "+m.name(m.Messages[id].From)+" (expected)", "expected: "+p.Expected
+					continue
+				}
 				x.Outcome, x.ErrClass, x.Result = "error", "reset", "RST from "+m.name(m.Messages[id].From)
 			}
 		}
@@ -1118,6 +1169,8 @@ func (m *pktModel) describe(x *pktExchange, st *pktStream, d *pktDraft) {
 			if m.msgError(msg) {
 				x.Outcome = "error"
 				m.errorOf(x, msg)
+			} else if p.Expected != "" && x.Note == "" {
+				x.Note = "expected: " + p.Expected
 			}
 		}
 		if x.Outcome != "error" {
@@ -1285,6 +1338,20 @@ func (m *pktModel) folded(x *pktExchange, st *pktStream) {
 	for _, k := range kinds {
 		switch k {
 		case "MongoDB/heartbeat", "MongoDB/monitor", "MongoDB/replpos":
+			x.Folded = true
+			return
+		}
+	}
+	// MySQL's own background traffic: health checks on 9200, a proxy's monitor
+	// (ProxySQL's user `monitor`, its Galera health query), pings, and the source's
+	// heartbeats on a replica's dump connection.
+	if st.Role == pktRoleMySQLCheck || (st.Role == pktRoleMySQL && strings.EqualFold(st.User, "monitor")) ||
+		x.Command == "COM_PING" || strings.HasPrefix(x.Label, "Binlog: Heartbeat") {
+		x.Folded = true
+		return
+	}
+	if x.Command == "COM_QUERY" && len(x.Messages) > 0 {
+		if q := m.in.D.Packets[m.Messages[x.Messages[0]].first].Query; strings.Contains(q, "WSREP_LOCAL_STATE") && strings.Contains(q, "pxc_maint_mode") {
 			x.Folded = true
 			return
 		}

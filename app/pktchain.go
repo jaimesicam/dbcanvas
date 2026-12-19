@@ -263,8 +263,17 @@ func pktRuleDNSAnswer(m *pktModel) {
 		sort.Slice(list, func(i, j int) bool { return list[i].Start < list[j].Start })
 	}
 	taken := map[int]bool{}
+	// Latest lookup first: a connect belongs to the last lookup before it, and an older
+	// lookup of the same name (an earlier attempt) must not claim it first.
+	lookups := make([]*pktExchange, 0, len(m.Exchanges))
 	for _, l := range m.Exchanges {
-		if l.Kind != "lookup" || !m.free(l) || len(l.answers) == 0 {
+		if l.Kind == "lookup" {
+			lookups = append(lookups, l)
+		}
+	}
+	sort.SliceStable(lookups, func(i, j int) bool { return lookups[i].Start > lookups[j].Start })
+	for _, l := range lookups {
+		if !m.free(l) || len(l.answers) == 0 {
 			continue
 		}
 		ans := map[string]bool{}

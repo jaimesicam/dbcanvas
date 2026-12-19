@@ -21,9 +21,10 @@ package main
 // by volume and direction, and — where the wire says something definite, like the
 // xbstream magic at the head of an SST — named.
 //
-// The gcomm message format is internal to Galera and not a documented, stable protocol,
-// so nothing here pretends to decode its fields. What matters operationally is visible
-// without that: which members are talking, how much, how continuously, and whether the
+// The gcomm message format is internal to Galera and not a documented, stable protocol;
+// pktgaleragcs.go frames it and names what the lab verified (EVS USER/GAP, write-sets
+// with their conn_id, flow control), and shows anything else by size. What matters
+// operationally is visible even without that: which members are talking, how much, how continuously, and whether the
 // transport under them is losing packets — and that last one comes from the TCP layer,
 // which is the same for every port.
 
@@ -98,7 +99,7 @@ func pktGaleraDecode(p *pktPacket, c *pktConn, dir *pktDirState, role string, pa
 
 	switch role {
 	case pktRoleGaleraGCS:
-		p.Info = fmt.Sprintf("Group communication, %d bytes", len(payload))
+		pktGaleraGCSDecode(p, c, dir, payload)
 
 	case pktRoleGaleraIST:
 		if !c.xferAnnounced {

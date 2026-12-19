@@ -528,7 +528,7 @@ func TestPktBinlogStreamMidCapture(t *testing.T) {
 	b.frame(0, s2c(9000, 500, tcpACK|tcpPSH, mysqlPkt(3, ev)))
 	d := decodeCap(t, b)
 	got := infoOf(d, 1)
-	if !strings.Contains(got, "GTID_LOG_EVENT") || !strings.Contains(got, "next pos 47872474") {
+	if !strings.Contains(got, "Binlog: GTID") || !strings.Contains(got, "end_log_pos 47872474") {
 		t.Errorf("binlog event: %q", got)
 	}
 	if strings.Contains(got, "row(s) affected") {

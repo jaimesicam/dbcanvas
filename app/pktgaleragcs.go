@@ -1,0 +1,192 @@
+package main
+
+// pktgaleragcs.go — Galera's group communication on 4567, framed and named.
+//
+// The format is Galera's own (gcomm), not a documented protocol, so only what the lab
+// of 2026-12-19 measured on PXC 8.4 (wsrep API 26, gcomm protocol 1) is read, and a
+// message that does not fit is shown by size rather than guessed at:
+//
+//	NetHeader   u32 LE: length in the low 24 bits, flags in the top byte (0x02 =
+//	            CRC32C follows); u32 checksum
+//	gmcast      version(1)=0, type(1) (8 = user, i.e. EVS), flags(1), segment(1),
+//	            sender UUID(16) — the member's wsrep_gcomm_uuid
+//	EVS         byte version | type<<2 | order<<5 (0x85 = USER/SAFE, 0x2d = GAP),
+//	            flags, 2 bytes, fifo_seq u64, view (UUID + u32), then per type:
+//	  USER      user_type u8 (the GCS message type; 0xff = empty), seq_range u8, pad,
+//	            seq u64, aru_seq u64, PC header (u32 type, u32 pc_seq), GCS payload
+//	  GAP       seq u64, aru_seq u64, range: the receiver's acknowledgement
+//	GCS ACTION  proto(1), act_id(7, BE), size u32, frag_no u32, act_type(1),
+//	            pad(3); a WRITESET's first fragment then starts with the write-set
+//	            header: 'G', version, header size, flags, pa_range, last_seen u64,
+//	            timestamp u64, source UUID, conn_id u64 (the client's server thread
+//	            id), trx_id u64
+//	GCS FLOW    conf_id u32, stop u32 (1 STOP, 0 CONT)
+//
+// What is not on the wire is the global seqno: a write-set carries last_seen, and its
+// order is the EVS seq, delivered once every member's aru reaches it.
+
+import (
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"strings"
+)
+
+// pktGaleraMaxMsg bounds a gcomm message; a write-set fragment is at most
+// gcs.max_packet_size (64 KB by default), a state message a few KB.
+const pktGaleraMaxMsg = 32 << 20
+
+var galeraEVSTypes = map[int]string{1: "USER", 2: "DELEGATE", 3: "GAP", 4: "JOIN", 5: "INSTALL", 6: "LEAVE", 7: "DELAYED_LIST"}
+var galeraEVSOrders = map[int]string{0: "DROP", 1: "UNRELIABLE", 2: "FIFO", 3: "AGREED", 4: "SAFE", 5: "LOCAL_CAUSAL"}
+var galeraGCSTypes = map[byte]string{0: "ERROR", 1: "ACTION", 2: "LAST", 3: "COMPONENT", 4: "STATE_UUID",
+	5: "STATE_MSG", 6: "JOIN", 7: "SYNC", 8: "FLOW", 9: "VOTE", 10: "CAUSAL"}
+var galeraGmcastTypes = map[byte]string{1: "handshake", 2: "handshake response", 3: "handshake OK",
+	4: "handshake failed", 5: "topology change", 6: "keepalive"}
+
+// pktGaleraGCSDecode frames a direction's bytes into gcomm messages and describes the
+// frame by what it completes.
+func pktGaleraGCSDecode(p *pktPacket, c *pktConn, dir *pktDirState, payload []byte) {
+	dir.buf = append(dir.buf, payload...)
+	var infos []string
+	keep, n := true, 0
+	for len(dir.buf) >= 8 {
+		h := binary.LittleEndian.Uint32(dir.buf)
+		ln := int(h & 0xffffff)
+		if ln < 20 || ln > pktGaleraMaxMsg || (len(dir.buf) >= 9 && dir.buf[8] != 0) {
+			// Not at a message boundary (the capture joined mid-message, or this is not
+			// gcomm): say so and wait for a segment that starts one.
+			dir.buf = nil
+			p.Info = fmt.Sprintf("Group communication, %d bytes (not at a message boundary)", len(payload))
+			return
+		}
+		if len(dir.buf) < 8+ln {
+			break
+		}
+		m := dir.buf[8 : 8+ln]
+		info, ka := pktGaleraMessage(p, c, m)
+		dir.buf = dir.buf[8+ln:]
+		n++
+		keep = keep && ka
+		if info != "" {
+			infos = append(infos, info)
+		}
+	}
+	if len(dir.buf) == 0 {
+		dir.buf = nil
+	}
+	switch {
+	case len(infos) > 0:
+		s := strings.Join(infos, " | ")
+		if len(infos) > 4 {
+			s = fmt.Sprintf("%s | +%d more", strings.Join(infos[:4], " | "), len(infos)-4)
+		}
+		if keep {
+			s = "Keepalive: " + s
+		}
+		p.Info = s
+	case n == 0 && len(dir.buf) > 0:
+		p.Info = fmt.Sprintf("[continuation] %d bytes, %d buffered", len(payload), len(dir.buf))
+	default:
+		p.Info = fmt.Sprintf("Group communication, %d bytes", len(payload))
+	}
+}
+
+// pktGaleraMessage describes one gcomm message; keepalive says it is EVS bookkeeping
+// (an empty USER, a GAP acknowledgement, a gmcast keepalive) to fold by default.
+func pktGaleraMessage(p *pktPacket, c *pktConn, m []byte) (info string, keepalive bool) {
+	gtype, flags := m[1], m[2]
+	sender := hex.EncodeToString(m[4:8])
+	if gtype < 8 {
+		name := galeraGmcastTypes[gtype]
+		if name == "" {
+			name = fmt.Sprintf("type %d", gtype)
+		}
+		return fmt.Sprintf("gmcast %s from %s", name, sender), gtype == 6
+	}
+	if flags&0x0f != 0 || len(m) < 52 {
+		return fmt.Sprintf("gmcast user message from %s, %d bytes", sender, len(m)), false
+	}
+	e := m[20]
+	et, order := int(e>>2)&7, int(e>>5)
+	tname := galeraEVSTypes[et]
+	if tname == "" {
+		tname = fmt.Sprintf("type %d", et)
+	}
+	switch et {
+	case 1: // USER
+		if len(m) < 72 {
+			return fmt.Sprintf("EVS USER from %s, %d bytes", sender, len(m)), false
+		}
+		ut := m[52]
+		seq := binary.LittleEndian.Uint64(m[56:])
+		aru := binary.LittleEndian.Uint64(m[64:])
+		if ut == 0xff {
+			return fmt.Sprintf("EVS USER (empty) from %s seq %d aru %d", sender, seq, aru), true
+		}
+		what := pktGaleraGCS(p, m, ut)
+		return fmt.Sprintf("%s (EVS %s/%s seq %d aru %d from %s)", what, tname, galeraEVSOrders[order], seq, aru, sender), false
+	case 3: // GAP: the receiver's acknowledgement up to aru
+		if len(m) >= 68 {
+			return fmt.Sprintf("EVS GAP from %s aru %d (ack)", sender, binary.LittleEndian.Uint64(m[60:])), true
+		}
+	case 6: // LEAVE
+		p.Issues = append(p.Issues, "Galera member leaving — EVS LEAVE from "+sender+"; the others form a new primary component without it")
+	case 4, 5:
+		// JOIN and INSTALL: membership is being agreed (a member joined, left or was
+		// suspected). Several JOIN rounds, then one INSTALL.
+	}
+	return fmt.Sprintf("EVS %s from %s", tname, sender), false
+}
+
+// pktGaleraGCS describes the GCS message inside an EVS USER message.
+func pktGaleraGCS(p *pktPacket, m []byte, ut byte) string {
+	name := galeraGCSTypes[ut]
+	if name == "" {
+		name = fmt.Sprintf("GCS type %d", ut)
+	}
+	g := m[72:]
+	if len(g) < 8 {
+		return "GCS " + name
+	}
+	g = g[8:] // PC header: type, pc_seq
+	switch ut {
+	case 1: // ACTION
+		if len(g) < 20 {
+			return "GCS ACTION"
+		}
+		actID := uint64(0)
+		for _, b := range g[1:8] {
+			actID = actID<<8 | uint64(b)
+		}
+		size := binary.LittleEndian.Uint32(g[8:])
+		frag := binary.LittleEndian.Uint32(g[12:])
+		actType := g[16]
+		w := g[20:]
+		switch {
+		case actType == 0 && frag == 0 && len(w) >= 56 && w[0] == 'G':
+			lastSeen := binary.LittleEndian.Uint64(w[8:])
+			src := hex.EncodeToString(w[24:40])
+			conn := binary.LittleEndian.Uint64(w[40:])
+			trx := binary.LittleEndian.Uint64(w[48:])
+			p.Command = "WRITESET"
+			p.Query = fmt.Sprintf("-- galera write-set conn_id %d trx_id %d source %s", conn, trx, src)
+			return fmt.Sprintf("Write-set: conn_id %d, trx %d, last_seen %d, %d bytes, source %s", conn, trx, lastSeen, size, src[:8])
+		case actType == 0:
+			return fmt.Sprintf("Write-set fragment %d of act %d", frag, actID)
+		case actType == 1:
+			return "GCS commit cut"
+		}
+		return fmt.Sprintf("GCS action type %d, %d bytes", actType, size)
+	case 8: // FLOW
+		if len(g) >= 8 {
+			if binary.LittleEndian.Uint32(g[4:]) == 1 {
+				p.Command = "FC_STOP"
+				p.Issues = append(p.Issues, "Galera flow control STOP — a member's receive queue passed gcs.fc_limit; every member pauses replicating until its CONT")
+				return "Flow control STOP"
+			}
+			p.Command = "FC_CONT"
+			return "Flow control CONT"
+		}
+	}
+	return "GCS " + name
+}

@@ -95,6 +95,10 @@ type pktPacket struct {
 	Tap       string        `json:"tap,omitempty"`
 	Seen      []pktSighting `json:"seen,omitempty"`
 	TransitUs *float64      `json:"transitUs,omitempty"`
+	// Expected says why an error or a reset in this frame is the normal result of
+	// something else (a replica's IO-thread restart, a stale pooled connection), so it
+	// is reported as information rather than as a failure.
+	Expected string `json:"expected,omitempty"`
 	// Secrets names the secret values this frame carries (a password, a scramble),
 	// without the values: the decoders never put them in Info or Query, and the
 	// detail endpoint masks secretRanges in the hex dump (pktsecret.go).
@@ -108,6 +112,9 @@ type pktPacket struct {
 	ipid uint16
 	// tap is the index of the tap whose buffer off/cap point into (pktmerge.go).
 	tap int
+	// keys are values an engine exposes for the chain's link rules, by name: MongoDB's
+	// $client.mongos.client, lsid, the oplog entries' optimes (pktchain_mongo.go).
+	keys map[string]string
 	// secretRanges are the secret bytes' frame-relative ranges; payload and payOff
 	// are the TCP/UDP payload and its offset in the frame, set only while the frame
 	// is being decoded so pktMarkSecret can place a secret (pktsecret.go).
@@ -581,6 +588,7 @@ type pktConn struct {
 	haveSyn        bool
 	synNo          int  // frame number of the client's SYN, for the post-pass
 	synAcked       bool // a SYN,ACK came back
+	synRefused     bool // a RST answered the SYN: refused, not unanswered
 	sawData        bool // any payload in either direction
 	stream         pktStream
 	// PostgreSQL state (pktpg.go) and the state its cluster ports need
@@ -594,6 +602,13 @@ type pktConn struct {
 	valkeybus *pktValkeyBusConn
 	// LDAP, Kerberos, TLS-handshake and MySQL auth-plugin state (pkttls.go).
 	ext *pktConnExt
+	// MySQL session state the classic decoder needs beyond the byte stream: capability
+	// flags, thread id, binlog stream details (pktmysqlrepl.go).
+	my *pktMySQLConn
+	// clientFin: the client has sent FIN (half-closed); sniffed: an undeclared port's
+	// first payload has been looked at for a MySQL greeting.
+	clientFin bool
+	sniffed   bool
 }
 
 // pktDecodeOpts controls a decode run.
@@ -669,6 +684,11 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 	// LDAP, LDAPS and Kerberos on their well-known ports, whatever the engine: a login
 	// through a directory crosses them (pktldap.go, pktkrb.go). Never overrides a role.
 	roles = pktWithDirectoryRoles(roles)
+	// Galera's three ports never carry the MySQL protocol, whatever the caller declared
+	// for its own server port: without this, a tap whose roles name only 3306 read a
+	// member's group communication with the MySQL decoder ("cmd 0xbe", "resultset
+	// cols=127"). Like the directory ports, never overrides a declared role.
+	roles = pktWithGaleraRoles(roles)
 	defaultRole := pktRoleMySQL
 	switch {
 	case opts.NoDefault:
@@ -862,9 +882,19 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 		// this connection actually carries.
 		if len(tcp.payload) > 0 && !p.hasIssue("TCP retransmission") {
 			p.payload, p.payOff = tcp.payload, cap(data)-cap(tcp.payload)
+			// A connection on a port nobody declared whose server speaks first with a MySQL
+			// greeting is MySQL: a proxy's front port (HAProxy's 5000/5001), a moved port.
+			if c.role == pktRoleTCP && !c.sniffed {
+				c.sniffed = true
+				if !fromClient && c.synced && mysqlLooksLikeGreeting(tcp.payload) {
+					c.role, c.stream.Role, c.stream.RoleLabel = pktRoleMySQL, pktRoleMySQL, pktRoleAnyLabel(pktRoleMySQL)
+				}
+			}
 			switch c.role {
 			case pktRoleTCP, pktRoleDNS:
 				// Plain TCP: no application protocol is known for this port.
+			case pktRoleMySQLCheck:
+				pktMySQLCheckDecode(&p, c, dir, fromClient, tcp.payload)
 			case pktRoleMySQL:
 				pktAppDecode(&p, c, dir, fromClient, tcp.payload, ts)
 			case pktRolePostgres:
@@ -903,7 +933,7 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 	// unanswered — the client waits out its connect timeout and reports 2003. This
 	// can only be known once the whole capture has been read.
 	for _, c := range order {
-		if c.haveSyn && !c.synAcked && c.synNo > 0 {
+		if c.haveSyn && !c.synAcked && !c.synRefused && c.synNo > 0 {
 			for i := range out.Packets {
 				if out.Packets[i].No == c.synNo {
 					out.Packets[i].Issues = pktDedupe(append(out.Packets[i].Issues,
@@ -956,6 +986,8 @@ func pktRoleAnyLabel(role string) string {
 		return "TCP"
 	case pktRoleDNS:
 		return "DNS"
+	case pktRoleMySQLCheck:
+		return "HTTP/check"
 	}
 	if l := pktDirectoryRoleLabel(role); l != "" {
 		return l
@@ -1344,13 +1376,24 @@ func pktTCPHealth(p *pktPacket, c *pktConn, dir *pktDirState, tcp pktTCP, ts tim
 		dir.nextSeq, dir.haveSeq = tcp.seq+n, true
 	}
 
+	if tcp.flags&tcpFIN != 0 && fromClientDir(p) {
+		c.clientFin = true
+	}
 	if tcp.flags&tcpRST != 0 {
-		p.Issues = append(p.Issues, "TCP reset")
+		if why := pktExpectedReset(c, fromClientDir(p)); why != "" {
+			// The reset is the normal end of something already explained: say so, and
+			// keep it out of the red.
+			p.Expected = why
+			p.Issues = append(p.Issues, "Expected reset — "+why)
+		} else {
+			p.Issues = append(p.Issues, "TCP reset")
+		}
 		c.stream.Reset = true
 		// A reset answering a SYN is a refused connection: nothing is listening, or
 		// something in between said no. The client reports this as 2003
 		// CR_CONN_HOST_ERROR, a code that never crosses the wire.
 		if c.haveSyn && !c.synAcked {
+			c.synRefused = true
 			p.Issues = append(p.Issues, "Connection refused — client sees 2003 CR_CONN_HOST_ERROR")
 		}
 	}

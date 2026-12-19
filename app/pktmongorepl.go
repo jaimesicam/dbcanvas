@@ -236,6 +236,54 @@ func pktMongoClassify(p *pktPacket, c *pktConn, cmd, ns string, doc []bsonElem) 
 	}
 }
 
+// pktMongoClassifyReply classifies a connection from a reply, for the connections whose
+// requests the capture never saw: an oplog fetcher and a streaming hello send one request
+// and then only receive (exhaust), and pooled replpos/heartbeat connections are older than
+// the capture. It returns the command the reply answers when the content says so, "" when
+// it does not.
+func pktMongoClassifyReply(c *pktConn, doc []bsonElem) string {
+	mc := c.mongoConn()
+	kind, cmd := "", ""
+	_, hasCursor := bsonGet(doc, "cursor")
+	_, hasState := bsonGet(doc, "state")
+	_, hasTerm := bsonGet(doc, "term")
+	_, hasRepl := bsonGet(doc, "$replData")
+	_, hasTV := bsonGet(doc, "topologyVersion")
+	_, hasWP := bsonGet(doc, "isWritablePrimary")
+	_, hasIM := bsonGet(doc, "ismaster")
+	switch {
+	case hasCursor:
+		if ns, ok := bsonPath(doc, "cursor", "ns"); ok && strings.HasPrefix(bsonStr(ns), "local.oplog") {
+			kind, cmd = mongoKindOplog, "getMore"
+		}
+	case hasState && hasTerm:
+		kind, cmd = mongoKindHeartbeat, "replSetHeartbeat"
+	case hasTV && (hasWP || hasIM):
+		cmd = "hello"
+		if mc.kind == "" {
+			kind = mongoKindMonitor
+		}
+	case hasRepl:
+		// Only position updates (and heartbeats and oplog batches, handled above) ask
+		// for $replData; a reply carrying it and nothing of its own is a position ack.
+		plain := true
+		for _, e := range doc {
+			if e.Key != "ok" && !strings.HasPrefix(e.Key, "$") && e.Key != "operationTime" {
+				plain = false
+			}
+		}
+		if plain {
+			kind, cmd = mongoKindReplPos, "replSetUpdatePosition"
+		}
+	}
+	if kind != "" && mongoKindRank(kind) >= mongoKindRank(mc.kind) {
+		mc.kind = kind
+		c.stream.Role = mc.kind
+		c.stream.RoleLabel = mongoKindLabel(mc.kind)
+	}
+	return cmd
+}
+
 // mongoNamespaceKind describes a namespace worth naming: MongoDB's internal
 // collections are where a capture's more surprising traffic lives.
 func mongoNamespaceKind(ns string) string {

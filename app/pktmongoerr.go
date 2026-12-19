@@ -152,6 +152,9 @@ func mongoErrIssue(code int, name, msg string, mc *pktMongoConn) string {
 			return "NotWritablePrimary (10107) on a routed command — the mongos sent a write to a shard member that is no longer that shard's primary; it refreshes and retries, and a burst of these means the shard just failed over"
 		}
 	case 13388, 63: // StaleConfig
+		if strings.Contains(low, "not currently known") || strings.Contains(low, "needs to be recovered") {
+			return fmt.Sprintf("%s (%d) — this shard member does not know the collection's sharding state yet (it has just become primary or restarted and is recovering its filtering metadata from the config servers); mongos would refresh and retry, a client writing to the member directly gets the refusal", name, code)
+		}
 		if mc != nil && mc.kind == mongoKindRouted {
 			return fmt.Sprintf("%s (%d) — %s. This one arrived on a mongos→shard connection, which is where it is supposed to appear", name, code, base)
 		}

@@ -232,6 +232,7 @@ func pktAppDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, p
 	if seqNote != "" && p.ErrCode == 0 {
 		p.Issues = append(p.Issues, seqNote)
 	}
+	infos = pktFoldBinlogInfos(infos)
 	switch {
 	case len(infos) > 0:
 		p.Info = strings.Join(infos, " | ")
@@ -321,9 +322,28 @@ func pktDecodeClient(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 		return pktDecodeHandshakeResponse(p, c, msg)
 	}
 	// Later auth-phase packets are the answer to an AuthSwitchRequest or AuthMoreData:
-	// a password or a scramble, never a command (pktsecret.go).
-	if c.authPhase && c.synced && dir.greeted {
+	// a password or a scramble, never a command (pktsecret.go). A COM_CHANGE_USER
+	// re-enters that phase on a connection of any age.
+	if c.authPhase && ((c.synced && dir.greeted) || (c.my != nil && c.my.changeUser)) {
 		return pktMySQLAuthData(p, c, msg)
+	}
+	// On a dump connection the replica's only messages are semi-sync ACKs: 0xef, the
+	// position it has made durable, and the file name. Sequence 0, no reply.
+	if c.s2c.binlog || (c.my != nil && c.my.semisync) || (!dir.synced && msg[0] == semisyncMagic && seq == 0) {
+		if file, pos, ok := pktSemisyncAck(msg); ok {
+			dir.synced = true
+			c.myState().semisync = true
+			c.s2c.binlog = true
+			p.Command = "SEMISYNC_ACK"
+			p.Query = fmt.Sprintf("-- semi-sync ACK %s:%d", file, pos)
+			return fmt.Sprintf("Semi-sync ACK: %s:%d durable on the replica", file, pos)
+		}
+	}
+	// A query whose text sits behind a query-attributes block is still a command.
+	if !dir.synced && len(msg) > 1 && msg[0] == comQuery {
+		if sql, _, ok := pktQueryText(c, msg[1:]); ok && len(sql) > 0 && pktMostlyPrintable(sql) {
+			dir.synced = true
+		}
 	}
 	// Joined mid-connection: a command is only believable if it looks like one.
 	// Anything else is the tail of something the capture never saw the start of,
@@ -361,15 +381,29 @@ func pktDecodeClient(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 
 	switch cmd {
 	case comQuery, comStmtPrepare:
-		sql := pktCleanSQL(string(arg))
+		text, attrs := arg, 0
+		if cmd == comQuery {
+			text, attrs, _ = pktQueryText(c, arg)
+		}
+		sql := pktCleanSQL(string(text))
 		c.pendingQuery = sql
 		p.Query = sql
 		c.stream.Queries++
+		pktReplicaQuery(c, sql)
 		verb := "Query"
 		if cmd == comStmtPrepare {
 			verb = "Prepare"
 		}
-		return fmt.Sprintf("%s: %s", verb, pktEllipsis(sql, 120))
+		out := fmt.Sprintf("%s: %s", verb, pktEllipsis(sql, 120))
+		if f := strings.Fields(strings.ToUpper(sql)); len(f) >= 2 && f[0] == "KILL" {
+			// A proxy's query timeout, or an operator: the statement running on that
+			// server thread ends, and its client may still see a normal-looking result.
+			out += " — ends the statement running on server thread " + f[len(f)-1]
+		}
+		if attrs > 0 {
+			out += fmt.Sprintf(" (%d query attribute(s))", attrs)
+		}
+		return out
 	case comInitDB:
 		c.database = string(arg)
 		p.Query = "USE " + c.database
@@ -392,20 +426,39 @@ func pktDecodeClient(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 		c.s2c.binlog = true
 		p.Query = "-- replication: " + name
 		if cmd == comBinlogDump && len(arg) >= 10 {
+			c.myState().dumpID = binary.LittleEndian.Uint32(arg[6:])
 			return fmt.Sprintf("Binlog dump from pos %d (server_id %d)",
 				binary.LittleEndian.Uint32(arg), binary.LittleEndian.Uint32(arg[6:]))
+		}
+		if cmd == comBinlogDumpGTID {
+			return pktBinlogDumpGTID(p, c, arg)
 		}
 		return "Binlog dump (GTID auto-position)"
 	case comRegisterSlave:
 		if len(arg) >= 4 {
+			c.myState().dumpID = binary.LittleEndian.Uint32(arg)
 			return fmt.Sprintf("Register replica (server_id %d)", binary.LittleEndian.Uint32(arg))
 		}
 		return "Register replica"
 	case comChangeUser:
-		if i := strings.IndexByte(string(arg), 0); i > 0 {
-			c.user = string(arg[:i])
+		// user\0, then the auth response, then schema, charset, plugin: the server
+		// answers like a login (AuthSwitchRequest, AuthMoreData, OK), so the
+		// connection re-enters the auth phase. ProxySQL does this to reset a backend
+		// connection's session before returning it to its pool.
+		secret := ""
+		if i := bytesIndexZero(arg); i > 0 {
+			c.user = pktPrintable(string(arg[:i]))
+			if rest := arg[i+1:]; len(rest) >= 1 && int(rest[0]) < len(rest) && rest[0] > 0 {
+				n := int(rest[0])
+				off := 1 + i + 1 + 1 // command byte, user, NUL, length byte
+				pktMarkSecret(p, msg, off, n, "scramble", "MySQL")
+				secret = ", auth response " + pktSecretText("scramble", n)
+			}
 		}
-		return "Change user: " + c.user
+		c.authPhase = true
+		c.myState().changeUser = true
+		p.Query = "-- change user to " + c.user
+		return "Change user: " + c.user + secret
 	case comQuit:
 		c.pendingOpen = false // no response is coming
 		return "Quit"
@@ -427,6 +480,14 @@ func pktDecodeHandshakeResponse(p *pktPacket, c *pktConn, msg []byte) string {
 		return "Handshake response (truncated)"
 	}
 	caps := binary.LittleEndian.Uint32(msg)
+	// The client's flags are the negotiated set: it only claims what the greeting
+	// offered. Everything later on this connection that depends on a flag (query
+	// attributes, session tracking) reads it from here.
+	my := c.myState()
+	my.clientCaps, my.haveCaps = caps, true
+	if my.serverCaps != 0 {
+		my.clientCaps &= my.serverCaps | capSSL
+	}
 	if caps&capSSL != 0 && len(msg) <= 36 {
 		c.sslRequested = true
 		p.Status = "Encrypted"
@@ -489,8 +550,13 @@ func pktDecodeServer(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 		switch {
 		case msg[0] == 0x00: // OK: authentication finished
 			c.authPhase = false
-			rows, _, _, info := pktParseOK(msg)
-			_ = rows
+			if c.my != nil && c.my.changeUser {
+				c.my.changeUser = false
+				pktAnchorClient(c)
+				p.Status = "Success"
+				return "Change user OK"
+			}
+			_, _, _, info, _ := pktParseOKFor(c, msg)
 			if info = pktPrintable(info); info != "" {
 				return "Login OK — " + pktEllipsis(info, 60)
 			}
@@ -498,6 +564,9 @@ func pktDecodeServer(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 			return "Login OK"
 		case msg[0] == 0xff: // ERR: rejected
 			c.authPhase = false
+			if c.my != nil {
+				c.my.changeUser = false
+			}
 			code, state, text := pktParseERR(msg)
 			text = pktPrintable(text)
 			p.ErrCode = code
@@ -549,9 +618,10 @@ func pktDecodeServer(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 	// through the result-set state machine. A replica's connection normally
 	// outlives any capture, so the COM_BINLOG_DUMP that started it is usually not
 	// in the file — hence the shape test as well as the flag.
-	if msg[0] == 0x00 && (dir.binlog || pktLooksBinlogEvent(msg)) {
-		dir.binlog = true
-		return pktBinlogEventInfo(msg)
+	if msg[0] == 0x00 {
+		if info, ok := pktDecodeBinlogServer(p, c, dir, msg); ok {
+			return info
+		}
 	}
 	// Mid-connection, the only server packet whose meaning is unambiguous is an
 	// ERR: it carries its own marker byte, a code and a SQLSTATE. An OK and a
@@ -560,11 +630,7 @@ func pktDecodeServer(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 	if !dir.synced {
 		if pktPlausibleERR(msg) {
 			code, state, text := pktParseERR(msg)
-			p.ErrCode = code
-			p.Status = fmt.Sprintf("Error %d (%s): %s", code, state, pktPrintable(text))
-			p.Issues = append(p.Issues, pktErrIssue(code, pktPrintable(text)))
-			c.stream.Errors++
-			return fmt.Sprintf("Error %d: %s", code, pktEllipsis(pktPrintable(text), 100))
+			return pktMySQLError(p, c, dir, code, state, pktPrintable(text))
 		}
 		if p.Status == "" {
 			p.Status = "Unsynchronised"
@@ -583,14 +649,9 @@ func pktDecodeServer(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 	switch {
 	case msg[0] == 0xff:
 		code, state, text := pktParseERR(msg)
-		text = pktPrintable(text)
-		p.ErrCode = code
-		p.Status = fmt.Sprintf("Error %d (%s): %s", code, state, text)
-		p.Issues = append(p.Issues, pktErrIssue(code, text))
-		c.stream.Errors++
 		dir.inResults, dir.pendingDefs = false, 0
 		pktAnchorClient(c)
-		return fmt.Sprintf("Error %d: %s", code, pktEllipsis(text, 100))
+		return pktMySQLError(p, c, dir, code, state, pktPrintable(text))
 
 	// COM_STMT_PREPARE gets its own OK shape: 0x00, statement id, column count,
 	// parameter count — read as a plain OK it claims a nonsense number of affected
@@ -608,7 +669,10 @@ func pktDecodeServer(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 		return fmt.Sprintf("Prepared OK: stmt %d, %d column(s), %d parameter(s)", id, cols, params)
 
 	case msg[0] == 0x00 && !dir.inResults:
-		rows, insertID, warn, info := pktParseOK(msg)
+		rows, insertID, warn, info, state := pktParseOKFor(c, msg)
+		if state != "" {
+			info = strings.TrimSpace(info + " (" + state + ")")
+		}
 		p.Status = "Success"
 		p.Rows = rows
 		s := fmt.Sprintf("OK: %d row(s) affected", rows)
@@ -722,6 +786,7 @@ func pktDecodeGreeting(p *pktPacket, c *pktConn, msg []byte) string {
 	}
 	c.version = pktPrintable(string(rest[:i]))
 	c.authPhase = true
+	pktMySQLGreetingCaps(c, rest[i+1:])
 	c.extState().mysqlPlugin = pktMySQLGreetingPlugin(rest[i+1:])
 	p.Query = "-- server greeting: MySQL " + c.version
 	out := fmt.Sprintf("Server greeting: %s (protocol %d)", c.version, proto)
@@ -772,21 +837,6 @@ func pktPlausibleERR(msg []byte) bool {
 	return pktMostlyPrintable(msg[9:])
 }
 
-// pktLooksBinlogEvent reports whether a server payload is a binlog event: the OK
-// byte, then a 19-byte event header whose declared size matches the payload and
-// whose type is one a server actually sends.
-func pktLooksBinlogEvent(msg []byte) bool {
-	if len(msg) < 20 || msg[0] != 0x00 {
-		return false
-	}
-	b := msg[1:]
-	size := int(binary.LittleEndian.Uint32(b[9:]))
-	if size != len(b) {
-		return false
-	}
-	return !strings.HasPrefix(pktBinlogEventName(b[4]), "event type")
-}
-
 // pktMostlyPrintable reports whether a byte slice reads as text. SQL is ASCII plus
 // whatever the client's charset carries in literals, so the bar is "not binary".
 func pktMostlyPrintable(b []byte) bool {
@@ -817,28 +867,6 @@ func pktPrintable(s string) string {
 }
 
 // ---------------------------------------------------------------- payload readers
-
-// pktParseOK reads an OK packet: affected rows, last insert id, warnings and the
-// human-readable info string (which carries "Records: 3 Duplicates: 0 …").
-func pktParseOK(msg []byte) (rows int, insertID uint64, warnings int, info string) {
-	b := msg[1:]
-	n, w, ok := pktLenEncInt(b)
-	if !ok {
-		return 0, 0, 0, ""
-	}
-	rows = int(n)
-	b = b[w:]
-	if id, w2, ok2 := pktLenEncInt(b); ok2 {
-		insertID = id
-		b = b[w2:]
-	}
-	if len(b) >= 4 {
-		warnings = int(binary.LittleEndian.Uint16(b[2:]))
-		b = b[4:]
-		info = strings.TrimSpace(string(b))
-	}
-	return rows, insertID, warnings, info
-}
 
 // pktParseERR reads an ERR packet: code, SQLSTATE and message.
 func pktParseERR(msg []byte) (code int, sqlState, text string) {
@@ -872,19 +900,6 @@ func pktLenEncInt(b []byte) (v uint64, width int, ok bool) {
 	return 0, 0, false
 }
 
-// pktBinlogEventInfo names a replication event. The header is fixed: timestamp(4)
-// type(1) server_id(4) event_size(4) log_pos(4) flags(2).
-func pktBinlogEventInfo(msg []byte) string {
-	b := msg[1:]
-	if len(b) < 19 {
-		return "Binlog event (truncated)"
-	}
-	typ := b[4]
-	size := binary.LittleEndian.Uint32(b[9:])
-	pos := binary.LittleEndian.Uint32(b[13:])
-	return fmt.Sprintf("Binlog event: %s, %d bytes, next pos %d", pktBinlogEventName(typ), size, pos)
-}
-
 // pktBinlogEventName covers the event types a running primary actually emits;
 // anything else is shown by number.
 func pktBinlogEventName(t byte) string {
@@ -915,6 +930,26 @@ func pktBinlogEventName(t byte) string {
 		return "HEARTBEAT_LOG_EVENT"
 	case 0x27:
 		return "TRANSACTION_PAYLOAD_EVENT"
+	case 0x05:
+		return "INTVAR_EVENT"
+	case 0x0d:
+		return "RAND_EVENT"
+	case 0x0e:
+		return "USER_VAR_EVENT"
+	case 0x1d:
+		return "ROWS_QUERY_LOG_EVENT"
+	case 0x24:
+		return "TRANSACTION_CONTEXT_EVENT"
+	case 0x25:
+		return "VIEW_CHANGE_EVENT"
+	case 0x26:
+		return "XA_PREPARE_LOG_EVENT"
+	case 0x28:
+		return "PARTIAL_UPDATE_ROWS_EVENT"
+	case 0x29:
+		return "HEARTBEAT_LOG_EVENT_V2"
+	case 0x2a:
+		return "GTID_TAGGED_LOG_EVENT"
 	}
 	return fmt.Sprintf("event type 0x%02x", t)
 }

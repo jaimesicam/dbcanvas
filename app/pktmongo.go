@@ -39,6 +39,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -154,6 +155,10 @@ type mongoPending struct {
 	ns      string
 	ts      time.Time
 	summary string
+	wc      string // the write concern's w, for a write
+	// inferred is set for an exchange whose request was never seen: an exhaust stream
+	// (oplog, streaming hello) that started before the capture, named from its replies.
+	inferred bool
 }
 
 func (c *pktConn) mongoConn() *pktMongoConn {
@@ -596,7 +601,11 @@ func pktMongoMsg(p *pktPacket, c *pktConn, dir *pktDirState, h mongoHeader, body
 	if h.ResponseTo == 0 {
 		return pktMongoCommand(p, c, h, cmdDoc, seqName, seqCount, seqBytes, ts)
 	}
-	return pktMongoResponse(p, c, h, cmdDoc, len(body), ts)
+	// moreToCome (flag bit 1) on a reply is an exhaust stream: the oplog fetcher and the
+	// streaming hello send one request and then receive reply after reply, each answering
+	// the previous REPLY's requestID. Without this, every batch after the first is a reply
+	// to nothing.
+	return pktMongoResponse(p, c, h, cmdDoc, len(body), flags&0x2 != 0, ts)
 }
 
 // pktMongoCommand reads a command document: its name (the first key, by MongoDB's own
@@ -666,7 +675,11 @@ func pktMongoCommand(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem,
 	if cmd == "saslStart" {
 		pktMongoMarkSASL(p, doc)
 	}
-	mc.pending[h.RequestID] = mongoPending{command: cmd, ns: ns, ts: ts}
+	pend := mongoPending{command: cmd, ns: ns, ts: ts}
+	if w, _, ok := mongoWriteConcern(doc); ok {
+		pend.wc = w
+	}
+	mc.pending[h.RequestID] = pend
 
 	// The line itself: command, namespace, and the arguments that matter for the
 	// command in question rather than every field it carries.
@@ -674,20 +687,48 @@ func pktMongoCommand(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem,
 	if ns != "" {
 		out += " " + ns
 	}
-	if detail := mongoCommandDetail(cmd, doc, seqName, seqCount, seqBytes); detail != "" {
+	detail := mongoCommandDetail(cmd, doc, seqName, seqCount, seqBytes)
+	switch cmd {
+	case "replSetUpdatePosition":
+		if s := mongoReplPositions(p, doc); s != "" {
+			detail = s
+		}
+	case "replSetHeartbeat":
+		pktSetKey(p, "hb.from", bsonStr(mustGet(doc, "from")))
+		if v, ok := bsonInt(mustGet(doc, "fromId")); ok {
+			pktSetKey(p, "hb.fromId", strconv.FormatInt(v, 10))
+		}
+	case "saslStart", "saslContinue":
+		payload := mongoSASLPayload(doc)
+		if sn := mongoGSSAPIService(payload); sn != "" {
+			pktSetKey(p, "krb.service", sn)
+		}
+		u := mongoGSSAPIUser(payload)
+		if strings.EqualFold(bsonStr(mustGet(doc, "mechanism")), "PLAIN") {
+			// "\0user\0password": the user is the login's name (the LDAP filter's uid);
+			// the password is marked secret by pktMongoMarkSASL and never shown.
+			if parts := bytes.SplitN(payload, []byte{0}, 3); len(parts) == 3 {
+				if name := pktPrintable(string(parts[1])); name != "" && name == string(parts[1]) {
+					u = name
+				}
+			}
+		}
+		if u != "" && mc.authUser == "" {
+			mc.authUser = u
+			c.user = u
+		}
+	}
+	if detail != "" {
 		out += " — " + detail
 	}
 	// On a routed command, the shard version is the field the shard checks before
 	// answering, and a mismatch is what produces StaleConfig. Saying that it is present
 	// (and which shard generation it claims) is what makes a routed row readable as
 	// routing rather than as an ordinary command that happens to be forwarded.
-	if e, ok := bsonGet(doc, "shardVersion"); ok {
-		if v, ok2 := bsonPath(bsonSub(e), "t"); ok2 {
-			out += " [shardVersion " + bsonValue(v, 0) + "]"
-		} else {
-			out += " [shardVersion present]"
-		}
-	}
+	//
+	// The routing notes also carry what links this command to others: the session, the
+	// client's comment, the mongos process and the client connection behind it.
+	out += mongoRoutingNotes(p, cmd, doc)
 	if mc.inTxn && !mc.txnNoted {
 		mc.txnNoted = true
 		out += fmt.Sprintf(" [transaction %d begins]", mc.txnNumber)
@@ -820,10 +861,36 @@ func mongoCommandDetail(cmd string, doc []bsonElem, seqName string, seqCount, se
 		return strings.Join(parts, ", ")
 	case "saslStart", "saslContinue":
 		var parts []string
-		if s := bsonStr(mustGet(doc, "mechanism")); s != "" {
-			parts = append(parts, s)
+		mech := bsonStr(mustGet(doc, "mechanism"))
+		if mech != "" {
+			parts = append(parts, mech)
+		}
+		payload := mongoSASLPayload(doc)
+		if sn := mongoGSSAPIService(payload); sn != "" {
+			// Kerberos: the AP-REQ inside names the service ticket the client got from the
+			// KDC; mongod checks it against its keytab without asking the KDC anything.
+			parts = append(parts, "AP-REQ for "+sn)
+		}
+		if u := mongoGSSAPIUser(payload); u != "" {
+			parts = append(parts, "as "+u)
 		}
 		return strings.Join(parts, ", ")
+	case "replSetUpdatePosition":
+		// Rendered by pktMongoCommand, which has the packet for the keys.
+	case "replSetHeartbeat":
+		var parts []string
+		if s := bsonStr(mustGet(doc, "from")); s != "" {
+			parts = append(parts, "from "+s)
+		}
+		if v, ok := bsonInt(mustGet(doc, "fromId")); ok {
+			parts = append(parts, fmt.Sprintf("member %d", v))
+		}
+		if v, ok := bsonInt(mustGet(doc, "term")); ok {
+			parts = append(parts, fmt.Sprintf("term %d", v))
+		}
+		if len(parts) > 0 {
+			return strings.Join(parts, ", ")
+		}
 	case "createIndexes":
 		if e, ok := get("indexes"); ok {
 			return fmt.Sprintf("%d index(es)", len(bsonSub(e)))
@@ -844,12 +911,27 @@ func mustGet(elems []bsonElem, key string) bsonElem {
 }
 
 // pktMongoResponse reads a reply document: ok/errmsg/code, the counts a write returns,
-// and the cursor a read returns.
-func pktMongoResponse(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem, size int, ts time.Time) string {
+// and the cursor a read returns. more is the reply's moreToCome flag: another reply
+// follows without a request (an exhaust stream).
+func pktMongoResponse(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem, size int, more bool, ts time.Time) string {
 	mc := c.mongoConn()
 	req, hadReq := mc.pending[h.ResponseTo]
 	if hadReq {
 		delete(mc.pending, h.ResponseTo)
+	}
+	// A reply with no request in the capture is still classified, from its content: the
+	// pooled and exhaust connections (oplog, replpos, monitors, mongos→shard) are older
+	// than almost any capture, and naming them only from requests left them "MongoDB".
+	if inferred := pktMongoClassifyReply(c, doc); !hadReq && inferred != "" {
+		req, hadReq = mongoPending{command: inferred, inferred: true}, true
+	}
+	if more && hadReq {
+		// The next reply answers this one: same command. Not timed: the gap between two
+		// batches of an exhaust stream is the stream waiting for new data, not a latency.
+		next := req
+		next.ts = time.Time{}
+		next.inferred = true
+		mc.pending[h.RequestID] = next
 	}
 	lag := 0.0
 	if hadReq && !req.ts.IsZero() {
@@ -871,11 +953,13 @@ func pktMongoResponse(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem, s
 		if name == "" && hasCode {
 			name = mongoCodeName(int(code))
 		}
-		p.Status = fmt.Sprintf("Error %d (%s): %s", code, name, pktEllipsis(errmsg, 110))
+		stale := mongoStaleDetail(doc)
+		p.Status = fmt.Sprintf("Error %d (%s): %s%s", code, name, pktEllipsis(errmsg, 110), stale)
 		if iss := mongoErrIssue(int(code), name, errmsg, mc); iss != "" {
 			p.Issues = append(p.Issues, iss)
 		}
 		out := fmt.Sprintf("error %d %s: %s", code, name, pktEllipsis(errmsg, 130))
+		out += stale
 		if hadReq {
 			out = req.command + " → " + out
 		}
@@ -883,7 +967,8 @@ func pktMongoResponse(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem, s
 	}
 
 	// A write can succeed at the command level and still have failed for individual
-	// documents — writeErrors is where a duplicate key actually appears.
+	// documents — writeErrors is where a duplicate key actually appears, and where a shard
+	// says StaleConfig to a write: ok:1 at the top, the refusal one level down.
 	if e, ok := bsonGet(doc, "writeErrors"); ok {
 		errs := bsonSub(e)
 		if len(errs) > 0 {
@@ -892,23 +977,37 @@ func pktMongoResponse(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem, s
 			wmsg := bsonStr(mustGet(first, "errmsg"))
 			c.stream.Errors++
 			p.ErrCode = int(wcode)
-			p.Status = fmt.Sprintf("Write error %d: %s", wcode, pktEllipsis(wmsg, 110))
+			p.Status = fmt.Sprintf("Write error %d: %s (inside ok:1)%s", wcode, pktEllipsis(wmsg, 110), mongoStaleDetail(first))
 			if iss := mongoErrIssue(int(wcode), mongoCodeName(int(wcode)), wmsg, mc); iss != "" {
-				p.Issues = append(p.Issues, iss)
+				p.Issues = append(p.Issues, iss+mongoInsideOK())
 			}
-			return fmt.Sprintf("%s → %d write error(s), first %d %s: %s",
-				reqName(req, hadReq), len(errs), wcode, mongoCodeName(int(wcode)), pktEllipsis(wmsg, 90))
+			return fmt.Sprintf("%s → ok:1 with %d write error(s), first %d %s: %s%s",
+				reqName(req, hadReq), len(errs), wcode, mongoCodeName(int(wcode)), pktEllipsis(wmsg, 90),
+				mongoStaleDetail(first))
 		}
 	}
 	// writeConcernError is separate again: the write happened, but not durably enough.
+	// It is an error for the client (drivers raise it), so it is one here too.
 	if e, ok := bsonGet(doc, "writeConcernError"); ok {
 		sub := bsonSub(e)
 		wcode, _ := bsonInt(mustGet(sub, "code"))
 		wmsg := bsonStr(mustGet(sub, "errmsg"))
-		p.Issues = append(p.Issues, fmt.Sprintf(
+		name := bsonStr(mustGet(sub, "codeName"))
+		if name == "" {
+			name = mongoCodeName(int(wcode))
+		}
+		c.stream.Errors++
+		p.ErrCode = int(wcode)
+		p.Status = fmt.Sprintf("Error %d (%s): writeConcernError inside ok:1 — %s", wcode, name, pktEllipsis(wmsg, 100))
+		iss := fmt.Sprintf(
 			"Write concern not satisfied (%d %s): %s — the write was applied on this member but not acknowledged by enough of the replica set, so it may still be rolled back if this primary steps down",
-			wcode, mongoCodeName(int(wcode)), pktEllipsis(wmsg, 90)))
-		return fmt.Sprintf("%s → ok, but write concern failed: %s", reqName(req, hadReq), pktEllipsis(wmsg, 90))
+			wcode, name, pktEllipsis(wmsg, 90))
+		if wcode == 11602 || wcode == 10107 || wcode == 189 {
+			iss += ". The primary stepped down while the write waited for its write concern; the reply still says ok:1, so a client that checks only ok reports success"
+		}
+		p.Issues = append(p.Issues, iss)
+		mongoWriteKeys(p, req, hadReq, doc)
+		return fmt.Sprintf("%s → ok:1 but writeConcernError %d %s: %s", reqName(req, hadReq), wcode, name, pktEllipsis(wmsg, 90))
 	}
 
 	p.Status = "Success"
@@ -923,16 +1022,22 @@ func pktMongoResponse(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem, s
 		if _, ok2 := bsonGet(cur, "nextBatch"); ok2 {
 			batchKey = "nextBatch"
 		}
-		n := len(bsonSub(mustGet(cur, batchKey)))
+		batch := bsonSub(mustGet(cur, batchKey))
+		n := len(batch)
 		if id != 0 && ns != "" {
 			mc.cursors[id] = ns
 		}
 		p.Rows = n
-		switch {
-		case id != 0:
-			parts = append(parts, fmt.Sprintf("%d doc(s) in %s, cursor %d stays open", n, batchKey, id))
-		default:
-			parts = append(parts, fmt.Sprintf("%d doc(s) in %s, cursor exhausted", n, batchKey))
+		if strings.HasPrefix(ns, "local.oplog") || (ns == "" && mc.kind == mongoKindOplog) {
+			// The oplog: what the batch carries is the replication itself.
+			parts = append(parts, "oplog batch, "+mongoOplogBatch(p, batch))
+		} else {
+			switch {
+			case id != 0:
+				parts = append(parts, fmt.Sprintf("%d doc(s) in %s, cursor %d stays open", n, batchKey, id))
+			default:
+				parts = append(parts, fmt.Sprintf("%d doc(s) in %s, cursor exhausted", n, batchKey))
+			}
 		}
 	}
 	// Write replies.
@@ -946,13 +1051,36 @@ func pktMongoResponse(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem, s
 			}
 		}
 	}
+	if o := mongoWriteKeys(p, req, hadReq, doc); !o.zero() {
+		parts = append(parts, "optime "+o.String())
+	}
 	// A hello reply says what this member thinks it is, which is the single most
 	// useful fact in a replica-set capture.
 	if s := mongoHelloSummary(doc); s != "" {
 		parts = append(parts, s)
 	}
+	// A heartbeat reply: the member's state and term, which is what an election changes.
+	if st, ok := bsonGet(doc, "state"); ok {
+		if v, ok2 := bsonInt(st); ok2 {
+			hb := "state " + mongoMemberState(int(v))
+			if t, ok3 := bsonInt(mustGet(doc, "term")); ok3 {
+				hb += fmt.Sprintf(", term %d", t)
+			}
+			if o, ok3 := mongoTimestamp(mustGet(doc, "durableOpTime")); ok3 {
+				hb += ", durable " + o.String()
+			}
+			parts = append(parts, hb)
+		}
+	}
 	if len(parts) == 0 {
-		if s := bsonSummary(doc, 3); s != "" {
+		if rd, ok := bsonGet(doc, "$replData"); ok {
+			// A position update's ack: the commit point is the part that moves.
+			s := "ok"
+			if o, ok2 := mongoTimestamp(mustGet(bsonSub(rd), "lastOpCommitted")); ok2 {
+				s += ", majority commit point " + o.String()
+			}
+			parts = append(parts, s)
+		} else if s := bsonSummary(doc, 3); s != "" {
 			parts = append(parts, s)
 		}
 	}
@@ -975,6 +1103,85 @@ func pktMongoResponse(p *pktPacket, c *pktConn, h mongoHeader, doc []bsonElem, s
 		out += fmt.Sprintf(" (%.1f ms)", lag)
 	}
 	return out
+}
+
+// mongoWriteKeys records a write reply's optime (and its request's write concern) for
+// the chain: the optime is the write's oplog entry's ts, and the w:majority rule finds the
+// replSetUpdatePosition that reported it durable. operationTime is the fallback for a
+// reply without opTime (a direct client write rather than a routed one).
+func mongoWriteKeys(p *pktPacket, req mongoPending, hadReq bool, doc []bsonElem) mongoOpTime {
+	if !hadReq || !mongoIsWrite(req.command) {
+		return mongoOpTime{}
+	}
+	o, ok := mongoTimestamp(mustGet(doc, "opTime"))
+	if !ok {
+		o, ok = mongoTimestamp(mustGet(doc, "operationTime"))
+	}
+	if !ok {
+		return mongoOpTime{}
+	}
+	pktSetKey(p, "optime", o.Key())
+	wc := req.wc
+	if wc == "" {
+		wc = "default"
+	}
+	pktSetKey(p, "wc", wc)
+	return o
+}
+
+// mongoStaleDetail is a StaleConfig's versions: what the router sent, what the shard has,
+// and which shard said so — the v of each is the part a migration changed.
+func mongoStaleDetail(doc []bsonElem) string {
+	r, okR := bsonGet(doc, "vReceived")
+	w, okW := bsonGet(doc, "vWanted")
+	if !okR && !okW {
+		return ""
+	}
+	var parts []string
+	if okR {
+		parts = append(parts, "sent "+mongoShardVersion(r))
+	}
+	if okW {
+		parts = append(parts, "shard has "+mongoShardVersion(w))
+	}
+	if s := bsonStr(mustGet(doc, "shardId")); s != "" {
+		parts = append(parts, "shard "+s)
+	}
+	return " (" + strings.Join(parts, "; ") + ")"
+}
+
+// mongoInsideOK is what an error inside an ok:1 reply adds to its issue: that the top of
+// the reply says success, which is how a runCommand loop reports a refused write as done.
+func mongoInsideOK() string {
+	s := ". It arrived inside an ok:1 reply (writeErrors), so a client that checks only ok counts this refused write as done"
+	return s
+}
+
+// mongoMemberState names a replica-set member state number.
+func mongoMemberState(v int) string {
+	switch v {
+	case 0:
+		return "STARTUP"
+	case 1:
+		return "PRIMARY"
+	case 2:
+		return "SECONDARY"
+	case 3:
+		return "RECOVERING"
+	case 5:
+		return "STARTUP2"
+	case 6:
+		return "UNKNOWN"
+	case 7:
+		return "ARBITER"
+	case 8:
+		return "DOWN"
+	case 9:
+		return "ROLLBACK"
+	case 10:
+		return "REMOVED"
+	}
+	return strconv.Itoa(v)
 }
 
 func reqName(req mongoPending, had bool) string {
@@ -1037,6 +1244,13 @@ func mongoHelloSummary(doc []bsonElem) string {
 	}
 	if s := bsonStr(mustGet(doc, "msg")); s == "isdbgrid" {
 		parts = append(parts, "this is a mongos router")
+	}
+	if e, ok := bsonPath(doc, "topologyVersion", "counter"); ok && len(parts) > 0 {
+		// The counter goes up on every state change, and every monitor of this member
+		// receives the same push: it is how an election's announcements line up.
+		if v, ok2 := bsonInt(e); ok2 {
+			parts = append(parts, fmt.Sprintf("topologyVersion %d", v))
+		}
 	}
 	if e, ok := bsonGet(doc, "arbiterOnly"); ok {
 		if v, _ := bsonInt(e); v != 0 {

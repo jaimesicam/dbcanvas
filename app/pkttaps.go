@@ -107,7 +107,8 @@ func pktKnownPortRoles() map[int]string {
 		6379:  pktRoleValkey, 16379: pktRoleValkeyBus, 26379: pktRoleSentinel,
 		389: pktRoleLDAP, 3268: pktRoleLDAP, 636: pktRoleLDAPS, 3269: pktRoleLDAPS,
 		88: pktRoleKerberos, 464: pktRoleKpasswd,
-		53: pktRoleDNS,
+		53:   pktRoleDNS,
+		9200: pktRoleMySQLCheck, // clustercheck / HAProxy httpchk on a MySQL node
 	}
 }
 

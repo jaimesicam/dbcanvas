@@ -154,6 +154,9 @@ type pktLDAPConn struct {
 	sawMsg   bool
 	pending  map[int64]*ldapPending
 	startTLS int64 // message id of an outstanding StartTLS request, or -1
+	// lastClientOp is the client's last operation: an RST from the server right after
+	// an unbind is a stale pooled connection being retired (pktExpectedReset).
+	lastClientOp string
 }
 
 type ldapPending struct {
@@ -526,9 +529,13 @@ func pktLDAPDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, 
 	}
 	switch {
 	case len(infos) > 0:
+		// Active Directory answers every search with searchResultReferences (three on
+		// Samba); fold a run of them into one entry, and keep the last message (the
+		// searchResDone that says how the search ended) whatever the length.
+		infos = ldapFoldRefs(infos)
 		p.Info = strings.Join(infos, " | ")
 		if len(infos) > 4 {
-			p.Info = fmt.Sprintf("%s | +%d more", strings.Join(infos[:4], " | "), len(infos)-4)
+			p.Info = fmt.Sprintf("%s | +%d more | %s", strings.Join(infos[:3], " | "), len(infos)-4, infos[len(infos)-1])
 		}
 		if skipped > 0 {
 			p.Info = fmt.Sprintf("[%d bytes before the first message boundary skipped — capture joined mid-connection] ", skipped) + p.Info
@@ -565,6 +572,9 @@ func ldapMessage(p *pktPacket, c *pktConn, lc *pktLDAPConn, msg []byte, fromClie
 	}
 	name := ldapOpName(op)
 	p.Command = name
+	if fromClient {
+		lc.lastClientOp = name
+	}
 	head := fmt.Sprintf("%s(%d)", name, id)
 
 	// Requests open a pending entry; responses close it.
@@ -1153,6 +1163,31 @@ func ldapResponse(p *pktPacket, c *pktConn, lc *pktLDAPConn, id int64, op byte, 
 	if pd != nil && total >= pktSlowResponseMS {
 		p.Issues = append(p.Issues, fmt.Sprintf(
 			"LDAP slow response — %s took %.0f ms; every database login that needs it waits as long", pd.op, total))
+	}
+	return out
+}
+
+// ldapFoldRefs folds consecutive searchResRef entries of one message id into one.
+func ldapFoldRefs(infos []string) []string {
+	var out []string
+	for i := 0; i < len(infos); {
+		s := infos[i]
+		if !strings.HasPrefix(s, "searchResRef(") {
+			out = append(out, s)
+			i++
+			continue
+		}
+		head := s[:strings.IndexByte(s, ')')+1]
+		j := i + 1
+		for j < len(infos) && strings.HasPrefix(infos[j], head) {
+			j++
+		}
+		if j-i == 1 {
+			out = append(out, s)
+		} else {
+			out = append(out, fmt.Sprintf("%s ×%d referrals (%s, …)", head, j-i, strings.TrimSpace(strings.TrimPrefix(s, head))))
+		}
+		i = j
 	}
 	return out
 }
