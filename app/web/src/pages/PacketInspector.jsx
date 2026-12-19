@@ -823,7 +823,7 @@ export function CaptureState({ cap }) {
       {cap.engine && <EngineChip engine={cap.engine}>{ENGINE_LABEL[cap.engine] || cap.engine}</EngineChip>}
       {cap.iface && <span>iface <span className="font-mono text-fg">{cap.iface}</span></span>}
       {cap.state === 'capturing' && <Elapsed start={cap.start} wanted={cap.wantedSeconds} />}
-      {cap.state === 'capturing' && <span>{cap.bytes > 0 ? `${pktBytesFmt(cap.bytes)} written so far` : 'nothing written yet (tcpdump writes in blocks)'}</span>}
+      {cap.state === 'capturing' && <span>{cap.bytes > 0 ? `${pktBytesFmt(cap.bytes)} written so far` : 'nothing seen yet'}</span>}
       {cap.sizeCapped && <span className="text-warning">stopped at the 192 MB size limit</span>}
       {cap.nodePackets > 0 && <span>{cap.nodePackets.toLocaleString()} packets on node</span>}
       {cap.kernelDropped > 0 && <span className="text-warning">{cap.kernelDropped} dropped by kernel</span>}

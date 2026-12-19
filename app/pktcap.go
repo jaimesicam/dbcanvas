@@ -94,7 +94,7 @@ mkdir -p "$DIR"
 chmod 1777 "$DIR"
 : > "$DIR/$ID.cap"
 chmod 666 "$DIR/$ID.cap"
-setsid nohup timeout "$SECS" tcpdump -i "$IFACE" -s "$SNAPLEN" -n -q -c "$COUNT" \
+setsid nohup timeout "$SECS" tcpdump -U -i "$IFACE" -s "$SNAPLEN" -n -q -c "$COUNT" \
   $FILTER -w "$DIR/$ID.cap" >"$DIR/$ID.log" 2>&1 &
 PID=$!
 # Give it a moment to fail loudly (a bad filter, no permission) rather than
@@ -309,7 +309,7 @@ func (a *App) pktStartCapture(ctx context.Context, containerID, id string, req p
 	if err := a.engCtx(ctx).CopyFile(ctx, containerID, pktCapDir, id+".pid", 0o644, []byte(pid+"\n")); err != nil {
 		return "", "", fmt.Errorf("record capture pid: %w", err)
 	}
-	cmdLine = fmt.Sprintf("tcpdump -i %s -s %d -n -q -c %d %s -w %s/%s.cap",
+	cmdLine = fmt.Sprintf("tcpdump -U -i %s -s %d -n -q -c %d %s -w %s/%s.cap",
 		iface, req.Snaplen, req.Packets, bpf, pktCapDir, id)
 	return cmdLine, iface, nil
 }
