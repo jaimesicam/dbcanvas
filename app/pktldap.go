@@ -635,14 +635,36 @@ func ldapMessage(p *pktPacket, c *pktConn, lc *pktLDAPConn, msg []byte, fromClie
 		pd := lc.pending[id]
 		ldapLag(p, pd, ts)
 		dn := ""
-		if _, v, _, ok := berNext(val); ok {
+		var hidden []string
+		if _, v, r, ok := berNext(val); ok {
 			dn = pktPrintable(string(v))
+			// The entry's attributes: a directory that lets the bound identity read
+			// userPassword (OpenLDAP's default ACL for the rootdn, a too-wide ACL) sends it
+			// back to whoever searched — mongod's LDAP lookup in the MongoDB lab got the
+			// user's clear password this way. Credential values are marked secret.
+			_, attrs, _, _ := berNext(r)
+			for a := attrs; len(a) > 0; {
+				_, av, na, ok2 := berNext(a)
+				if !ok2 {
+					break
+				}
+				before := len(p.Secrets)
+				if name, _ := ldapAttrValues(p, msg, av); len(p.Secrets) > before {
+					hidden = append(hidden, name)
+				}
+				a = na
+			}
 		}
 		if pd != nil {
 			pd.entries++
 			p.Query = pd.query
 		}
-		return head + fmt.Sprintf(" %q", dn)
+		out := head + fmt.Sprintf(" %q", dn)
+		if len(hidden) > 0 {
+			out += " — " + strings.Join(hidden, ", ") + " returned: " + pktSecretText("password", p.Secrets[len(p.Secrets)-1].Bytes)
+			p.Issues = append(p.Issues, "The directory returned "+strings.Join(hidden, ", ")+" to the searching identity: anyone who can bind as it can read the stored credentials")
+		}
+		return out
 	case ldapSearchRef:
 		pd := lc.pending[id]
 		ldapLag(p, pd, ts)

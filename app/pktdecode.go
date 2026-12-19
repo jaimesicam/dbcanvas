@@ -605,11 +605,16 @@ type pktConn struct {
 	// MySQL session state the classic decoder needs beyond the byte stream: capability
 	// flags, thread id, binlog stream details (pktmysqlrepl.go).
 	my *pktMySQLConn
-	// clientFin: the client has sent FIN (half-closed); sniffed: an undeclared port's
-	// first payload has been looked at for a MySQL greeting.
+	// clientFin: the client has sent FIN (half-closed); sniffs: how many of an
+	// undeclared port's payloads have been looked at for a MySQL greeting or a MongoDB
+	// message (pktSniffPayloads at most).
 	clientFin bool
-	sniffed   bool
+	sniffs    int
 }
+
+// pktSniffPayloads is how many payloads of a connection on an undeclared port are
+// looked at for a protocol the content names.
+const pktSniffPayloads = 4
 
 // pktDecodeOpts controls a decode run.
 type pktDecodeOpts struct {
@@ -892,10 +897,17 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 			p.payload, p.payOff = tcp.payload, cap(data)-cap(tcp.payload)
 			// A connection on a port nobody declared whose server speaks first with a MySQL
 			// greeting is MySQL: a proxy's front port (HAProxy's 5000/5001), a moved port.
-			if c.role == pktRoleTCP && !c.sniffed {
-				c.sniffed = true
-				if !fromClient && c.synced && mysqlLooksLikeGreeting(tcp.payload) {
+			// One whose segments start with a MongoDB message (header and BSON body both
+			// sane) is MongoDB: a second mongos on 27018, a mongod on a port of its own.
+			// The first few payloads are looked at, so a connection joined mid-stream is
+			// still recognised once a message starts at a segment's first byte.
+			if c.role == pktRoleTCP && c.sniffs < pktSniffPayloads {
+				c.sniffs++
+				switch {
+				case c.sniffs == 1 && !fromClient && c.synced && mysqlLooksLikeGreeting(tcp.payload):
 					c.role, c.stream.Role, c.stream.RoleLabel = pktRoleMySQL, pktRoleMySQL, pktRoleAnyLabel(pktRoleMySQL)
+				case mongoLooksLikeMessage(tcp.payload):
+					c.role, c.stream.Role, c.stream.RoleLabel = pktRoleMongo, pktRoleMongo, pktRoleAnyLabel(pktRoleMongo)
 				}
 			}
 			switch c.role {

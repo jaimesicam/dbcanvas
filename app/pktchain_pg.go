@@ -19,13 +19,23 @@ package main
 //	                         and the auth_query whose parameter is the login's user.
 //	named: LSN               a synchronous commit and the WAL it shipped: XLogData walEnd
 //	                         inside the commit's wait, and the standby flush report
-//	                         (flush ≥ walEnd) that released it.
+//	                         (flush ≥ walEnd) that released it. The synchronous standby
+//	                         is the one Patroni's /sync key or synchronous_standby_names
+//	                         names when the capture shows it, else the one whose reports
+//	                         released the commits; the primary's tap alone is enough.
+//	TLS back leg: linked     PgBouncer's server connection in TLS (server_tls_sslmode
+//	by order (weak)          prefer, the default): the statement is invisible, so a back
+//	                         exchange goes under the client request PgBouncer was
+//	                         answering when it sent it, the earliest when several were
+//	                         waiting. Never strong: only timing and order tie them.
 //
 // Each rule only takes exchanges no earlier rule has linked, and runs before the generic
 // window rule, which still places whatever these do not name.
 
 import (
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,6 +47,7 @@ func init() {
 	pktAddLinkRule(pktLinkRule{Name: "named: relay", Strength: "strong", Apply: pktRulePGRelay})
 	pktAddLinkRule(pktLinkRule{Name: "named: PgBouncer statement", Strength: "strong", Apply: pktRulePGBouncer})
 	pktAddLinkRule(pktLinkRule{Name: "named: LSN", Strength: "strong", Apply: pktRulePGSyncCommit})
+	pktAddLinkRule(pktLinkRule{Name: "TLS back leg: linked by order", Strength: "weak", Apply: pktRulePGBouncerTLSBack})
 }
 
 // ---------------------------------------------------------------- helpers
@@ -697,18 +708,43 @@ func pktRulePGSyncCommit(m *pktModel) {
 	if len(byPrimary) == 0 {
 		return
 	}
-	// Which standby is the synchronous one: the one whose qualifying report most often
-	// came last before a commit's reply (an async standby's reports can qualify too, but
-	// the reply does not wait for them).
+	// Which standby is the synchronous one. Named on the wire when the capture shows it
+	// (Patroni's /sync key in etcd, a SET of synchronous_standby_names): that standby's
+	// report is the release even when an asynchronous one reported first or later. Else
+	// the one whose qualifying report most often came last before a commit's reply (an
+	// async standby's reports can qualify too, but the reply does not wait for them).
+	// Only the primary's tap is needed: the standbys' StandbyStatusUpdates arrive there.
+	named := m.pgSyncNames()
+	reporters := map[string]map[string]bool{} // primary → standby hosts that reported
+	for prim, list := range byPrimary {
+		for _, w := range list {
+			if w.status {
+				if reporters[prim] == nil {
+					reporters[prim] = map[string]bool{}
+				}
+				reporters[prim][pktHostOf(w.p.Src)] = true
+			}
+		}
+	}
 	votes := map[string]int{}
-	syncOf := func(primary string) string {
+	syncOf := func(primary string, at float64) (map[string]bool, string) {
+		if hosts, src := pgSyncNamedAt(named, primary, at); len(hosts) > 0 {
+			for h := range hosts {
+				if reporters[primary][h] {
+					return hosts, src
+				}
+			}
+		}
 		best, n := "", 0
 		for k, v := range votes {
 			if strings.HasPrefix(k, primary+"|") && v > n {
 				best, n = strings.TrimPrefix(k, primary+"|"), v
 			}
 		}
-		return best
+		if best == "" {
+			return nil, ""
+		}
+		return map[string]bool{best: true}, "the standby whose report most often came right before a commit's reply"
 	}
 	linked := map[int]bool{} // replication exchanges already placed under a commit
 	for pass := 0; pass < 2; pass++ {
@@ -740,11 +776,12 @@ func pktRulePGSyncCommit(m *pktModel) {
 			// flush (or apply) at or past the commit's walEnd, from the synchronous standby
 			// when that is known.
 			var rel *walMsg
-			sync := syncOf(m.host(q.Server))
+			sync, how := syncOf(m.host(q.Server), q.Start)
+			byName := how != "" && !strings.HasPrefix(how, "the standby whose")
 			for i := range list {
 				w := &list[i]
 				if w.status && w.p.TSUnix <= reply && w.p.TSUnix >= q.Start && (w.flush >= end || w.apply >= end) {
-					if pass == 1 && sync != "" && pktHostOf(w.p.Src) != sync {
+					if (pass == 1 || byName) && len(sync) > 0 && !sync[pktHostOf(w.p.Src)] {
 						continue
 					}
 					if rel == nil || w.p.TSUnix > rel.p.TSUnix {
@@ -770,12 +807,249 @@ func pktRulePGSyncCommit(m *pktModel) {
 			}
 			if ex := m.frameEx[rel.p.No]; ex >= 0 && !linked[ex] && m.Exchanges[ex].Link == nil && m.Exchanges[ex].Kind != "connection" {
 				linked[ex] = true
-				m.link(ex, q.ID, pktLink{Rule: "named: LSN", Strength: "strong",
-					Why: fmt.Sprintf("%s reported flush %s ≥ the commit's walEnd %s: the synchronous standby's confirmation", m.name(rel.p.Src), pgLSN(rel.flush), pgLSN(end))})
+				why := fmt.Sprintf("%s reported flush %s ≥ the commit's walEnd %s: the synchronous standby's confirmation", m.name(rel.p.Src), pgLSN(rel.flush), pgLSN(end))
+				if how != "" {
+					why += " (synchronous standby: " + how + ")"
+				}
+				m.link(ex, q.ID, pktLink{Rule: "named: LSN", Strength: "strong", Why: why})
 			}
 			first := sent[0].p.TSUnix
 			q.Note = fmt.Sprintf("Synchronous commit: WAL to %s shipped %.2f ms after the statement; released by %s's report (flush %s, apply %s) %.2f ms after the XLogData, %.3f ms before the reply",
 				pgLSN(end), (first-q.Start)*1000, m.name(rel.p.Src), pgLSN(rel.flush), pgLSN(rel.apply), (rel.p.TSUnix-first)*1000, (reply-rel.p.TSUnix)*1000)
+			if byName {
+				q.Note += "; synchronous standby " + how
+			}
+			// An asynchronous standby that confirmed first is named, not credited.
+			for i := range list {
+				w := &list[i]
+				if w.status && w != rel && !sync[pktHostOf(w.p.Src)] && len(sync) > 0 && w.p.TSUnix >= q.Start && w.p.TSUnix < rel.p.TSUnix && w.flush >= end {
+					q.Note += fmt.Sprintf("; %s (asynchronous) confirmed %.3f ms earlier, but the commit does not wait for it", m.name(w.p.Src), (rel.p.TSUnix-w.p.TSUnix)*1000)
+					break
+				}
+			}
 		}
+	}
+}
+
+// pgSyncName is a statement of which standbys are synchronous for a primary, from time At.
+type pgSyncName struct {
+	at       float64
+	primary  string          // host
+	standbys map[string]bool // hosts; empty: none (sync_standby null)
+	src      string
+}
+
+var (
+	rePGSyncKey  = regexp.MustCompile(`/sync = (\{[^}]*\})`)
+	rePGSyncSet  = regexp.MustCompile(`(?i)synchronous_standby_names\s*(?:=|\bTO\b)\s*'([^']*)'`)
+	rePGSyncName = regexp.MustCompile(`"?([A-Za-z0-9_.\-]+)"?`)
+)
+
+// pgSyncNames reads what the capture says about synchronous standbys: Patroni's /sync key
+// (an etcd put or watch event: {"leader": primary, "sync_standby": standby}) and a SET or
+// ALTER SYSTEM of synchronous_standby_names sent to a server. Standby names are
+// application_names; they are mapped to hosts by the walreceivers' startup messages, or
+// failing that by node names.
+func (m *pktModel) pgSyncNames() []pgSyncName {
+	hostOf := map[string]string{} // name → host
+	startup, _ := m.pgStreamStartup()
+	for _, c := range m.Exchanges {
+		if c.Kind != "connection" || c.Stream < 0 {
+			continue
+		}
+		if line := startup[c.Stream]; strings.Contains(line, "replication=") {
+			if app := pgKV(line, "application_name"); app != "" {
+				hostOf[strings.ToLower(app)] = m.host(c.Client)
+			}
+		}
+	}
+	for i := range m.in.D.Packets {
+		p := &m.in.D.Packets[i]
+		for _, a := range []string{p.Src, p.Dst} {
+			if h := pktHostOf(a); h != "" {
+				if n := strings.ToLower(m.name(a)); n != "" && n != h && hostOf[n] == "" {
+					hostOf[n] = h
+				}
+			}
+		}
+	}
+	resolve := func(names []string) map[string]bool {
+		out := map[string]bool{}
+		for _, n := range names {
+			if h := hostOf[strings.ToLower(n)]; h != "" {
+				out[h] = true
+			}
+		}
+		return out
+	}
+	var out []pgSyncName
+	for i := range m.in.D.Packets {
+		p := &m.in.D.Packets[i]
+		if s := rePGSyncKey.FindStringSubmatch(p.Info); s != nil {
+			var v struct {
+				Leader      string `json:"leader"`
+				SyncStandby any    `json:"sync_standby"`
+			}
+			if json.Unmarshal([]byte(s[1]), &v) != nil || v.Leader == "" {
+				continue
+			}
+			prim := hostOf[strings.ToLower(v.Leader)]
+			if prim == "" {
+				continue
+			}
+			var names []string
+			if ss, ok := v.SyncStandby.(string); ok {
+				names = strings.Split(ss, ",")
+			}
+			src := "named by Patroni's /sync key in etcd"
+			if len(names) > 0 {
+				src += " (sync_standby " + strings.Join(names, ",") + ")"
+			}
+			out = append(out, pgSyncName{at: p.TSUnix, primary: prim, standbys: resolve(names), src: src})
+			continue
+		}
+		if p.Dir == "c2s" && strings.HasPrefix(p.Proto, "PostgreSQL") {
+			if s := rePGSyncSet.FindStringSubmatch(p.Query + " " + p.Info); s != nil {
+				list := s[1]
+				if a, b := strings.Index(list, "("), strings.LastIndex(list, ")"); a >= 0 && b > a {
+					list = list[a+1 : b]
+				}
+				var names []string
+				for _, part := range strings.Split(list, ",") {
+					if n := rePGSyncName.FindStringSubmatch(strings.TrimSpace(part)); n != nil && n[1] != "*" {
+						names = append(names, n[1])
+					}
+				}
+				out = append(out, pgSyncName{at: p.TSUnix, primary: pktHostOf(p.Dst), standbys: resolve(names),
+					src: "named in synchronous_standby_names (" + strings.TrimSpace(s[1]) + ")"})
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at < out[j].at })
+	return out
+}
+
+// pgSyncNamedAt is the latest statement for primary at or before t (or, when there is
+// none before, the first one after: the setting usually predates the capture's commits).
+func pgSyncNamedAt(list []pgSyncName, primary string, t float64) (map[string]bool, string) {
+	var best *pgSyncName
+	for i := range list {
+		n := &list[i]
+		if n.primary != primary {
+			continue
+		}
+		if n.at <= t || best == nil {
+			best = n
+		}
+		if n.at > t {
+			break
+		}
+	}
+	if best == nil {
+		return nil, ""
+	}
+	return best.standbys, best.src
+}
+
+// pgPoolers is the set of hosts that answer as PgBouncer (their BackendKeyData is
+// PgBouncer's own key).
+func (m *pktModel) pgPoolers() map[string]bool {
+	_, key := m.pgStreamStartup()
+	pooler := map[string]bool{}
+	for st, k := range key {
+		if strings.Contains(k, "PgBouncer") {
+			for _, c := range m.Exchanges {
+				if c.Kind == "connection" && c.Stream == st {
+					pooler[m.host(c.Server)] = true
+				}
+			}
+		}
+	}
+	return pooler
+}
+
+// pktRulePGBouncerTLSBack: with the server leg in TLS, PgBouncer's auth_query, its SET
+// application_name and the client's statement are records of 59 to 140 bytes; nothing in
+// them can be read. What is left is when PgBouncer sent them: a back exchange (or the TLS
+// handshake and connect of a server connection PgBouncer opened) that starts while the
+// pooler is answering client requests goes under one of them — the only one, or the
+// earliest when several are waiting (PgBouncer serves its clients in order). Weak, with
+// the candidates listed, always.
+func pktRulePGBouncerTLSBack(m *pktModel) {
+	pooler := m.pgPoolers()
+	if len(pooler) == 0 {
+		return
+	}
+	tlsConn := map[int]bool{} // back connection exchange ids in TLS
+	for _, c := range m.Exchanges {
+		if c.Kind != "connection" || !pooler[m.host(c.Client)] || pooler[m.host(c.Server)] {
+			continue
+		}
+		for _, id := range c.Children {
+			if m.Exchanges[id].Kind == "tls" || m.Exchanges[id].Outcome == "encrypted" {
+				tlsConn[c.ID] = true
+				break
+			}
+		}
+	}
+	if len(tlsConn) == 0 {
+		return
+	}
+	var front []*pktExchange
+	for _, f := range m.Exchanges {
+		if (f.Kind == "command" || f.Kind == "auth") && pooler[m.host(f.Server)] && strings.HasPrefix(f.Proto, "PostgreSQL") {
+			front = append(front, f)
+		}
+	}
+	sort.Slice(front, func(i, j int) bool { return front[i].Start < front[j].Start })
+	var back []*pktExchange
+	for _, c := range m.Exchanges {
+		if !tlsConn[c.ID] {
+			continue
+		}
+		for _, id := range c.Children {
+			b := m.Exchanges[id]
+			if b.Link == nil && (b.Kind == "command" || b.Kind == "tls" || b.Kind == "connect") {
+				back = append(back, b)
+			}
+		}
+	}
+	sort.Slice(back, func(i, j int) bool { return back[i].Start < back[j].Start })
+	for _, b := range back {
+		var cands []*pktExchange
+		for _, f := range front {
+			if m.host(f.Server) == m.host(b.Client) && b.Start >= f.Start-0.000005 && b.Start <= f.End+0.000005 {
+				cands = append(cands, f)
+			}
+		}
+		if len(cands) == 0 {
+			continue
+		}
+		// An auth and a command of the same client both open: the command (the login is over).
+		pick := cands[0]
+		for _, f := range cands {
+			if f.Kind == "command" && f.Client == pick.Client && pick.Kind == "auth" {
+				pick = f
+			}
+		}
+		what := "this encrypted request"
+		switch b.Kind {
+		case "tls":
+			what = "this TLS handshake"
+		case "connect":
+			what = "this server connection"
+		}
+		l := pktLink{Rule: "TLS back leg: linked by order", Strength: "weak",
+			Why: fmt.Sprintf("PgBouncer's server connection is in TLS, so %s cannot be read; %s sent it while answering “%s” for %s",
+				what, m.name(b.Client), pktShort(pick.Label), m.name(pick.Client))}
+		if len(cands) > 1 {
+			l.Why += fmt.Sprintf(", the earliest of %d client requests waiting on it (PgBouncer serves them in order)", len(cands))
+			for _, f := range cands {
+				l.Candidates = append(l.Candidates, f.ID)
+			}
+		} else {
+			l.Why += ", and nothing else"
+		}
+		m.link(b.ID, pick.ID, l)
 	}
 }

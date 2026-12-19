@@ -18,6 +18,12 @@ package main
 //	operationTime / opTime      a write's optime = its oplog entry's ts
 //	oplog entry ts, lsid, txn   on the oplog connection's exhaust batches
 //	optimes[].durableOpTime     what a secondary has made durable: what w:majority waits on
+//	sessionId                   a chunk migration's id ("rs1_rs2_<oid>") on every
+//	                            _recvChunk*, _migrateClone, _transferMods between the shards
+//	min / max (migratedChunk)   the chunk a moveRange, _configsvrMoveRange, _shardsvrMoveRange
+//	                            and _configsvrCommitChunkMigration are about
+//	$match {_id: ns}            the namespace a routing refresh (aggregate config.collections,
+//	                            find config.cache.collections) reads after a StaleConfig
 //
 // The decoder puts these on the line a person reads (so "which mongos, for which client"
 // is visible without a hex dump) and, unformatted, in pktPacket.keys for the chain's link
@@ -247,6 +253,7 @@ func mongoRoutingNotes(p *pktPacket, cmd string, doc []bsonElem) string {
 		notes = append(notes, n)
 		pktSetKey(p, "wc", w)
 	}
+	mongoMigrationKeys(p, cmd, doc)
 	if e, ok := bsonGet(doc, "comment"); ok {
 		c := bsonValue(e, 1)
 		notes = append(notes, "comment "+pktEllipsis(c, 60))
@@ -482,4 +489,62 @@ func mongoGSSAPIUser(b []byte) string {
 		return ""
 	}
 	return s
+}
+
+// mongoMigrationCommands are the commands of a chunk migration, in the order they run.
+var mongoMigrationCommands = map[string]bool{
+	"moveRange": true, "moveChunk": true, "_configsvrMoveRange": true, "_shardsvrMoveRange": true,
+	"_recvChunkStart": true, "_recvChunkStatus": true, "_migrateClone": true, "_transferMods": true,
+	"_getNextSessionMods": true, "_recvChunkCommit": true, "_configsvrCommitChunkMigration": true,
+	"_recvChunkReleaseCritSec": true, "_recvChunkAbort": true,
+}
+
+// mongoMigrationKeys records what ties a chunk migration's commands together, and the
+// namespace a routing refresh reads:
+//
+//	mig.session  sessionId, on the commands between donor and recipient
+//	mig.range    the chunk's bounds, on the commands that name it (min/max, or
+//	             migratedChunk.min/max on the config server's commit)
+//	mig.from / mig.to  the shards, where the command names them
+//	refresh.ns   the collection whose routing a config.collections aggregate or a
+//	             config.cache.collections find reads
+func mongoMigrationKeys(p *pktPacket, cmd string, doc []bsonElem) {
+	if mongoMigrationCommands[cmd] {
+		if s := bsonStr(mustGet(doc, "sessionId")); s != "" {
+			pktSetKey(p, "mig.session", s)
+		}
+		lo, okLo := bsonGet(doc, "min")
+		hi, okHi := bsonGet(doc, "max")
+		if mc, ok := bsonGet(doc, "migratedChunk"); ok {
+			sub := bsonSub(mc)
+			lo, okLo = bsonGet(sub, "min")
+			hi, okHi = bsonGet(sub, "max")
+		}
+		if okLo && okHi {
+			pktSetKey(p, "mig.range", strings.ReplaceAll(bsonValue(lo, 3)+".."+bsonValue(hi, 3), ",", ";"))
+		}
+		for k, f := range map[string]string{"mig.from": "fromShard", "mig.to": "toShard"} {
+			if s := bsonStr(mustGet(doc, f)); s != "" {
+				pktSetKey(p, k, s)
+			}
+		}
+	}
+	db := bsonStr(mustGet(doc, "$db"))
+	coll := bsonStr(doc[0])
+	var id string
+	switch {
+	case db == "config" && coll == "collections" && cmd == "aggregate":
+		if pl, ok := bsonGet(doc, "pipeline"); ok {
+			if st := bsonSub(pl); len(st) > 0 {
+				if mt, ok := bsonGet(bsonSub(st[0]), "$match"); ok {
+					id = bsonStr(mustGet(bsonSub(mt), "_id"))
+				}
+			}
+		}
+	case db == "config" && coll == "cache.collections" && cmd == "find":
+		if f, ok := bsonGet(doc, "filter"); ok {
+			id = bsonStr(mustGet(bsonSub(f), "_id"))
+		}
+	}
+	pktSetKey(p, "refresh.ns", id)
 }

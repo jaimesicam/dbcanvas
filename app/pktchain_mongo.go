@@ -19,12 +19,17 @@ package main
 //	protocol: KRB error 52         a KDC's RESPONSE_TOO_BIG over UDP → the same request over TCP.
 //	named: same application        the logins one driver makes on its other connections to
 //	                               the same server while its first is open (mongosh: 3).
+//	named: StaleConfig refresh     a router's routing refresh (aggregate config.collections
+//	                               $match {_id: ns}) right after a shard answered StaleConfig
+//	                               for that ns: under the client's command the stale attempt
+//	                               was for. The refresh carries no session or client id; the
+//	                               namespace and the window name it.
+//	window: TLS logins             mongosh's three TLS connections to one server, opened
+//	                               within pktTLSLoginWindowS of each other: under the first.
+//	                               Weak: the logins are encrypted, so only timing ties them.
 //
-// Not done here, with the hooks where they would go:
-//   - mongos → config refresh after a StaleConfig: the refresh carries no ids, so it is
-//     left to the window rule (it is inside the client's command at mongos).
-//   - migration chains by sessionId (_recvChunk*, _migrateClone, _transferMods).
-//   - election chains by term (replSetStepUp → replSetRequestVotes → hello pushes).
+// Chunk migrations by sessionId are derived chains (pktchain_mongomig.go); election chains
+// by term are in pktchain_cluster.go.
 
 import (
 	"fmt"
@@ -39,6 +44,8 @@ func init() {
 	pktAddLinkRule(pktLinkRule{Name: "named: service ticket", Strength: "strong", Apply: pktRuleKrbServiceTicket})
 	pktAddLinkRule(pktLinkRule{Name: "protocol: KRB error 52", Strength: "strong", Apply: pktRuleKrbTCPFallback})
 	pktAddLinkRule(pktLinkRule{Name: "named: same application", Strength: "strong", Apply: pktRuleMongoSameApp})
+	pktAddLinkRule(pktLinkRule{Name: "named: StaleConfig refresh", Strength: "strong", Apply: pktRuleMongoStaleRefresh})
+	pktAddLinkRule(pktLinkRule{Name: "window: TLS logins", Strength: "weak", Apply: pktRuleMongoTLSLogins})
 }
 
 // exKeys merges the link keys of an exchange's own messages from one side (the asker's
@@ -456,5 +463,187 @@ func pktRuleMongoSameApp(m *pktModel) {
 					a.app, m.name(b.x.Client), pktPortOf(a.x.Client))})
 			break
 		}
+	}
+}
+
+// pktStaleRefreshS is how long after a StaleConfig answer a router's refresh of the same
+// namespace still counts as caused by it. mongos refreshes at once (1.2 ms in the lab);
+// a second is generous and still far shorter than any background refresh interval.
+const pktStaleRefreshS = 1.0
+
+// mongoStaleNS is the collection a StaleConfig answer was about: the namespace of the
+// command that got it ("admin.lab.orders" for an admin command naming lab.orders).
+func mongoStaleNS(ns string) string {
+	if rest, ok := strings.CutPrefix(ns, "admin."); ok && strings.Contains(rest, ".") {
+		return rest
+	}
+	return ns
+}
+
+// mongoExNS is the namespace of an exchange's command, as the asker sent it.
+func (m *pktModel) mongoExNS(x *pktExchange) string {
+	if x.Name != "" {
+		return mongoStaleNS(x.Name)
+	}
+	for _, id := range x.Messages {
+		msg := &m.Messages[id]
+		if !msg.fromClient {
+			continue
+		}
+		for _, no := range msg.Frames {
+			if p := m.packet(no); p != nil && p.Query != "" {
+				return mongoStaleNS(p.Query)
+			}
+		}
+	}
+	return ""
+}
+
+// pktMongoIsStale is an exchange a shard answered with StaleConfig (13388, or
+// StaleShardVersion 63 from an older server), as ok:0 or inside ok:1's writeErrors.
+func pktMongoIsStale(x *pktExchange) bool {
+	return x.Kind == "command" && (x.ErrCode == "13388" || x.ErrCode == "63")
+}
+
+// pktRuleMongoStaleRefresh: after a shard answers StaleConfig, the router reads the
+// collection's routing from the config server (aggregate config.collections with
+// $match {_id: "<ns>"}) and retries. The refresh carries no lsid and no $client, but it
+// names the namespace: a refresh of the namespace the StaleConfig was about, from the same
+// host, within pktStaleRefreshS of the answer, is that answer's refresh. It goes under the
+// client's command the stale attempt was routed for (the stale attempt itself had ended),
+// or under the stale attempt when that is not known. A refresh on a connection opened for
+// it takes its connection along.
+func pktRuleMongoStaleRefresh(m *pktModel) {
+	var stale []*pktExchange
+	for _, x := range m.Exchanges {
+		if pktMongoIsStale(x) {
+			stale = append(stale, x)
+		}
+	}
+	if len(stale) == 0 {
+		return
+	}
+	for _, r := range m.Exchanges {
+		if r.Kind != "command" || r.Link != nil {
+			continue
+		}
+		ns := m.exKeys(r, true)["refresh.ns"]
+		if ns == "" || strings.Contains(ns, ",") {
+			continue
+		}
+		var cands []*pktExchange
+		for _, sx := range stale {
+			if m.host(sx.Client) != m.host(r.Client) || m.mongoExNS(sx) != ns {
+				continue
+			}
+			if sx.End > r.Start+0.0005 || r.Start-sx.End > pktStaleRefreshS {
+				continue
+			}
+			cands = append(cands, sx)
+		}
+		if len(cands) == 0 {
+			continue
+		}
+		sort.Slice(cands, func(i, j int) bool { return cands[i].End < cands[j].End })
+		sx := cands[len(cands)-1]
+		target := sx
+		if sx.Parent >= 0 {
+			if p := m.Exchanges[sx.Parent]; p.Kind == "command" && m.host(p.Server) == m.host(sx.Client) {
+				target = p
+			}
+		}
+		if target == r || m.isAncestor(r.ID, target.ID) {
+			continue
+		}
+		// The refresh's own connection comes along when it was opened for it.
+		child := r
+		if r.Parent >= 0 {
+			if c := m.Exchanges[r.Parent]; c.Kind == "connection" && c.Link == nil && c.Start >= sx.Start {
+				only := true
+				for _, id := range c.Children {
+					y := m.Exchanges[id]
+					if y.Kind == "command" && y.ID != r.ID && y.Start > r.End+0.001 {
+						only = false
+					}
+				}
+				if only {
+					child = c
+				}
+			}
+		}
+		l := pktLink{Rule: "named: StaleConfig refresh", Strength: "strong",
+			Why: fmt.Sprintf("%s re-read the routing of %s from the config server %s %.2f ms after %s answered StaleConfig for it",
+				m.name(r.Client), ns, m.name(r.Server), (r.Start-sx.End)*1000, m.name(sx.Server))}
+		// Two routers on one host (a second mongos on another port) look alike to the
+		// config server: if another stale answer for the namespace came from a different
+		// client command in the window, say so and keep the latest.
+		others := map[int]bool{}
+		for _, c := range cands {
+			if c.Parent != sx.Parent {
+				others[c.ID] = true
+			}
+		}
+		if len(others) > 0 {
+			l.Strength, l.Rule = "weak", "named: StaleConfig refresh (ambiguous)"
+			l.Why += fmt.Sprintf("; %d other StaleConfig answer(s) for %s reached %s in the window, placed under the latest", len(others), ns, m.name(r.Client))
+			for _, c := range cands {
+				l.Candidates = append(l.Candidates, c.ID)
+			}
+		}
+		m.link(child.ID, target.ID, l)
+	}
+}
+
+// pktTLSLoginWindowS is how close together a driver opens its connections to one server:
+// mongosh's three TLS connections in the lab opened within 50 ms of each other (the
+// monitor, then two for commands, once the first handshake had told it the server).
+const pktTLSLoginWindowS = 0.25
+
+// pktRuleMongoTLSLogins: over TLS the hello that names the application and the logins are
+// encrypted, so "named: same application" cannot see that mongosh's three connections
+// belong together. What is left is timing: TLS connections from one client host to one
+// MongoDB server, opened within pktTLSLoginWindowS of the first and while it is open, go
+// under the first. Another application on the same host opening a connection to the same
+// server at the same moment would be grouped too, so the link is weak and says so.
+func pktRuleMongoTLSLogins(m *pktModel) {
+	var conns []*pktExchange
+	for _, x := range m.Exchanges {
+		if x.Kind != "connection" || x.Parent >= 0 || x.Link != nil || x.Note != "" || x.Stream < 0 {
+			continue
+		}
+		if !strings.HasPrefix(x.Proto, "MongoDB") && pktPortOf(x.Server) != mongoClientPort {
+			continue
+		}
+		tls := false
+		for _, id := range x.Children {
+			if m.Exchanges[id].Kind == "tls" {
+				tls = true
+			}
+		}
+		if tls || strings.Contains(x.Proto, "TLS") {
+			conns = append(conns, x)
+		}
+	}
+	sort.Slice(conns, func(i, j int) bool { return conns[i].Start < conns[j].Start })
+	for i, b := range conns {
+		if b.Link != nil {
+			continue
+		}
+		var group []*pktExchange
+		for _, a := range conns[:i] {
+			if a.Parent >= 0 || a.Link != nil || m.host(a.Client) != m.host(b.Client) || a.Server != b.Server {
+				continue
+			}
+			if b.Start-a.Start <= pktTLSLoginWindowS && b.Start <= a.End {
+				group = append(group, a)
+			}
+		}
+		if len(group) == 0 {
+			continue
+		}
+		a := group[0]
+		m.link(b.ID, a.ID, pktLink{Rule: "window: TLS logins", Strength: "weak",
+			Why: fmt.Sprintf("opened by %s to %s %.1f ms after its TLS connection :%d, while that one was open; a driver opens several connections at once (mongosh: 3), but the hello and the login are encrypted, so only the timing ties them — another program on %s connecting at the same moment would look the same",
+				m.name(b.Client), m.name(b.Server), (b.Start-a.Start)*1000, pktPortOf(a.Client), m.name(b.Client))})
 	}
 }

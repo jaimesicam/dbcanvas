@@ -535,6 +535,9 @@ type pktChain struct {
 	Derived bool        `json:"derived,omitempty"`
 	Summary string      `json:"summary,omitempty"`
 	Episode *pktEpisode `json:"episode,omitempty"`
+	// Migration is a MongoDB chunk migration's donor, recipient, phases and the
+	// StaleConfig that followed it (pktchain_mongomig.go).
+	Migration *pktMigration `json:"migration,omitempty"`
 
 	members []int
 }

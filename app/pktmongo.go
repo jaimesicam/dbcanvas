@@ -389,6 +389,64 @@ func pktMongoAnchor(dir *pktDirState, max int) bool {
 	return false
 }
 
+// mongoLooksLikeMessage reports whether a segment starts with a MongoDB message: what
+// the decoder checks before it takes a connection on a port nobody declared (a second
+// mongos on 27018, a mongod moved to another port) as MongoDB. Only the three op codes a
+// modern driver or server sends qualify, and each must carry the body its op code
+// promises: OP_MSG a flag word with no unknown bits, a body section and a BSON document
+// that fits the message and starts with a real element; OP_COMPRESSED a wrapped OP_MSG
+// or OP_QUERY and a known compressor; OP_QUERY a "<db>.$cmd" collection name.
+func mongoLooksLikeMessage(b []byte) bool {
+	if len(b) < mongoMsgDocOff+5 {
+		return false
+	}
+	n := int(int32(binary.LittleEndian.Uint32(b)))
+	if n < mongoMsgDocOff+5 || n > mongoMaxMsg {
+		return false
+	}
+	switch int32(binary.LittleEndian.Uint32(b[12:])) {
+	case mongoOpMsg:
+		if binary.LittleEndian.Uint32(b[16:])&^uint32(0x10003) != 0 || b[20] != 0 {
+			return false
+		}
+		doc := b[mongoMsgDocOff:]
+		dl := int(int32(binary.LittleEndian.Uint32(doc)))
+		if dl < 5 || dl > n-mongoMsgDocOff || !bsonDocOK(doc) {
+			return false
+		}
+		if dl <= len(doc) && doc[dl-1] != 0 {
+			return false
+		}
+		// The first element: a known type, then a printable key (the command's name).
+		t := doc[4]
+		if !(t >= 1 && t <= 19) && t != 0x7f && t != 0xff {
+			return false
+		}
+		k := 5
+		for ; k < len(doc) && k < 5+64 && doc[k] != 0; k++ {
+			if doc[k] < 0x20 || doc[k] > 0x7e {
+				return false
+			}
+		}
+		return k > 5 && k < len(doc) && doc[k] == 0
+	case mongoOpCompressed:
+		orig := int32(binary.LittleEndian.Uint32(b[16:]))
+		size := int32(binary.LittleEndian.Uint32(b[20:]))
+		return (orig == mongoOpMsg || orig == mongoOpQuery) && size > 0 && size <= mongoMaxMsg && b[24] <= 3
+	case mongoOpQuery:
+		name := b[20:]
+		for i := 0; i < len(name) && i < 128; i++ {
+			if name[i] == 0 {
+				return strings.HasSuffix(string(name[:i]), ".$cmd")
+			}
+			if name[i] < 0x20 || name[i] > 0x7e {
+				return false
+			}
+		}
+	}
+	return false
+}
+
 func mongoKnownOp(op int32) bool {
 	switch op {
 	case mongoOpReply, mongoOpUpdate, mongoOpInsert, mongoOpQuery, mongoOpGetMore,

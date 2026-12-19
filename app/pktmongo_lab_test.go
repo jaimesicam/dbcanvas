@@ -17,11 +17,10 @@ var mongoLabIPs = map[string]string{
 	"psmdb-s2r3": "10.112.0.12", "psmdb-s2r1": "10.112.0.14", "psmdb-s1r1": "10.112.0.16",
 }
 
-// mongoLabRoles is the taps' port map, with the second mongos the lab started by hand on 27018.
+// mongoLabRoles is the taps' port map: the well-known ports only. The second mongos the
+// lab started by hand on 27018 is recognised by its content (mongoLooksLikeMessage).
 func mongoLabRoles() map[int]string {
-	r := pktKnownPortRoles()
-	r[27018] = pktRoleMongo
-	return r
+	return pktKnownPortRoles()
 }
 
 func mongoLabDecode(t *testing.T, file string) *pktDecoded {

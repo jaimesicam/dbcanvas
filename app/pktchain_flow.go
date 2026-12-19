@@ -41,6 +41,7 @@ var pktReplRules = map[string]bool{
 var pktRouteRules = map[string]bool{
 	"named: $client.mongos.client": true, "named: statement text": true, "named: PgBouncer statement": true,
 	"named: relay": true, "named: relayed greeting": true, "window": true, "named": true,
+	"TLS back leg: linked by order": true,
 }
 
 func pktBuildFlowChains(m *pktModel) {
@@ -363,6 +364,7 @@ func (m *pktModel) redirectChains() {
 var (
 	rePSYNC      = regexp.MustCompile(`^PSYNC (\S+) (-?\d+)`)
 	reFullResync = regexp.MustCompile(`\+FULLRESYNC replid (\S+?)…? offset (\d+)`)
+	reStartRepl  = regexp.MustCompile(`START_REPLICATION (?:SLOT "?([^" ]+)"? )?(?:PHYSICAL )?([0-9A-Fa-f]+/[0-9A-Fa-f]+) TIMELINE (\d+)`)
 )
 
 func (m *pktModel) syncChains() {
@@ -435,11 +437,42 @@ func (m *pktModel) syncChains() {
 					outcome, detail = "error", pktEllipsis(q.Info, 80)
 				} else {
 					detail = "WAL streams (CopyBoth)"
+					if s := reStartRepl.FindStringSubmatch(p.Info); s != nil {
+						detail += " from " + s[2] + " on timeline " + s[3]
+						if s[1] != "" {
+							detail += ", slot " + s[1]
+						}
+					}
+				}
+			}
+		}
+		// A physical stream the primary ends itself, answering with next_tli: the timeline
+		// the standby asked for is over on that server (it was promoted, or is a standby that
+		// followed a promotion); the standby asks for the timeline's history and starts again.
+		tlEnd := -1
+		if kind == "PostgreSQL" && ans >= 0 && outcome == "ok" {
+			for j := ans + 1; j < len(d.Packets) && d.Packets[j].TSUnix-p.TSUnix < 3600; j++ {
+				q := &d.Packets[j]
+				if q.Stream != p.Stream {
+					continue
+				}
+				if q.Dir == "c2s" && strings.Contains(q.Info, "START_REPLICATION") {
+					break
+				}
+				if q.Dir == "s2c" && strings.Contains(q.Info, "next_tli") {
+					tlEnd = j
+					tl := ""
+					if s := reStartRepl.FindStringSubmatch(p.Info); s != nil {
+						tl = " " + s[3]
+					}
+					detail += fmt.Sprintf("; %s ended timeline%s %s ms later (next_tli): it had been promoted, and the standby asked for the new timeline's history and started again",
+						m.name(p.Dst), tl, pktNum((q.TSUnix-p.TSUnix)*1000))
+					break
 				}
 			}
 		}
 		var exs []int
-		for _, k := range []int{i, ans} {
+		for _, k := range []int{i, ans, tlEnd} {
 			if k >= 0 {
 				if ex := m.exOfFrame(d.Packets[k].No); ex >= 0 && m.Exchanges[ex].Kind != "connection" {
 					exs = append(exs, ex)
@@ -448,6 +481,9 @@ func (m *pktModel) syncChains() {
 		}
 		if len(exs) == 0 {
 			continue
+		}
+		if tlEnd >= 0 {
+			end = d.Packets[tlEnd].TSUnix
 		}
 		c := m.addDerivedChain("sync", exs, p.TSUnix, end, outcome)
 		c.Episode = &pktEpisode{Engine: kind, Detail: detail, Replicas: []string{m.name(p.Src)}}
