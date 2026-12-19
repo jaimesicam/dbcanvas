@@ -18,6 +18,14 @@ package main
 //	named: semi-sync ACK        the replica's ACK names the Xid's end_log_pos
 //	named: write-set conn_id    a Galera write-set carries the client's thread id
 //	                            (conn_id) and leaves from the member it ran on
+//	named: KILL thread id       KILL [QUERY|CONNECTION] n names the server thread whose
+//	                            statement it ends: the connection whose greeting said
+//	                            "connection id n" (a processlist answer would name it
+//	                            too, but result rows are not decoded)
+//	window: KILL target         the same KILL when that greeting is not in the capture
+//	                            (a pooled connection that joined mid-stream, as in the
+//	                            lab's ProxySQL query timeout): the statement(s) running on
+//	                            that server when the KILL arrived, weakly
 //
 // Each only links what it names; anything else is left to the window rule.
 
@@ -36,6 +44,7 @@ func init() {
 	pktAddLinkRule(pktLinkRule{Name: "named: statement text", Strength: "strong", Apply: pktRuleProxyText})
 	pktAddLinkRule(pktLinkRule{Name: "named: binlog thread id", Strength: "strong", Apply: pktRuleBinlogThread})
 	pktAddLinkRule(pktLinkRule{Name: "named: write-set conn_id", Strength: "strong", Apply: pktRuleWriteSet})
+	pktAddLinkRule(pktLinkRule{Name: "named: KILL thread id", Strength: "strong", Apply: pktRuleKillTarget})
 }
 
 // pktLinkSlackS is how far after the client's answer an event may leave and still be
@@ -50,6 +59,7 @@ var (
 	reAckPos         = regexp.MustCompile(`Semi-sync ACK: \S+:(\d+)`)
 	reWriteSetConn   = regexp.MustCompile(`write-set conn_id (\d+)`)
 	reEntryDN        = regexp.MustCompile(`searchResEntry\(\d+\) "([^"]+)"`)
+	reKill           = regexp.MustCompile(`(?i)^\s*KILL\s+(QUERY\s+|CONNECTION\s+)?(\d+)\s*;?\s*$`)
 )
 
 // streamThreads maps a MySQL stream to the server thread id its greeting announced.
@@ -329,4 +339,97 @@ func pktRuleRelayedGreeting(m *pktModel) {
 					strings.TrimPrefix(back.info, "Server greeting: "), m.name(front.to))})
 		}
 	}
+}
+
+// ---------------------------------------------------------------- KILL
+
+// pktRuleKillTarget links a KILL [QUERY|CONNECTION] n (a proxy's query timeout, an
+// operator) under the statement it ended: the one running on the server's thread n when
+// the KILL arrived. The KILL's own connection is linked when it carries nothing else
+// (ProxySQL opens one for it); a KILL on a busy connection only gets a note. The ended
+// statement's note says so: a killed SLEEP() returns 1, a normal-looking result.
+func pktRuleKillTarget(m *pktModel) {
+	var kills []*pktExchange
+	for _, x := range m.Exchanges {
+		if x.Kind == "command" && reKill.MatchString(m.pktMySQLText(x)) {
+			kills = append(kills, x)
+		}
+	}
+	if len(kills) == 0 {
+		return
+	}
+	threads := m.streamThreads()
+	for _, k := range kills {
+		s := reKill.FindStringSubmatch(m.pktMySQLText(k))
+		id, _ := strconv.ParseUint(s[2], 10, 64)
+		what := strings.TrimSpace("KILL " + strings.ToUpper(strings.TrimSpace(s[1])))
+		host := m.host(k.Server)
+		var named, unknown []*pktExchange
+		for _, x := range m.Exchanges {
+			if x.Kind != "command" || x.Proto != "MySQL" || x.Stream < 0 || x.Stream == k.Stream || m.host(x.Server) != host {
+				continue
+			}
+			if x.Start > k.Start || x.End < k.Start || reKill.MatchString(m.pktMySQLText(x)) {
+				continue
+			}
+			switch t, ok := threads[x.Stream]; {
+			case ok && t == id:
+				named = append(named, x)
+			case !ok:
+				unknown = append(unknown, x)
+			}
+		}
+		var target *pktExchange
+		var l pktLink
+		switch {
+		case len(named) > 0:
+			target = named[len(named)-1]
+			l = pktLink{Rule: "named: KILL thread id", Strength: "strong",
+				Why: fmt.Sprintf("%s %d names thread %d, the connection on %s whose greeting gave that id; it was running “%s”",
+					what, id, id, m.name(target.Server), pktEllipsis(target.Label, 60))}
+		case len(unknown) > 0:
+			sort.Slice(unknown, func(i, j int) bool { return unknown[i].Start < unknown[j].Start })
+			target = unknown[len(unknown)-1]
+			l = pktLink{Rule: "window: KILL target", Strength: "weak",
+				Why: fmt.Sprintf("%s %d names a server thread whose greeting is not in the capture; “%s” was running on %s when it arrived",
+					what, id, pktEllipsis(target.Label, 60), m.name(target.Server))}
+			if len(unknown) > 1 {
+				l.Why = fmt.Sprintf("%s %d names a server thread whose greeting is not in the capture; %d statements were running on %s when it arrived, placed under the latest",
+					what, id, len(unknown), m.name(target.Server))
+				for _, u := range unknown {
+					l.Candidates = append(l.Candidates, u.ID)
+				}
+			}
+		default:
+			continue
+		}
+		after := pktNum((k.End - target.Start) * 1000)
+		sure := ""
+		if l.Strength == "weak" {
+			sure = "probably "
+		}
+		target.Note = strings.TrimSpace(target.Note + fmt.Sprintf(" %s %d from %s %sended this statement %s ms after it started; what it returned after that is what it had when it was killed (a killed SLEEP() returns 1, not an error).",
+			what, id, m.name(k.Client), sure, after))
+		conn := k
+		for conn.Parent >= 0 && conn.Kind != "connection" {
+			conn = m.Exchanges[conn.Parent]
+		}
+		if conn.Kind == "connection" && m.free(conn) && pktOnlyCommand(m, conn, k) {
+			m.link(conn.ID, target.ID, l)
+		} else {
+			k.Note = strings.TrimSpace(k.Note + fmt.Sprintf(" It ended “%s” on %s (%s, %s).", pktEllipsis(target.Label, 60), m.name(target.Server), l.Rule, l.Strength))
+		}
+	}
+}
+
+// pktOnlyCommand is whether k is the only statement on connection c, apart from the
+// login, pings and the quit.
+func pktOnlyCommand(m *pktModel, c, k *pktExchange) bool {
+	for _, id := range m.subtree(c.ID)[1:] {
+		x := m.Exchanges[id]
+		if x.Kind == "command" && x != k && x.Label != "Quit" && x.Label != "Ping" {
+			return false
+		}
+	}
+	return true
 }

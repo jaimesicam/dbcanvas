@@ -603,6 +603,31 @@ var (
 	reMovedTo    = regexp.MustCompile(`-(MOVED|ASK) (\d+) (\S+:\d+)`)
 )
 
+var reBusGossip = regexp.MustCompile(`\[gossip ([^\]]+)\]`)
+
+// firstPFail is the first packet, in the minute before until, whose gossip reports the
+// node at host ip as pfail, and that node's name; -1 when none does.
+func (m *pktModel) firstPFail(nodeIP map[string]string, ip string, until float64) (int, string) {
+	d := m.in.D
+	for i := range d.Packets {
+		p := &d.Packets[i]
+		if p.TSUnix > until || until-p.TSUnix > 60 || !strings.HasPrefix(p.Proto, "Valkey/bus") {
+			continue
+		}
+		for _, g := range reBusGossip.FindAllStringSubmatch(p.Info, -1) {
+			for _, ent := range strings.Fields(g[1]) {
+				id, flags, ok := strings.Cut(ent, ":")
+				id = strings.TrimSuffix(id, "…")
+				if !ok || nodeIP[id] != ip || !strings.Contains(","+flags+",", ",pfail,") {
+					continue
+				}
+				return i, m.nameOrIP(ip)
+			}
+		}
+	}
+	return -1, ""
+}
+
 func (m *pktModel) valkeyClusterElections() []*pktEpisode {
 	d := m.in.D
 	nodeIP := map[string]string{} // node id prefix → host
@@ -680,6 +705,27 @@ func (m *pktModel) valkeyClusterElections() []*pktEpisode {
 				e.Planned, e.NoticedAt = true, q.TSUnix
 				e.Noticed = fmt.Sprintf("%s started a manual failover (MFSTART to %s)", m.nameOrIP(pktHostOf(q.Src)), m.nameOrIP(pktHostOf(q.Dst)))
 				e.add(y.i)
+			}
+		}
+		// Who noticed first: before any FAIL, a node's gossip already reports the old
+		// primary as pfail (it stopped answering that node's PINGs for the node timeout).
+		// The earliest such report on the wire is the first sign the capture holds; the
+		// sender may have suspected it a little earlier, between two heartbeats.
+		if e.oldIP != "" && !e.Planned {
+			from := at
+			if e.NoticedAt > 0 {
+				from = e.NoticedAt
+			}
+			if q, who := m.firstPFail(nodeIP, e.oldIP, from); q >= 0 {
+				p := &d.Packets[q]
+				prefix := fmt.Sprintf("%s reported %s unreachable (pfail in its gossip to %s)", m.nameOrIP(pktHostOf(p.Src)), who, m.nameOrIP(pktHostOf(p.Dst)))
+				if e.Noticed != "" {
+					e.Noticed = fmt.Sprintf("%s; %s later %s", prefix, pktDurS(e.NoticedAt-p.TSUnix), e.Noticed)
+				} else {
+					e.Noticed = prefix
+				}
+				e.NoticedAt = p.TSUnix
+				e.add(q)
 			}
 		}
 		if e.NoticedAt == 0 {

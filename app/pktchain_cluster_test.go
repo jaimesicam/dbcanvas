@@ -171,6 +171,20 @@ func TestPktLinksValkeyClusterFailover(t *testing.T) {
 	if e.Winner != "vkc-6" || e.OldLeader != "vkc-2" || e.Term != "epoch 11" || !strings.Contains(e.Noticed, "vkc-6 declared vkc-2 failed") {
 		t.Errorf("election: %+v", e)
 	}
+	// Who noticed first: vkc-5's gossip to vkc-6 reports vkc-2 as pfail ~0.5 s before
+	// vkc-6's FAIL (lab: first pfail 6.34 s after STOP, FAIL at 6.85 s).
+	if !strings.HasPrefix(e.Noticed, "vkc-5 reported vkc-2 unreachable (pfail in its gossip to vkc-6); 503 ms later") {
+		t.Errorf("noticed: %s", e.Noticed)
+	}
+	pfail := 0
+	for _, p := range c.decoded.Packets {
+		if strings.Contains(p.Info, "[gossip a3e1f94ffeb5…:master,pfail]") {
+			pfail++
+		}
+	}
+	if pfail != 3 {
+		t.Errorf("%d bus messages gossip vkc-2 as pfail, want 3", pfail)
+	}
 	granted := map[string]bool{}
 	for _, v := range e.Votes {
 		if v.Granted && v.Note == "" {
@@ -180,8 +194,8 @@ func TestPktLinksValkeyClusterFailover(t *testing.T) {
 	if !granted["vkc-3"] || !granted["vkc-5"] || len(granted) != 2 {
 		t.Errorf("votes before the win: %+v", e.Votes)
 	}
-	if d := (e.WonAt - e.NoticedAt) * 1000; d < 100 || d > 120 {
-		t.Errorf("FAIL → promotion %.1f ms, lab 108", d)
+	if d := (e.WonAt - e.NoticedAt) * 1000; d < 600 || d > 625 {
+		t.Errorf("first pfail → promotion %.1f ms, lab 611 (FAIL → promotion 108)", d)
 	}
 	if e.OutageMS < 6900 || e.OutageMS > 7100 || !strings.Contains(e.Clients, "answered by vkc-6") {
 		t.Errorf("outage %.0f ms (%s), lab ≈ 7.0 s", e.OutageMS, e.Clients)

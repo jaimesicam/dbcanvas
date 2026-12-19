@@ -50,7 +50,73 @@ const (
 	valkeyBusReplica = 2 // CLUSTER_NODE_REPLICA in the sender's flags
 	valkeyBusSlotsAt = 80
 	valkeyBusSlotsSz = 2048
+	// A gossip section (PING, PONG, MEET): another node as the sender sees it.
+	//
+	//	offset  size  field
+	//	     0    40  node name
+	//	    40     4  ping sent (seconds)
+	//	    44     4  pong received (seconds)
+	//	    48    46  IP, as text
+	//	    94     2  client port
+	//	    96     2  bus port
+	//	    98     2  flags (master, replica, pfail, fail, …)
+	//	   100     2  plaintext port
+	//	   102     2  unused
+	valkeyBusGossipLen     = 104
+	valkeyBusGossipFlagsAt = 98
 )
+
+// Node flags, in a header (2250) and in each gossip section (98).
+const (
+	busNodeMaster     = 1
+	busNodeReplica    = 2
+	busNodePFail      = 4
+	busNodeFail       = 8
+	busNodeMyself     = 16
+	busNodeHandshake  = 32
+	busNodeNoAddr     = 64
+	busNodeMeet       = 128
+	busNodeMigrateTo  = 256
+	busNodeNoFailover = 512
+)
+
+// valkeyBusFlagNames spells a node's flags the way CLUSTER NODES does (pfail for its
+// "fail?"; MIGRATE_TO, an internal mark CLUSTER NODES never shows, is left out).
+func valkeyBusFlagNames(f uint16) string {
+	var out []string
+	for _, n := range []struct {
+		bit  uint16
+		name string
+	}{{busNodeMyself, "myself"}, {busNodeMaster, "master"}, {busNodeReplica, "slave"}, {busNodePFail, "pfail"},
+		{busNodeFail, "fail"}, {busNodeHandshake, "handshake"}, {busNodeNoAddr, "noaddr"}, {busNodeMeet, "meet"},
+		{busNodeNoFailover, "nofailover"}} {
+		if f&n.bit != 0 {
+			out = append(out, n.name)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+// valkeyBusSuspects reads a PING/PONG/MEET's gossip sections and returns the nodes the
+// sender reports as pfail (it no longer hears them: its own suspicion, or one it has
+// heard) or fail (a majority of primaries agreed), as "id…:flags". The healthy entries
+// are left out: three heartbeats a second each name the same healthy nodes.
+func valkeyBusSuspects(msg []byte, count int) []string {
+	var out []string
+	for i := 0; i < count; i++ {
+		at := valkeyBusHdrLen + i*valkeyBusGossipLen
+		if at+valkeyBusGossipLen > len(msg) {
+			break
+		}
+		e := msg[at : at+valkeyBusGossipLen]
+		f := binary.BigEndian.Uint16(e[valkeyBusGossipFlagsAt:])
+		if f&(busNodePFail|busNodeFail) == 0 {
+			continue
+		}
+		out = append(out, pktEllipsis(strings.TrimRight(string(e[:40]), "\x00"), 12)+":"+valkeyBusFlagNames(f))
+	}
+	return out
+}
 
 // Message types, from the cluster's own definition.
 const (
@@ -230,6 +296,11 @@ func valkeyBusMessage(p *pktPacket, bc *pktValkeyBusConn, msg []byte) string {
 	}
 	out += fmt.Sprintf(", epoch %d/%d, offset %d, %d gossip section(s)",
 		currentEpoch, configEpoch, offset, count)
+	if typ == busPing || typ == busPong || typ == busMeet {
+		if sus := valkeyBusSuspects(msg, int(count)); len(sus) > 0 {
+			out += " [gossip " + strings.Join(sus, " ") + "]"
+		}
+	}
 
 	// The three message types that are events rather than heartbeats.
 	switch typ {

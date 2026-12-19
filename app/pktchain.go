@@ -1234,6 +1234,11 @@ func (m *pktModel) chainFindings(c *pktChain, t pktChainTime, rts []pktRoundTrip
 		if f.End < dep.End {
 			text = fmt.Sprintf("%s; %s answered %s to the %s%s.", told, dep.Proto, dep.Result, op, as)
 		}
+		// The directory's own reason (Active Directory's "data 52e" sub-code), which the
+		// refusal on the client's hop never carries (pktmysqlldapreason.go).
+		if r := m.directoryReason(dep); r != "" && r != dep.Result {
+			text += " The directory's reason: " + strings.TrimPrefix(r, dep.Result+", ") + "."
+		}
 		out = append(out, pktFinding{Kind: "reason-elsewhere", Severity: "error", Title: "The reason is on another hop",
 			Text: text, Chain: c.ID, Exchanges: []int{f.ID, dep.ID}, Frames: framesOf(f.ID, dep.ID),
 			Hosts: []string{m.name(dep.Client), m.name(dep.Server)}, At: dep.End})

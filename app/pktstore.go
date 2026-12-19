@@ -76,7 +76,7 @@ func pktSave(c *pktCapture) {
 	c.Stored = true
 	c.mu.Unlock()
 	for _, f := range files {
-		if err := os.WriteFile(filepath.Join(dir, f.name), f.data, 0o600); err != nil {
+		if err := pktWriteAtomic(filepath.Join(dir, f.name), f.data); err != nil {
 			log.Printf("packets: keep capture %s: %v", c.ID, err)
 			os.RemoveAll(dir)
 			c.mu.Lock()
@@ -87,18 +87,41 @@ func pktSave(c *pktCapture) {
 	}
 	if len(logEntries) > 0 {
 		if b, err := json.Marshal(logEntries); err == nil {
-			os.WriteFile(filepath.Join(dir, "log.json"), b, 0o600)
+			pktWriteAtomic(filepath.Join(dir, "log.json"), b)
 		}
 	}
 	pub := c.public()
 	b, err := json.Marshal(pub)
 	if err == nil {
-		err = os.WriteFile(filepath.Join(dir, "capture.json"), b, 0o600)
+		err = pktWriteAtomic(filepath.Join(dir, "capture.json"), b)
 	}
 	if err != nil {
 		log.Printf("packets: keep capture %s: %v", c.ID, err)
 	}
 	pktStorePrune(root)
+}
+
+// pktWriteAtomic writes a kept file whole or not at all: a capture is saved from the
+// background while it may be reopened, and a reader must never see half a pcap.
+func pktWriteAtomic(path string, b []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if _, err = f.Write(b); err == nil {
+		err = f.Chmod(0o600)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }
 
 // pktStorePrune removes the oldest captures beyond the count and size bounds.

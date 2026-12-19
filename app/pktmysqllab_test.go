@@ -511,3 +511,156 @@ func TestPktMySQLLabLDAPOnAD(t *testing.T) {
 		t.Fatalf("first user bind link: %+v", l)
 	}
 }
+
+// The wrong password on AD: MySQL answers a bare 1045; the reason (data 52e, wrong
+// password) is only in the directory's reply, and the login and the finding carry it.
+// On OpenLDAP (mysql-ldap lab) there is no sub-code: the login names the refusing bind.
+func TestPktMySQLLabLDAPReason(t *testing.T) {
+	d := mysqlLabDecode(t, "5-ldap-samba-ad-ps-01.cap", mysqlLabKnown())
+	m := mysqlLabModel(d)
+	auths := mysqlLabExchange(m, func(x *pktExchange) bool {
+		return x.Proto == "MySQL" && x.Kind == "auth" && x.ErrCode == "1045"
+	})
+	if len(auths) != 1 {
+		t.Fatalf("refused logins: %d", len(auths))
+	}
+	a := auths[0]
+	if !strings.Contains(a.Note, "The directory (sambaad-01) refused the bind as CN=Ad User,CN=Users,DC=example,DC=net: LDAP 49, AD data 52e = invalid credentials (wrong password)") {
+		t.Fatalf("login note: %q", a.Note)
+	}
+	f := pktFindingOf(m.chainDetail(a.Chain, nil).Findings, "reason-elsewhere")
+	if f == nil || !strings.HasSuffix(f.Text, "The directory's reason: AD data 52e = invalid credentials (wrong password).") {
+		t.Fatalf("reason-elsewhere: %+v", f)
+	}
+	// The successful logins carry no such note.
+	for _, x := range m.Exchanges {
+		if x.Kind == "auth" && x.Outcome != "error" && strings.Contains(x.Note, "refused the bind") {
+			t.Fatalf("successful login %q noted as refused", x.Label)
+		}
+	}
+	for code, want := range map[string]string{"data 525,": "user not found", "data 775,": "account locked out",
+		"data 773,": "user must reset password", "data 532,": "password expired", "data 533,": "account disabled",
+		"data 701,": "account expired", "data 530,": "logon not permitted at this time", "data 531,": "logon not permitted at this workstation"} {
+		if got := ldapADSubcode("80090308: LdapErr: DSID-0C0903A9, comment: AcceptSecurityContext error, " + code + " v1db1"); !strings.HasSuffix(got, want) {
+			t.Errorf("%s: %q", code, got)
+		}
+	}
+
+	ol := pktLabModel(t, "login")
+	wrong := chainAt(ol, 2015)
+	wa := ol.authOf(ol.Exchanges[wrong.Root])
+	if wa == nil || !strings.Contains(wa.Note, "refused the bind as uid=testuser01") || !strings.Contains(wa.Note, ": LDAP 49;") ||
+		strings.Contains(wa.Note, "AD data") {
+		t.Fatalf("OpenLDAP wrong password, login note: %+v", wa)
+	}
+}
+
+// KILL QUERY 127 (ProxySQL's query timeout, FINDINGS 7a) under the statement it ended:
+// weakly by window (the pooled connection's greeting is older than the capture), and by
+// name when the greeting saying "connection id 127" is there.
+func TestPktMySQLLabKillTarget(t *testing.T) {
+	check := func(m *pktModel, rule, strength string) {
+		t.Helper()
+		kill := mysqlLabExchange(m, func(x *pktExchange) bool { return strings.HasPrefix(x.Label, "Query: KILL QUERY 127") })
+		if len(kill) != 1 {
+			t.Fatalf("KILL exchanges: %d", len(kill))
+		}
+		conn := m.Exchanges[kill[0].Parent]
+		if conn.Kind != "connection" || conn.Link == nil || conn.Link.Rule != rule || conn.Link.Strength != strength {
+			t.Fatalf("KILL's connection %q link %+v, want %s/%s", conn.Label, conn.Link, rule, strength)
+		}
+		target := m.Exchanges[conn.Parent]
+		if target.Label != "Query: SELECT 'S7-timeout', SLEEP(5)" || m.name(target.Server) != "pxc-1" ||
+			!strings.Contains(target.Note, "KILL QUERY 127 from proxysql-01") || !strings.Contains(target.Note, "SLEEP() returns 1") {
+			t.Fatalf("KILL target %q on %s, note %q", target.Label, m.name(target.Server), target.Note)
+		}
+		root := target
+		for root.Parent >= 0 {
+			root = m.Exchanges[root.Parent]
+		}
+		if !strings.Contains(root.Label, "ps-01 → proxysql-01") {
+			t.Fatalf("KILL's chain starts at %q, want the client's connection", root.Label)
+		}
+	}
+	d := mysqlLabDecode(t, "7-proxysql-query-timeout-proxysql-01.cap", mysqlLabKnown())
+	m := mysqlLabModel(d)
+	check(m, "window: KILL target", "weak")
+
+	// The same capture with the pooled connection's greeting (thread 127) present.
+	var target *pktExchange
+	for _, x := range m.Exchanges {
+		if x.Label == "Query: SELECT 'S7-timeout', SLEEP(5)" && m.name(x.Server) == "pxc-1" {
+			target = x
+		}
+	}
+	greet := func(id string) *pktModel {
+		d := mysqlLabDecode(t, "7-proxysql-query-timeout-proxysql-01.cap", mysqlLabKnown())
+		for i := range d.Packets {
+			if p := &d.Packets[i]; p.Stream == target.Stream && p.Dir == "s2c" {
+				p.Info = "Server greeting: 8.4.13-13.1, connection id " + id
+				break
+			}
+		}
+		return mysqlLabModel(d)
+	}
+	check(greet("127"), "named: KILL thread id", "strong")
+	// A greeting with another thread id: that statement is not the KILL's, and nothing
+	// else ran on pxc-1 then.
+	m = greet("128")
+	kill := mysqlLabExchange(m, func(x *pktExchange) bool { return strings.HasPrefix(x.Label, "Query: KILL QUERY 127") })
+	if l := m.Exchanges[kill[0].Parent].Link; l != nil && strings.Contains(l.Rule, "KILL") {
+		t.Fatalf("KILL linked to thread 128's statement: %+v", l)
+	}
+}
+
+// ProxySQL answers `select @@version_comment limit 1` and the client's `select $$`
+// probe itself (FINDINGS section 1): those front statements say so; the statements it
+// forwarded do not.
+func TestPktMySQLLabProxyLocal(t *testing.T) {
+	for file, want := range map[string]int{"1-proxysql-proxysql-01.cap": 8, "7-proxysql-query-timeout-proxysql-01.cap": 2} {
+		m := mysqlLabModel(mysqlLabDecode(t, file, mysqlLabKnown()))
+		local := 0
+		for _, x := range m.Exchanges {
+			if x.Kind != "command" || pktPortOf(x.Server) != 6033 {
+				continue
+			}
+			noted := strings.Contains(x.Note, pktProxyLocalNote)
+			probe := x.Label == "Query: select @@version_comment limit 1" || x.Label == "Query: select $$"
+			if noted != probe {
+				t.Errorf("%s: %q noted %v (children %d)", file, x.Label, noted, len(x.Children))
+			}
+			if noted {
+				local++
+			}
+		}
+		if local != want {
+			t.Errorf("%s: %d proxy-local answers, want %d", file, local, want)
+		}
+	}
+	// HAProxy in TCP mode relays everything: nothing is local.
+	m := mysqlLabModel(mysqlLabDecode(t, "4-haproxy-haproxy-01.cap", mysqlLabKnown()))
+	for _, x := range m.Exchanges {
+		if strings.Contains(x.Note, pktProxyLocalNote) {
+			t.Errorf("HAProxy: %q noted as answered locally", x.Label)
+		}
+	}
+}
+
+// Galera's global seqno is on the wire only in GCS LAST (a member's applied position):
+// pxc-2 and pxc-3 report 1921 in cluster c70dfb32 (the cluster GTID's UUID) while
+// pxc-1's write-sets around them say last_seen above 2080: the backlog flow control holds.
+func TestPktMySQLLabGaleraLastApplied(t *testing.T) {
+	d := mysqlLabDecode(t, "2-galera-netem-fc-pxc-1-slice.cap", mysqlLabKnown())
+	n := 0
+	for _, p := range d.Packets {
+		if strings.HasPrefix(p.Info, "GCS LAST") {
+			n++
+			if !strings.HasPrefix(p.Info, "GCS LAST: applied up to seqno 1921 (cluster c70dfb32)") {
+				t.Fatalf("frame %d: %q", p.No, p.Info)
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d GCS LAST messages, want 2", n)
+	}
+}

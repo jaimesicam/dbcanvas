@@ -22,8 +22,19 @@ package main
 //	            id), trx_id u64
 //	GCS FLOW    conf_id u32, stop u32 (1 STOP, 0 CONT)
 //
-// What is not on the wire is the global seqno: a write-set carries last_seen, and its
-// order is the EVS seq, delivered once every member's aru reaches it.
+//	GCS LAST    state UUID(16), seqno i64 LE, code i64 LE: the sender's last applied
+//	            global seqno, sent now and then; the group's commit cut (what every
+//	            member has applied, below which write-sets can be purged) is the lowest
+//	            of these, which each member computes (the lab's captures hold no
+//	            COMMIT_CUT action, act_type 1)
+//
+// What is not on the wire is a write-set's own global seqno: it carries last_seen (the
+// source's last committed seqno when it replicated; its seqno is at least last_seen + 1,
+// and exactly that only when nothing else was in flight) and the EVS seq (the ring-wide
+// message number). The seqno is the count of ordered actions delivered, which a decoder
+// can only infer from a known starting point it never sees mid-stream; act_id and pc_seq
+// are per-sender counters. So write-sets are ordered by EVS seq, and the global seqno is
+// shown only where it is on the wire: in each member's LAST (how far it has applied).
 
 import (
 	"encoding/binary"
@@ -188,6 +199,14 @@ func pktGaleraGCS(p *pktPacket, m []byte, ut byte) string {
 			p.Command = "FC_CONT"
 			return "Flow control CONT"
 		}
+	}
+	if ut == 2 && len(g) >= 32 { // LAST: CodeMsg {state UUID, seqno i64 LE, code i64 LE}
+		seqno := int64(binary.LittleEndian.Uint64(g[16:]))
+		out := fmt.Sprintf("GCS LAST: applied up to seqno %d (cluster %s)", seqno, hex.EncodeToString(g[:4]))
+		if code := int64(binary.LittleEndian.Uint64(g[24:])); code != 0 {
+			out += fmt.Sprintf(", code %d", code)
+		}
+		return out
 	}
 	return "GCS " + name
 }
