@@ -74,7 +74,7 @@ export default function CaseAnalysis() {
             narrow, "New investigation" wrapped and squeezed the title at some widths. */}
         <Card title="Investigations">
           <div className="-mt-1 mb-2 flex items-center gap-1.5">
-          <Button size="sm" className="flex-1 whitespace-nowrap" onClick={create} disabled={!!busy}>New investigation</Button>
+          <Button size="sm" className="whitespace-nowrap lg:flex-1" onClick={create} disabled={!!busy}>New investigation</Button>
           <Button size="sm" variant="ghost" className="shrink-0" onClick={() => importRef.current?.click()} disabled={!!busy} why="Import an exported investigation (.case.tar.gz)">Import</Button>
           <input ref={importRef} type="file" accept=".gz,.tgz" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) act('Importing', async () => { const r = await casesApi.importCase(f); setCur(r.case); setNote(r.dropped?.length ? `Left out (missing or altered): ${r.dropped.join(', ')}` : 'Imported.'); reload() }) }} />
           </div>
