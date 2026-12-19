@@ -77,19 +77,21 @@ func qrInstallPresets() {
 
 // qrScenarioEntry is a scenario as the list shows it.
 type qrScenarioEntry struct {
-	Name       string       `json:"name"` // the file's stem: the scenario's address
-	Title      string       `json:"title"`
-	Note       string       `json:"note,omitempty"`
-	Engines    []string     `json:"engines,omitempty"`
-	Creates    string       `json:"creates,omitempty"`
-	Cards      []qrCardSpec `json:"cards"`
-	CardCount  int          `json:"cardCount"`
-	CleanupSQL string       `json:"cleanupSQL,omitempty"`
-	Expect     []qrExpect   `json:"expect,omitempty"`
-	Labels     []string     `json:"labels,omitempty"`
-	DurationS  int          `json:"durationS"` // the longest a run can take, from start rules and time limits
-	Preset     bool         `json:"preset"`
-	Problem    string       `json:"problem,omitempty"` // a file that does not parse
+	Name       string          `json:"name"` // the file's stem: the scenario's address
+	Title      string          `json:"title"`
+	Note       string          `json:"note,omitempty"`
+	Engines    []string        `json:"engines,omitempty"`
+	Creates    string          `json:"creates,omitempty"`
+	Cards      []qrCardSpec    `json:"cards"`
+	CardCount  int             `json:"cardCount"`
+	CleanupSQL string          `json:"cleanupSQL,omitempty"`
+	Expect     []qrExpect      `json:"expect,omitempty"`
+	Evidence   *qrEvidenceSpec `json:"evidence,omitempty"` // loaded with the preset: without these
+	Faults     []qrFault       `json:"faults,omitempty"`   // a preset's fault was dropped on Load
+	Labels     []string        `json:"labels,omitempty"`
+	DurationS  int             `json:"durationS"` // the longest a run can take, from start rules and time limits
+	Preset     bool            `json:"preset"`
+	Problem    string          `json:"problem,omitempty"` // a file that does not parse
 }
 
 // qrParseScenario reads a scenario file, YAML or JSON.
@@ -170,7 +172,7 @@ func qrScenarioDuration(cards []qrCardSpec) int {
 
 func qrEntryOf(name string, sc qrScenario, preset bool) qrScenarioEntry {
 	e := qrScenarioEntry{Name: name, Title: sc.Name, Note: sc.Note, Engines: sc.Engines, Creates: sc.Creates,
-		Cards: sc.Cards, CardCount: len(sc.Cards), CleanupSQL: sc.CleanupSQL, Expect: sc.Expect, DurationS: qrScenarioDuration(sc.Cards), Preset: preset}
+		Cards: sc.Cards, CardCount: len(sc.Cards), CleanupSQL: sc.CleanupSQL, Expect: sc.Expect, Evidence: sc.Evidence, Faults: sc.Faults, DurationS: qrScenarioDuration(sc.Cards), Preset: preset}
 	for _, c := range sc.Cards {
 		e.Labels = append(e.Labels, qrLabelOf(c))
 	}
