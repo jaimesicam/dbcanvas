@@ -388,7 +388,8 @@ func pktRuleKrbServiceTicket(m *pktModel) {
 // the same request over TCP; the next Kerberos connection from that client to that KDC is it.
 func pktRuleKrbTCPFallback(m *pktModel) {
 	for _, d := range m.Exchanges {
-		if d.Kind != "datagram" || d.ErrCode != "52" {
+		// 52 is answered as a normal step, not an error, so it is named in the label too.
+		if d.Kind != "datagram" || (d.ErrCode != "52" && !strings.Contains(d.Label+d.Result+d.Note, "RESPONSE_TOO_BIG")) {
 			continue
 		}
 		var best *pktExchange

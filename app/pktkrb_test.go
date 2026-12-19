@@ -129,7 +129,8 @@ func TestKrbASExchangeOverUDP(t *testing.T) {
 		t.Errorf("AS-REQ #2 %q %v", p3.Info, p3.Issues)
 	}
 	p4 := packetNo(d, 4)
-	if !strings.Contains(p4.Info, "AS-REP alice@EXAMPLE.NET, ticket for krbtgt/EXAMPLE.NET@EXAMPLE.NET, enc-part aes256-cts-hmac-sha1-96") {
+	if !strings.Contains(p4.Info, "AS-REP alice@EXAMPLE.NET, ticket for krbtgt/EXAMPLE.NET@EXAMPLE.NET, ticket aes256-cts-hmac-sha1-96 #") ||
+		!strings.Contains(p4.Info, "enc-part aes256-cts-hmac-sha1-96") {
 		t.Errorf("AS-REP %q", p4.Info)
 	}
 	if p4.LagMS < 116 || p4.LagMS > 118 || !p4.hasIssue("Kerberos slow response") {

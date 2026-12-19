@@ -290,6 +290,8 @@ export const pktChainHosts = (detail) => detail?.chain?.hosts || []
 export function pktPathSelection(plan) {
   return (plan?.taps || []).map((t) => ({
     key: `${t.stackId}:${t.nodeId}`, filter: '', allPorts: false, pathFilter: t.filter || '', role: t.role || '',
+    // A Patroni member is proposed on every interface ('any'): its etcd is on loopback.
+    iface: t.iface || '',
   }))
 }
 
@@ -297,7 +299,7 @@ export function pktPathSelection(plan) {
 export function pktTapsBody(sel) {
   return (sel || []).map((t) => {
     const [stackId, ...rest] = String(t.key).split(':')
-    const tap = { stackId: Number(stackId), nodeId: rest.join(':'), iface: '', filter: t.filter || '', allPorts: !!t.allPorts }
+    const tap = { stackId: Number(stackId), nodeId: rest.join(':'), iface: t.iface || '', filter: t.filter || '', allPorts: !!t.allPorts }
     if (t.pathFilter) tap.pathFilter = t.pathFilter
     if (t.role) tap.role = t.role
     return tap

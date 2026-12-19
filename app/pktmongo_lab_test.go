@@ -274,7 +274,7 @@ func TestPktMongoLabKerberos(t *testing.T) {
 	}
 	fallback := 0
 	for _, x := range mongoLabFind(m, "datagram", "AS-REQ") {
-		if x.ErrCode == "52" {
+		if x.ErrCode == "52" || strings.Contains(x.Label+x.Result+x.Note, "RESPONSE_TOO_BIG") {
 			fallback += len(mongoLabChildLinks(m, x, "protocol: KRB error 52"))
 		}
 	}

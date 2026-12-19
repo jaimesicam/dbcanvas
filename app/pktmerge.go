@@ -352,7 +352,12 @@ func pktMerge(taps []*pktTap, hosts map[string]pktHost) *pktDecoded {
 	}
 
 	// A frame its sender's tap recorded and the receiver's tap did not, on a connection
-	// the receiver's tap otherwise saw, inside the receiver's recording: lost between them.
+	// the receiver's tap otherwise saw, inside the window in which every tap was
+	// listening, on a port the receiver's filter covers: lost between them. Outside that
+	// window or that filter the receiver could not have recorded it, and saying "not
+	// seen" there is false (the PostgreSQL lab's s3: taps started up to 6 s apart by a
+	// serial queue, 456 frames reported lost that no tap could have seen).
+	winLo, winHi := pktMergeWindow(taps)
 	for _, sa := range streamOrder {
 		for _, i := range sa.lostCheck {
 			p := &out.Packets[i]
@@ -363,6 +368,9 @@ func pktMerge(taps []*pktTap, hosts map[string]pktHost) *pktDecoded {
 			r := taps[rt]
 			off := r.Clock.OffsetUs / 1e6
 			if p.TSUnix < r.FirstTS-off || p.TSUnix > r.LastTS-off {
+				continue
+			}
+			if p.TSUnix < winLo || p.TSUnix > winHi || !pktTapCovers(r, p) {
 				continue
 			}
 			st := owner[pktHostOf(p.Src)]
@@ -386,6 +394,67 @@ func pktMerge(taps []*pktTap, hosts map[string]pktHost) *pktDecoded {
 		out.Streams = append(out.Streams, s)
 	}
 	return out
+}
+
+// pktMergeWindow is the span, on the capture's clock, in which every tap was
+// listening: from the last tap to start to the first to stop. A tap started when
+// tcpdump confirmed it was running (ListeningAt, the app's clock: used only for node
+// taps on a shared clock) or at its first frame, whichever is earlier; it stopped at its
+// last frame. A tap with no frames does not narrow the window.
+func pktMergeWindow(taps []*pktTap) (lo, hi float64) {
+	lo, hi = math.Inf(-1), math.Inf(1)
+	for _, t := range taps {
+		if t.Packets == 0 && t.FirstTS == 0 {
+			continue
+		}
+		off := t.Clock.OffsetUs / 1e6
+		start := t.FirstTS
+		if t.ListeningAt > 0 && t.ListeningAt < start && t.Source == "node" && !t.VM {
+			start = t.ListeningAt
+		}
+		start -= off
+		end := t.LastTS - off
+		if start > lo {
+			lo = start
+		}
+		if end < hi {
+			hi = end
+		}
+	}
+	return lo, hi
+}
+
+// pktTapCovers reports whether a tap's capture filter lets a frame like p through, as
+// far as its ports go: the "port N" terms of its BPF filter, which is how every tap
+// DBCanvas starts is written (pktBPF). A filter with no port terms, or one this cannot
+// read with confidence (a negation, a port range), covers everything.
+func pktTapCovers(t *pktTap, p *pktPacket) bool {
+	f := strings.ToLower(t.Filter)
+	if f == "" || strings.Contains(f, "not ") || strings.Contains(f, "!") || strings.Contains(f, "portrange") {
+		return true
+	}
+	ports := map[int]bool{}
+	fs := strings.Fields(strings.NewReplacer("(", " ", ")", " ").Replace(f))
+	for i := 0; i+1 < len(fs); i++ {
+		if fs[i] != "port" {
+			continue
+		}
+		n := 0
+		for _, ch := range fs[i+1] {
+			if ch < '0' || ch > '9' {
+				n = -1
+				break
+			}
+			n = n*10 + int(ch-'0')
+		}
+		if n > 0 {
+			ports[n] = true
+		}
+	}
+	if len(ports) == 0 {
+		return true
+	}
+	return ports[pktPortOf(p.Src)] || ports[pktPortOf(p.Dst)]
 }
 
 // pktAlignClocks puts every tap's clock on the first tap's. Containers of one Docker host

@@ -149,7 +149,7 @@ func krbErrorNote(code int) string {
 	case 44:
 		return "the service's key version is not in its keytab"
 	case 52:
-		return "the reply is too big for UDP — the client must retry over TCP"
+		return "the reply is too big for UDP; the client retries the same request over TCP (normal with Active Directory, whose tickets carry a PAC)"
 	case 68:
 		return "wrong realm — the client asked the wrong KDC"
 	}
@@ -436,6 +436,7 @@ func krbMessage(p *pktPacket, kc *pktKrbConn, msg []byte, fromClient bool, ts ti
 				if sn := krbPrincipal(tf, 2); sn != "" {
 					out += ", ticket for " + sn + "@" + krbStrField(tf, 1)
 				}
+				out += krbTicketTag(tf)
 			}
 		}
 		if v, ok := f[6]; ok {
@@ -462,6 +463,7 @@ func krbMessage(p *pktPacket, kc *pktKrbConn, msg []byte, fromClient bool, ts ti
 				if sn := krbPrincipal(tf, 2); sn != "" {
 					out += " for " + sn + "@" + krbStrField(tf, 1)
 				}
+				out += krbTicketTag(tf)
 			}
 		}
 		return out
@@ -513,6 +515,12 @@ func krbMessage(p *pktPacket, kc *pktKrbConn, msg []byte, fromClient bool, ts ti
 			p.Status = "Pre-authentication required (normal first step)"
 			return out + " — the normal first step; the client retries with pre-authentication"
 		}
+		if code == 52 {
+			// Not a failure either: the answer (an AD ticket with its PAC) does not fit
+			// a datagram, and every client retries the same request over TCP at once.
+			p.Status = "Retry over TCP (normal)"
+			return out + " — normal: the reply does not fit UDP, the client retries the same request over TCP"
+		}
 		p.ErrCode = code
 		p.Status = "Error " + krbErrorName(code)
 		issue := "Kerberos " + krbErrorName(code)
@@ -525,4 +533,98 @@ func krbMessage(p *pktPacket, kc *pktKrbConn, msg []byte, fromClient bool, ts ti
 		return out
 	}
 	return name
+}
+
+// krbTicketTag is ", ticket <etype> #<fingerprint>" for a Ticket's fields: the
+// encryption type of its enc-part and a short hash of the enc-part's cipher bytes.
+//
+// The cipher bytes are what makes a service ticket recognisable wherever it travels:
+// the KDC returns them in the TGS-REP, and the client hands the very same bytes to the
+// service in every AP-REQ that uses the ticket (a cached ticket included). So the
+// fingerprint is an exact key between a TGS-REP, which names the user in clear, and a
+// database login whose GSS token does not (pktchain_pg.go). The hash is of encrypted
+// bytes, so it reveals nothing; the bytes themselves are never shown.
+func krbTicketTag(tf map[int][]byte) string {
+	v, ok := tf[3]
+	if !ok {
+		return ""
+	}
+	_, ep := krbInner(v)
+	ef := krbFields(ep)
+	out := ""
+	if e, ok := krbIntField(ef, 0); ok {
+		out = ", ticket " + krbEtypeName(int(e))
+	}
+	if cv, ok := ef[2]; ok {
+		if _, cipher := krbInner(cv); len(cipher) > 0 {
+			out += " #" + krbFingerprint(cipher)
+		}
+	}
+	return out
+}
+
+// krbFingerprint is 8 hex digits of FNV-1a over b.
+func krbFingerprint(b []byte) string {
+	h := uint64(14695981039346656037)
+	for _, c := range b {
+		h ^= uint64(c)
+		h *= 1099511628211
+	}
+	return fmt.Sprintf("%08x", uint32(h^(h>>32)))
+}
+
+// krbTicketKey pulls the "#<fingerprint>" out of a decoded Info line, "" when none.
+func krbTicketKey(info string) string {
+	i := strings.Index(info, " #")
+	if i < 0 || !strings.Contains(info[:i], "ticket") {
+		return ""
+	}
+	k := info[i+2:]
+	if len(k) < 8 {
+		return ""
+	}
+	k = k[:8]
+	for _, c := range k {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return ""
+		}
+	}
+	return k
+}
+
+// krbGSSOID is the DER of the Kerberos V5 GSS-API mechanism, 1.2.840.113554.1.2.2.
+var krbGSSOID = []byte{0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x02}
+
+// krbGSSToken decodes a GSS-API context token as PostgreSQL carries it (GSSENC packets
+// and the GSSResponse / AuthenticationGSSContinue messages): RFC 2743's
+// InitialContextToken header ([APPLICATION 0] with the mechanism OID), then RFC 1964's
+// two-byte token id (01 00 AP-REQ, 02 00 AP-REP, 03 00 KRB-ERROR), then the Kerberos
+// message. It returns "" when the bytes are not such a token.
+func krbGSSToken(p *pktPacket, kc *pktKrbConn, tok []byte, fromClient bool, ts time.Time) string {
+	if len(tok) < 2 || tok[0] != 0x60 {
+		return ""
+	}
+	_, hdr, n, need, bad := berHeader(tok)
+	if bad || need || hdr+n > len(tok) {
+		return ""
+	}
+	in := tok[hdr : hdr+n]
+	if len(in) >= len(krbGSSOID) && string(in[:len(krbGSSOID)]) == string(krbGSSOID) {
+		in = in[len(krbGSSOID):]
+	} else if len(in) > 2 && in[0] == 0x06 {
+		// Another mechanism (SPNEGO: 1.3.6.1.5.5.2) — named, not decoded.
+		return fmt.Sprintf("GSS-API token, mechanism other than Kerberos (%d bytes)", len(tok))
+	} else {
+		return ""
+	}
+	if len(in) < 2 {
+		return ""
+	}
+	cmd := p.Command
+	out := krbMessage(p, kc, in[2:], fromClient, ts)
+	if out == "" {
+		p.Command = cmd
+		return ""
+	}
+	return "GSS-API Kerberos " + out
 }

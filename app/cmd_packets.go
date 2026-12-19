@@ -180,7 +180,7 @@ func pktCLIBuildStart(rc pktRecipe, plan pktPathPlan, o pktCLIRunOpts) (pktStart
 			warnings = append(warnings, t.Label+" is not running and is left out of the capture")
 			continue
 		}
-		body.Taps = append(body.Taps, pktTapSpec{StackID: t.StackID, NodeID: t.NodeID, PathFilter: t.Filter, Role: t.Role})
+		body.Taps = append(body.Taps, pktTapSpec{StackID: t.StackID, NodeID: t.NodeID, Iface: t.Iface, PathFilter: t.Filter, Role: t.Role})
 	}
 	if len(body.Taps) < 2 {
 		return body, warnings, fmt.Errorf("fewer than two running nodes on the path: nothing to follow")

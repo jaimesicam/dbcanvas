@@ -387,7 +387,8 @@ func pktNoReply(p *pktPacket) bool {
 		return false
 	}
 	switch p.Command {
-	case "COM_QUIT", "COM_STMT_CLOSE", "COM_STMT_SEND_LONG_DATA", "unbindRequest", "abandonRequest", "Terminate", "SEMISYNC_ACK":
+	case "COM_QUIT", "COM_STMT_CLOSE", "COM_STMT_SEND_LONG_DATA", "unbindRequest", "abandonRequest", "Terminate", "SEMISYNC_ACK",
+		"StandbyStatusUpdate", "HotStandbyFeedback": // a standby's reports are not requests the primary answers
 		return true
 	}
 	return strings.HasPrefix(p.Info, "SSLRequest")

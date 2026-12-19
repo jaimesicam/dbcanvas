@@ -157,6 +157,11 @@ type pktLDAPConn struct {
 	// lastClientOp is the client's last operation: an RST from the server right after
 	// an unbind is a stale pooled connection being retired (pktExpectedReset).
 	lastClientOp string
+	// lastID is the last request's message id; refs counts searchResRefs seen. libldap
+	// chasing a referral uses message ids it never sends, so ids skip (2 → 6 against
+	// Samba AD) and that is not lost traffic.
+	lastID int64
+	refs   int
 }
 
 type ldapPending struct {
@@ -527,12 +532,12 @@ func pktLDAPDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, 
 	if len(dir.buf) == 0 {
 		dir.buf = nil
 	}
+	// Active Directory answers every search with searchResultReferences (three on Samba);
+	// fold a run of them into one entry, and keep the last message (the searchResDone
+	// that says how the search ended) whatever the length.
+	infos = ldapFoldRefs(infos)
 	switch {
 	case len(infos) > 0:
-		// Active Directory answers every search with searchResultReferences (three on
-		// Samba); fold a run of them into one entry, and keep the last message (the
-		// searchResDone that says how the search ended) whatever the length.
-		infos = ldapFoldRefs(infos)
 		p.Info = strings.Join(infos, " | ")
 		if len(infos) > 4 {
 			p.Info = fmt.Sprintf("%s | +%d more | %s", strings.Join(infos[:3], " | "), len(infos)-4, infos[len(infos)-1])
@@ -583,6 +588,22 @@ func ldapMessage(p *pktPacket, c *pktConn, lc *pktLDAPConn, msg []byte, fromClie
 		p.Query = query
 		c.stream.Queries++
 	}
+	if fromClient && op != ldapSearchEntry {
+		if lc.lastID > 0 && id > lc.lastID+1 && id-lc.lastID < 1000 {
+			why := "never sent"
+			if lc.refs > 0 {
+				why = "used up by the client chasing the referrals it was given (libldap does, through DNS), not lost"
+			}
+			if id == lc.lastID+2 {
+				head += fmt.Sprintf(" [message id %d %s]", lc.lastID+1, why)
+			} else {
+				head += fmt.Sprintf(" [message ids %d–%d %s]", lc.lastID+1, id-1, why)
+			}
+		}
+		if id > lc.lastID {
+			lc.lastID = id
+		}
+	}
 
 	switch op {
 	case ldapBindReq:
@@ -625,6 +646,7 @@ func ldapMessage(p *pktPacket, c *pktConn, lc *pktLDAPConn, msg []byte, fromClie
 	case ldapSearchRef:
 		pd := lc.pending[id]
 		ldapLag(p, pd, ts)
+		lc.refs++
 		if pd != nil {
 			pd.refs++
 		}
@@ -1104,6 +1126,12 @@ func ldapResponse(p *pktPacket, c *pktConn, lc *pktLDAPConn, id int64, op byte, 
 		if pd.refs > 0 {
 			out += fmt.Sprintf(", %d referral(s)", pd.refs)
 		}
+		// A login's user lookup that finds nobody: no user bind can follow, and the
+		// database answers with the same text as for a wrong password.
+		if code == 0 && pd.entries == 0 && strings.Contains(pd.query, "=") && !strings.Contains(strings.ToLower(pd.query), "objectclass=*") {
+			p.Issues = append(p.Issues, "LDAP search found no entry for "+pktEllipsis(ldapQueryFilter(pd.query), 80)+
+				" — the user is not in the directory under this base DN (referrals do not count); no user bind follows, and the database reports the same \"LDAP authentication failed\" as for a wrong password")
+		}
 	}
 	if op == ldapExtendedResp {
 		if len(respName) > 0 {
@@ -1167,27 +1195,48 @@ func ldapResponse(p *pktPacket, c *pktConn, lc *pktLDAPConn, id int64, op byte, 
 	return out
 }
 
-// ldapFoldRefs folds consecutive searchResRef entries of one message id into one.
+// ldapFoldRefs folds a run of searchResRef lines into one: Active Directory answers a
+// subtree search at the domain root with three (ForestDnsZones, DomainDnsZones,
+// Configuration), on every login.
 func ldapFoldRefs(infos []string) []string {
 	var out []string
 	for i := 0; i < len(infos); {
-		s := infos[i]
-		if !strings.HasPrefix(s, "searchResRef(") {
-			out = append(out, s)
+		if !strings.HasPrefix(infos[i], "searchResRef(") {
+			out = append(out, infos[i])
 			i++
 			continue
 		}
-		head := s[:strings.IndexByte(s, ')')+1]
-		j := i + 1
-		for j < len(infos) && strings.HasPrefix(infos[j], head) {
+		j := i
+		var uris []string
+		for j < len(infos) && strings.HasPrefix(infos[j], "searchResRef(") {
+			if k := strings.Index(infos[j], ") "); k > 0 {
+				u := infos[j][k+2:]
+				if s := strings.LastIndex(u, "/"); s > 0 && strings.HasPrefix(u, "ldap") {
+					u = u[s+1:]
+				}
+				uris = append(uris, u)
+			}
 			j++
 		}
 		if j-i == 1 {
-			out = append(out, s)
+			out = append(out, infos[i])
 		} else {
-			out = append(out, fmt.Sprintf("%s ×%d referrals (%s, …)", head, j-i, strings.TrimSpace(strings.TrimPrefix(s, head))))
+			head := infos[i][:strings.Index(infos[i], ")")+1]
+			out = append(out, fmt.Sprintf("%d × %s (referrals: %s)", j-i, head, pktEllipsis(strings.Join(uris, "; "), 140)))
 		}
 		i = j
 	}
 	return out
+}
+
+// ldapQueryFilter is the filter part of a search's Query line.
+func ldapQueryFilter(q string) string {
+	if i := strings.Index(q, "("); i >= 0 {
+		q = q[i:]
+		if j := strings.Index(q, " attrs"); j > 0 {
+			q = q[:j]
+		}
+		return q
+	}
+	return q
 }

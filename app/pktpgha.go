@@ -295,11 +295,21 @@ func pktEtcdDecode(p *pktPacket, c *pktConn, dir *pktDirState, role string, from
 			ha.lastPath = path
 			p.Command = method + " " + path
 			p.Info = fmt.Sprintf("%s %s — %s", method, path, pktEtcdPath(path))
+			if role == pktRoleEtcdClient {
+				if body := pktEtcdBody(p, payload); body != "" {
+					p.Info += ": " + body
+				}
+			}
 			return
 		}
 		if code, reason := pktHTTPStatus(line); code != 0 {
 			p.Status = strconv.Itoa(code) + " " + reason
 			p.Info = fmt.Sprintf("HTTP %d %s (%s)", code, reason, pktEtcdPath(ha.lastPath))
+			if role == pktRoleEtcdClient {
+				if body := pktEtcdBody(p, payload); body != "" {
+					p.Info += ": " + body
+				}
+			}
 			if code >= 500 {
 				p.Issues = append(p.Issues, fmt.Sprintf(
 					"etcd answered %d — a member that cannot read or write the DCS gives up the Patroni leader lock and demotes itself, whatever PostgreSQL is doing", code))
@@ -319,6 +329,14 @@ func pktEtcdDecode(p *pktPacket, c *pktConn, dir *pktDirState, role string, from
 				return
 			}
 			p.Info = info
+			return
+		}
+	}
+	// A request body sent after its headers, or a chunk of a watch stream joined
+	// mid-body: the JSON is readable on its own.
+	if role == pktRoleEtcdClient && !ha.http2 {
+		if body := pktEtcdBody(p, payload); body != "" {
+			p.Info = body
 			return
 		}
 	}

@@ -470,7 +470,7 @@ func TestPktMySQLLabHAProxy(t *testing.T) {
 // expected, and the user's bind (CN=Ad User,…) is named through the search result.
 func TestPktMySQLLabLDAPOnAD(t *testing.T) {
 	d := mysqlLabDecode(t, "5-ldap-samba-ad-ps-01.cap", mysqlLabKnown())
-	if got := infoOf(d, 28); !strings.Contains(got, "×3 referrals") || !strings.Contains(got, "searchResDone(2) success, 1 entry, 3 referral(s)") {
+	if got := infoOf(d, 28); !strings.Contains(got, "3 × searchResRef(2)") || !strings.Contains(got, "searchResDone(2) success, 1 entry, 3 referral(s)") {
 		t.Fatalf("AD search answer: %q", got)
 	}
 	if p := packetNo(d, 17); p.Expected == "" || p.hasIssue("TCP reset") {

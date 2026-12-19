@@ -63,6 +63,12 @@ var pktPathIncludes = map[string]string{
 // dependencies a single operation crosses.
 var pktPathDefaultInclude = []string{"directory", "kdc", "dns", "vault", "proxy", "config", "shards"}
 
+// pktPatroniIface is the interface a Patroni member is tapped on, and why.
+const (
+	pktPatroniIface    = "any"
+	pktPatroniIfaceWhy = "listens on every interface (-i any), not only eth0: Patroni reaches the etcd member on its own node over loopback (its keepalives, and the leader txn when it wins the race), which eth0 never carries"
+)
+
 // pktPathTap is one proposed tap.
 type pktPathTap struct {
 	StackID   int64    `json:"stackId"`
@@ -76,7 +82,12 @@ type pktPathTap struct {
 	Engine    string   `json:"engine,omitempty"` // the database protocol it serves the path with, "" for a client or a directory
 	// Filter is the BPF expression for the tap. It is meant for pktTapSpec.PathFilter,
 	// which replaces the node's port terms instead of being ANDed with them.
-	Filter  string `json:"filter"`
+	Filter string `json:"filter"`
+	// Iface is the interface to listen on, "" for the node's stack interface. A Patroni
+	// member gets "any": Patroni talks to the etcd member on its own node over loopback,
+	// which a capture of eth0 never sees (the PostgreSQL lab of 2026-12-19, s5: the
+	// winning leader txn of the member with the local etcd was on no capture at all).
+	Iface   string `json:"iface,omitempty"`
 	Why     string `json:"why"`
 	Running bool   `json:"running"`
 }
@@ -535,6 +546,13 @@ func pktProposePath(stackID int64, doc designDoc, from, to string, include []str
 		}
 		taps = append(taps, pktPathTap{StackID: stackID, NodeID: d.n.ID, Label: d.n.Label, Type: d.n.Type,
 			Role: d.role, Port: port, Engine: engine, Why: d.why, Address: addr[d.n.ID], Running: addr[d.n.ID] != ""})
+	}
+	// Patroni members: every interface, for the node-local etcd conversation.
+	for i := range taps {
+		if taps[i].Type == "patroni" {
+			taps[i].Iface = pktPatroniIface
+			taps[i].Why += "; " + pktPatroniIfaceWhy
+		}
 	}
 
 	// Filters, now that every node's roles are known.

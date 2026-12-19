@@ -855,6 +855,14 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 		}
 		key := ckey + "|" + skey
 		c := conns[key]
+		// A SYN with a new initial sequence number on a 4-tuple already seen is a new
+		// connection that reused the client port (a busy client cycling through its
+		// ephemeral range), not more of the old one: decoding it as the old stream reads
+		// its StartupMessage as a typed message and loses the framing.
+		if c != nil && fromClient && tcp.flags&tcpSYN != 0 && tcp.flags&tcpACK == 0 &&
+			c.c2s.haveSeq && tcp.seq+1 != c.c2s.nextSeq {
+			c = nil
+		}
 		if c == nil {
 			c = &pktConn{idx: len(order), client: ckey, server: skey, role: role}
 			c.stream = pktStream{Index: c.idx, Client: ckey, Server: skey, StartTS: p.TSUnix,
@@ -928,6 +936,7 @@ func pktDecode(buf []byte, opts pktDecodeOpts) (*pktDecoded, error) {
 	}
 
 	pktNetFinish(out, net)
+	pktPGFinish(out, order)
 
 	// A SYN with no SYN,ACK anywhere in the capture is a connection attempt that went
 	// unanswered — the client waits out its connect timeout and reports 2003. This

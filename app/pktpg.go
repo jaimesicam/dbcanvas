@@ -131,6 +131,28 @@ type pktPGConn struct {
 	// Named prepared statements: name → SQL, so Bind/Execute can name the query.
 	statements   map[string]string
 	sawTerminate bool
+	// GSSAPI: gssEnc is set once the server answered GSSENCRequest with 'G' — from then
+	// on both directions are 4-byte-length GSS packets, not protocol messages
+	// (pgGSSEncDecode). gssTokenNo is the frame of the client's Kerberos AP-REQ (in a
+	// GSSENC packet or a GSSResponse), gssReplied whether the server answered it with a
+	// token; pktPGFinish flags a server that hung up instead.
+	gssEnc     bool
+	gssCtxDone bool
+	gssTokenNo int
+	gssReplied bool
+	gssPackets [2]int
+	gssBytes   [2]int
+	krb        *pktKrbConn
+	// pooler is set when the server announces itself as PgBouncer (its pgbouncer.*
+	// ParameterStatus messages): its BackendKeyData is then PgBouncer's own invention.
+	pooler bool
+	// authQuery names the statement that is PgBouncer's auth_query on a server
+	// connection ("" unnamed, "-" none); authQueryUser the login it looked up; and
+	// authQueryOpen that the next DataRow is its answer (a password verifier).
+	authQuery     string
+	authQueryUser string
+	authQueryOpen bool
+	copyMsgs      int
 }
 
 func (c *pktConn) pgConn() *pktPGConn {
@@ -172,6 +194,9 @@ func pktPGDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, pa
 		if !c.tlsSealed && pktTLSSeals(payload) {
 			c.tlsSealed = true
 		}
+		if !c.synced {
+			pgTLSSizeHint(p, fromClient, payload)
+		}
 		return
 	}
 	// The answers to GSSENCRequest and SSLRequest are each one naked byte outside the
@@ -182,8 +207,8 @@ func pktPGDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, pa
 		pc.gssAnswered = true
 		p.Proto = "PostgreSQL"
 		if payload[0] == 'G' {
-			p.Info = "GSSAPI encryption accepted ('G')"
-			c.sslRequested = true // pktdecode's encryption bookkeeping
+			p.Info = "GSSAPI encryption accepted ('G') — from here both directions are GSS packets: the Kerberos context exchange, then wrapped (encrypted) protocol messages"
+			pc.gssEnc = true
 		} else {
 			p.Info = "GSSAPI encryption refused ('N') — the client falls back to TLS or to the clear"
 		}
@@ -213,6 +238,32 @@ func pktPGDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, pa
 			// Not an SSL answer after all: fall through and frame it normally.
 			pc.sslAnswered = false
 		}
+	}
+	if pc.gssEnc {
+		pgGSSEncDecode(p, c, pc, dir, fromClient, payload, ts)
+		return
+	}
+	// PostgreSQL 17's sslnegotiation=direct: no SSLRequest at all, the ClientHello is
+	// the first byte after the handshake (ALPN "postgresql" tells the server why).
+	if fromClient && c.synced && !pd.firstDone && !pc.startupSeen && !pc.sslRequested && !pc.gssRequested && len(dir.buf) == 0 &&
+		len(payload) > 5 && payload[0] == 0x16 && pktLooksTLS(payload) {
+		c.tls, c.sslRequested = true, true
+		p.Proto, p.Status = "TLS", "Encrypted"
+		p.Info = "Direct TLS (sslnegotiation=direct, no SSLRequest): " + pktTLSInfo(payload, false)
+		pktTLSDetail(p, c, fromClient, payload)
+		c.tlsSealed = pktTLSSeals(payload)
+		return
+	}
+	// A capture that joined an encrypted connection (a pooled server connection, a
+	// replication stream with TLS on, which is how DBCanvas deploys Patroni) sees
+	// application-data records, never a handshake. Whole records, back to back, are
+	// unmistakable; reading them as protocol messages is not an option.
+	if !c.synced && !pd.aligned && len(dir.buf) == 0 && pgWholeTLSRecords(payload) {
+		c.tls, c.tlsSealed = true, true
+		p.Proto, p.Status = "TLS", "Encrypted"
+		p.Info = "[capture joined an encrypted connection] " + pktTLSInfo(payload, true)
+		pgTLSSizeHint(p, fromClient, payload)
+		return
 	}
 	// The client's TLS ClientHello may share the segment with, or immediately
 	// follow, its SSLRequest.
@@ -255,11 +306,12 @@ func pktPGDecode(p *pktPacket, c *pktConn, dir *pktDirState, fromClient bool, pa
 	if sawPG {
 		p.Proto = "PostgreSQL"
 	}
+	infos = pgFoldParams(infos)
 	switch {
 	case len(infos) > 0:
 		p.Info = strings.Join(infos, " | ")
-		if len(infos) > 3 {
-			p.Info = fmt.Sprintf("%s | +%d more", strings.Join(infos[:3], " | "), len(infos)-3)
+		if len(infos) > 5 {
+			p.Info = fmt.Sprintf("%s | +%d more", strings.Join(infos[:5], " | "), len(infos)-5)
 		}
 	case msgs > 0:
 		// Rows and COPY payload are counted, not narrated, but the frame that
@@ -554,6 +606,10 @@ func pktPGClient(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 			}
 		}
 		p.Command, p.Query = "Parse", sql
+		pc.authQuery = "-"
+		if pgIsAuthQuery(sql) {
+			pc.authQuery = name
+		}
 		if name == "" {
 			return "Parse (unnamed): " + pktEllipsis(sql, 140)
 		}
@@ -565,13 +621,30 @@ func pktPGClient(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 		params, big := pgBindParams(rest2)
 		pgCycleStart(pc, ts, "bind")
 		p.Command = "Bind"
-		if sql, ok := pc.statements[stmt]; ok && stmt != "" {
+		sql, known := pc.statements[stmt]
+		if known && stmt != "" {
 			p.Query = sql
 		}
 		out := fmt.Sprintf("Bind %s → portal %s, %d parameter(s)",
 			pgNameOr(stmt, "unnamed statement"), pgNameOr(portal, "unnamed portal"), params)
 		if big > 0 {
 			out += fmt.Sprintf(", largest %s", pktBytes(big))
+		}
+		// A named statement's text crossed the wire once, in its Parse (possibly long
+		// before this capture began); each execution names it only. Say what it is.
+		if known && stmt != "" {
+			out += " — " + pktEllipsis(sql, 100)
+		} else if stmt != "" && !c.synced {
+			out += " — its Parse is not in this capture"
+		}
+		// PgBouncer's auth_query: its one parameter is the user logging in to PgBouncer,
+		// which is the key to the client login it serves (pktchain_pg.go).
+		if pc.authQuery != "-" && (pc.authQuery == stmt || (stmt != "" && pgIsAuthQuery(sql))) {
+			if u := pgFirstParam(rest2); u != "" {
+				pc.authQueryUser, pc.authQueryOpen = u, true
+				p.Query = "-- PgBouncer auth_query for " + u
+				out += fmt.Sprintf(" — PgBouncer auth_query for user %q", u)
+			}
 		}
 		return out
 
@@ -626,10 +699,11 @@ func pktPGClient(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 		if pgAdoptReplication(pc, body) {
 			return pgStandbyMessage(p, pc, body, ts)
 		}
+		pc.copyMsgs++
 		return "" // narrated in bulk by the caller
 	case 'c':
-		out := fmt.Sprintf("CopyDone (%s sent)", pktBytes(pd.copyBytes))
-		pd.copyBytes, pd.copyMode = 0, 0
+		out := fmt.Sprintf("CopyDone (%d CopyData, %s sent)", pc.copyMsgs, pktBytes(pd.copyBytes))
+		pd.copyBytes, pd.copyMode, pc.copyMsgs = 0, 0, 0
 		return out
 	case 'f':
 		reason := pgString(body)
@@ -717,6 +791,13 @@ func pgPasswordInfo(p *pktPacket, pc *pktPGConn, body []byte) string {
 	case pc.authMethod == "MD5 password":
 		return "PasswordMessage (md5 hash): " + pgMarkPassword(p, body, "password hash")
 	case strings.HasPrefix(pc.authMethod, "GSSAPI"), strings.HasPrefix(pc.authMethod, "SSPI"):
+		if tok := krbGSSToken(p, pgKrb(pc), body, true, pgTime(p.TSUnix)); tok != "" {
+			if strings.Contains(tok, "AP-REQ") {
+				pc.gssTokenNo = p.No
+			}
+			p.Command = "GSSResponse"
+			return fmt.Sprintf("GSSResponse, %d bytes: %s", len(body), tok)
+		}
 		return fmt.Sprintf("GSSResponse, %d bytes", len(body))
 	}
 	return fmt.Sprintf("PasswordMessage, %d bytes", len(body))
@@ -733,7 +814,13 @@ func pktPGServer(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 
 	case 'K': // BackendKeyData
 		if len(body) >= 8 {
-			return fmt.Sprintf("BackendKeyData: backend pid %d", binary.BigEndian.Uint32(body))
+			pid := binary.BigEndian.Uint32(body)
+			if pc.pooler || pktPortOf(c.server) == pgBouncerPort {
+				// PgBouncer answers every client with a key of its own; the number is not
+				// a backend's and joins nothing in pg_stat_activity or the server log.
+				return fmt.Sprintf("BackendKeyData: PgBouncer's own key %d (a pooler key, not a backend pid)", pid)
+			}
+			return fmt.Sprintf("BackendKeyData: backend pid %d", pid)
 		}
 		return "BackendKeyData"
 
@@ -742,6 +829,10 @@ func pktPGServer(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 		val := pgString(rest)
 		if name == "server_version" {
 			c.version = val
+		}
+		if strings.HasPrefix(name, "pgbouncer.") {
+			pc.pooler = true
+			return fmt.Sprintf("ParameterStatus: %s = %s", name, val)
 		}
 		// Two of these decide how the rest of the capture should be read.
 		switch name {
@@ -771,6 +862,10 @@ func pktPGServer(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 		return fmt.Sprintf("Row description: %d column(s)", pd.cols)
 
 	case 'D': // DataRow
+		if pc.authQueryOpen {
+			pc.authQueryOpen = false
+			return pgAuthQueryRow(p, pc, body)
+		}
 		pd.rows++
 		pd.resultBytes += len(body)
 		if pd.resultBytes >= pktBigResultBytes && !pd.heavyNoted {
@@ -837,10 +932,10 @@ func pktPGServer(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 		return "NotificationResponse"
 
 	case 'G':
-		pd.copyMode, pd.copyBytes = 'i', 0
+		pd.copyMode, pd.copyBytes, pc.copyMsgs = 'i', 0, 0
 		return "CopyInResponse — the server is ready to receive a COPY stream"
 	case 'H':
-		pd.copyMode, pd.copyBytes = 'o', 0
+		pd.copyMode, pd.copyBytes, pc.copyMsgs = 'o', 0, 0
 		if pc.basebackup {
 			return "CopyOutResponse — base backup stream begins"
 		}
@@ -857,6 +952,7 @@ func pktPGServer(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 		if pgAdoptReplication(pc, body) {
 			return pgWALMessage(p, pc, body, ts)
 		}
+		pc.copyMsgs++
 		if pc.basebackup {
 			pc.baseBytes += len(body)
 			if pc.baseBytes >= pktBigResultBytes && !pc.baseNoted {
@@ -869,8 +965,8 @@ func pktPGServer(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 		}
 		return ""
 	case 'c':
-		out := fmt.Sprintf("CopyDone (%s)", pktBytes(pd.copyBytes))
-		pd.copyBytes, pd.copyMode = 0, 0
+		out := fmt.Sprintf("CopyDone (%d CopyData, %s)", pc.copyMsgs, pktBytes(pd.copyBytes))
+		pd.copyBytes, pd.copyMode, pc.copyMsgs = 0, 0, 0
 		return out
 
 	case 'v': // NegotiateProtocolVersion
@@ -914,7 +1010,13 @@ func pgAuthInfo(p *pktPacket, c *pktConn, pc *pktPGConn, body []byte) string {
 		pc.authMethod = "SCM credentials"
 	case 7:
 		pc.authMethod = "GSSAPI"
+		return "AuthenticationGSS — the server asks for a Kerberos ticket (pg_hba method gss, without GSS encryption)"
 	case 8:
+		pc.gssReplied = true
+		if tok := krbGSSToken(p, pgKrb(pc), body[4:], false, pgTime(p.TSUnix)); tok != "" {
+			p.Command = "AuthenticationGSSContinue"
+			return fmt.Sprintf("AuthenticationGSSContinue, %d bytes: %s", len(body)-4, tok)
+		}
 		return "AuthenticationGSSContinue"
 	case 9:
 		pc.authMethod = "SSPI"
@@ -1107,6 +1209,7 @@ func pgWALMessage(p *pktPacket, pc *pktPGConn, body []byte, ts time.Time) string
 	}
 	switch body[0] {
 	case 'w': // XLogData
+		p.Command = "XLogData"
 		if len(body) < 25 {
 			return "XLogData (truncated)"
 		}
@@ -1120,7 +1223,7 @@ func pgWALMessage(p *pktPacket, pc *pktPGConn, body []byte, ts time.Time) string
 		wal := body[25:]
 		// An adopted stream was assumed physical; a recognisable pgoutput message
 		// proves it is logical, and saying so is the whole point of the distinction.
-		if pc.replication == "logical" || pc.adopted {
+		if pc.replication == "logical" || (pc.adopted && pgLogicalPlausible(wal)) {
 			if info := pgLogicalMessage(pc, wal); info != "" {
 				if pc.adopted && pc.replication != "logical" {
 					pc.replication = "logical"
@@ -1128,9 +1231,10 @@ func pgWALMessage(p *pktPacket, pc *pktPGConn, body []byte, ts time.Time) string
 				return fmt.Sprintf("XLogData at %s: %s", pgLSN(start), info)
 			}
 		}
-		return fmt.Sprintf("XLogData: %s WAL at %s", pktBytes(len(wal)), pgLSN(start))
+		return fmt.Sprintf("XLogData: %s WAL at %s, walEnd %s", pktBytes(len(wal)), pgLSN(start), pgLSN(end))
 
 	case 'k': // Primary keepalive
+		p.Command = "PrimaryKeepalive"
 		if len(body) < 18 {
 			return "Primary keepalive (truncated)"
 		}
@@ -1164,6 +1268,7 @@ func pgStandbyMessage(p *pktPacket, pc *pktPGConn, body []byte, ts time.Time) st
 	}
 	switch body[0] {
 	case 'r': // Standby status update
+		p.Command = "StandbyStatusUpdate"
 		if len(body) < 34 {
 			return "Standby status update (truncated)"
 		}
@@ -1185,6 +1290,7 @@ func pgStandbyMessage(p *pktPacket, pc *pktPGConn, body []byte, ts time.Time) st
 		}
 		return out
 	case 'h': // Hot standby feedback
+		p.Command = "HotStandbyFeedback"
 		if len(body) < 13 {
 			return "Hot standby feedback (truncated)"
 		}
@@ -1430,4 +1536,58 @@ func pgOr(s, alt string) string {
 		return alt
 	}
 	return s
+}
+
+// pgFoldParams folds the ParameterStatus lines a login answers with into one, so the
+// line still shows what follows them (BackendKeyData, ReadyForQuery, an error).
+func pgFoldParams(infos []string) []string {
+	n := 0
+	for _, s := range infos {
+		if strings.HasPrefix(s, "ParameterStatus: ") {
+			n++
+		}
+	}
+	if n < 2 {
+		return infos
+	}
+	var out, ps []string
+	at := -1
+	for _, s := range infos {
+		if strings.HasPrefix(s, "ParameterStatus: ") {
+			if at < 0 {
+				at = len(out)
+				out = append(out, "")
+			}
+			ps = append(ps, strings.TrimPrefix(s, "ParameterStatus: "))
+			continue
+		}
+		out = append(out, s)
+	}
+	out[at] = fmt.Sprintf("ParameterStatus ×%d: %s", n, strings.Join(ps, ", "))
+	return out
+}
+
+// pgLogicalPlausible is the stricter test an adopted stream (assumed physical) must pass
+// before its XLogData is read as pgoutput: physical WAL starts with whatever byte the
+// record or page header has, and one starting with 'O' or 'M' was being reported as a
+// logical "origin" message on a plain streaming standby. Only the messages whose size
+// is fixed, or whose names are text, are accepted as proof.
+func pgLogicalPlausible(b []byte) bool {
+	if len(b) == 0 {
+		return false
+	}
+	switch b[0] {
+	case 'B':
+		return len(b) == 21
+	case 'C':
+		return len(b) == 26
+	case 'R':
+		if len(b) < 8 {
+			return false
+		}
+		schema, rest := pgTakeString(b[5:])
+		table, _ := pgTakeString(rest)
+		return schema != "" && table != "" && pktMostlyPrintable([]byte(schema+table)) && len(rest) > 0
+	}
+	return false
 }

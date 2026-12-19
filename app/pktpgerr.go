@@ -229,6 +229,20 @@ func pgErrIssue(state, severity, msg string, pc *pktPGConn) string {
 		if strings.Contains(low, "not permitted to log in") || strings.Contains(low, "nologin") {
 			return "The role is not permitted to log in (NOLOGIN) — it exists for grants, not for sessions"
 		}
+		// Directory and Kerberos logins: the FATAL text is the same for every cause, and
+		// the cause is on another hop (pktldap.go, pktkrb.go).
+		if strings.Contains(low, "ldap authentication failed") {
+			return "LDAP authentication failed — the directory said no, and this text is the same for a wrong password (bind result 49, AD data 52e), a user not in the directory (the search found no entry, no user bind), a failed service-account bind or an unreachable directory; the LDAP hop of this login says which"
+		}
+		if strings.Contains(low, "gssapi authentication failed") || strings.Contains(low, "kerberos") {
+			return "GSSAPI authentication failed — the server could not accept the client's Kerberos ticket; the Kerberos hop (KDC errors) or the server log says why"
+		}
+		if strings.Contains(low, "role") && strings.Contains(low, "does not exist") {
+			if pc != nil && pc.authDone {
+				return "Authenticated, but no such role — the password (or ticket) was accepted, by the directory for an LDAP login, before PostgreSQL looked the role up: AuthenticationOk came first. Create the role (or a mapping); the credentials are fine"
+			}
+			return "No such role — the user name in the startup message is not a role on this server"
+		}
 	case "3D000":
 		if pc != nil && pc.replication == "logical" {
 			return "The database named on a logical replication connection does not exist on this server"
