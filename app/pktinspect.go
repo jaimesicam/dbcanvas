@@ -83,6 +83,8 @@ type pktCapture struct {
 	Hosts []pktHost `json:"hosts,omitempty"`
 	// Stored is set once the capture is kept on disk (pktstore.go) and survives a restart.
 	Stored bool `json:"stored"`
+	// Recorder is set for a flight recording: its ring, triggers and what fired.
+	Recorder *pktRecorderInfo `json:"recorder,omitempty"`
 	// Live is set while a running capture's frames so far can be read (pktlive.go).
 	Live bool `json:"live,omitempty"`
 
@@ -108,6 +110,12 @@ type pktCapture struct {
 	start     pktStartBody
 	action    *pktActionSpec
 	actionRun *pktActionRun
+
+	// A flight recording (pktrecorder.go): its ring and triggers, and the time of the
+	// last frame already checked against them.
+	ring        *pktRing
+	triggers    []pktTrigger
+	ringChecked float64
 }
 
 // pktSummary is the headline the UI shows above the timeline.
@@ -583,6 +591,16 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 	if err := a.pktPrepareAction(&body, c); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if body.Ring != nil {
+		// A recorder waits for its trigger: its duration is how long it may wait, and
+		// it is bounded by the ring, not by a packet count.
+		ring := *body.Ring
+		c.ring, c.triggers = &ring, body.Triggers
+		c.Recorder = &pktRecorderInfo{Ring: ring, Triggers: body.Triggers, State: "armed"}
+		for _, t := range c.Taps {
+			t.req.RingSlice = pktRingSlice
+		}
 	}
 	first := c.Taps[0]
 	c.StackID, c.Stack, c.NodeID, c.Label, c.Engine, c.Port = first.StackID, first.Stack, first.NodeID, first.Label, first.Engine, first.Port

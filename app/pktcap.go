@@ -135,7 +135,21 @@ exit 0`
 // pktCleanScript removes a capture's files from the node once it has been read
 // back into the app. The node is not a storage service, and a 200 MB pcap left on
 // a database node is a disk-full incident waiting to happen.
-const pktCleanScript = `rm -f "$DIR/$ID.cap" "$DIR/$ID.log" "$DIR/$ID.pid"; exit 0`
+const pktCleanScript = `rm -f "$DIR/$ID.cap" "$DIR/$ID".*.cap "$DIR/$ID.log" "$DIR/$ID.pid"; exit 0`
+
+// pktRingStartScript is pktStartScript for a flight recording: slices of $SLICE seconds
+// named by their start, and no packet ceiling.
+const pktRingStartScript = `set -e
+mkdir -p "$DIR"
+chmod 1777 "$DIR"
+setsid nohup timeout "$SECS" tcpdump -U -i "$IFACE" -s "$SNAPLEN" -n -q -G "$SLICE" \
+  $FILTER -w "$DIR/$ID.%s.cap" >"$DIR/$ID.log" 2>&1 &
+PID=$!
+sleep 1
+if ! kill -0 "$PID" 2>/dev/null; then
+  echo "tcpdump exited immediately:"; cat "$DIR/$ID.log" 2>/dev/null; exit 1
+fi
+echo "$PID"`
 
 // pktCapRequest is what the caller asks for.
 type pktCapRequest struct {
@@ -156,6 +170,9 @@ type pktCapRequest struct {
 	Filter   string // extra BPF, ANDed with the port filter
 	Iface    string // "" = auto-detect
 	NoFilter bool   // capture everything on the interface (Filter used verbatim)
+	// RingSlice, for a flight recording, writes slice files of this many seconds
+	// ($ID.<epoch>.cap) with no packet ceiling (pktrecorder.go).
+	RingSlice int
 }
 
 // pktBPF builds the capture filter. The port terms are what make this a *database*
@@ -296,7 +313,12 @@ func (a *App) pktStartCapture(ctx context.Context, containerID, id string, req p
 		fmt.Sprintf("SECS=%d", req.Seconds), fmt.Sprintf("COUNT=%d", req.Packets),
 		fmt.Sprintf("SNAPLEN=%d", req.Snaplen), "FILTER=" + bpf,
 	}
-	res, err := a.engCtx(ctx).Exec(ctx, containerID, []string{"bash", "-c", pktStartScript}, env)
+	script := pktStartScript
+	if req.RingSlice > 0 {
+		script = pktRingStartScript
+		env = append(env, fmt.Sprintf("SLICE=%d", req.RingSlice))
+	}
+	res, err := a.engCtx(ctx).Exec(ctx, containerID, []string{"bash", "-c", script}, env)
 	if err != nil {
 		return "", "", err
 	}
@@ -313,6 +335,10 @@ func (a *App) pktStartCapture(ctx context.Context, containerID, id string, req p
 	}
 	cmdLine = fmt.Sprintf("tcpdump -U -i %s -s %d -n -q -c %d %s -w %s/%s.cap",
 		iface, req.Snaplen, req.Packets, bpf, pktCapDir, id)
+	if req.RingSlice > 0 {
+		cmdLine = fmt.Sprintf("tcpdump -U -i %s -s %d -n -q -G %d %s -w %s/%s.%%s.cap",
+			iface, req.Snaplen, req.RingSlice, bpf, pktCapDir, id)
+	}
 	return cmdLine, iface, nil
 }
 

@@ -351,7 +351,9 @@ func (a *App) pktPrepareAction(body *pktStartBody, c *pktCapture) error {
 		if err := pktValidateRecorder(body.Ring, body.Triggers); err != nil {
 			return err
 		}
-		return fmt.Errorf("the flight recorder (ring and triggers) is not available yet: start a capture without them")
+		if err := pktRecorderSupported(body.Ring, body.Triggers); err != nil {
+			return err
+		}
 	}
 	if body.Recipe != "" {
 		if _, err := pktLoadRecipe(body.Recipe); err != nil {

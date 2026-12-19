@@ -77,7 +77,8 @@ type pktTap struct {
 	req         pktCapRequest
 	raw         []byte
 	decoded     *pktDecoded
-	liveRaw     []byte // the file as read so far while the capture runs (pktlive.go)
+	liveRaw     []byte             // the file as read so far while the capture runs (pktlive.go)
+	ring        []pktRingSliceData // a flight recorder's slices kept (pktrecorder.go)
 }
 
 // pktTapSpec is one tap as the browser asks for it.
@@ -351,7 +352,15 @@ poll:
 		if ended || time.Now().After(deadline) || ctx.Err() != nil {
 			break poll
 		}
-		if time.Since(lastLive) >= pktLiveEvery {
+		if c.ring != nil {
+			if time.Since(lastLive) >= pktRingPollGap {
+				done := a.pktRingPoll(context.WithoutCancel(ctx), c, hosts)
+				lastLive = time.Now()
+				if done {
+					break poll
+				}
+			}
+		} else if time.Since(lastLive) >= pktLiveEvery {
 			a.pktLiveUpdate(context.WithoutCancel(ctx), c, hosts)
 			lastLive = time.Now()
 		}
@@ -376,7 +385,13 @@ poll:
 			c.mu.Lock()
 			t.State = "decoding"
 			c.mu.Unlock()
-			buf, err := a.pktFetchCapture(fetchCtx, t.containerID, id)
+			var buf []byte
+			var err error
+			if c.ring != nil {
+				buf, err = a.pktRingFinish(fetchCtx, c, t, id)
+			} else {
+				buf, err = a.pktFetchCapture(fetchCtx, t.containerID, id)
+			}
 			if err != nil {
 				c.mu.Lock()
 				t.State, t.Error = "error", err.Error()
