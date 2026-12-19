@@ -1126,6 +1126,8 @@ exchanges and chains. See [Packets](PACKETS.md).
 | Repeat with a delay on one node | `POST …/captures/{id}/tryit` `{node, delayMs, confirm}` |
 | Delete a capture | `DELETE /api/pktinspect/captures/{id}` |
 | Recipes; one recipe (`?format=yaml`) | `GET /api/pktinspect/recipes`, `GET /api/pktinspect/recipes/{name}` |
+| Check, or create (`create: true`), the user and account a recipe's login needs | `POST /api/pktinspect/prepare` `{recipe, stackId, from, to, user}` |
+| Remove what Packets created for a recipe | `POST /api/pktinspect/prepare/cleanup` |
 | Server-log records from the same window | `GET …/captures/{id}/serverlog` |
 | Upload a `.pcap` (several: one `file` part each, with `host_<n>` their addresses) | `POST /api/pktinspect/upload` *(multipart, field `file`)* |
 

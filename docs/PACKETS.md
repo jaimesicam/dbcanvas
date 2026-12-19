@@ -191,9 +191,14 @@ The views:
 
 | View | Shows |
 | --- | --- |
-| **Ladder** (the default for a path) | One lifeline per host in path order, arrows between them, a row per chain that opens into its exchanges, messages and frames. Errors are marked ✕, weak links are dashed. Keys: ↑ ↓ to move, → ← to open and close, Enter to inspect, Esc to close. |
+| **Ladder** (the default for a path) | One lifeline per host in path order, arrows between them, a row per chain that opens into its exchanges, messages and frames. Errors are marked ✕, weak links are dashed. Keys: ↑ ↓ to move, → ← to open and close, Enter to inspect, Esc to close. **Time: rows \| to scale** places rows by time, with long quiet gaps cut and marked ≈. |
 | **Waterfall** | One row per chain, its exchanges as nested bars on one time axis. |
-| **Map** | Hosts and the pairs that talked, with exchange and error counts. Click a pair to filter by it. |
+| **Map** | Hosts and the pairs that talked, with exchange and error counts. Click a pair to filter by it. **Play** replays the capture (1×, 10×, 100×, or step by step): pairs light up as their exchanges happen and errors flash. |
+
+**Measure** between two rows of the Ladder: click one, shift-click another (or Shift+↑ ↓). The
+bar above the rows gives the time between them and the exchanges and frames in between; Esc
+clears it. Findings with the same title are grouped (*Secret in the clear ×3*) and expand to
+the list.
 | **Table** | The frame list, as on a one-node capture. |
 
 Clicking a chain opens its panel:
@@ -232,8 +237,36 @@ A recipe is a path, an action and the **expectations** a healthy run meets. Pick
 | **Cluster failover**, **Replica-set election**, **Patroni failover** | who noticed, who voted, when clients recovered |
 
 After the capture, **Expected and seen** lists each expectation with *pass*, *fail* or
-*unknown*, and ≈ where the answer is approximate. Lines that need replication or routing
-link rules not built yet (elections, failovers) answer *unknown* and say so.
+*unknown*, and ≈ where the answer is approximate. *Unknown* means the capture lacks the
+traffic to answer, and the line names the tap or port that was missing.
+
+Elections, failovers, commits, routing, redirects and replica syncs are read as chains of
+their own, beside the client's:
+
+| Chain | Read from |
+| --- | --- |
+| **election**, **failover** | MongoDB `replSetStepUp`, votes by term and `hello` pushes; Valkey cluster FAIL, `FAILOVER_AUTH_REQUEST`/`ACK` by epoch and the new owner's slots; Sentinel's down votes, leader vote and `SLAVEOF NO ONE`; Patroni's leader key on etcd's watch stream and the race to take it. The failover's duration is the client-visible outage: from the first failed attempt to the first write that succeeds after. |
+| **commit** | the semi-sync ACK, the Galera write-set at every member, the PostgreSQL standby's flush report, the secondaries' `replSetUpdatePosition` that released a `w:majority`, Valkey `WAIT` |
+| **routed**, **redirect** | mongos, ProxySQL, PgBouncer or HAProxy forwarding a request; Valkey `MOVED`/`ASK` and the retry |
+| **sync** | `PSYNC` answered `+CONTINUE` or `+FULLRESYNC` (and why), a binlog dump, `START_REPLICATION` |
+
+A Patroni member talks to the etcd on its own node over loopback, so **Propose path** taps
+Patroni members on every interface (`-i any`).
+
+### Prepare a login
+
+The directory and Kerberos recipes log in as a user the directory knows and the database
+maps. A fresh stack has none, so after **Propose path** the **Prepare** block checks:
+the directory user (Intranet or Samba), the database account mapped to it (MySQL
+`authentication_ldap_simple`, a PostgreSQL role with an `ldap` or `gss` line in `pg_hba`, a
+MongoDB `$external` user), and for Kerberos the keytab, the service principal and the client's
+tools. **Create** makes what is missing, as `pkt-user01` unless you name another, shows the
+generated password once and fills it into the action; nothing else keeps it. **Remove what
+Packets created** removes only what it made (they are labelled); a user made by hand is never
+changed. Kerberos principals and keytabs are checked, not created.
+
+The first login after a database starts may open its directory connections (MySQL's LDAP
+pool) and need more round trips than the recipe allows; run it again.
 
 ### Try it, and compare
 
@@ -258,17 +291,22 @@ moment. Tick **Record until…** to make the capture a flight recording:
    | **tcp** | a reset, a refused connection, or N retransmissions in a second |
    | **slow** | an answer of a protocol (and operation) over a threshold in ms |
    | **text** | a frame matching a filter line |
+   | **log** | a line of a tapped node's server log matching a pattern (the log is followed, rotation included) |
+   | **queryrun** | a running Query Runner run's evidence trigger or first card error |
 
 3. Start it. Each node records into two-second slice files; DBCanvas reads every closed slice
    off the node and deletes it there, so a node never holds more than the slice it is
    writing. The page shows what is kept so far and what it is waiting for.
 
 When a trigger fires, the page says which, when and on which frame, records M seconds more,
-and ends with the N seconds before the trigger and the M after, decoded as any capture.
+and ends with the N seconds before the trigger and the M after, decoded as any capture. Tick
+**Re-arm after each hit** to keep going for up to N hits: each keeps its own window, and the
+capture is the windows joined, each listed with **Show the frame**, which opens its chain in the
+Ladder.
 
-A trigger only sees what can be decoded: an error inside a TLS connection cannot fire it.
-Re-arming after a trigger, and triggers on a server log line or a Query Runner run, are not
-available yet.
+A trigger only sees what can be decoded: an error inside a TLS connection cannot fire it. A
+log line fires only if the server writes it (MySQL logs `Access denied` at
+`log_error_verbosity=3`).
 
 ## Captures are kept
 
@@ -308,7 +346,9 @@ dbcanvas packets run directory-login --stack lab --from ps-02 --to ps-01 --user 
 
 `run` captures the recipe's path with its action and prints the expectations; it exits 0 when
 every one is seen, 1 when one is not and 2 when the capture could not run. `--password -`
-reads the password from standard input.
+reads the password from standard input. `--prepare` creates the login's user and account first
+(see [Prepare a login](#prepare-a-login)) and uses the generated password without printing it;
+`dbcanvas packets cleanup directory-login --stack lab --from ps-02 --to ps-01` removes them.
 
 ## Read the results
 
