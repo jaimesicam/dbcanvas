@@ -86,16 +86,16 @@ func (b *pktExpectBound) holds(v float64) bool {
 func (b *pktExpectBound) String() string {
 	switch {
 	case b.AtMost != nil && b.AtLeast != nil:
-		return fmt.Sprintf("between %s and %s", pktNum(*b.AtLeast), pktNum(*b.AtMost))
+		return fmt.Sprintf("between %s and %s", pktExpectNum(*b.AtLeast), pktExpectNum(*b.AtMost))
 	case b.AtMost != nil:
-		return "at most " + pktNum(*b.AtMost)
+		return "at most " + pktExpectNum(*b.AtMost)
 	case b.AtLeast != nil:
-		return "at least " + pktNum(*b.AtLeast)
+		return "at least " + pktExpectNum(*b.AtLeast)
 	}
 	return "any"
 }
 
-func pktNum(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+func pktExpectNum(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
 // pktExpectResult is one line, expected against seen.
 type pktExpectResult struct {
@@ -124,6 +124,8 @@ type pktExpectEnv struct {
 	// Capture is the capture itself, for checkers that keep their own derived data on it
 	// (chains). Read only.
 	Capture *pktCapture
+
+	model *pktModel // built on first use by pktChainChecker
 }
 
 // pktExpectChecker answers expectation lines it understands; ok false passes the line
@@ -244,7 +246,7 @@ func pktCheckExpect(c *pktCapture, expects []pktExpect) []pktExpectResult {
 			}
 		}
 		if !answered {
-			res = pktExpectResult{State: "unknown", Seen: pktOr(why, "no checker can answer this yet: it needs the capture's chains")}
+			res = pktExpectResult{State: "unknown", Seen: pktOr(why, "no checker can answer this yet: elections, failovers, commits and redirects need the replication and routing link rules, which are not built yet")}
 		}
 		res.Expect = desc
 		if res.Note == "" {
@@ -512,7 +514,7 @@ func pktCheckChainByPackets(env *pktExpectEnv, e pktExpect) (pktExpectResult, bo
 		if len(a) == 0 || len(b) == 0 {
 			return pktExpectResult{State: "unknown", Seen: fmt.Sprintf("the capture has no tap in the role %s or %s", e.RoundTrips.Between[0], e.RoundTrips.Between[1])}, true
 		}
-		n := pktRoundTrips(env.Decoded, a, b, pktActionWindow(env.Action))
+		n := pktCountRoundTrips(env.Decoded, a, b, pktActionWindow(env.Action))
 		return pktExpectResult{State: pktPassFail(e.RoundTrips.holds(float64(n))), Approximate: true,
 			Seen: fmt.Sprintf("%d round trips between %s and %s (a connection's handshake and each request answered)", n, e.RoundTrips.Between[0], e.RoundTrips.Between[1])}, true
 	}
@@ -627,7 +629,7 @@ func pktRoleAddrs(env *pktExpectEnv, role string) []string {
 // pktRoundTrips counts, on the connections between a and b (inside the action's window
 // when there is one), each TCP handshake and each turn from a request to its answer, and
 // each DNS query answered between them.
-func pktRoundTrips(d *pktDecoded, a, b []string, win [2]float64) int {
+func pktCountRoundTrips(d *pktDecoded, a, b []string, win [2]float64) int {
 	between := func(src, dst string) bool {
 		s, t := pktIPOf(src), pktIPOf(dst)
 		return (pktIn(s, a) && pktIn(t, b)) || (pktIn(s, b) && pktIn(t, a))

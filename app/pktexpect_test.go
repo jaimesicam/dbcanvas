@@ -72,11 +72,11 @@ func TestPktExpectOnTheLabLogin(t *testing.T) {
 			t.Errorf("%s: %s (%s), want %s", res[i].Expect, res[i].State, res[i].Seen, w)
 		}
 	}
-	if !strings.Contains(res[0].Seen, "on the wire") || res[0].Approximate {
-		t.Errorf("the login's outcome comes from MySQL's OK packet: %+v", res[0])
+	if !strings.Contains(res[0].Seen, "ok in") || res[0].Approximate {
+		t.Errorf("the login's outcome comes from its auth exchange: %+v", res[0])
 	}
 	// The bind request names the DN; its answer, paired by message id, carries the result.
-	if !strings.Contains(res[7].Seen, "bindResponse") {
+	if !strings.Contains(res[7].Seen, "result 0") || res[7].By != "chains" {
 		t.Errorf("the bind's result comes from its answer: %s", res[7].Seen)
 	}
 	c.Action = nil
@@ -104,7 +104,7 @@ func TestPktExpectSlowLoginRoundTrips(t *testing.T) {
 			t.Skip("no LDAP login in the capture")
 		}
 		win := [2]float64{login.StartTS, login.EndTS}
-		return pktRoundTrips(c.decoded, []string{"10.112.1.3"}, []string{"10.112.1.2"}, win), (login.EndTS - login.StartTS) * 1000
+		return pktCountRoundTrips(c.decoded, []string{"10.112.1.3"}, []string{"10.112.1.2"}, win), (login.EndTS - login.StartTS) * 1000
 	}
 	nf, df := count(fast)
 	ns, ds := count(slow)

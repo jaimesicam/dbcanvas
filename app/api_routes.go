@@ -852,6 +852,20 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Check the given expectations against a finished capture."},
 		{Method: "POST", Path: "/api/pktinspect/captures/{id}/tryit", Group: gPkt, Handler: m((*App).handlePktTryIt),
 			Summary: "Add a delay to one node for one run, confirmed with its name, repeat the capture with the same taps and action, remove the delay, and link the two captures."},
+		// Reading a capture as messages, exchanges and chains (pktexchange.go, pktchain.go,
+		// pktview.go): built on first use and kept with the decode.
+		{Method: "GET", Path: "/api/pktinspect/captures/{id}/exchanges", Group: gPkt, Handler: m((*App).handlePktExchanges),
+			Summary: "A page of exchanges (a request and what answered it, with duration and outcome), ranged and filtered with the filter language."},
+		{Method: "GET", Path: "/api/pktinspect/captures/{id}/chains", Group: gPkt, Handler: m((*App).handlePktChains),
+			Summary: "The capture's chains (an operation and the exchanges it caused across hosts), with a summary each."},
+		{Method: "GET", Path: "/api/pktinspect/captures/{id}/chains/{cid}", Group: gPkt, Handler: m((*App).handlePktChain),
+			Summary: "One chain: its tree with link rules, where its time went, its round trips per host pair and its findings."},
+		{Method: "GET", Path: "/api/pktinspect/captures/{id}/findings", Group: gPkt, Handler: m((*App).handlePktFindings),
+			Summary: "Findings read from the chains (reason on another hop, time in a dependency, secrets in the clear…) and per-frame issues by message."},
+		{Method: "GET", Path: "/api/pktinspect/captures/{id}/overview", Group: gPkt, Handler: m((*App).handlePktOverview),
+			Summary: "One lane per pair of hosts that talked: exchanges and errors bucketed over the window."},
+		{Method: "GET", Path: "/api/pktinspect/captures/{id}/ladder", Group: gPkt, Handler: m((*App).handlePktLadder),
+			Summary: "The Ladder's rows for a window at one level (chains, exchanges, messages or frames), with lifelines in path order."},
 
 		// --- Log Summary --------------------------------------------------------
 		{Method: "GET", Path: "/api/logsummary/targets", Group: gLog, Handler: m((*App).handleLogTargets),
