@@ -412,7 +412,9 @@ func labCheckSecrets(t *testing.T, name string, buf []byte, d *pktDecoded) map[i
 			}
 		}
 		for j, sb := range pktSecretBytes(buf, p) {
-			if p.Secrets[j].Kind == "password" {
+			// The lab fixtures have their passwords overwritten with '*' already; a masked
+			// one cannot leak, and its stars would match the masked dump itself.
+			if p.Secrets[j].Kind == "password" && bytes.Count(sb, []byte{'*'}) != len(sb) {
 				secrets = append(secrets, sb)
 			}
 			if len(sb) != p.Secrets[j].Bytes {
