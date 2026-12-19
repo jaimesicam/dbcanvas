@@ -91,24 +91,29 @@ func pktNetemEnvLines(env []string) string {
 
 // pktTryItWatchdog writes and starts, detached from the exec, a script that puts the
 // design's conditions back after holdS. Starting a new one replaces an old one.
+//
+// The watchdog is found again by its pid file, never by `pkill -f <its path>`: this
+// script runs as `sh -c <script>`, so its own command line holds that path and pkill
+// would kill the shell running it, which then fails with no output.
 func pktTryItWatchdog(restoreEnv []string, holdS int) string {
 	w := pktTryItDir + "/tryit-watchdog.sh"
 	return fmt.Sprintf(`set -e
 command -v tc >/dev/null 2>&1 || { (dnf -y -q install iproute-tc || { apt-get update -qq && apt-get install -y -qq iproute2; }) >/dev/null 2>&1 || true; }
 command -v tc >/dev/null 2>&1 || { echo "tc is not installed on this node and could not be installed"; exit 127; }
 mkdir -p %[2]s
-pkill -f "%[1]s" 2>/dev/null || true
+if [ -f %[1]s.pid ]; then kill "$(cat %[1]s.pid)" 2>/dev/null || true; fi
 cat > %[1]s <<'DBCANVAS_PKT_WD'
 sleep %[3]d
-rm -f "$0"
+rm -f "$0" "$0.pid"
 %[4]s%[5]s
 DBCANVAS_PKT_WD
 nohup setsid sh %[1]s >/dev/null 2>&1 </dev/null &
+echo $! > %[1]s.pid
 echo watchdog`, w, pktTryItDir, holdS, pktNetemEnvLines(restoreEnv), netemScript)
 }
 
 // pktTryItUndoWatchdog stops the watchdog once the conditions are back.
-const pktTryItUndoWatchdog = `pkill -f "` + pktTryItDir + `/tryit-watchdog.sh" 2>/dev/null; rm -f "` + pktTryItDir + `/tryit-watchdog.sh"; true`
+const pktTryItUndoWatchdog = `W="` + pktTryItDir + `/tryit-watchdog.sh"; if [ -f "$W.pid" ]; then kill "$(cat "$W.pid")" 2>/dev/null; fi; rm -f "$W" "$W.pid"; true`
 
 func (a *App) handlePktTryIt(w http.ResponseWriter, r *http.Request) {
 	c, ok := a.pktOwned(w, r)
