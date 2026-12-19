@@ -351,7 +351,7 @@ func pktRuleRelayedGreeting(m *pktModel) {
 func pktRuleKillTarget(m *pktModel) {
 	var kills []*pktExchange
 	for _, x := range m.Exchanges {
-		if x.Kind == "command" && reKill.MatchString(m.pktMySQLText(x)) {
+		if x.Kind == "command" && reKill.MatchString(m.pktKillText(x)) {
 			kills = append(kills, x)
 		}
 	}
@@ -360,7 +360,7 @@ func pktRuleKillTarget(m *pktModel) {
 	}
 	threads := m.streamThreads()
 	for _, k := range kills {
-		s := reKill.FindStringSubmatch(m.pktMySQLText(k))
+		s := reKill.FindStringSubmatch(m.pktKillText(k))
 		id, _ := strconv.ParseUint(s[2], 10, 64)
 		what := strings.TrimSpace("KILL " + strings.ToUpper(strings.TrimSpace(s[1])))
 		host := m.host(k.Server)
@@ -432,4 +432,20 @@ func pktOnlyCommand(m *pktModel, c, k *pktExchange) bool {
 		}
 	}
 	return true
+}
+
+// pktKillText is a KILL statement's text, with the binary COM_PROCESS_KILL read as the
+// KILL CONNECTION it is, so both forms are linked to their target the same way.
+func (m *pktModel) pktKillText(x *pktExchange) string {
+	if q := m.pktMySQLText(x); q != "" {
+		return q
+	}
+	p := m.firstPacket(x)
+	if p == nil || p.Proto != "MySQL" || p.Command != "COM_PROCESS_KILL" {
+		return ""
+	}
+	if id, ok := strings.CutPrefix(p.Query, "-- COM_PROCESS_KILL "); ok {
+		return "KILL CONNECTION " + id
+	}
+	return ""
 }

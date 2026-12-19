@@ -459,6 +459,15 @@ func pktDecodeClient(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 		c.myState().changeUser = true
 		p.Query = "-- change user to " + c.user
 		return "Change user: " + c.user + secret
+	case comProcessKill:
+		// The old binary form of KILL CONNECTION: four bytes of thread id. Older
+		// connectors and tools still send it; it ends the whole connection.
+		if len(arg) >= 4 {
+			id := binary.LittleEndian.Uint32(arg)
+			p.Query = fmt.Sprintf("-- COM_PROCESS_KILL %d", id)
+			return fmt.Sprintf("Kill (COM_PROCESS_KILL) — ends server thread %d and its connection", id)
+		}
+		return name
 	case comQuit:
 		c.pendingOpen = false // no response is coming
 		return "Quit"

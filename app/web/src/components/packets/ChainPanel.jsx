@@ -74,6 +74,9 @@ export function ChainDetail({ detail, applied = {}, onApply, onPickFrame, onTryI
         </span>
         {c.result && <span className="text-muted">· {c.result}</span>}
       </div>
+      {c.summary && !c.migration && <p className="text-muted">{c.summary}</p>}
+
+      {c.migration && <MigrationDetail mig={c.migration} tree={detail.tree} onPickFrame={onPickFrame} />}
 
       <section aria-label="Where the time went">
         <h4 className="text-xs font-semibold">Where the time went</h4>
@@ -215,6 +218,105 @@ function WhatIf({ detail, hosts, applied, onApply, onTryIt }) {
           Try it for real: set a delay on a node, capture again and compare
         </button>
       )}
+    </section>
+  )
+}
+
+// MigrationDetail is a MongoDB chunk migration (pktchain_mongomig.go): what moved and
+// between which shards, each phase with who answered it and its time, the config server's
+// commit, and the StaleConfig refusals that came after it, each with its refresh and retry.
+export function MigrationDetail({ mig, tree = [], onPickFrame }) {
+  const phases = mig.phases || []
+  const t0 = phases.length ? Math.min(...phases.map((p) => p.start)) : 0
+  const t1 = phases.length ? Math.max(...phases.map((p) => p.end)) : 0
+  const span = Math.max(t1 - t0, 1e-6)
+  const byId = new Map((tree || []).map((x) => [x.id, x]))
+  const pick = (id) => {
+    const x = byId.get(id)
+    if (x?.frames?.length) onPickFrame?.(x.frames[0])
+  }
+  const canPick = (id) => byId.get(id)?.frames?.length > 0
+  return (
+    <section aria-label="Chunk migration" className="space-y-2 rounded-md border bg-bg p-2">
+      <h4 className="text-xs font-semibold">Chunk migration</h4>
+      <p>
+        <span className="font-mono">{mig.ns}</span>
+        {mig.chunk && <span className="text-muted"> · chunk {mig.chunk}</span>}
+        {' '}from <b>{mig.fromShard || mig.donor || '?'}</b>{mig.donor && mig.fromShard ? <span className="text-muted"> ({mig.donor})</span> : null}
+        {' '}to <b>{mig.toShard || mig.recipient || '?'}</b>{mig.recipient && mig.toShard ? <span className="text-muted"> ({mig.recipient})</span> : null}
+        {mig.router && <span className="text-muted"> · asked by {mig.router}</span>}
+      </p>
+      {mig.commitAt > 0 && (
+        <p>
+          <span aria-hidden="true">✓ </span>Committed on {mig.config || 'the config server'}
+          {mig.commitMs > 0 && <span className="text-muted"> in {pktMs(mig.commitMs)}</span>}
+          <span className="text-muted"> — from then on the routing tables say the chunk is on {mig.toShard || mig.recipient || 'the recipient'}</span>
+        </p>
+      )}
+      {phases.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full border-separate border-spacing-0 rounded-md border text-xs">
+            <caption className="sr-only">Phases of the migration</caption>
+            <thead>
+              <tr className="bg-surface2">
+                <th scope="col" className="px-2 py-1 text-left font-semibold">Phase</th>
+                <th scope="col" className="px-2 py-1 text-left font-semibold">Answered by</th>
+                <th scope="col" className="px-2 py-1 text-left font-semibold">When</th>
+                <th scope="col" className="px-2 py-1 text-right font-semibold">Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {phases.map((ph, i) => {
+                const out = pktOutcome(ph.outcome)
+                const left = ((ph.start - t0) / span) * 100
+                const width = Math.max(((ph.end - ph.start) / span) * 100, 0.8)
+                return (
+                  <tr key={i}>
+                    <th scope="row" className="border-t px-2 py-1 text-left font-normal">
+                      {canPick(ph.exchange)
+                        ? <button type="button" className="text-left underline decoration-dotted" onClick={() => pick(ph.exchange)}>{ph.name}</button>
+                        : ph.name}
+                      <span className="block font-mono text-[10px] text-muted">{ph.command}{ph.count > 1 ? ` ×${ph.count}` : ''}</span>
+                    </th>
+                    <td className="border-t px-2 py-1">{ph.host}</td>
+                    <td className="border-t px-2 py-1" style={{ minWidth: 120 }}>
+                      <div className="relative h-2 rounded bg-surface2" role="img"
+                        aria-label={`${ph.name}: ${pktMs((ph.start - t0) * 1000)} after the first phase, for ${pktMs(ph.ms)}`}>
+                        <span className={`absolute top-0 h-2 rounded ${ph.outcome === 'error' ? 'bg-danger' : 'bg-primary'}`}
+                          style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }} />
+                      </div>
+                    </td>
+                    <td className="border-t px-2 py-1 text-right font-mono">
+                      {pktMs(ph.ms)}
+                      {ph.outcome && ph.outcome !== 'ok' && <span className={`ml-1 text-${out.tone}`}><span aria-hidden="true">{out.mark}</span> {out.word}</span>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {(mig.stale || []).length > 0 && (
+        <div>
+          <h5 className="font-semibold">After the move</h5>
+          <ul className="space-y-1">
+            {mig.stale.map((st, i) => (
+              <li key={i}>
+                <span aria-hidden="true">! </span>
+                {canPick(st.stale)
+                  ? <button type="button" className="underline decoration-dotted" onClick={() => pick(st.stale)}>StaleConfig</button>
+                  : 'StaleConfig'}
+                {' '}{pktMs(st.afterMs)} after the commit, through {st.router || 'a router'}
+                {st.refresh >= 0 ? ', then a routing-table refresh' : ', refresh not in the capture'}
+                {st.retry >= 0 ? `, then the retry${st.retryHost ? ` on ${st.retryHost}` : ''}` : ', retry not in the capture'}
+                <span className="text-muted"> · {st.strength === 'weak' ? 'linked weakly: ' : ''}{st.link}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {mig.missing && <p className="text-warning"><span aria-hidden="true">! </span>Not in this capture: {mig.missing}</p>}
     </section>
   )
 }

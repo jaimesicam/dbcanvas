@@ -1,0 +1,1259 @@
+{
+ "chain": {
+  "id": 63,
+  "root": 89,
+  "kind": "migration",
+  "label": "Chunk migration of lab.orders {cust: 500}..{cust: 750} from rs1 (psmdb-s2r1) to rs2 (psmdb-s3r1)",
+  "proto": "MongoDB",
+  "start": 1797654398.0815291,
+  "end": 1797654400.290624,
+  "durMs": 2209.094762802124,
+  "outcome": "ok",
+  "client": "psm-01",
+  "server": "psmdb-mongos",
+  "hosts": [
+   "psm-01",
+   "psmdb-mongos",
+   "10.112.0.8",
+   "psmdb-s2r1",
+   "10.112.0.10",
+   "10.112.0.15",
+   "psmdb-s3r1",
+   "intranet-01",
+   "10.112.0.17",
+   "10.112.0.13"
+  ],
+  "exchanges": 57,
+  "errors": 0,
+  "weakLinks": 0,
+  "secrets": 0,
+  "clearSecrets": 0,
+  "derived": true,
+  "episode": {
+   "engine": "MongoDB",
+   "group": "lab.orders",
+   "replicas": [
+    "psmdb-s2r1",
+    "psmdb-s3r1"
+   ],
+   "detail": "chunk {cust: 500}..{cust: 750}"
+  },
+  "migration": {
+   "ns": "lab.orders",
+   "chunk": "{cust: 500}..{cust: 750}",
+   "session": "rs1_rs2_6b26077ebe33e78c8433160c",
+   "fromShard": "rs1",
+   "toShard": "rs2",
+   "donor": "psmdb-s2r1",
+   "recipient": "psmdb-s3r1",
+   "router": "psmdb-mongos:27017",
+   "config": "10.112.0.8",
+   "commitAt": 1797654398.111609,
+   "commitMs": 1.5299320220947266,
+   "phases": [
+    {
+     "name": "request",
+     "command": "moveRange",
+     "host": "psmdb-mongos",
+     "count": 1,
+     "start": 1797654398.0815291,
+     "end": 1797654398.125262,
+     "ms": 43.73288154602051,
+     "outcome": "ok",
+     "exchange": 89
+    },
+    {
+     "name": "config server",
+     "command": "_configsvrMoveRange",
+     "host": "10.112.0.8",
+     "count": 1,
+     "start": 1797654398.081679,
+     "end": 1797654398.12513,
+     "ms": 43.45083236694336,
+     "outcome": "ok",
+     "exchange": 40
+    },
+    {
+     "name": "donor",
+     "command": "_shardsvrMoveRange",
+     "host": "psmdb-s2r1",
+     "count": 1,
+     "start": 1797654398.0836139,
+     "end": 1797654398.1250298,
+     "ms": 41.41592979431152,
+     "outcome": "ok",
+     "exchange": 107
+    },
+    {
+     "name": "start on the recipient",
+     "command": "_recvChunkStart",
+     "host": "psmdb-s3r1",
+     "count": 1,
+     "start": 1797654398.090524,
+     "end": 1797654398.0921001,
+     "ms": 1.5761852264404297,
+     "outcome": "ok",
+     "exchange": 246
+    },
+    {
+     "name": "clone",
+     "command": "_migrateClone",
+     "host": "psmdb-s2r1",
+     "count": 2,
+     "start": 1797654398.093856,
+     "end": 1797654398.094274,
+     "ms": 0.41794776916503906,
+     "outcome": "ok",
+     "exchange": 428
+    },
+    {
+     "name": "catch-up",
+     "command": "_getNextSessionMods, _transferMods",
+     "host": "psmdb-s2r1",
+     "count": 6,
+     "start": 1797654398.0936131,
+     "end": 1797654398.1085708,
+     "ms": 14.957666397094727,
+     "outcome": "ok",
+     "exchange": 259
+    },
+    {
+     "name": "wait for steady state",
+     "command": "_recvChunkStatus",
+     "host": "psmdb-s3r1",
+     "count": 1,
+     "start": 1797654398.0921931,
+     "end": 1797654398.0977778,
+     "ms": 5.584716796875,
+     "outcome": "ok",
+     "exchange": 247
+    },
+    {
+     "name": "recipient commit",
+     "command": "_recvChunkCommit",
+     "host": "psmdb-s3r1",
+     "count": 1,
+     "start": 1797654398.09821,
+     "end": 1797654398.109872,
+     "ms": 11.662006378173828,
+     "outcome": "ok",
+     "exchange": 248
+    },
+    {
+     "name": "config commit",
+     "command": "_configsvrCommitChunkMigration",
+     "host": "10.112.0.8",
+     "count": 1,
+     "start": 1797654398.110079,
+     "end": 1797654398.111609,
+     "ms": 1.5299320220947266,
+     "outcome": "ok",
+     "exchange": 114
+    },
+    {
+     "name": "release critical section",
+     "command": "_recvChunkReleaseCritSec",
+     "host": "psmdb-s3r1",
+     "count": 1,
+     "start": 1797654398.111849,
+     "end": 1797654398.119446,
+     "ms": 7.5969696044921875,
+     "outcome": "ok",
+     "exchange": 249
+    }
+   ],
+   "stale": [
+    {
+     "stale": 60,
+     "refresh": 558,
+     "retry": 69,
+     "router": "psmdb-mongos:27018",
+     "at": 1797654400.281282,
+     "afterMs": 2169.672966003418,
+     "link": "by namespace and owner: psmdb-s2r1, the donor, refused update for lab.orders after the commit",
+     "strength": "strong",
+     "retryHost": "psmdb-s3r1"
+    }
+   ]
+  }
+ },
+ "tree": [
+  {
+   "id": 89,
+   "parent": 82,
+   "kind": "command",
+   "proto": "MongoDB",
+   "label": "moveRange admin.lab.orders \u2014 min: {cust: 500}, max: {cust: 750}, toShard: \"rs2\"",
+   "start": 1797654398.0815291,
+   "end": 1797654398.125262,
+   "durMs": 43.73288154602051,
+   "outcome": "ok",
+   "client": "10.112.0.3:42396",
+   "server": "10.112.0.6:27017",
+   "frames": [
+    191,
+    926,
+    946
+   ]
+  },
+  {
+   "id": 40,
+   "parent": 89,
+   "kind": "command",
+   "proto": "MongoDB/config",
+   "label": "[snappy] _configsvrMoveRange admin.lab.orders \u2014 toShard: \"rs2\", min: {cust: 500}, max: {cust: 750} [via mongos psmdb-mongos:27017 for client 10.112.0.3:42396; lsid b9397ef8]",
+   "start": 1797654398.081679,
+   "end": 1797654398.12513,
+   "durMs": 43.45083236694336,
+   "outcome": "ok",
+   "client": "10.112.0.6:38812",
+   "server": "10.112.0.8:27017",
+   "frames": [
+    192,
+    900,
+    944
+   ]
+  },
+  {
+   "id": 107,
+   "parent": 106,
+   "kind": "command",
+   "proto": "MongoDB",
+   "label": "[snappy] _shardsvrMoveRange admin.lab.orders \u2014 toShard: \"rs2\", min: {cust: 500}, max: {cust: 750}",
+   "start": 1797654398.0836139,
+   "end": 1797654398.1250298,
+   "durMs": 41.41592979431152,
+   "outcome": "ok",
+   "client": "10.112.0.8:47790",
+   "server": "10.112.0.14:27017",
+   "frames": [
+    201,
+    202,
+    942
+   ]
+  },
+  {
+   "id": 246,
+   "parent": 245,
+   "kind": "command",
+   "proto": "MongoDB/config",
+   "label": "[snappy] _recvChunkStart admin.lab.orders \u2014 parallelMigrateCloneSupported: true, uuid: BinData(4, 16 bytes), txnNumber: 2 [lsid 3170102d txn 2]",
+   "start": 1797654398.090524,
+   "end": 1797654398.0921001,
+   "durMs": 1.5761852264404297,
+   "outcome": "ok",
+   "client": "10.112.0.14:55694",
+   "server": "10.112.0.11:27017",
+   "frames": [
+    278,
+    282
+   ]
+  },
+  {
+   "id": 247,
+   "parent": 245,
+   "kind": "command",
+   "proto": "MongoDB/config",
+   "label": "[snappy] _recvChunkStatus admin.lab.orders \u2014 waitForSteadyOrDone: true, sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\"",
+   "start": 1797654398.0921931,
+   "end": 1797654398.0977778,
+   "durMs": 5.584716796875,
+   "outcome": "ok",
+   "client": "10.112.0.14:55694",
+   "server": "10.112.0.11:27017",
+   "frames": [
+    284,
+    366
+   ]
+  },
+  {
+   "id": 259,
+   "parent": 247,
+   "kind": "command",
+   "proto": "MongoDB",
+   "label": "[snappy] _getNextSessionMods admin \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\"",
+   "start": 1797654398.0936131,
+   "end": 1797654398.097426,
+   "durMs": 3.8127899169921875,
+   "outcome": "ok",
+   "client": "10.112.0.11:44012",
+   "server": "10.112.0.14:27017",
+   "frames": [
+    309,
+    352,
+    353,
+    357,
+    359
+   ]
+  },
+  {
+   "id": 428,
+   "parent": 427,
+   "kind": "command",
+   "proto": "MongoDB",
+   "label": "[snappy] _migrateClone admin.lab.orders \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\"",
+   "start": 1797654398.093856,
+   "end": 1797654398.094079,
+   "durMs": 0.22292137145996094,
+   "outcome": "ok",
+   "client": "10.112.0.11:44024",
+   "server": "10.112.0.14:27017",
+   "frames": [
+    311,
+    314
+   ]
+  },
+  {
+   "id": 248,
+   "parent": 245,
+   "kind": "command",
+   "proto": "MongoDB/config",
+   "label": "[snappy] _recvChunkCommit admin.lab.orders \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\"",
+   "start": 1797654398.09821,
+   "end": 1797654398.109872,
+   "durMs": 11.662006378173828,
+   "outcome": "ok",
+   "client": "10.112.0.14:55694",
+   "server": "10.112.0.11:27017",
+   "frames": [
+    381,
+    597
+   ]
+  },
+  {
+   "id": 114,
+   "parent": 112,
+   "kind": "command",
+   "proto": "MongoDB/config",
+   "label": "[snappy] _configsvrCommitChunkMigration admin.lab.orders \u2014 fromShard: \"rs1\", toShard: \"rs2\", migratedChunk: {lastmod: {\u20263 fields}, min: {\u20261 fields}, max: {\u20261 fields}}",
+   "start": 1797654398.110079,
+   "end": 1797654398.111609,
+   "durMs": 1.5299320220947266,
+   "outcome": "ok",
+   "client": "10.112.0.14:60712",
+   "server": "10.112.0.8:27017",
+   "frames": [
+    603,
+    604
+   ]
+  },
+  {
+   "id": 249,
+   "parent": 245,
+   "kind": "command",
+   "proto": "MongoDB/config",
+   "label": "[snappy] _recvChunkReleaseCritSec admin.lab.orders \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\", writeConcern: {w: \"majority\", wtimeout: 60000}",
+   "start": 1797654398.111849,
+   "end": 1797654398.119446,
+   "durMs": 7.5969696044921875,
+   "outcome": "ok",
+   "client": "10.112.0.14:55694",
+   "server": "10.112.0.11:27017",
+   "frames": [
+    605,
+    825
+   ]
+  },
+  {
+   "id": 60,
+   "parent": 541,
+   "kind": "command",
+   "proto": "MongoDB/routed",
+   "label": "[snappy] update lab.orders \u2014 1 update(s) [shardVersion v(3,1) t(1797654002,19) e \u2026900c1d; via mongos psmdb-mongos:27018 for client 10.112.0.3:33642; lsid e97e0d53; w:majority (implicit default); comment \"s2-stale-update\"]",
+   "start": 1797654400.281282,
+   "end": 1797654400.2846878,
+   "durMs": 3.4058094024658203,
+   "outcome": "error",
+   "client": "10.112.0.6:51776",
+   "server": "10.112.0.14:27017",
+   "frames": [
+    1134,
+    1138
+   ]
+  }
+ ],
+ "time": {
+  "totalMs": 2209.094762802124,
+  "buckets": [
+   {
+    "kind": "inside",
+    "host": "psm-01",
+    "ms": 2157.442569732666,
+    "pct": 97.66183896050073
+   },
+   {
+    "kind": "inside",
+    "host": "psmdb-s3r1",
+    "ms": 19.831418991088867,
+    "pct": 0.8977169891043391
+   },
+   {
+    "kind": "inside",
+    "host": "psmdb-s2r1",
+    "ms": 11.643648147583008,
+    "pct": 0.5270778032542902
+   },
+   {
+    "kind": "unknown",
+    "host": "10.112.0.8",
+    "ms": 6.788015365600586,
+    "pct": 0.3072758796906627
+   },
+   {
+    "kind": "waiting",
+    "host": "psmdb-s3r1",
+    "ms": 5.382061004638672,
+    "pct": 0.24363196614579818
+   },
+   {
+    "kind": "waiting",
+    "host": "psmdb-s2r1",
+    "ms": 4.17017936706543,
+    "pct": 0.1887732222847593
+   },
+   {
+    "kind": "inside",
+    "host": "10.112.0.8",
+    "ms": 2.034902572631836,
+    "pct": 0.09211477057917905
+   },
+   {
+    "kind": "unknown",
+    "host": "10.112.0.10",
+    "ms": 0.6480216979980469,
+    "pct": 0.029334264374248225
+   },
+   {
+    "kind": "unknown",
+    "host": "10.112.0.15",
+    "ms": 0.5249977111816406,
+    "pct": 0.023765287031675717
+   },
+   {
+    "kind": "inside",
+    "host": "psmdb-mongos",
+    "ms": 0.2791881561279297,
+    "pct": 0.012638124938279866
+   },
+   {
+    "kind": "unknown",
+    "host": "10.112.0.17",
+    "ms": 0.22649765014648438,
+    "pct": 0.010252962161712958
+   },
+   {
+    "kind": "unknown",
+    "host": "intranet-01",
+    "ms": 0.09894371032714844,
+    "pct": 0.004478925575906186
+   },
+   {
+    "kind": "transit",
+    "host": "psmdb-s3r1",
+    "peer": "psmdb-s2r1",
+    "ms": 0.008821487426757812,
+    "pct": 0.0003993258947193467
+   },
+   {
+    "kind": "transit",
+    "host": "psmdb-s2r1",
+    "peer": "psmdb-s3r1",
+    "ms": 0.0059604644775390625,
+    "pct": 0.00026981479372928835
+   },
+   {
+    "kind": "transit",
+    "host": "psmdb-mongos",
+    "peer": "psmdb-s2r1",
+    "ms": 0.0040531158447265625,
+    "pct": 0.00018347405973591607
+   },
+   {
+    "kind": "transit",
+    "host": "psmdb-s2r1",
+    "peer": "psmdb-mongos",
+    "ms": 0.0026226043701171875,
+    "pct": 0.00011871850924088687
+   },
+   {
+    "kind": "transit",
+    "host": "psmdb-mongos",
+    "peer": "psm-01",
+    "ms": 0.0019073486328125,
+    "pct": 8.634073399337227e-05
+   },
+   {
+    "kind": "transit",
+    "host": "psm-01",
+    "peer": "psmdb-mongos",
+    "ms": 0.00095367431640625,
+    "pct": 4.3170366996686135e-05
+   }
+  ],
+  "sentence": "97.7 % of this exchange was spent inside psm-01.",
+  "nodes": [
+   {
+    "exchange": 89,
+    "asker": "psm-01",
+    "answerer": "psmdb-mongos",
+    "waitedMs": 2201.1754512786865,
+    "selfMs": 0.2791881561279297,
+    "askerMs": 2157.442569732666,
+    "deeperMs": {
+     "10.112.0.10": 0.6480216979980469,
+     "10.112.0.15": 0.5249977111816406,
+     "10.112.0.17": 0.22649765014648438,
+     "10.112.0.8": 7.789134979248047,
+     "intranet-01": 0.09894371032714844,
+     "psmdb-s2r1": 12.414693832397461,
+     "psmdb-s3r1": 21.733760833740234
+    },
+    "transitMs": 0.017642974853515625,
+    "text": "psm-01 waited 2,201 ms on psmdb-mongos, of which psmdb-mongos waited 21.7 ms on psmdb-s3r1, 12.4 ms on psmdb-s2r1, 7.8 ms on 10.112.0.8, 0.65 ms on 10.112.0.10, 0.52 ms on 10.112.0.15, 0.23 ms on 10.112.0.17, 0.10 ms on intranet-01 and used 0.28 ms itself"
+   },
+   {
+    "exchange": 40,
+    "asker": "psmdb-mongos",
+    "answerer": "10.112.0.8",
+    "waitedMs": 43.45083236694336,
+    "selfMs": 7.789134979248047,
+    "askerMs": 0,
+    "deeperMs": {
+     "10.112.0.10": 0.6480216979980469,
+     "10.112.0.15": 0.5249977111816406,
+     "10.112.0.17": 0.22649765014648438,
+     "intranet-01": 0.09894371032714844,
+     "psmdb-s2r1": 12.414693832397461,
+     "psmdb-s3r1": 21.733760833740234
+    },
+    "transitMs": 0.014781951904296875,
+    "text": "psmdb-mongos waited 43.5 ms on 10.112.0.8, of which 10.112.0.8 waited 21.7 ms on psmdb-s3r1, 12.4 ms on psmdb-s2r1, 0.65 ms on 10.112.0.10, 0.52 ms on 10.112.0.15, 0.23 ms on 10.112.0.17, 0.10 ms on intranet-01 and used 7.8 ms itself"
+   },
+   {
+    "exchange": 106,
+    "asker": "10.112.0.8",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 41.41592979431152,
+    "selfMs": 12.414693832397461,
+    "askerMs": 5.754232406616211,
+    "deeperMs": {
+     "10.112.0.10": 0.6480216979980469,
+     "10.112.0.15": 0.5249977111816406,
+     "10.112.0.17": 0.22649765014648438,
+     "intranet-01": 0.09894371032714844,
+     "psmdb-s3r1": 21.733760833740234
+    },
+    "transitMs": 0.014781951904296875,
+    "text": "10.112.0.8 waited 41.4 ms on psmdb-s2r1, of which psmdb-s2r1 waited 21.7 ms on psmdb-s3r1, 0.65 ms on 10.112.0.10, 0.52 ms on 10.112.0.15, 0.23 ms on 10.112.0.17, 0.10 ms on intranet-01 and used 12.4 ms itself"
+   },
+   {
+    "exchange": 107,
+    "asker": "10.112.0.8",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 41.41592979431152,
+    "selfMs": 12.414693832397461,
+    "askerMs": 5.754232406616211,
+    "deeperMs": {
+     "10.112.0.10": 0.6480216979980469,
+     "10.112.0.15": 0.5249977111816406,
+     "10.112.0.17": 0.22649765014648438,
+     "intranet-01": 0.09894371032714844,
+     "psmdb-s3r1": 21.733760833740234
+    },
+    "transitMs": 0.014781951904296875,
+    "text": "10.112.0.8 waited 41.4 ms on psmdb-s2r1, of which psmdb-s2r1 waited 21.7 ms on psmdb-s3r1, 0.65 ms on 10.112.0.10, 0.52 ms on 10.112.0.15, 0.23 ms on 10.112.0.17, 0.10 ms on intranet-01 and used 12.4 ms itself"
+   },
+   {
+    "exchange": 108,
+    "asker": "psmdb-s2r1",
+    "answerer": "10.112.0.10",
+    "waitedMs": 1.9042491912841797,
+    "selfMs": 0.6480216979980469,
+    "askerMs": 1.2562274932861328,
+    "transitMs": 0,
+    "text": "MongoDB/config connection psmdb-s2r1 \u2192 10.112.0.10:27017: 1.9 ms"
+   },
+   {
+    "exchange": 109,
+    "asker": "psmdb-s2r1",
+    "answerer": "10.112.0.10",
+    "waitedMs": 0.2110004425048828,
+    "selfMs": 0.2110004425048828,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] find config.shards: 0.21 ms"
+   },
+   {
+    "exchange": 110,
+    "asker": "psmdb-s2r1",
+    "answerer": "10.112.0.10",
+    "waitedMs": 0.43702125549316406,
+    "selfMs": 0.43702125549316406,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] aggregate config.collections \u2014 3-stage pipeline: $match \u2192 $unionWith \u2192 $unionWith: 0.44 ms"
+   },
+   {
+    "exchange": 112,
+    "asker": "psmdb-s2r1",
+    "answerer": "10.112.0.8",
+    "waitedMs": 10.679483413696289,
+    "selfMs": 4.201173782348633,
+    "askerMs": 6.478309631347656,
+    "transitMs": 0,
+    "text": "MongoDB/config connection psmdb-s2r1 \u2192 10.112.0.8:27017: 10.7 ms"
+   },
+   {
+    "exchange": 113,
+    "asker": "psmdb-s2r1",
+    "answerer": "10.112.0.8",
+    "waitedMs": 1.1267662048339844,
+    "selfMs": 1.1267662048339844,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] insert config.changelog \u2014 1 document(s) [w:majority]: 1.1 ms"
+   },
+   {
+    "exchange": 245,
+    "asker": "psmdb-s2r1",
+    "answerer": "psmdb-s3r1",
+    "waitedMs": 28.4273624420166,
+    "selfMs": 21.733760833740234,
+    "askerMs": 4.275321960449219,
+    "deeperMs": {
+     "10.112.0.15": 0.5249977111816406,
+     "10.112.0.17": 0.22649765014648438,
+     "10.112.0.8": 1.5530586242675781,
+     "intranet-01": 0.09894371032714844
+    },
+    "transitMs": 0.014781951904296875,
+    "text": "psmdb-s2r1 waited 28.4 ms on psmdb-s3r1, of which psmdb-s3r1 waited 1.6 ms on 10.112.0.8, 0.52 ms on 10.112.0.15, 0.23 ms on 10.112.0.17, 0.10 ms on intranet-01 and used 21.7 ms itself"
+   },
+   {
+    "exchange": 246,
+    "asker": "psmdb-s2r1",
+    "answerer": "psmdb-s3r1",
+    "waitedMs": 1.5761852264404297,
+    "selfMs": 1.032114028930664,
+    "askerMs": 0,
+    "deeperMs": {
+     "10.112.0.8": 0.5400180816650391
+    },
+    "transitMs": 0.0040531158447265625,
+    "text": "psmdb-s2r1 waited 1.6 ms on psmdb-s3r1, of which psmdb-s3r1 waited 0.54 ms on 10.112.0.8 and used 1.0 ms itself"
+   },
+   {
+    "exchange": 254,
+    "asker": "psmdb-s3r1",
+    "answerer": "10.112.0.8",
+    "waitedMs": 0.5400180816650391,
+    "selfMs": 0.5400180816650391,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] aggregate config.collections \u2014 3-stage pipeline: $match \u2192 $unionWith \u2192 $unionWith: 0.54 ms"
+   },
+   {
+    "exchange": 247,
+    "asker": "psmdb-s2r1",
+    "answerer": "psmdb-s3r1",
+    "waitedMs": 5.584716796875,
+    "selfMs": 1.6837120056152344,
+    "askerMs": 3.8962364196777344,
+    "transitMs": 0.00476837158203125,
+    "text": "[snappy] _recvChunkStatus admin.lab.orders \u2014 waitForSteadyOrDone: true, sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\": 5.6 ms"
+   },
+   {
+    "exchange": 257,
+    "asker": "psmdb-s3r1",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 0.07796287536621094,
+    "selfMs": 0.07796287536621094,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] listCollections lab \u2014 filter: {name: \"orders\"}: 0.08 ms"
+   },
+   {
+    "exchange": 258,
+    "asker": "psmdb-s3r1",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 0.05316734313964844,
+    "selfMs": 0.05316734313964844,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] listIndexes lab.orders: 0.05 ms"
+   },
+   {
+    "exchange": 259,
+    "asker": "psmdb-s3r1",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 3.479480743408203,
+    "selfMs": 3.4317970275878906,
+    "askerMs": 0.0476837158203125,
+    "transitMs": 0,
+    "text": "[snappy] _getNextSessionMods admin \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\": 3.5 ms"
+   },
+   {
+    "exchange": 427,
+    "asker": "psmdb-s3r1",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 0.3333091735839844,
+    "selfMs": 0.3333091735839844,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "MongoDB connection psmdb-s3r1 \u2192 psmdb-s2r1:27017: 0.33 ms"
+   },
+   {
+    "exchange": 428,
+    "asker": "psmdb-s3r1",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 0.22292137145996094,
+    "selfMs": 0.22292137145996094,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] _migrateClone admin.lab.orders \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\": 0.22 ms"
+   },
+   {
+    "exchange": 429,
+    "asker": "psmdb-s3r1",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 0.0591278076171875,
+    "selfMs": 0.0591278076171875,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] _migrateClone admin.lab.orders \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\": 0.06 ms"
+   },
+   {
+    "exchange": 430,
+    "asker": "psmdb-s3r1",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 0.05125999450683594,
+    "selfMs": 0.05125999450683594,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] _transferMods admin.lab.orders \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\": 0.05 ms"
+   },
+   {
+    "exchange": 248,
+    "asker": "psmdb-s2r1",
+    "answerer": "psmdb-s3r1",
+    "waitedMs": 11.662006378173828,
+    "selfMs": 11.385202407836914,
+    "askerMs": 0.2739429473876953,
+    "transitMs": 0.00286102294921875,
+    "text": "[snappy] _recvChunkCommit admin.lab.orders \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\": 11.7 ms"
+   },
+   {
+    "exchange": 261,
+    "asker": "psmdb-s3r1",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 0.15878677368164062,
+    "selfMs": 0.15878677368164062,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] _getNextSessionMods admin \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\": 0.16 ms"
+   },
+   {
+    "exchange": 262,
+    "asker": "psmdb-s3r1",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 0.06031990051269531,
+    "selfMs": 0.06031990051269531,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] _getNextSessionMods admin \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\": 0.06 ms"
+   },
+   {
+    "exchange": 263,
+    "asker": "psmdb-s3r1",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 0.054836273193359375,
+    "selfMs": 0.054836273193359375,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] _transferMods admin.lab.orders \u2014 sessionId: \"rs1_rs2_6b26077ebe33e78c8433160c\": 0.05 ms"
+   },
+   {
+    "exchange": 114,
+    "asker": "psmdb-s2r1",
+    "answerer": "10.112.0.8",
+    "waitedMs": 1.5299320220947266,
+    "selfMs": 1.5299320220947266,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] _configsvrCommitChunkMigration admin.lab.orders \u2014 fromShard: \"rs1\", toShard: \"rs2\", migratedChunk: {lastmod: {\u20263 fields}, min: {\u20261 fields}, max: {\u20261 fields}}: 1.5 ms"
+   },
+   {
+    "exchange": 249,
+    "asker": "psmdb-s2r1",
+    "answerer": "psmdb-s3r1",
+    "waitedMs": 7.5969696044921875,
+    "selfMs": 5.730390548706055,
+    "askerMs": 0,
+    "deeperMs": {
+     "10.112.0.15": 0.5249977111816406,
+     "10.112.0.17": 0.22649765014648438,
+     "10.112.0.8": 1.013040542602539,
+     "intranet-01": 0.09894371032714844
+    },
+    "transitMs": 0.0030994415283203125,
+    "text": "psmdb-s2r1 waited 7.6 ms on psmdb-s3r1, of which psmdb-s3r1 waited 1.0 ms on 10.112.0.8, 0.52 ms on 10.112.0.15, 0.23 ms on 10.112.0.17, 0.10 ms on intranet-01 and used 5.7 ms itself"
+   },
+   {
+    "exchange": 485,
+    "asker": "psmdb-s3r1",
+    "answerer": "10.112.0.15",
+    "waitedMs": 0.5249977111816406,
+    "selfMs": 0.5249977111816406,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "MongoDB/config connection psmdb-s3r1 \u2192 10.112.0.15:27017: 0.52 ms"
+   },
+   {
+    "exchange": 486,
+    "asker": "psmdb-s3r1",
+    "answerer": "10.112.0.15",
+    "waitedMs": 0.5249977111816406,
+    "selfMs": 0.5249977111816406,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] aggregate config.collections \u2014 3-stage pipeline: $match \u2192 $unionWith \u2192 $unionWith: 0.52 ms"
+   },
+   {
+    "exchange": 573,
+    "asker": "psmdb-s3r1",
+    "answerer": "intranet-01",
+    "waitedMs": 0.09894371032714844,
+    "selfMs": 0.09894371032714844,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "DNS A psmdb-s3r2.example.net \u2192 10.112.0.17: 0.10 ms"
+   },
+   {
+    "exchange": 488,
+    "asker": "psmdb-s3r1",
+    "answerer": "10.112.0.17",
+    "waitedMs": 0.15306472778320312,
+    "selfMs": 0.010013580322265625,
+    "askerMs": 0.04410743713378906,
+    "deeperMs": {
+     "intranet-01": 0.09894371032714844
+    },
+    "transitMs": 0,
+    "text": "psmdb-s3r1 waited 0.15 ms on 10.112.0.17, of which 10.112.0.17 waited 0.10 ms on intranet-01 and used 0.01 ms itself"
+   },
+   {
+    "exchange": 490,
+    "asker": "psmdb-s3r1",
+    "answerer": "10.112.0.17",
+    "waitedMs": 0.11110305786132812,
+    "selfMs": 0.11110305786132812,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] saslContinue local: 0.11 ms"
+   },
+   {
+    "exchange": 491,
+    "asker": "psmdb-s3r1",
+    "answerer": "10.112.0.17",
+    "waitedMs": 0.10538101196289062,
+    "selfMs": 0.10538101196289062,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] saslContinue local: 0.11 ms"
+   },
+   {
+    "exchange": 255,
+    "asker": "psmdb-s3r1",
+    "answerer": "10.112.0.8",
+    "waitedMs": 1.013040542602539,
+    "selfMs": 1.013040542602539,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] insert config.changelog \u2014 1 document(s) [w:majority]: 1.0 ms"
+   },
+   {
+    "exchange": 250,
+    "asker": "psmdb-s2r1",
+    "answerer": "psmdb-s3r1",
+    "waitedMs": 0.8230209350585938,
+    "selfMs": 0.7560253143310547,
+    "askerMs": 0.06699562072753906,
+    "transitMs": 0,
+    "text": "[snappy] update admin.system.version \u2014 1 update(s) [lsid 3170102d txn 3; w:majority]: 0.82 ms"
+   },
+   {
+    "exchange": 251,
+    "asker": "psmdb-s2r1",
+    "answerer": "psmdb-s3r1",
+    "waitedMs": 0.08225440979003906,
+    "selfMs": 0.08225440979003906,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] find config.rangeDeletions \u2014 filter {_id: BinData(4, 16 bytes)}: 0.08 ms"
+   },
+   {
+    "exchange": 252,
+    "asker": "psmdb-s2r1",
+    "answerer": "psmdb-s3r1",
+    "waitedMs": 1.1022090911865234,
+    "selfMs": 1.0640621185302734,
+    "askerMs": 0.03814697265625,
+    "transitMs": 0,
+    "text": "[snappy] delete config.rangeDeletions \u2014 1 delete(s) [w:majority]: 1.1 ms"
+   },
+   {
+    "exchange": 115,
+    "asker": "psmdb-s2r1",
+    "answerer": "10.112.0.8",
+    "waitedMs": 0.9572505950927734,
+    "selfMs": 0.9572505950927734,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] insert config.changelog \u2014 1 document(s) [w:majority]: 0.96 ms"
+   },
+   {
+    "exchange": 116,
+    "asker": "psmdb-s2r1",
+    "answerer": "10.112.0.8",
+    "waitedMs": 0.5872249603271484,
+    "selfMs": 0.5872249603271484,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] insert config.changelog \u2014 1 document(s) [w:majority]: 0.59 ms"
+   },
+   {
+    "exchange": 541,
+    "asker": "psm-01",
+    "answerer": "psmdb-mongos",
+    "waitedMs": 7.9193115234375,
+    "selfMs": 0,
+    "askerMs": 0,
+    "deeperMs": {
+     "10.112.0.8": 1.033782958984375,
+     "psmdb-s2r1": 3.3991336822509766,
+     "psmdb-s3r1": 3.4797191619873047
+    },
+    "transitMs": 0.00667572021484375,
+    "text": "psm-01 waited 7.9 ms on psmdb-mongos, of which psmdb-mongos waited 3.5 ms on psmdb-s3r1, 3.4 ms on psmdb-s2r1, 1.0 ms on 10.112.0.8 and used 0.00 ms itself"
+   },
+   {
+    "exchange": 60,
+    "asker": "psmdb-mongos",
+    "answerer": "psmdb-s2r1",
+    "waitedMs": 3.4058094024658203,
+    "selfMs": 3.3991336822509766,
+    "askerMs": 0,
+    "transitMs": 0.00667572021484375,
+    "text": "[snappy] update lab.orders \u2014 1 update(s) [shardVersion v(3,1) t(1797654002,19) e \u2026900c1d; via mongos psmdb-mongos:27018 for client 10.112.0.3:33642; lsid e97e0d53; w:majority (implicit default); comment \"s2-stale-update\"]: 3.4 ms"
+   },
+   {
+    "exchange": 558,
+    "asker": "psmdb-mongos",
+    "answerer": "10.112.0.8",
+    "waitedMs": 1.033782958984375,
+    "selfMs": 1.033782958984375,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "MongoDB/config connection psmdb-mongos \u2192 10.112.0.8:27017: 1.0 ms"
+   },
+   {
+    "exchange": 559,
+    "asker": "psmdb-mongos",
+    "answerer": "10.112.0.8",
+    "waitedMs": 1.033782958984375,
+    "selfMs": 1.033782958984375,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] aggregate config.collections \u2014 3-stage pipeline: $match \u2192 $unionWith \u2192 $unionWith: 1.0 ms"
+   },
+   {
+    "exchange": 69,
+    "asker": "psmdb-mongos",
+    "answerer": "psmdb-s3r1",
+    "waitedMs": 3.4797191619873047,
+    "selfMs": 3.4797191619873047,
+    "askerMs": 0,
+    "transitMs": 0,
+    "text": "[snappy] update lab.orders \u2014 1 update(s) [shardVersion v(4,0) t(1797654002,19) e \u2026900c1d; via mongos psmdb-mongos:27018 for client 10.112.0.3:33642; lsid e97e0d53; w:majority (implicit default); comment \"s2-stale-update\"]: 3.5 ms"
+   }
+  ],
+  "clientGap": {
+   "ms": 2156.019926071167,
+   "start": 1797654398.125262,
+   "after": 134,
+   "before": -1
+  }
+ },
+ "roundTrips": [
+  {
+   "a": "psmdb-s2r1",
+   "b": "psmdb-s3r1",
+   "sequential": 8,
+   "total": 17,
+   "ms": 28.414011001586914,
+   "addsPerMs": 8,
+   "exchanges": [
+    246,
+    247,
+    257,
+    258,
+    259,
+    428,
+    429,
+    430,
+    260,
+    248,
+    261,
+    262,
+    263,
+    249,
+    250,
+    251,
+    252
+   ],
+   "sentence": "psmdb-s2r1 \u2194 psmdb-s3r1: 8 in sequence. Each millisecond of delay between them adds 8 milliseconds to this exchange."
+  },
+  {
+   "a": "psmdb-s2r1",
+   "b": "10.112.0.10",
+   "sequential": 3,
+   "total": 3,
+   "ms": 1.1701583862304688,
+   "addsPerMs": 3,
+   "exchanges": [
+    109,
+    110,
+    111
+   ],
+   "sentence": "psmdb-s2r1 \u2194 10.112.0.10: 3 in sequence. Each millisecond of delay between them adds 3 milliseconds to this exchange."
+  },
+  {
+   "a": "psmdb-s3r1",
+   "b": "10.112.0.17",
+   "sequential": 3,
+   "total": 3,
+   "ms": 0.22649765014648438,
+   "addsPerMs": 3,
+   "exchanges": [
+    488,
+    490,
+    491
+   ],
+   "sentence": "psmdb-s3r1 \u2194 10.112.0.17: 3 in sequence. Each millisecond of delay between them adds 3 milliseconds to this exchange."
+  },
+  {
+   "a": "psm-01",
+   "b": "psmdb-mongos",
+   "sequential": 2,
+   "total": 2,
+   "ms": 53.54881286621094,
+   "addsPerMs": 2,
+   "exchanges": [
+    89,
+    541
+   ],
+   "sentence": "psm-01 \u2194 psmdb-mongos: 2 in sequence. Each millisecond of delay between them adds 2 milliseconds to this exchange."
+  },
+  {
+   "a": "psmdb-mongos",
+   "b": "10.112.0.8",
+   "sequential": 2,
+   "total": 2,
+   "ms": 44.484615325927734,
+   "addsPerMs": 2,
+   "exchanges": [
+    40,
+    559
+   ],
+   "sentence": "psmdb-mongos \u2194 10.112.0.8: 2 in sequence. Each millisecond of delay between them adds 2 milliseconds to this exchange."
+  },
+  {
+   "a": "psmdb-s3r1",
+   "b": "10.112.0.8",
+   "sequential": 2,
+   "total": 2,
+   "ms": 1.5530586242675781,
+   "addsPerMs": 2,
+   "exchanges": [
+    254,
+    255
+   ],
+   "sentence": "psmdb-s3r1 \u2194 10.112.0.8: 2 in sequence. Each millisecond of delay between them adds 2 milliseconds to this exchange."
+  },
+  {
+   "a": "10.112.0.8",
+   "b": "psmdb-s2r1",
+   "sequential": 1,
+   "total": 5,
+   "ms": 41.41592979431152,
+   "addsPerMs": 1,
+   "exchanges": [
+    107,
+    113,
+    114,
+    115,
+    116
+   ],
+   "sentence": "10.112.0.8 \u2194 psmdb-s2r1: 1 in sequence. Each millisecond of delay between them adds 1 millisecond to this exchange."
+  },
+  {
+   "a": "psmdb-s2r1",
+   "b": "10.112.0.15",
+   "sequential": 1,
+   "total": 1,
+   "ms": 0.43511390686035156,
+   "addsPerMs": 1,
+   "exchanges": [
+    118
+   ],
+   "sentence": "psmdb-s2r1 \u2194 10.112.0.15: 1 in sequence. Each millisecond of delay between them adds 1 millisecond to this exchange."
+  },
+  {
+   "a": "psmdb-s3r1",
+   "b": "10.112.0.15",
+   "sequential": 1,
+   "total": 1,
+   "ms": 0.5249977111816406,
+   "addsPerMs": 1,
+   "exchanges": [
+    486
+   ],
+   "sentence": "psmdb-s3r1 \u2194 10.112.0.15: 1 in sequence. Each millisecond of delay between them adds 1 millisecond to this exchange."
+  },
+  {
+   "a": "psmdb-s3r1",
+   "b": "intranet-01",
+   "sequential": 1,
+   "total": 1,
+   "ms": 0.09894371032714844,
+   "addsPerMs": 1,
+   "exchanges": [
+    573
+   ],
+   "sentence": "psmdb-s3r1 \u2194 intranet-01: 1 in sequence. Each millisecond of delay between them adds 1 millisecond to this exchange."
+  },
+  {
+   "a": "psmdb-mongos",
+   "b": "psmdb-s2r1",
+   "sequential": 1,
+   "total": 1,
+   "ms": 3.4058094024658203,
+   "addsPerMs": 1,
+   "exchanges": [
+    60
+   ],
+   "sentence": "psmdb-mongos \u2194 psmdb-s2r1: 1 in sequence. Each millisecond of delay between them adds 1 millisecond to this exchange."
+  },
+  {
+   "a": "psmdb-mongos",
+   "b": "psmdb-s3r1",
+   "sequential": 1,
+   "total": 1,
+   "ms": 3.4797191619873047,
+   "addsPerMs": 1,
+   "exchanges": [
+    69
+   ],
+   "sentence": "psmdb-mongos \u2194 psmdb-s3r1: 1 in sequence. Each millisecond of delay between them adds 1 millisecond to this exchange."
+  }
+ ],
+ "findings": [
+  {
+   "kind": "chatty",
+   "severity": "warning",
+   "title": "Chatty dependency",
+   "text": "psmdb-s2r1 and psmdb-s3r1 went back and forth 8 times one after another in this exchange (28.4 ms). Each millisecond of delay between them adds 8 ms.",
+   "chain": 63,
+   "exchanges": [
+    246,
+    247,
+    257,
+    258,
+    259,
+    428,
+    429,
+    430,
+    260,
+    248,
+    261,
+    262,
+    263,
+    249,
+    250,
+    251,
+    252
+   ],
+   "hosts": [
+    "psmdb-s2r1",
+    "psmdb-s3r1"
+   ],
+   "at": 1797654398.0815291
+  },
+  {
+   "kind": "client-delay",
+   "severity": "info",
+   "title": "Client-side delay",
+   "text": "psm-01 spent 2,156 ms with nothing on the wire (97.6 % of this exchange).",
+   "chain": 63,
+   "hosts": [
+    "psm-01"
+   ],
+   "at": 1797654398.125262
+  },
+  {
+   "kind": "not-tapped",
+   "severity": "info",
+   "title": "Not tapped",
+   "text": "6.8 ms of this exchange (0.3 %) was spent waiting on 10.112.0.8, which has no tap: whether it waited on something else is unknown. Add a tap on 10.112.0.8 and capture again.",
+   "chain": 63,
+   "hosts": [
+    "10.112.0.8"
+   ],
+   "at": 1797654398.0815291
+  },
+  {
+   "kind": "not-tapped",
+   "severity": "info",
+   "title": "Not tapped",
+   "text": "0.65 ms of this exchange (0.0 %) was spent waiting on 10.112.0.10, which has no tap: whether it waited on something else is unknown. Add a tap on 10.112.0.10 and capture again.",
+   "chain": 63,
+   "hosts": [
+    "10.112.0.10"
+   ],
+   "at": 1797654398.0815291
+  },
+  {
+   "kind": "not-tapped",
+   "severity": "info",
+   "title": "Not tapped",
+   "text": "0.52 ms of this exchange (0.0 %) was spent waiting on 10.112.0.15, which has no tap: whether it waited on something else is unknown. Add a tap on 10.112.0.15 and capture again.",
+   "chain": 63,
+   "hosts": [
+    "10.112.0.15"
+   ],
+   "at": 1797654398.0815291
+  },
+  {
+   "kind": "not-tapped",
+   "severity": "info",
+   "title": "Not tapped",
+   "text": "0.23 ms of this exchange (0.0 %) was spent waiting on 10.112.0.17, which has no tap: whether it waited on something else is unknown. Add a tap on 10.112.0.17 and capture again.",
+   "chain": 63,
+   "hosts": [
+    "10.112.0.17"
+   ],
+   "at": 1797654398.0815291
+  },
+  {
+   "kind": "not-tapped",
+   "severity": "info",
+   "title": "Not tapped",
+   "text": "0.10 ms of this exchange (0.0 %) was spent waiting on intranet-01, which has no tap: whether it waited on something else is unknown. Add a tap on intranet-01 and capture again.",
+   "chain": 63,
+   "hosts": [
+    "intranet-01"
+   ],
+   "at": 1797654398.0815291
+  }
+ ]
+}

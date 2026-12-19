@@ -664,3 +664,63 @@ func TestPktMySQLLabGaleraLastApplied(t *testing.T) {
 		t.Fatalf("%d GCS LAST messages, want 2", n)
 	}
 }
+
+// The binary COM_PROCESS_KILL (older connectors) is linked to its target like the text
+// KILL: here the lab's KILL QUERY 127 is turned into COM_PROCESS_KILL 127, with the pooled
+// connection's greeting present.
+func TestPktMySQLLabBinaryKill(t *testing.T) {
+	d := mysqlLabDecode(t, "7-proxysql-query-timeout-proxysql-01.cap", mysqlLabKnown())
+	m := mysqlLabModel(d)
+	var target *pktExchange
+	for _, x := range m.Exchanges {
+		if x.Label == "Query: SELECT 'S7-timeout', SLEEP(5)" && m.name(x.Server) == "pxc-1" {
+			target = x
+		}
+	}
+	if target == nil {
+		t.Fatal("no SLEEP statement on pxc-1")
+	}
+	d = mysqlLabDecode(t, "7-proxysql-query-timeout-proxysql-01.cap", mysqlLabKnown())
+	turned := false
+	for i := range d.Packets {
+		p := &d.Packets[i]
+		if p.Stream == target.Stream && p.Dir == "s2c" && strings.HasPrefix(p.Info, "Server greeting") {
+			p.Info = "Server greeting: 8.4.13-13.1, connection id 127"
+		}
+		if p.Command == "COM_QUERY" && strings.HasPrefix(p.Query, "KILL QUERY 127") && !turned {
+			p.Command, p.Query, p.Info = "COM_PROCESS_KILL", "-- COM_PROCESS_KILL 127", "Kill (COM_PROCESS_KILL) — ends server thread 127 and its connection"
+			turned = true
+		}
+	}
+	if !turned {
+		t.Fatal("no KILL QUERY 127 in the capture")
+	}
+	m = mysqlLabModel(d)
+	var kill *pktExchange
+	for _, x := range m.Exchanges {
+		if m.pktKillText(x) == "KILL CONNECTION 127" {
+			kill = x
+		}
+	}
+	if kill == nil {
+		t.Fatal("COM_PROCESS_KILL not read as KILL CONNECTION 127")
+	}
+	conn := m.Exchanges[kill.Parent]
+	if conn.Link == nil || !strings.Contains(conn.Link.Rule, "KILL") {
+		t.Fatalf("binary KILL's connection not linked: %+v", conn.Link)
+	}
+	if got := m.Exchanges[conn.Parent]; got.Label != target.Label || !strings.Contains(got.Note, "KILL CONNECTION 127") {
+		t.Fatalf("binary KILL under %q, note %q", got.Label, got.Note)
+	}
+}
+
+// COM_PROCESS_KILL's four bytes are the thread id it ends.
+func TestPktMySQLDecodeProcessKill(t *testing.T) {
+	p := &pktPacket{}
+	c := &pktConn{}
+	dir := &pktDirState{greeted: true, synced: true}
+	info := pktDecodeClient(p, c, dir, []byte{0x0c, 127, 0, 0, 0}, 0, time.Time{})
+	if p.Query != "-- COM_PROCESS_KILL 127" || !strings.Contains(info, "server thread 127") {
+		t.Fatalf("query %q info %q", p.Query, info)
+	}
+}

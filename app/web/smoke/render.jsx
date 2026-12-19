@@ -161,6 +161,7 @@ import pktViewsFx from './pkt-views.json' with { type: 'json' }
 import { Ladder as PktLadder } from '../src/components/packets/Ladder.jsx'
 import { Waterfall as PktWaterfall } from '../src/components/packets/Waterfall.jsx'
 import { MapView as PktMapView } from '../src/components/packets/MapView.jsx'
+import pktMigrationFixture from './pkt-migration.json'
 import { ChainDetail as PktChainDetail, ChainPanel as PktChainPanel } from '../src/components/packets/ChainPanel.jsx'
 import { FindingsStrip as PktFindingsStrip } from '../src/components/packets/FindingsStrip.jsx'
 import { FilterBar as PktFilterBar } from '../src/components/packets/FilterBar.jsx'
@@ -1855,6 +1856,15 @@ check('packets views: chain panel from /chains/0', () => {
   }
   const shell = renderToString(<PktChainPanel capId="x" cid={0} onClose={noop} />)
   if (!shell.includes('Close the chain panel')) throw new Error('chain panel has no named close button')
+  return html
+})
+check('packets views: a MongoDB chunk migration in the chain panel', () => {
+  const html = renderToString(<PktChainDetail detail={pktMigrationFixture} onApply={noop} onPickFrame={noop} onTryIt={noop} />).replace(/<!-- -->/g, '')
+  for (const want of ['Chunk migration', 'lab.orders', 'rs1', 'rs2', 'Committed on 10.112.0.8', 'Phases of the migration',
+    'catch-up', 'release critical section', 'StaleConfig', 'after the commit', 'then the retry on psmdb-s3r1']) {
+    if (!html.includes(want)) throw new Error(`migration section lacks ${want}`)
+  }
+  if (html.includes('Chunk migration of lab.orders {cust: 500}..{cust: 750} from rs1 (psmdb-s2r1) to rs2 (psmdb-s3r1): request')) throw new Error('the long summary repeats the migration section')
   return html
 })
 check('packets views: findings strip and filter bar', () => {
