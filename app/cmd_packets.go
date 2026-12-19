@@ -32,8 +32,10 @@ func cliPackets(args []string) error {
 		return cliPacketsShow(args)
 	case "run":
 		return cliPacketsRun(args)
+	case "cleanup":
+		return cliPacketsCleanup(args)
 	}
-	return errUsage{"usage: dbcanvas packets recipes|show|run … (dbcanvas help lists their arguments)"}
+	return errUsage{"usage: dbcanvas packets recipes|show|run|cleanup … (dbcanvas help lists their arguments)"}
 }
 
 func cliPacketsRecipes(args []string) error {
@@ -107,6 +109,10 @@ type pktCLIRunOpts struct {
 	Seconds  int
 	Quiet    bool
 	JSON     bool
+	// Prepare makes the directory user and database account the recipe's login needs
+	// (pktprepare.go); its generated password is used for the run and printed nowhere.
+	// --password is then only for a user that already existed, made by someone else.
+	Prepare bool
 }
 
 // pktCLIParseRun reads `packets run`'s arguments.
@@ -121,7 +127,9 @@ func pktCLIParseRun(args []string) (pktCLIRunOpts, error) {
 	}
 	o := pktCLIRunOpts{Recipe: pos[0], Stack: flagString(fs, "stack"), From: flagString(fs, "from"), To: flagString(fs, "to"),
 		User: flagString(fs, "user"), Password: flagString(fs, "password"), TLS: flagBool(fs, "tls"),
-		Confirm: flagString(fs, "confirm"), Seconds: flagInt(fs, "seconds"), Quiet: flagBool(fs, "quiet"), JSON: flagBool(fs, "json")}
+		Confirm: flagString(fs, "confirm"), Seconds: flagInt(fs, "seconds"), Quiet: flagBool(fs, "quiet"), JSON: flagBool(fs, "json"),
+		Prepare: flagBool(fs, "prepare")}
+
 	if s := flagString(fs, "include"); s != "" {
 		for _, p := range strings.Split(s, ",") {
 			if p = strings.TrimSpace(p); p != "" {
@@ -306,6 +314,30 @@ func cliPacketsRun(args []string) error {
 		if err := c.do("GET", "/api/pktinspect/paths?"+q.Encode(), nil, &plan); err != nil {
 			return err
 		}
+		var prep *pktPrepResult
+		if o.Prepare {
+			pr := pktPrepBody{Recipe: rc.File, StackID: st.ID, From: from.ID, To: to.ID, User: o.User, Create: true, Include: o.Include}
+			var res pktPrepResult
+			if err := c.do("POST", "/api/pktinspect/prepare", pr, &res); err != nil {
+				code = 2
+				return err
+			}
+			// The password is the run's, and goes no further than the start body. A user
+			// Packets did not make keeps its own: --password gives it.
+			if res.Password != "" {
+				o.Password = res.Password
+			}
+			res.Password = ""
+			o.User = res.LoginUser
+			prep = &res
+			if !o.JSON {
+				fmt.Fprint(os.Stderr, pktCLIPrepText(res))
+			}
+			if err := pktCLIPrepBlocking(res); err != nil {
+				code = 2
+				return err
+			}
+		}
 		o.From, o.To = from.Label, to.Label
 		body, warnings, err := pktCLIBuildStart(rc, plan, o)
 		for _, w := range append(plan.Notes, warnings...) {
@@ -323,7 +355,12 @@ func cliPacketsRun(args []string) error {
 			}
 		}
 		var started pktCapture
-		if err := c.do("POST", "/api/pktinspect/captures", body, &started); err != nil {
+		err = c.do("POST", "/api/pktinspect/captures", body, &started)
+		if body.Action != nil {
+			body.Action.Password = ""
+		}
+		o.Password = ""
+		if err != nil {
 			code = 2
 			return err
 		}
@@ -361,7 +398,11 @@ func cliPacketsRun(args []string) error {
 			return err
 		}
 		if o.JSON {
-			out, _ := json.MarshalIndent(map[string]any{"capture": cur, "expect": rep}, "", "  ")
+			doc := map[string]any{"capture": cur, "expect": rep}
+			if prep != nil {
+				doc["prepare"] = prep
+			}
+			out, _ := json.MarshalIndent(doc, "", "  ")
 			os.Stdout.Write(append(out, '\n'))
 		} else {
 			fmt.Println()
@@ -452,4 +493,86 @@ func pktCLIReport(rc pktRecipe, c pktCapture, rep pktExpectReport) string {
 	}
 	fmt.Fprintf(&b, "\nOpen it on the Packets page, capture %s.\n", c.ID)
 	return b.String()
+}
+
+// pktCLIPrepText is what --prepare and packets cleanup print: each thing the login needs
+// and its state. It never holds a password.
+func pktCLIPrepText(res pktPrepResult) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "prepare %s for %s (%s, %s):\n", res.User, res.Recipe, res.Engine, res.Auth)
+	for _, it := range res.Items {
+		line := fmt.Sprintf("  %-8s %s", it.State, it.What)
+		if it.Node != "" {
+			line += " on " + it.Node
+		}
+		if it.Note != "" {
+			line += ": " + it.Note
+		}
+		fmt.Fprintln(&b, line)
+	}
+	for _, n := range res.Notes {
+		fmt.Fprintln(&b, "  note:", n)
+	}
+	if len(res.Removable) > 0 {
+		fmt.Fprintf(&b, "  made by Packets, removed by `dbcanvas packets cleanup %s` with the same --stack, --from, --to and --user\n", res.Recipe)
+	}
+	return b.String()
+}
+
+// pktCLIPrepBlocking is the error that stops a run after --prepare: something the login
+// needs is missing and could not be made.
+func pktCLIPrepBlocking(res pktPrepResult) error {
+	var bad []string
+	for _, it := range res.Items {
+		if it.State == "cannot" || it.State == "error" || it.State == "missing" {
+			bad = append(bad, it.What)
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the login cannot pass yet: %s (see above)", strings.Join(bad, "; "))
+}
+
+// cliPacketsCleanup removes what --prepare (or the page's Prepare) made for a recipe's
+// login: only what carries the Packets label.
+func cliPacketsCleanup(args []string) error {
+	fs := cmdFlags("packets cleanup")
+	pos, err := parseInterspersed(fs, args)
+	if err != nil {
+		return flagErr(err)
+	}
+	if len(pos) != 1 {
+		return usageErr("packets cleanup")
+	}
+	stack, fromN, toN := flagString(fs, "stack"), flagString(fs, "from"), flagString(fs, "to")
+	if stack == "" || fromN == "" || toN == "" {
+		return errUsage{"packets cleanup needs --stack, --from and --to: " + usageLine(cliCommandByName("packets cleanup"))}
+	}
+	return withDBCanvas(func(c ctl) error {
+		st, err := c.findStack(stack)
+		if err != nil {
+			return err
+		}
+		from, err := c.findNode(st, fromN)
+		if err != nil {
+			return err
+		}
+		to, err := c.findNode(st, toN)
+		if err != nil {
+			return err
+		}
+		var res pktPrepResult
+		if err := c.do("POST", "/api/pktinspect/prepare/cleanup", pktPrepBody{Recipe: pos[0], StackID: st.ID, From: from.ID, To: to.ID,
+			User: flagString(fs, "user")}, &res); err != nil {
+			return err
+		}
+		if flagBool(fs, "json") {
+			out, _ := json.MarshalIndent(res, "", "  ")
+			_, err := os.Stdout.Write(append(out, '\n'))
+			return err
+		}
+		fmt.Print(pktCLIPrepText(res))
+		return nil
+	})
 }

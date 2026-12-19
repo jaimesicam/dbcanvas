@@ -385,6 +385,18 @@ func (a *App) pktPrepareAction(body *pktStartBody, c *pktCapture) error {
 		start.Action = &sa
 	}
 	c.start = start
+	// The copy the capture shows also drops the confirmation (a disruptive action is
+	// confirmed again for each run) and masks the password wherever it was typed.
+	shown := start
+	if body.Action != nil {
+		sa := *start.Action
+		sa.Confirm = ""
+		sa.Statement = pktMaskSecret(sa.Statement, body.Action.Password)
+		sa.Command = pktMaskSecret(sa.Command, body.Action.Password)
+		shown.Action = &sa
+	}
+	shown.Taps = append([]pktTapSpec(nil), body.Taps...)
+	c.Request = &shown
 	sp := body.Action
 	if sp == nil || sp.Kind == "" || sp.Kind == pktActNone {
 		return nil

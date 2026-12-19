@@ -717,6 +717,7 @@ func ldapBind(p *pktPacket, c *pktConn, msg, val []byte, request func(string)) s
 		default:
 			out += " simple — " + pktSecretText("password", len(auth))
 			pktMarkSecret(p, msg, berOffset(msg, auth), len(auth), "password", "LDAP")
+			pktSecretWho(p, dn)
 			if !c.tls {
 				p.Issues = append(p.Issues,
 					"LDAP simple bind without TLS — the password crossed the wire in the clear and is in this capture (masked here); use LDAPS, StartTLS or a SASL mechanism")
@@ -735,6 +736,7 @@ func ldapBind(p *pktPacket, c *pktConn, msg, val []byte, request func(string)) s
 					if j := strings.IndexByte(string(cred[i+1:]), 0); j >= 0 {
 						pw := cred[i+1+j+1:]
 						pktMarkSecret(p, msg, berOffset(msg, pw), len(pw), "password", "LDAP")
+						pktSecretWho(p, string(cred[i+1:i+1+j]))
 						if !c.tls && len(pw) > 0 {
 							p.Issues = append(p.Issues,
 								"LDAP simple bind without TLS — SASL PLAIN carries the password in the clear; it is in this capture (masked here)")

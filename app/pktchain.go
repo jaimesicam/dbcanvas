@@ -1344,8 +1344,7 @@ func (m *pktModel) chainFindings(c *pktChain, t pktChainTime, rts []pktRoundTrip
 				}
 				seen[k] = true
 				out = append(out, pktFinding{Kind: "secret-clear", Severity: "error", Title: "Secret in the clear",
-					Text: fmt.Sprintf("%s %s, %d bytes, crossed %s → %s unencrypted. It is in this capture (masked here).",
-						s.Proto, s.Kind, s.Bytes, m.name(msg.From), m.name(msg.To)),
+					Text:  pktSecretClearText(s, m.name(msg.From), m.name(msg.To)),
 					Chain: c.ID, Exchanges: []int{id}, Messages: []int{mid}, Frames: msg.Frames,
 					Hosts: []string{m.name(msg.From), m.name(msg.To)}, At: msg.Sent})
 			}
@@ -1489,4 +1488,16 @@ func (m *pktModel) chainDetail(id int, delays map[string]float64) *pktChainDetai
 		d.Tree = append(d.Tree, m.Exchanges[x])
 	}
 	return d
+}
+
+// pktSecretClearText is the text of a "Secret in the clear" finding: whose secret it is
+// when the message names the account (an LDAP bind's DN, a login's user), its size, and
+// the two ends it crossed between.
+func pktSecretClearText(s pktSecret, from, to string) string {
+	of := ""
+	if s.Who != "" {
+		of = " of " + s.Who
+	}
+	return fmt.Sprintf("%s %s%s, %d bytes, crossed %s → %s unencrypted. It is in this capture (masked here).",
+		s.Proto, s.Kind, of, s.Bytes, from, to)
 }

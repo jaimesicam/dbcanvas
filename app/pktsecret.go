@@ -28,6 +28,9 @@ type pktSecret struct {
 	Kind  string `json:"kind"`  // password | scramble | password hash | authorization
 	Proto string `json:"proto"` // LDAP | MySQL | PostgreSQL | Valkey | HTTP | MongoDB
 	Bytes int    `json:"bytes"`
+	// Who is the account the secret belongs to, when the message names it: an LDAP
+	// bind's DN, a MySQL or MongoDB login's user. A finding names it.
+	Who string `json:"who,omitempty"`
 }
 
 // pktRange is a run of secret bytes inside a frame.
@@ -111,6 +114,16 @@ func pktMaskFrame(frame []byte, p *pktPacket) []byte {
 		}
 	}
 	return out
+}
+
+// pktSecretWho names the account of the secret marked last, when it has none yet.
+func pktSecretWho(p *pktPacket, who string) {
+	if who = strings.TrimSpace(who); who == "" || len(p.Secrets) == 0 {
+		return
+	}
+	if s := &p.Secrets[len(p.Secrets)-1]; s.Who == "" {
+		s.Who = pktPrintable(who)
+	}
 }
 
 // pktHasSecrets reports whether a packet carries a marked secret.
@@ -218,6 +231,7 @@ func pktMySQLHandshakeSecret(p *pktPacket, c *pktConn, msg []byte) string {
 		}
 	}
 	pktMarkSecret(p, msg, start, n, kind, "MySQL")
+	pktSecretWho(p, string(rest[:i]))
 	return pktSecretText(kind, n)
 }
 
@@ -233,6 +247,7 @@ func pktMySQLAuthData(p *pktPacket, c *pktConn, msg []byte) string {
 			n--
 		}
 		pktMarkSecret(p, msg, 0, n, "password", "MySQL")
+		pktSecretWho(p, c.user)
 		if !c.tls {
 			p.Issues = append(p.Issues,
 				"MySQL clear-text password on an unencrypted connection — mysql_clear_password sends the password as-is, and it is in this capture (masked here); use TLS")
@@ -306,6 +321,7 @@ func pktMongoMarkSASL(p *pktPacket, doc []bsonElem) {
 	}
 	start := 5 + i + 1 + j + 1
 	pktMarkSecret(p, e.Raw, start, len(e.Raw)-start, "password", "MongoDB")
+	pktSecretWho(p, string(data[i+1:i+1+j]))
 }
 
 // pktHTTPMarkAuthorization marks the value of an HTTP Authorization (or

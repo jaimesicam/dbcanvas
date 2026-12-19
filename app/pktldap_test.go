@@ -162,7 +162,7 @@ func TestLDAPBindSearchAndSecrets(t *testing.T) {
 	if strings.Contains(pktTextFields(bind), pw) {
 		t.Errorf("password leaked into text: %q", pktTextFields(bind))
 	}
-	if len(bind.Secrets) != 1 || bind.Secrets[0] != (pktSecret{Kind: "password", Proto: "LDAP", Bytes: len(pw)}) {
+	if len(bind.Secrets) != 1 || bind.Secrets[0] != (pktSecret{Kind: "password", Proto: "LDAP", Bytes: len(pw), Who: "uid=alice,ou=People,dc=example,dc=net"}) {
 		t.Errorf("secrets = %+v", bind.Secrets)
 	}
 	if got := pktSecretBytes(b.buf, bind); len(got) != 1 || string(got[0]) != pw {
@@ -532,7 +532,7 @@ func TestLDAPLabMySQLClearPassword(t *testing.T) {
 				t.Fatal("no mysql_clear_password packet")
 			}
 			for _, p := range clear {
-				if len(p.Secrets) != 1 || p.Secrets[0] != (pktSecret{Kind: "password", Proto: "MySQL", Bytes: 13}) {
+				if len(p.Secrets) != 1 || p.Secrets[0] != (pktSecret{Kind: "password", Proto: "MySQL", Bytes: 13, Who: "testuser01"}) {
 					t.Errorf("#%d secrets %+v", p.No, p.Secrets)
 				}
 			}

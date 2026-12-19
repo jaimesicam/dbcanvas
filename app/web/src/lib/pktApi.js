@@ -93,6 +93,10 @@ export const pktApi = {
   paths: (stackId, from, to, include) => request('GET', `/api/pktinspect/paths${qs({ stackId, from, to, include: (include || []).join(',') })}`),
   recipes: () => request('GET', '/api/pktinspect/recipes'),
   recipe: (name) => request('GET', `/api/pktinspect/recipes/${encodeURIComponent(name)}`),
+  // body: {recipe, stackId, from, to, user, create}. With create the answer holds the new
+  // user's password, once (pktprepare.go); cleanup removes what Packets made.
+  prepare: (body) => request('POST', '/api/pktinspect/prepare', body),
+  prepareCleanup: (body) => request('POST', '/api/pktinspect/prepare/cleanup', body),
   expect: (id) => request('GET', `/api/pktinspect/captures/${id}/expect`),
   expectLines: (id, expect) => request('POST', `/api/pktinspect/captures/${id}/expect`, { expect }),
   // body: {node: {stackId, nodeId}, delayMs, confirm, password?}. The password is sent

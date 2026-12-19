@@ -95,6 +95,9 @@ type pktCapture struct {
 	Recipe       string           `json:"recipe,omitempty"`
 	ComparedWith string           `json:"comparedWith,omitempty"`
 	TryIt        *pktTryItInfo    `json:"tryIt,omitempty"`
+	// Request is the request that started the capture, without the action's password or
+	// confirmation, so Capture again can repeat its recipe, path filters and action.
+	Request *pktStartBody `json:"request,omitempty"`
 
 	raw        []byte
 	logEntries []pktLogEntry

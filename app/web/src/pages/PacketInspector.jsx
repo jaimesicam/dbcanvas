@@ -5,12 +5,14 @@ import { PeersPanel } from '../components/packets/PeersPanel.jsx'
 import { ReadingViews } from '../components/packets/ReadingViews.jsx'
 import { ChainPanel } from '../components/packets/ChainPanel.jsx'
 import { RecipePanel, ActionForm } from '../components/packets/RecipePanel.jsx'
+import { PrepareBlock } from '../components/packets/PrepareBlock.jsx'
 import { ExpectReport } from '../components/packets/ExpectReport.jsx'
 import { TryIt } from '../components/packets/TryIt.jsx'
 import { Compare } from '../components/packets/Compare.jsx'
 import { RecorderForm, RecorderStrip, RecorderHit } from '../components/packets/Recorder.jsx'
 import { emptyRecorder, pktRecorderBody, pktRecorderProblem } from '../lib/pktRecorder.js'
 import { pktPathSelection, pktTapsBody, pktRecipeAction, pktActionBody, pktActionProblem } from '../lib/pktViews.js'
+import { pktAgainSelection, pktAgainDraft } from '../lib/pktAgain.js'
 import {
   PKT_MAX_TAPS, PKT_MIN_PATH_TAPS, pktHostMap, pktNameAddr, pktTapLabels, pktIsMultiTap, pktSeenText,
   pktDuration, pktTargetsAsTaps, pktStartFailedTaps,
@@ -112,6 +114,9 @@ export default function PacketInspector() {
   const [actionDraft, setActionDraft] = useState({ kind: 'none' })
   const [actionPassword, setActionPassword] = useState('')
   const [actionConfirm, setActionConfirm] = useState('')
+  // The proposed path and its recipe in full, for the Prepare block (PrepareBlock.jsx).
+  const [pathPlan, setPathPlan] = useState(null)
+  const [pathRecipeDetail, setPathRecipeDetail] = useState(null)
   // The chain panel's what-if can hand a node and a delay to Try it.
   const [tryPreset, setTryPreset] = useState(null)
   // The flight recorder of each tab (Recorder.jsx): off by default, and kept apart so the
@@ -207,20 +212,22 @@ export default function PacketInspector() {
   // startPath starts a capture on every ticked node at once. A tap that cannot start
   // makes the server refuse the whole capture (502) and name it; skipFailed starts the
   // rest without it, which the person chooses after reading which one failed.
-  async function startPath(skipFailed = false, sel = pathSel) {
+  // again ({draft, recipe}) is Capture again's: what the capture on screen ran, which the
+  // page's state does not hold yet when it starts at once.
+  async function startPath(skipFailed = false, sel = pathSel, again = null) {
     setErr(''); setPathFailed(''); setBusy(true); setSelected(null); setTimeline(null)
     try {
       // A proposed path's taps carry their role and computed filter (pathFilter); the action
       // and the recipe, when there are any, ride along.
       const body = {
         taps: pktTapsBody(sel),
-        seconds: Number(pathOpts.seconds), packets: Number(pathOpts.packets),
+        seconds: Number(again?.seconds || pathOpts.seconds), packets: Number(pathOpts.packets),
         snaplen: Number(pathOpts.snaplen), skipFailed,
       }
-      const action = sel === pathSel ? pktActionBody(actionDraft, actionPassword, actionConfirm) : null
+      const action = again ? pktActionBody(again.draft, '', '') : sel === pathSel ? pktActionBody(actionDraft, actionPassword, actionConfirm) : null
       if (action) body.action = action
-      if (pathRecipe && sel === pathSel) body.recipe = pathRecipe
-      const rec = sel === pathSel ? pktRecorderBody(recPath) : null
+      if (again) { if (again.recipe) body.recipe = again.recipe } else if (pathRecipe && sel === pathSel) body.recipe = pathRecipe
+      const rec = sel === pathSel && !again ? pktRecorderBody(recPath) : null
       if (rec) Object.assign(body, rec)
       const c = await pktApi.start(body)
       setActionPassword(''); setActionConfirm('')
@@ -234,8 +241,26 @@ export default function PacketInspector() {
   }
 
   // captureAgain repeats what produced the capture on screen: the same taps for a path
-  // capture, the picked node for one node.
+  // capture, the picked node for one node. A capture that kept its request (cap.request)
+  // is repeated whole: its recipe, its taps with their path filters, and its action, whose
+  // password was never kept: when it had one, the A path tab opens with the action filled
+  // in for the password to be typed again.
   function captureAgain() {
+    const again = cap?.source !== 'upload' ? pktAgainSelection(cap) : null
+    if (again) {
+      const draft = pktAgainDraft(cap)
+      setMode('path'); setPathSel(again); setPathFailed('')
+      setPathRecipe(cap.request.recipe || ''); setActionDraft(draft || { kind: 'none' })
+      setActionPassword(''); setActionConfirm('')
+      if (cap.request.seconds) setPathOpts((o) => ({ ...o, seconds: cap.request.seconds }))
+      if (draft?.needsPassword || draft?.disruptive) {
+        setErr(draft.disruptive ? 'Capture again: confirm the action for this run, then start it.' : 'Capture again: type the action\u2019s password for this run, then start it.')
+        cardRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+        return
+      }
+      startPath(false, again, { draft, recipe: cap.request.recipe || '', seconds: cap.request.seconds })
+      return
+    }
     if (pktIsMultiTap(cap) && cap.source !== 'upload') {
       const sel = cap.taps.filter((t) => t.stackId && t.nodeId)
         .map((t) => ({ key: `${t.stackId}:${t.nodeId}`, filter: '', allPorts: false }))
@@ -349,6 +374,12 @@ export default function PacketInspector() {
     if (recipe?.seconds) setPathOpts((o) => ({ ...o, seconds: recipe.seconds }))
     setActionDraft(pktRecipeAction(recipe, plan) || { kind: 'none' })
     setActionConfirm('')
+    setPathPlan(plan); setPathRecipeDetail(recipe || null)
+  }
+  // The Prepare block hands over the user it prepared and, once, its password.
+  const usePrepared = ({ user, password }) => {
+    if (user) setActionDraft((d) => (d && d.kind && d.kind !== 'none' ? { ...d, user } : d))
+    if (password) setActionPassword(password)
   }
   const tapLabel = (key) => {
     const t = (targets || []).find((x) => pktTargetKey(x) === key)
@@ -489,9 +520,11 @@ export default function PacketInspector() {
         <div role="tabpanel" id={`pkt-mode-panel-${mode}`} aria-labelledby={`pkt-mode-${mode}`}>
         {mode === 'path' ? (
           <div className="space-y-3">
-            <RecipePanel taps={targets} recipe={pathRecipe} setRecipe={setPathRecipe} onPlan={usePlan} disabled={!!live || busy} />
+            <RecipePanel taps={targets} recipe={pathRecipe} setRecipe={(r) => { setPathRecipe(r); setPathPlan(null); setPathRecipeDetail(null) }}
+              onPlan={usePlan} disabled={!!live || busy} />
             <PathForm taps={targets} selection={pathSel} setSelection={(v) => { setPathSel(v); setPathFailed('') }}
               opts={pathOpts} setOpts={setPathOpts} disabled={!!live || busy} recording={recPath.on} />
+            <PrepareBlock plan={pathPlan} recipe={pathRecipeDetail} onPrepared={usePrepared} disabled={!!live || busy} />
             <ActionForm draft={actionDraft} setDraft={setActionDraft} password={actionPassword} setPassword={setActionPassword}
               confirm={actionConfirm} setConfirm={setActionConfirm} disabled={!!live || busy}
               nodes={pathSel.map((x) => ({ key: x.key, label: tapLabel(x.key) }))} />

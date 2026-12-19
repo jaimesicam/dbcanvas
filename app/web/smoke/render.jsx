@@ -166,6 +166,9 @@ import { FindingsStrip as PktFindingsStrip } from '../src/components/packets/Fin
 import { FilterBar as PktFilterBar } from '../src/components/packets/FilterBar.jsx'
 import { ReadingViews as PktReadingViews, pktDefaultView } from '../src/components/packets/ReadingViews.jsx'
 import { RecipePanel as PktRecipePanel, PlanSummary as PktPlanSummary, ActionForm as PktActionForm } from '../src/components/packets/RecipePanel.jsx'
+import { PrepareBlock as PktPrepareBlock } from '../src/components/packets/PrepareBlock.jsx'
+import { pktPrepNeeded, pktPrepBody, pktPrepSummary } from '../src/lib/pktPrepare.js'
+import { pktAgainSelection, pktAgainDraft } from '../src/lib/pktAgain.js'
 import { ExpectCard as PktExpectCard } from '../src/components/packets/ExpectReport.jsx'
 import { TryIt as PktTryIt } from '../src/components/packets/TryIt.jsx'
 import { CompareCard as PktCompareCard } from '../src/components/packets/Compare.jsx'
@@ -1993,6 +1996,54 @@ check('packets views: recipe, proposed path and action', () => {
   const pf = renderToString(<PktPathForm taps={pvTaps} selection={sel} setSelection={noop} opts={{ seconds: 30, packets: 50000, snaplen: 65535 }} setOpts={noop} />)
   if (!pf.includes('path filter') || !pf.includes('directory')) throw new Error('path form does not show the role and path filter')
   return html
+})
+check('packets views: prepare a directory login', () => {
+  const recipe = { file: 'directory-login', action: { kind: 'login', auth: 'ldap', user: 'testuser01' } }
+  if (!pktPrepNeeded(recipe) || pktPrepNeeded({ action: { kind: 'login' } }) || pktPrepNeeded(null)) throw new Error('needed')
+  const plan = { stackId: 7, from: 'n2', to: 'n1', taps: [] }
+  const body = pktPrepBody(plan, recipe, '', true)
+  if (body.stackId !== 7 || body.from !== 'n2' || body.to !== 'n1' || body.user !== 'pkt-user01' || body.create !== true || body.recipe !== 'directory-login') throw new Error(`body ${JSON.stringify(body)}`)
+  if ('create' in pktPrepBody(plan, recipe, 'alice')) throw new Error('a check creates')
+  const fresh = { recipe: 'directory-login', engine: 'mysql', auth: 'ldap', user: 'pkt-user01', loginUser: 'pkt-user01', directory: 'intranet-01', missing: 2, ready: false,
+    items: [
+      { id: 'directory-user', what: 'directory user pkt-user01', node: 'intranet-01', state: 'missing', creatable: true },
+      { id: 'db-account', what: "MySQL account 'pkt-user01'@'%' (authentication_ldap)", node: 'ps-01', state: 'missing', creatable: true },
+      { id: 'server-config', what: 'the authentication_ldap plugin', node: 'ps-01', state: 'ok' }] }
+  const sum = pktPrepSummary(fresh)
+  if (sum.headline !== 'This stack has no directory user for the login' || sum.create !== 'Create pkt-user01 and its MySQL account') throw new Error(`summary ${JSON.stringify(sum)}`)
+  const html = renderToString(<PktPrepareBlock plan={plan} recipe={recipe} result={fresh} />)
+  for (const want of ['Prepare the login', 'This stack has no directory user for the login', 'Create pkt-user01 and its MySQL account', 'missing', 'intranet-01', 'Directory user']) {
+    if (!html.includes(want)) throw new Error(`prepare block lacks ${want}`)
+  }
+  if (html.includes('Remove what Packets created')) throw new Error('remove offered with nothing made')
+  const made = { ...fresh, ready: true, missing: 0, removable: ['directory user pkt-user01 on intranet-01', "MySQL account on ps-01"],
+    items: fresh.items.map((x) => (x.id === 'server-config' ? x : { ...x, state: 'created', byPackets: true, creatable: false })) }
+  if (pktPrepSummary(made).create !== '' || !pktPrepSummary(made).headline.startsWith('Ready: pkt-user01')) throw new Error('summary after create')
+  const after = renderToString(<PktPrepareBlock plan={plan} recipe={recipe} result={made} password="Pkt-Shown-Once-9" />)
+  for (const want of ['created', 'made by Packets', 'Remove what Packets created', 'shown once', 'Pkt-Shown-Once-9', 'Ready: pkt-user01']) {
+    if (!after.includes(want)) throw new Error(`prepare block after create lacks ${want}`)
+  }
+  const blocked = { ...fresh, items: fresh.items.map((x) => (x.id === 'server-config' ? { ...x, state: 'cannot', note: 'no authentication_ldap plugin is active' } : x)) }
+  if (pktPrepSummary(blocked).create !== '' || pktPrepSummary(blocked).tone !== 'danger') throw new Error('created on a server that cannot take it')
+  const krb = pktPrepSummary({ ...fresh, auth: 'kerberos', engine: 'postgres' })
+  if (krb.headline !== 'This stack has no Kerberos principal for the login' || krb.create !== 'Create pkt-user01 and its PostgreSQL account') throw new Error(`kerberos ${JSON.stringify(krb)}`)
+  if (renderToString(<PktPrepareBlock plan={plan} recipe={{ file: 'through-a-proxy', action: { kind: 'login' } }} />) !== '') throw new Error('prepare shown for a recipe with the engine\u2019s own accounts')
+  return html + after
+})
+check('packets views: capture again repeats the request', () => {
+  const cap = { id: 'c1', recipe: 'directory-login', action: { kind: 'login', node: 'ps-02', target: 'ps-01', passwordGiven: true },
+    request: { recipe: 'directory-login', seconds: 30,
+      taps: [{ stackId: 7, nodeId: 'n2', role: 'client', pathFilter: 'host 10.0.0.3 and port 3306' }, { stackId: 7, nodeId: 'n1', role: 'server', pathFilter: 'port 3306 or port 389' }],
+      action: { kind: 'login', node: { stackId: 7, nodeId: 'n2' }, target: { stackId: 7, nodeId: 'n1' }, user: 'pkt-user01', auth: 'ldap', stopAfterMs: 1500, tls: false } } }
+  const sel = pktAgainSelection(cap)
+  if (sel.length !== 2 || sel[1].pathFilter !== 'port 3306 or port 389' || sel[0].role !== 'client' || sel[0].key !== '7:n2') throw new Error(`selection ${JSON.stringify(sel)}`)
+  const d = pktAgainDraft(cap)
+  if (d.nodeKey !== '7:n2' || d.targetKey !== '7:n1' || d.user !== 'pkt-user01' || d.auth !== 'ldap' || d.stopAfterMs !== 1500 || !d.needsPassword || 'password' in d) throw new Error(`draft ${JSON.stringify(d)}`)
+  const a = pktActionBody(d, '', '')
+  if ('password' in a || a.target.nodeId !== 'n1') throw new Error('action body')
+  if (pktAgainSelection({ taps: [{ stackId: 7, nodeId: 'n1' }] }) !== null) throw new Error('a capture without its request')
+  if (pktAgainDraft({ request: { taps: [], action: { kind: 'none' } } }) !== null) throw new Error('no action drafts one')
+  return JSON.stringify({ sel, d })
 })
 check('packets views: expectations', () => {
   const rep = { ...pvx.expect, results: [...pvx.expect.results, { expect: 'exchange ldap bind result 0', seen: 'bindResponse success', state: 'pass', by: 'packets', approximate: true }] }

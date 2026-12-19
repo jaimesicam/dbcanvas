@@ -45,7 +45,12 @@ func assertSecret(t *testing.T, buf []byte, d *pktDecoded, no int, secret, kind,
 		t.Fatalf("no packet %d", no)
 	}
 	want := pktSecret{Kind: kind, Proto: proto, Bytes: len(secret)}
-	if len(p.Secrets) != 1 || p.Secrets[0] != want {
+	var got pktSecret
+	if len(p.Secrets) == 1 {
+		got = p.Secrets[0]
+		got.Who = "" // whose it is is checked by the tests that know
+	}
+	if len(p.Secrets) != 1 || got != want {
 		t.Errorf("#%d secrets %+v, want %+v (info %q)", no, p.Secrets, want, p.Info)
 	}
 	if got := pktSecretBytes(buf, p); len(got) != 1 || string(got[0]) != secret {
