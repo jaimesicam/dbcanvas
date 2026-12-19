@@ -43,8 +43,11 @@ import (
 // The bus header, and the offsets worth reading.
 const (
 	valkeyBusSig     = "RCmb"
-	valkeyBusHdrLen  = 2256 // the fixed header, before any gossip sections
-	valkeyBusMinLen  = 2256
+	valkeyBusHdrLen  = 2256   // the fixed header, before any gossip sections
+	valkeyBusMinLen  = 16     // a light message (PUBLISH, PUBLISHSHARD) is far shorter than the header
+	valkeyBusLight   = 0x8000 // type bit of a light message: no header, data from byte 16
+	valkeyBusFlagsAt = 2250
+	valkeyBusReplica = 2 // CLUSTER_NODE_REPLICA in the sender's flags
 	valkeyBusSlotsAt = 80
 	valkeyBusSlotsSz = 2048
 )
@@ -144,7 +147,8 @@ func pktValkeyBusDecode(p *pktPacket, c *pktConn, dir *pktDirState, payload []by
 			continue
 		}
 		total := int(binary.BigEndian.Uint32(dir.buf[4:]))
-		if total < valkeyBusMinLen || total > 8<<20 {
+		if total < valkeyBusMinLen || total > 8<<20 ||
+			(total < valkeyBusHdrLen && (len(dir.buf) < 14 || binary.BigEndian.Uint16(dir.buf[12:])&valkeyBusLight == 0)) {
 			// Not a header after all.
 			dir.buf = dir.buf[1:]
 			bd.desynced = true
@@ -196,6 +200,9 @@ func valkeyBusReanchor(dir *pktDirState) bool {
 // valkeyBusMessage decodes one message's header.
 func valkeyBusMessage(p *pktPacket, bc *pktValkeyBusConn, msg []byte) string {
 	typ := binary.BigEndian.Uint16(msg[12:])
+	if typ&valkeyBusLight != 0 || len(msg) < valkeyBusHdrLen {
+		return valkeyBusLightMessage(p, typ&^valkeyBusLight, msg)
+	}
 	count := binary.BigEndian.Uint16(msg[14:])
 	currentEpoch := binary.BigEndian.Uint64(msg[16:])
 	configEpoch := binary.BigEndian.Uint64(msg[24:])
@@ -210,11 +217,16 @@ func valkeyBusMessage(p *pktPacket, bc *pktValkeyBusConn, msg []byte) string {
 
 	p.Command = "bus " + name
 	out := fmt.Sprintf("%s from %s", name, pktEllipsis(sender, 12))
+	// A replica's header carries its primary's slot bitmap, so the flags decide which
+	// of the two it is, not the bitmap.
+	replica := binary.BigEndian.Uint16(msg[valkeyBusFlagsAt:])&valkeyBusReplica != 0
 	switch {
+	case replica && primary != "" && strings.Trim(primary, "0") != "":
+		out += ", replica of " + pktEllipsis(primary, 12)
+	case replica:
+		out += ", replica"
 	case slots > 0:
 		out += fmt.Sprintf(", claims %d slot(s)", slots)
-	case primary != "" && strings.Trim(primary, "0") != "":
-		out += ", replica of " + pktEllipsis(primary, 12)
 	}
 	out += fmt.Sprintf(", epoch %d/%d, offset %d, %d gossip section(s)",
 		currentEpoch, configEpoch, offset, count)
@@ -283,4 +295,24 @@ func valkeyBusSlotCount(msg []byte) int {
 		}
 	}
 	return n
+}
+
+// valkeyBusLightMessage decodes a light message: no header, so no sender, epochs or slots,
+// only the type and its data from byte 16. Cluster PUBLISH and PUBLISHSHARD are sent this
+// way to nodes that support it.
+func valkeyBusLightMessage(p *pktPacket, typ uint16, msg []byte) string {
+	name := valkeyBusTypeName(typ)
+	p.Command = "bus " + name
+	out := name + " (light)"
+	if (typ == busPublish || typ == busPublishShard) && len(msg) >= 24 {
+		cl := int(binary.BigEndian.Uint32(msg[16:]))
+		ml := int(binary.BigEndian.Uint32(msg[20:]))
+		if cl >= 0 && 24+cl <= len(msg) {
+			out += fmt.Sprintf(", channel %q", string(msg[24:24+cl]))
+			if ml >= 0 {
+				out += fmt.Sprintf(", %d-byte message", ml)
+			}
+		}
+	}
+	return out
 }
