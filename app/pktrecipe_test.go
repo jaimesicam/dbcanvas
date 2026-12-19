@@ -43,7 +43,7 @@ func TestPktRecipesParse(t *testing.T) {
 	if err != nil || r.Name != "Directory login" || r.Path.Include[0] != "directory" {
 		t.Fatalf("%v %+v", err, r)
 	}
-	if r.Expect[1].Exchange["dn"] != "uid={{user}}*" || r.Expect[1].Result == nil || *r.Expect[1].Result != "0" {
+	if r.Expect[1].Exchange["user"] != "{{user}}" || r.Expect[1].Result == nil || *r.Expect[1].Result != "0" {
 		t.Errorf("the spec's example expectation: %+v", r.Expect[1])
 	}
 	if r.Expect[2].RoundTrips == nil || *r.Expect[2].RoundTrips.AtMost != 8 || r.Expect[2].RoundTrips.Between[1] != "directory" {
