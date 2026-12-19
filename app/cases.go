@@ -1181,12 +1181,12 @@ func (a *App) caseLoad(w http.ResponseWriter, r *http.Request) (User, caseRecord
 	}
 	id, err := strconv.ParseInt(r.PathValue("cid"), 10, 64)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad case id")
+		writeErr(w, http.StatusBadRequest, "bad investigation id")
 		return u, caseRecord{}, false
 	}
 	c, err := a.store.CaseGet(u.ID, id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "no such case")
+		writeErr(w, http.StatusNotFound, "no such investigation")
 		return u, caseRecord{}, false
 	}
 	return u, c, true
@@ -1231,7 +1231,7 @@ func (a *App) handleCaseCreate(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" {
-		req.Title = "Case of " + time.Now().UTC().Format("2006-01-02 15:04")
+		req.Title = "Investigation of " + time.Now().UTC().Format("2006-01-02 15:04")
 	}
 	if len(req.Title) > caseMaxTitle {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("a title is at most %d characters", caseMaxTitle))
@@ -1387,13 +1387,13 @@ func (a *App) caseAdd(u User, cid int64, ups []caseUpload, node string, tags []s
 		q := queue[0]
 		queue = queue[1:]
 		if len(c.Items) >= caseMaxItems {
-			skipped = append(skipped, q.up.Name+" (the case holds at most "+strconv.Itoa(caseMaxItems)+" items)")
+			skipped = append(skipped, q.up.Name+" (an investigation holds at most "+strconv.Itoa(caseMaxItems)+" items)")
 			continue
 		}
 		sum := sha256.Sum256(q.up.Data)
 		h := hex.EncodeToString(sum[:])
 		if seen[h] {
-			skipped = append(skipped, q.up.Name+" (already in the case)")
+			skipped = append(skipped, q.up.Name+" (already in the investigation)")
 			continue
 		}
 		medium, members := caseDetect(q.up.Name, q.up.Data)
@@ -1457,7 +1457,7 @@ func (a *App) handleCaseTag(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if it == nil {
-		writeErr(w, http.StatusNotFound, "no such item in this case")
+		writeErr(w, http.StatusNotFound, "no such item in this investigation")
 		return
 	}
 	if req.Node != nil {
@@ -1474,7 +1474,7 @@ func (a *App) handleCaseTag(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if !found {
-				writeErr(w, http.StatusBadRequest, "no such node in this case")
+				writeErr(w, http.StatusBadRequest, "no such node in this investigation")
 				return
 			}
 			it.Manual, it.NodeID = true, *req.Node
@@ -1531,7 +1531,7 @@ func (a *App) handleCaseItemDelete(w http.ResponseWriter, r *http.Request) {
 		kept = append(kept, it)
 	}
 	if !found {
-		writeErr(w, http.StatusNotFound, "no such item in this case")
+		writeErr(w, http.StatusNotFound, "no such item in this investigation")
 		return
 	}
 	c.Items = kept
@@ -1560,7 +1560,7 @@ func (a *App) caseItemData(w http.ResponseWriter, r *http.Request) (caseRecord, 
 			return c, it, data, true
 		}
 	}
-	writeErr(w, http.StatusNotFound, "no such item in this case")
+	writeErr(w, http.StatusNotFound, "no such item in this investigation")
 	return c, caseItem{}, nil, false
 }
 
@@ -1633,7 +1633,7 @@ func (a *App) handleCaseLogs(w http.ResponseWriter, r *http.Request) {
 		inputs = append(inputs, in)
 	}
 	if len(inputs) == 0 {
-		writeErr(w, http.StatusBadRequest, "this case has no logs Log Summary can read")
+		writeErr(w, http.StatusBadRequest, "this investigation has no logs Log Summary can read")
 		return
 	}
 	if len(inputs) > lsMaxUploadFiles {
@@ -1805,7 +1805,7 @@ func (a *App) handleCaseImport(w http.ResponseWriter, r *http.Request) {
 	}
 	fh := r.MultipartForm.File["file"]
 	if len(fh) == 0 {
-		writeErr(w, http.StatusBadRequest, "choose an exported case (.case.tar.gz)")
+		writeErr(w, http.StatusBadRequest, "choose an exported investigation (.case.tar.gz)")
 		return
 	}
 	f, err := fh[0].Open()
@@ -1816,7 +1816,7 @@ func (a *App) handleCaseImport(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	gz, err := gzip.NewReader(io.LimitReader(f, 4<<30))
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "not an exported case: "+err.Error())
+		writeErr(w, http.StatusBadRequest, "not an exported investigation: "+err.Error())
 		return
 	}
 	tr := tar.NewReader(gz)
@@ -1839,7 +1839,7 @@ func (a *App) handleCaseImport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if c.Title == "" {
-		writeErr(w, http.StatusBadRequest, "not an exported case: no case.json")
+		writeErr(w, http.StatusBadRequest, "not an exported investigation: no case.json")
 		return
 	}
 	var kept []caseItem

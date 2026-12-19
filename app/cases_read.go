@@ -174,7 +174,7 @@ func caseRead(c *caseRecord) *caseReadingOut {
 		case caseMediumInfo[it.Medium].Reader == "log-summary":
 			logItems = append(logItems, it)
 		default:
-			out.NotRead = append(out.NotRead, fmt.Sprintf("%s (%s): stored and on the coverage map; no case reader for it yet", it.Name, caseMediumInfo[it.Medium].Label))
+			out.NotRead = append(out.NotRead, fmt.Sprintf("%s (%s): stored and on the coverage map; nothing in an investigation reads it yet", it.Name, caseMediumInfo[it.Medium].Label))
 		}
 	}
 	if len(logItems) > 0 {
@@ -667,7 +667,7 @@ var caseQuestionCatalogue = []struct {
 					return caseCoverQ(c, w, "any", "a capture or a log")
 				}
 			}
-			return "answered", "no replication in this case"
+			return "answered", "no replication in this investigation"
 		}},
 	{"space", "Did a disk fill?", "a capture (df); error logs",
 		func(c *caseRecord, w map[string]map[string]bool) (string, string) {
@@ -770,7 +770,7 @@ func caseClusterQ(c *caseRecord, w map[string]map[string]bool, fam, what string)
 	}
 	switch {
 	case bestAll == 0:
-		return "answered", "no cluster in this case"
+		return "answered", "no cluster in this investigation"
 	case best >= 2 && best == bestAll:
 		return "answered", fmt.Sprintf("%s from all %d members", what, best)
 	case best >= 2:
@@ -951,7 +951,7 @@ func caseReportMarkdown(c *caseRecord, out *caseReadingOut) string {
 		return time.Unix(t, 0).UTC().Format("2006-01-02 15:04:05")
 	}
 	fmt.Fprintf(&b, "# %s\n\n", c.Title)
-	fmt.Fprintf(&b, "Case report · read %s UTC · rules %s · %d items, %d nodes\n\n", out.ReadAt[:19], out.Rules, len(c.Items), len(c.Nodes))
+	fmt.Fprintf(&b, "Investigation report · read %s UTC · rules %s · %d items, %d nodes\n\n", out.ReadAt[:19], out.Rules, len(c.Items), len(c.Nodes))
 
 	b.WriteString("## 1. Summary\n\n")
 	crit, warn := 0, 0

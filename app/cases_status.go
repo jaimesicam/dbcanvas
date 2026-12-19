@@ -383,7 +383,7 @@ func caseStatusGaps(c *caseRecord, caps []caseCapture) []caseGap {
 		}
 		if logN > 0 {
 			gaps = append(gaps, caseGap{Node: node, Kind: "medium", Weight: 3,
-				Text:    fmt.Sprintf("The error log of %s wrote %.0f event(s) during %s, the first at %s UTC, and no log from that node in the case covers that second.", who, logN, cp.it.Name, clockT(logAt)),
+				Text:    fmt.Sprintf("The error log of %s wrote %.0f event(s) during %s, the first at %s UTC, and no log from that node in the investigation covers that second.", who, logN, cp.it.Name, clockT(logAt)),
 				Collect: "that node's error log around that second (SELECT @@log_error)"})
 		}
 		if len(markers) > 0 {
@@ -397,7 +397,7 @@ func caseStatusGaps(c *caseRecord, caps []caseCapture) []caseGap {
 			}
 			sort.Strings(names)
 			gaps = append(gaps, caseGap{Node: node, Kind: "medium", Weight: 2,
-				Text:    fmt.Sprintf("%s ran on %s (first at %s UTC) and nothing in the case has the statement's text: which table, by whom.", strings.Join(names, ", "), who, clockT(first)),
+				Text:    fmt.Sprintf("%s ran on %s (first at %s UTC) and nothing in the investigation has the statement's text: which table, by whom.", strings.Join(names, ", "), who, clockT(first)),
 				Collect: "the general, audit or slow log for that second, or the binary log (mysqlbinlog --start-datetime) for a DDL"})
 		}
 	}

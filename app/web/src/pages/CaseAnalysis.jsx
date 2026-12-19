@@ -70,21 +70,21 @@ export default function CaseAnalysis() {
       {dialog}
       {error && <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{error}</div>}
       <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-        <Card title="Cases" action={<div className="flex gap-1">
-          <Button size="sm" variant="ghost" onClick={() => importRef.current?.click()} disabled={!!busy} why="Import an exported case (.case.tar.gz)">Import</Button>
-          <Button size="sm" onClick={create} disabled={!!busy}>New case</Button>
+        <Card title="Investigations" action={<div className="flex gap-1">
+          <Button size="sm" variant="ghost" onClick={() => importRef.current?.click()} disabled={!!busy} why="Import an exported investigation (.case.tar.gz)">Import</Button>
+          <Button size="sm" onClick={create} disabled={!!busy}>New investigation</Button>
           <input ref={importRef} type="file" accept=".gz,.tgz" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) act('Importing', async () => { const r = await casesApi.importCase(f); setCur(r.case); setNote(r.dropped?.length ? `Left out (missing or altered): ${r.dropped.join(', ')}` : 'Imported.'); reload() }) }} />
         </div>}>
           <ul className="max-h-[70vh] space-y-0.5 overflow-auto p-2 text-xs">
-            {list.length === 0 && <li className="p-2 text-muted">No cases yet.</li>}
+            {list.length === 0 && <li className="p-2 text-muted">No investigations yet.</li>}
             {list.map((c) => (
               <li key={c.id} className={`group flex items-center gap-1 rounded px-2 py-1.5 ${cur?.id === c.id ? 'bg-surface2' : 'hover:bg-surface2'}`}>
                 <button type="button" className="min-w-0 flex-1 text-left" onClick={() => open(c.id)}>
                   <div className="truncate font-medium text-fg">{c.title}</div>
                   <div className="text-[11px] text-muted">{c.items} items · {c.nodes} nodes · {fmtDateTime(c.updatedAt)}</div>
                 </button>
-                <button type="button" title="Delete this case" className="invisible text-muted hover:text-danger group-hover:visible"
-                  onClick={async () => { if (await ask.confirm({ title: `Delete "${c.title}"?`, body: 'The case and every file in it are deleted.', confirmLabel: 'Delete', danger: true })) drop(c.id) }}>×</button>
+                <button type="button" title="Delete this investigation" className="invisible text-muted hover:text-danger group-hover:visible"
+                  onClick={async () => { if (await ask.confirm({ title: `Delete "${c.title}"?`, body: 'The investigation and every file in it are deleted.', confirmLabel: 'Delete', danger: true })) drop(c.id) }}>×</button>
               </li>
             ))}
           </ul>
@@ -94,7 +94,7 @@ export default function CaseAnalysis() {
           {note && <div className="text-xs text-muted">{note}</div>}
           {cur ? <CaseView c={cur} media={media} ask={ask} onError={setError} onAdd={add} onTag={tag} onTopo={topo} onRemove={removeItem}
             onRename={(title) => act('Saving', async () => { setCur(await casesApi.update(cur.id, { title })); reload() })} />
-            : <Card><div className="p-6 text-sm text-muted">Pick a case, or start a new one and drop evidence on it.</div></Card>}
+            : <Card><div className="p-6 text-sm text-muted">Pick an investigation, or start a new one and drop evidence on it.</div></Card>}
         </div>
       </div>
     </div>
@@ -151,7 +151,7 @@ function CaseView({ c, media, ask, onError, onAdd, onTag, onTopo, onRemove, onRe
         </div>
       </Card>
       <Coverage c={c} win={win} setWin={setWin} hover={hover} setHover={setHover} />
-      <Card title="Reading" subtitle="Every reader's findings on the case's nodes and clock, joined across media. Predictions are not made yet.">
+      <Card title="Reading" subtitle="Every reader's findings on the investigation's nodes and clock, joined across media. Predictions are not made yet.">
         <div className="flex gap-1 border-b px-3">
           {[['story', 'Story'], ['questions', 'Questions'], ['gaps', 'Gaps'], ['evidence', 'Evidence'], ['clocks', 'Clocks and anchors'], ['media', 'What each medium sees'], ['report', 'Report']].map(([id, label]) => (
             <button key={id} type="button" onClick={() => setTab(id)}
@@ -292,14 +292,14 @@ function Report({ c }) {
   const [redact, setRedact] = useState(true)
   return (
     <div className="space-y-2 text-xs">
-      <p className="text-muted">The case as a document: summary, coverage, what happened with its sources, what was ruled out, what is not covered, what to collect next and what to do. Redaction replaces host names, file names, addresses, UUIDs and quoted literals with tokens, one mapping for the whole report.</p>
+      <p className="text-muted">The investigation as a document: summary, coverage, what happened with its sources, what was ruled out, what is not covered, what to collect next and what to do. Redaction replaces host names, file names, addresses, UUIDs and quoted literals with tokens, one mapping for the whole report.</p>
       <label className="flex items-center gap-1.5"><input type="checkbox" checked={redact} onChange={(e) => setRedact(e.target.checked)} /> Redact</label>
       <div className="flex gap-2">
         <a className="rounded border px-2 py-1 hover:bg-surface2" href={casesApi.reportUrl(c.id, 'md', redact)}>Download Markdown</a>
         <a className="rounded border px-2 py-1 hover:bg-surface2" href={casesApi.reportUrl(c.id, 'html', redact)}>Download HTML</a>
       </div>
-      <p className="pt-2 text-muted">To move the case itself — its items, tags, clocks and notes — to another installation, export it as one archive (not redacted) and import it there.</p>
-      <a className="inline-block rounded border px-2 py-1 hover:bg-surface2" href={casesApi.exportUrl(c.id)}>Export the case</a>
+      <p className="pt-2 text-muted">To move the investigation itself — its items, tags, clocks and notes — to another installation, export it as one archive (not redacted) and import it there.</p>
+      <a className="inline-block rounded border px-2 py-1 hover:bg-surface2" href={casesApi.exportUrl(c.id)}>Export the investigation</a>
     </div>
   )
 }
@@ -474,7 +474,7 @@ function Coverage({ c, win, setWin, hover, setHover }) {
   const ticks = 5
   return (
     <Card title="Coverage" subtitle="Each item's window on one UTC clock (offsets applied). Shaded: seconds two or more nodes were covered together. Drag to zoom."
-      action={win && <Button size="sm" variant="ghost" onClick={() => setWin(null)}>Whole case</Button>}>
+      action={win && <Button size="sm" variant="ghost" onClick={() => setWin(null)}>Whole investigation</Button>}>
       <div ref={wrap} className="p-3">
         <svg width={w} height={H} className="select-none"
           onMouseDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSel({ a: e.clientX - r.left, b: e.clientX - r.left }) }}
@@ -571,7 +571,7 @@ function EvidenceTable({ c, nodeName, onTag, onRemove, win, ask, onError }) {
               <td className="pr-2"><TagEdit tags={it.tags || []} onSave={(tags) => onTag(it.id, { tags })} /></td>
               <td className="whitespace-nowrap text-right">
                 <button type="button" className="text-[11px] text-muted underline" onClick={() => onTag(it.id, { excluded: !it.excluded })}>{it.excluded ? 'include' : 'exclude'}</button>
-                <button type="button" className="ml-2 text-[11px] text-danger underline" onClick={async () => { if (await ask.confirm({ title: `Remove ${it.name}?`, body: 'The item and its file leave the case.', confirmLabel: 'Remove', danger: true })) onRemove(it.id) }}>remove</button>
+                <button type="button" className="ml-2 text-[11px] text-danger underline" onClick={async () => { if (await ask.confirm({ title: `Remove ${it.name}?`, body: 'The item and its file leave the investigation.', confirmLabel: 'Remove', danger: true })) onRemove(it.id) }}>remove</button>
               </td>
             </tr>
           ))}

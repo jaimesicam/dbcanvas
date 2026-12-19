@@ -330,7 +330,7 @@ The **Evidence** panel shows the sources on the run's axis, says when a source s
 gives a reading line for the common causes (probes queued behind an ALTER's pending EXCLUSIVE
 lock; row-lock waits that the processlist shows only as `updating`; deadlocks counted by
 `lock_deadlocks` against the one InnoDB status shows; an error log read below verbosity 3).
-**Open in Case Analysis** hands the run's evidence over as a new case.
+**Open as an investigation** hands the run's evidence over as a new investigation (Diagnose → Investigations) and opens it; a second click opens the same one.
 
 ## Stacks, cores and faults
 
@@ -399,7 +399,7 @@ monitor stops with the server.
 | `POST /api/queryrun/scenarios/{name}/duplicate` | An editable copy. |
 | `GET /api/queryrun/runs/{id}/evidence?server=&source=` | Evidence lanes, logs, snapshots, settings and readings. |
 | `POST /api/queryrun/runs/{id}/evidence/snapshot` | Take a snapshot now, optionally with stacks or a live core. |
-| `POST /api/queryrun/runs/{id}/evidence/case` | Hand the evidence to Case Analysis. |
+| `POST /api/queryrun/runs/{id}/evidence/case` | Hand the evidence to Investigations. |
 | `POST /api/queryrun/runs/{id}/take` | Stacks, a live core or a fatal core on a server of the run. |
 | `GET /api/queryrun/runs/{id}/takes` | The run's takes and faults. |
 | `POST /api/queryrun/nodes/needs` | What a node offers for stacks, cores and faults. |

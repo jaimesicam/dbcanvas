@@ -484,7 +484,7 @@ func verdictServerState(m *vsModel) *vsVerdict {
 		}
 		v.Detail = fmt.Sprintf("Its last status sample reads Initialized, wsrep_ready OFF and a cluster of no members. When it comes back it needs every write-set from %.0f on: "+
 			"by IST if a member's gcache still reaches back that far (wsrep_local_cached_downto at most %.0f on a donor), by a full copy (SST) if none does. "+
-			"A capture of the other members at the moment it returns says which, and Case Analysis joins the two.", mb.LeftSeq+1, mb.LeftSeq+1)
+			"A capture of the other members at the moment it returns says which, and an investigation joins the two.", mb.LeftSeq+1, mb.LeftSeq+1)
 	}
 	return v
 }

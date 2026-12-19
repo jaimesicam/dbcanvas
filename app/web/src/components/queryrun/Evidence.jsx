@@ -149,7 +149,7 @@ export function EvidenceSection({ runId, run, evidence, inMemory, live, domain, 
         <h3 className="text-xs font-semibold">Evidence from the server</h3>
         <span className="text-[11px] text-muted">same clock as the lanes</span>
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
-          {inMemory && servers.length > 0 && <Button size="sm" variant="ghost" onClick={toCase} disabled={!!busy}>Open in Case Analysis</Button>}
+          {inMemory && servers.length > 0 && <Button size="sm" variant="ghost" onClick={toCase} disabled={!!busy}>Open as an investigation</Button>}
           <Button size="sm" variant="ghost" onClick={copyMd}>Copy as Markdown</Button>
         </span>
       </div>

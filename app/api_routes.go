@@ -111,7 +111,7 @@ const (
 	gShare     = "Shared sessions"
 	gKanban    = "Kanban"
 	gMeta      = "API metadata"
-	gCases     = "Case Analysis"
+	gCases     = "Investigations"
 )
 
 // apiGroupOrder is the order groups are presented in, which is roughly the order a
@@ -524,35 +524,35 @@ func buildAPIRoutes() []apiRoute {
 
 		// --- Case Analysis: every piece of evidence about one incident, on one board ---
 		{Method: "GET", Path: "/api/cases", Group: gCases, Handler: m((*App).handleCaseList),
-			Summary: "Your cases, newest change first, and what each kind of evidence can and cannot see."},
+			Summary: "Your investigations, newest change first, and what each kind of evidence can and cannot see."},
 		{Method: "POST", Path: "/api/cases", Group: gCases, Handler: m((*App).handleCaseCreate),
-			Summary: "Start a case: a title, and notes if you like. Evidence is added next."},
+			Summary: "Start an investigation: a title, and notes if you like. Evidence is added next."},
 		{Method: "GET", Path: "/api/cases/{cid}", Group: gCases, Handler: m((*App).handleCaseGet),
-			Summary: "One case: its frames and nodes, every item with the node it is on, its window and its clock, and the anchors that fixed the clocks."},
+			Summary: "One investigation: its frames and nodes, every item with the node it is on, its window and its clock, and the anchors that fixed the clocks."},
 		{Method: "POST", Path: "/api/cases/{cid}", Group: gCases, Handler: m((*App).handleCaseUpdate),
-			Summary: "Change a case's title or notes."},
+			Summary: "Change an investigation's title or notes."},
 		{Method: "DELETE", Path: "/api/cases/{cid}", Group: gCases, Handler: m((*App).handleCaseDelete),
-			Summary: "Delete a case and every file in it."},
+			Summary: "Delete an investigation and every file in it."},
 		{Method: "POST", Path: "/api/cases/{cid}/items", Group: gCases, Media: mediaMultipart, Handler: m((*App).handleCaseItems),
 			Summary: "Add evidence — files, archives of files or a paste. Each is recognised, read for the node it is about and the time it covers, and placed on the board."},
 		{Method: "POST", Path: "/api/cases/{cid}/items/{iid}/tag", Group: gCases, Handler: m((*App).handleCaseTag),
 			Summary: "Retag an item: to a node, back to the tray, or back to the proposal; free tags; excluded from the reading; a clock offset by hand."},
 		{Method: "DELETE", Path: "/api/cases/{cid}/items/{iid}", Group: gCases, Handler: m((*App).handleCaseItemDelete),
-			Summary: "Remove an item and its file from a case."},
+			Summary: "Remove an item and its file from an investigation."},
 		{Method: "GET", Path: "/api/cases/{cid}/items/{iid}/raw", Group: gCases, Media: mediaDownload, Handler: m((*App).handleCaseItemRaw),
 			Summary: "Download an item's file as it was added."},
 		{Method: "POST", Path: "/api/cases/{cid}/items/{iid}/stalksummary", Group: gCases, ReadOnly: true, Handler: m((*App).handleCaseItemStalk),
 			Summary: "Read a pt-stalk item in Stalk Summary's reader."},
 		{Method: "POST", Path: "/api/cases/{cid}/logsummary", Group: gCases, ReadOnly: true, Handler: m((*App).handleCaseLogs),
-			Summary: "Open the case's logs in Log Summary as one bundle, each under its node's name."},
+			Summary: "Open the investigation's logs in Log Summary as one bundle, each under its node's name."},
 		{Method: "GET", Path: "/api/cases/{cid}/reading", Group: gCases, Handler: m((*App).handleCaseReading),
-			Summary: "Read a case: every reader's findings on the case's clock and nodes, joined across media into incidents, the questions they answer, and what is missing."},
+			Summary: "Read an investigation: every reader's findings on its clock and nodes, joined across media into incidents, the questions they answer, and what is missing."},
 		{Method: "GET", Path: "/api/cases/{cid}/report", Group: gCases, Media: mediaDownload, Handler: m((*App).handleCaseReport),
-			Summary: "The case as a report: Markdown (format=md) or a self-contained page (format=html); redacted unless redact=0."},
+			Summary: "The investigation as a report: Markdown (format=md) or a self-contained page (format=html); redacted unless redact=0."},
 		{Method: "GET", Path: "/api/cases/{cid}/export", Group: gCases, Media: mediaDownload, Handler: m((*App).handleCaseExport),
-			Summary: "The whole case as one archive — its record and every item's file — to move it to another installation."},
+			Summary: "The whole investigation as one archive — its record and every item's file — to move it to another installation."},
 		{Method: "POST", Path: "/api/cases/import", Group: gCases, Media: mediaMultipart, Handler: m((*App).handleCaseImport),
-			Summary: "Make a new case from an exported archive; items whose file is missing or altered are left out and listed."},
+			Summary: "Make a new investigation from an exported archive; items whose file is missing or altered are left out and listed."},
 		{Method: "POST", Path: "/api/cases/{cid}/topology", Group: gCases, Handler: m((*App).handleCaseTopology),
 			Summary: "Add, rename, move, merge or remove nodes and frames by hand."},
 
@@ -739,7 +739,7 @@ func buildAPIRoutes() []apiRoute {
 		{Method: "POST", Path: "/api/queryrun/runs/{id}/evidence/snapshot", Group: gQueryRun, Handler: m((*App).handleQueryRunEvidenceSnapshot),
 			Summary: "Take an evidence snapshot now on a running run: {server?, take?: [stacks|gcore]}."},
 		{Method: "POST", Path: "/api/queryrun/runs/{id}/evidence/case", Group: gQueryRun, Handler: m((*App).handleQueryRunEvidenceCase),
-			Summary: "Hand a run's evidence to Case Analysis as one new case: {title?}. Answers the case id."},
+			Summary: "Hand a run's evidence to Investigations as one new investigation: {title?}. Answers its id (caseId)."},
 		{Method: "GET", Path: "/api/queryrun/runs/{id}/report.md", Group: gQueryRun, Handler: m((*App).handleQueryRunReport),
 			Summary: "A run as a Markdown report: cards, timeline lanes, per-second figures, error classes, Expected vs seen, statements left running; ?from=&to= (ms from the run's start) for a range."},
 		{Method: "GET", Path: "/api/queryrun/scenarios", Group: gQueryRun, Handler: m((*App).handleQRScenarios),
