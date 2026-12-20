@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -43,6 +44,11 @@ func (a *App) handleNodeTerminal(w http.ResponseWriter, r *http.Request) {
 
 	stream, err := a.engCtx(ctx).HijackExec(ctx, dep.ContainerID, cmd, env, user)
 	if err != nil {
+		if isDockerDown(err) {
+			c.Write(ctx, websocket.MessageBinary, dockerStoppedLine("Docker is not running, so no terminal can open: "+dockerHint()+"."))
+			c.Close(websocket.StatusTryAgainLater, "Docker is not running")
+			return
+		}
 		c.Close(websocket.StatusInternalError, "exec failed")
 		return
 	}
@@ -60,6 +66,13 @@ func (a *App) handleNodeTerminal(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if err != nil {
+				// The shell ended. When it ended because Docker stopped, say so in the
+				// terminal rather than leave it silent.
+				wctx, wcancel := context.WithTimeout(context.Background(), 3*time.Second)
+				if h := a.refreshDocker(wctx); !h.Up {
+					c.Write(wctx, websocket.MessageBinary, dockerStoppedLine("Docker stopped, and this terminal with it. Open it again once Docker runs: "+dockerHint()+"."))
+				}
+				wcancel()
 				return
 			}
 		}

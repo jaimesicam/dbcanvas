@@ -102,7 +102,7 @@ func cliDatagenRun(args []string) error {
 	if err != nil || scale <= 0 {
 		return errUsage{"--scale takes a number above 0"}
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		st, n, err := c.stackAndNode(pos[0], pos[1])
 		if err != nil {
 			return err
@@ -180,7 +180,7 @@ func cliDatagenFill(args []string) error {
 			return fmt.Errorf("%s is not a template: %v", p, err)
 		}
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		st, n, err := c.stackAndNode(pos[0], pos[1])
 		if err != nil {
 			return err
@@ -357,7 +357,7 @@ func cliDatagenDrop(args []string) error {
 			return errors.New("not confirmed; nothing was dropped")
 		}
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		st, n, err := c.stackAndNode(pos[0], pos[1])
 		if err != nil {
 			return err
@@ -492,7 +492,7 @@ func cliDatagenImport(args []string) error {
 	if flagBool(fs, "replace") {
 		path += "?replace=1"
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		var s struct {
 			Name string `json:"name"`
 			Rows int64  `json:"rowsAtScale1"`

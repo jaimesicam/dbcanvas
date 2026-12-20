@@ -50,6 +50,11 @@ nothing to install or enable:
 - After a reboot it is not running until a command needs it. Containers come back with Docker;
   [VM nodes](VM_NODES.md) reach their stack network only while the service runs, and a VM that
   stopped without being asked to is started again when the service starts.
+- When Docker does not answer, `dbcanvas` and `ls` say so on stderr and go on (stacks can still
+  be designed), and the commands that act on containers (`up`, `down`, `rm`, `exec`, `cp`,
+  `datagen run`, `fill`, `drop`, `import`, `packets run`, `cleanup`, `queryrun run`,
+  `perfsim check`, `run`, `stop`) stop with how to start it. The service checks Docker every
+  15 seconds and says in the bell when it stops answering and when it is back.
 - When the `dbcanvas` file is replaced by a newer build, the service switches to it once no
   deploy is running and no browser tab is open.
 

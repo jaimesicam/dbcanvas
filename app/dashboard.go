@@ -229,6 +229,11 @@ func (a *App) sampleStats(ctx context.Context) []containerStatRow {
 		return nil
 	}
 	containers, err := a.engCtx(ctx).ListManaged(ctx)
+	if isDockerDown(err) {
+		// Docker stopped: the last numbers are not the containers' any more (the banner says why).
+		dashStats.items, dashStats.at = nil, time.Now()
+		return nil
+	}
 	if err != nil {
 		return dashStats.items
 	}

@@ -39,12 +39,16 @@ type Docker struct {
 }
 
 // dialDocker connects to the Docker API at sock: a named pipe when it names one, else a Unix
-// socket.
+// socket. Nothing there is errDockerDown, which says how to start Docker (dockerstate.go).
 func dialDocker(ctx context.Context, sock string) (net.Conn, error) {
+	var c net.Conn
+	var err error
 	if p, ok := dockerPipePath(sock); ok {
-		return dialPipe(ctx, p)
+		c, err = dialPipe(ctx, p)
+	} else {
+		c, err = (&net.Dialer{}).DialContext(ctx, "unix", sock)
 	}
-	return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+	return c, dockerDownErr(sock, err)
 }
 
 // dockerPipePath is the Windows path (\\.\pipe\docker_engine) of a named-pipe endpoint

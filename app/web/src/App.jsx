@@ -9,6 +9,7 @@ import PageHead from './components/PageHead.jsx'
 import { useTheme, THEMES } from './theme/ThemeProvider.jsx'
 import { SettingsProvider, useSettings } from './settings/SettingsProvider.jsx'
 import { Icon } from './components/Icons.jsx'
+import { DockerNotice, DOCKER_EVENT } from './components/DockerNotice.jsx'
 import { Button } from './components/ui.jsx'
 import { TerminalProvider } from './terminal/TerminalProvider.jsx'
 import { SessionProvider, useSession } from './session/SessionProvider.jsx'
@@ -429,6 +430,7 @@ function Workspace({ onSessionEnded }) {
           onShare={guest || EMBEDDED ? null : session.active ? () => setPanelOpen(true) : () => setShareOpen(true)}
           placeLabel={placeLabel}
         />
+        {!EMBEDDED && <DockerNotice />}
         {!EMBEDDED && <DefaultSecretsNotice names={system?.defaultSecrets} />}
         {/* The page, and over it the working windows (dock/Dock.jsx): they stay inside it. */}
         <div className="relative flex min-h-0 flex-1 flex-col">
@@ -717,6 +719,8 @@ function NotificationBell() {
     es.onmessage = (e) => {
       try {
         const n = JSON.parse(e.data)
+        // Docker stopped or came back: the banner asks again now rather than at its next poll.
+        if ((n.type || '').startsWith('docker.') && typeof window !== 'undefined') window.dispatchEvent(new Event(DOCKER_EVENT))
         // The list is read through a ref so the count changes by what this one message did.
         const next = withNotification(itemsRef.current, n)
         itemsRef.current = next.items

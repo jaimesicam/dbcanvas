@@ -285,7 +285,7 @@ func cliPacketsRun(args []string) error {
 		return errUsage{err.Error()}
 	}
 	code := 0
-	err = withDBCanvas(func(c ctl) error {
+	err = withDocker(func(c ctl) error {
 		var rc pktRecipe
 		if err := c.do("GET", "/api/pktinspect/recipes/"+url.PathEscape(o.Recipe), nil, &rc); err != nil {
 			return err
@@ -549,7 +549,7 @@ func cliPacketsCleanup(args []string) error {
 	if stack == "" || fromN == "" || toN == "" {
 		return errUsage{"packets cleanup needs --stack, --from and --to: " + usageLine(cliCommandByName("packets cleanup"))}
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		st, err := c.findStack(stack)
 		if err != nil {
 			return err

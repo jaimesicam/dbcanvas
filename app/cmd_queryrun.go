@@ -156,7 +156,7 @@ func cliQueryRunRun(args []string) error {
 	}
 	quiet, asJSON := flagBool(fs, "quiet"), flagBool(fs, "json")
 	code := 0
-	err = withDBCanvas(func(c ctl) error {
+	err = withDocker(func(c ctl) error {
 		sc, err := qrCLIScenario(c, pos[0])
 		if err != nil {
 			return err

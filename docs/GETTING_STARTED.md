@@ -322,6 +322,7 @@ If the Stacks page shows more running than you expect, look there first.
 
 | Problem | What to do |
 | --- | --- |
+| **"Docker is not running"** | Docker does not answer where DBCanvas reaches it. Start it (Docker Desktop, Rancher Desktop, OrbStack, Colima, or `sudo systemctl start docker`); the banner over every page goes away by itself within 15 seconds, or press **Check again**. Meanwhile stacks can be designed, but deploys, terminals and the file manager wait, and commands that act on containers (`up`, `down`, `rm`, `exec`, `cp`, `datagen`, `packets`, `queryrun`, `perfsim`) stop with the same message. Nothing about your stacks is lost: their containers start again with Docker, and the bell says when it stopped and when it was back. `dbcanvas doctor` shows the endpoint it tried. |
 | **A deploy failed** | Open the deployment console and read the step that failed. The rest of the stack keeps running so you can investigate, and the failed node's **Console** still opens while its container runs. |
 | **A node shows `error`** | Right-click → **Console** and check the service (`systemctl status`, then its log). The Deployment panel shows how far provisioning got. |
 | **A deploy sits on one step** | Open **Console** on that node's row of the Deployment panel: the node need not be running, only its container. `ps -ef` shows what the set-up is running. |

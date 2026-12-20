@@ -217,7 +217,7 @@ func cliPerfSimCheck(args []string) error {
 	if len(pos) < 1 || len(pos) > 2 || flagString(fs, "scenario") == "" {
 		return usageErr("perfsim check")
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		st, n, err := c.findSim(pos[0], at(pos, 1))
 		if err != nil {
 			return err
@@ -299,7 +299,7 @@ func cliPerfSimRun(args []string) error {
 	if len(pos) < 1 || len(pos) > 2 || flagString(fs, "scenario") == "" {
 		return usageErr("perfsim run")
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		st, n, err := c.findSim(pos[0], at(pos, 1))
 		if err != nil {
 			return err
@@ -507,7 +507,7 @@ func cliPerfSimStop(args []string) error {
 	if len(pos) < 1 || len(pos) > 2 {
 		return usageErr("perfsim stop")
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		st, n, err := c.findSim(pos[0], at(pos, 1))
 		if err != nil {
 			return err

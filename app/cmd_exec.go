@@ -112,7 +112,7 @@ func cliExec(args []string) error {
 		body["stdin"] = string(in)
 	}
 	asJSON := flagBool(fs, "json")
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		st, err := c.findStack(pos[0])
 		if err != nil {
 			return err
@@ -188,7 +188,7 @@ func cliCp(args []string) error {
 	case !fromNode && !toNode:
 		return errors.New("one side must be on a node, written NODE:/path")
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		st, err := c.findStack(pos[0])
 		if err != nil {
 			return err

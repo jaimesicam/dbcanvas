@@ -114,6 +114,7 @@ import { RunHistory, RunCompare, change, runStacks } from '../src/components/Run
 import { RAIL, RAIL_BOTTOM, railEntryOf, crumbsFor, IconRail, Presence } from '../src/components/Shell.jsx'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
 import { DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue, openPage, AccountMenu } from '../src/App.jsx'
+import { DockerDownBanner } from '../src/components/DockerNotice.jsx'
 import { searchItems, stackNodes } from '../src/lib/search.js'
 import { toolsFor } from '../src/lib/nodeTools.js'
 import { paletteCommands } from '../src/lib/commands.js'
@@ -5904,6 +5905,18 @@ check('default passwords: the owner is told which and how to change them', () =>
     throw new Error('the notice shows with nothing to report')
   }
   return one
+})
+
+check('docker down: the banner says where nothing answers and how to start it, and goes when it is back', () => {
+  const health = { up: false, endpoint: '//./pipe/docker_engine', hint: 'start Docker Desktop or Rancher Desktop', since: new Date().toISOString() }
+  const html = renderToString(<DockerDownBanner health={health} onCheck={noop} />).replaceAll('<!-- -->', '')
+  if (!/Docker is not running/.test(html) || !html.includes('//./pipe/docker_engine')) throw new Error('what is down: ' + html)
+  if (!/Start Docker Desktop or Rancher Desktop\./.test(html)) throw new Error('how to start it: ' + html)
+  if (!/Nothing about your stacks is lost/.test(html) || !/Check again/.test(html) || !/role="alert"/.test(html)) throw new Error('the rest: ' + html)
+  if (!/Checking…/.test(renderToString(<DockerDownBanner health={health} checking onCheck={noop} />))) throw new Error('no sign of a check under way')
+  if (renderToString(<DockerDownBanner health={{ ...health, up: true }} onCheck={noop} />) !== '') throw new Error('shown while Docker answers')
+  if (renderToString(<DockerDownBanner health={null} onCheck={noop} />) !== '') throw new Error('shown before the first answer')
+  return html
 })
 
 check('polling: a page that is not on screen never starts a timer', () => {

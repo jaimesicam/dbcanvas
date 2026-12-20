@@ -166,6 +166,7 @@ func cliOpen(args []string) error {
 	if err := ensureService(dir); err != nil {
 		return err
 	}
+	warnIfDockerDown(ctl{c: ctlClient(dir)}, " Stacks can be designed, but not deployed or changed, until it runs.")
 	link, err := startLinkFrom(dir)
 	if err != nil {
 		return err
@@ -367,6 +368,50 @@ func withDBCanvas(f func(c ctl) error) error {
 	return f(ctl{c: ctlClient(dir)})
 }
 
+// withDocker is withDBCanvas for a command that acts on containers: it stops before f, with
+// how to start Docker, when Docker does not answer. The service is asked to check now, so a
+// Docker started a moment ago counts.
+func withDocker(f func(c ctl) error) error {
+	return withDBCanvas(func(c ctl) error {
+		if err := dockerGate(c); err != nil {
+			return err
+		}
+		return f(c)
+	})
+}
+
+// dockerGate is withDocker's check: an error saying how to start Docker when it does not answer.
+func dockerGate(c ctl) error {
+	if h, ok := dockerNow(c); ok && !h.Up {
+		return errors.New(dockerDownLine(h) + ", then try again.")
+	}
+	return nil
+}
+
+// dockerNow asks the service to check Docker now. ok is false when it cannot say (a service
+// from before this check): the command then goes on, and Docker's own error speaks.
+func dockerNow(c ctl) (dockerHealth, bool) {
+	var h dockerHealth
+	if err := c.do("POST", "/api/system/docker/check", nil, &h); err != nil {
+		return h, false
+	}
+	return h, true
+}
+
+// dockerDownLine is the command line's sentence for a Docker that does not answer, up to how to
+// start it (the caller ends it).
+func dockerDownLine(h dockerHealth) string {
+	return fmt.Sprintf("Docker is not running: nothing answers on %s. %s", h.Endpoint, capitalize(firstNonEmpty(h.Hint, dockerHint())))
+}
+
+// warnIfDockerDown prints dockerDownLine on stderr when Docker does not answer, for a command
+// that works without it (opening the browser, listing stacks).
+func warnIfDockerDown(c ctl, also string) {
+	if h, ok := dockerNow(c); ok && !h.Up {
+		fmt.Fprintln(os.Stderr, "dbcanvas: "+dockerDownLine(h)+"."+also)
+	}
+}
+
 // ctl calls the API over the control socket.
 type ctl struct {
 	c *http.Client
@@ -476,7 +521,10 @@ func cliList(args []string) error {
 	if fs.NArg() > 0 {
 		return usageErr("ls")
 	}
-	return withDBCanvas(func(c ctl) error { return listStacks(c, flagBool(fs, "json")) })
+	return withDBCanvas(func(c ctl) error {
+		warnIfDockerDown(c, " What is listed is as recorded, not checked against the containers.")
+		return listStacks(c, flagBool(fs, "json"))
+	})
 }
 
 func listStacks(c ctl, asJSON bool) error {
@@ -594,7 +642,7 @@ func cliStackAction(args []string, name, method, suffix, done string) error {
 	case !byID && len(pos) != 1:
 		return usageErr(name)
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		var st Stack
 		var err error
 		if byID {
@@ -660,7 +708,7 @@ func cliUp(args []string) error {
 			return err
 		}
 	}
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		for _, d := range sf.Data {
 			if err := c.do("GET", "/api/datagen/scenarios/"+url.PathEscape(d.Scenario), nil, nil); err != nil {
 				return fmt.Errorf("data %s: %v", d, err)

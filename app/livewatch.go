@@ -465,8 +465,17 @@ func (a *App) startLiveWatch() {
 	}()
 }
 
-// watchPass samples every deployed stack once.
+// watchPass samples every deployed stack once. Not while Docker does not answer: every node would
+// read as down, which is not what happened to them (dockerstate.go), and each would open an alert.
 func (a *App) watchPass() {
+	if a.docker != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		h := a.refreshDocker(ctx)
+		cancel()
+		if !h.Up {
+			return
+		}
+	}
 	stacks, err := a.store.ListStacks()
 	if err != nil {
 		return

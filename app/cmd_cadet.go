@@ -197,7 +197,7 @@ func cliCadetSelftest(args []string) error {
 	}
 	stackRef, labs := rest[0], rest[1:]
 	asJSON := flagBool(fs, "json")
-	return withDBCanvas(func(c ctl) error {
+	return withDocker(func(c ctl) error {
 		st, err := c.findStack(stackRef)
 		if err != nil {
 			return err

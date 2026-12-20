@@ -223,6 +223,10 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Build one of those images on the Docker daemon DBCanvas already uses. Returns at once; poll GET /api/images for progress."},
 
 		// --- users --------------------------------------------------------------
+		{Method: "GET", Path: "/api/system/docker", Group: gMeta, Handler: m((*App).handleDockerState),
+			Summary: "Whether Docker answers: up, the endpoint, and when down why and how to start it, as last checked (every 15 seconds)."},
+		{Method: "POST", Path: "/api/system/docker/check", Group: gMeta, ReadOnly: true, Handler: m((*App).handleDockerCheck),
+			Summary: "Checks now whether Docker answers, and returns the answer as GET /api/system/docker does."},
 		{Method: "GET", Path: "/api/system/doctor", Group: gMeta, Auth: authAdmin, Handler: m((*App).handleDoctor),
 			Summary: "Checks on this installation: Docker, the architecture, node images, the version catalogues, the data folder, disk space, the encryption key, node passwords, stack networks, k3d and the bundled files. Each ok, warn or fail with what to do (dbcanvas doctor)."},
 

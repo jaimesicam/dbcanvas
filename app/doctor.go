@@ -79,9 +79,12 @@ func (a *App) doctorChecks(ctx context.Context) []doctorCheck {
 	case strings.Contains(strings.ToLower(pingErr.Error()), "permission denied"):
 		add("docker", "fail", "permission denied on "+sock,
 			"add your user to the docker group (sudo usermod -aG docker $USER), then log in again")
+	case isDockerDown(pingErr):
+		add("docker", "fail", "not running: nothing answers on "+sock,
+			dockerHint()+", or set dockerSocket in ~/.dbcanvas/config.yaml")
 	default:
 		add("docker", "fail", "does not answer on "+sock+": "+pingErr.Error(),
-			"start Docker (Docker Desktop, Rancher Desktop, Colima, OrbStack or dockerd), or set dockerSocket in ~/.dbcanvas/config.yaml")
+			dockerHint()+", or set dockerSocket in ~/.dbcanvas/config.yaml")
 	}
 	if dockerOK {
 		host := firstNonEmpty(a.hostArch, hostArchName(a.docker.HostArch(ctx)))

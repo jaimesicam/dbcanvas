@@ -130,6 +130,8 @@ create` sends 30 unless `--days` says otherwise). `limit` takes `ownStacks`, `la
 | --- | --- |
 | Read the instance settings | `GET /api/system/settings` |
 | Change them (admin scope) | `PUT /api/system/settings` |
+| Whether Docker answers: `up`, the `endpoint`, and when down the `message` and a `hint` on how to start it, as checked every 15 seconds | `GET /api/system/docker` |
+| Check Docker now, with the same answer | `POST /api/system/docker/check` |
 | Check Docker, images, catalogues, the data folder, disk space, the encryption key, passwords, stack networks, k3d, the bundled files and VM nodes (admin scope; `dbcanvas doctor` adds the service; see [HTTP API](API.md#doctor)) | `GET /api/system/doctor` |
 
 ```sh

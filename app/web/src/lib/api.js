@@ -49,4 +49,7 @@ export const api = {
   // Asks the server to check GitHub for a newer build (app/updatecheck.go). Only
   // ever called from the dashboard's button.
   checkUpdates: () => request('GET', '/api/dashboard/updates'),
+  // Whether Docker answers, as the service last checked, and a check now (app/dockerstate.go).
+  docker: () => request('GET', '/api/system/docker'),
+  dockerCheck: () => request('POST', '/api/system/docker/check'),
 }
