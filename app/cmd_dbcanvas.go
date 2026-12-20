@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"runtime"
@@ -230,11 +229,7 @@ func remoteSignIn(link startLink, why string) string {
 }
 
 func openBrowser(u string) {
-	cmd := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		cmd = "open"
-	}
-	if err := exec.Command(cmd, u).Start(); err != nil {
+	if err := browserCommand(u).Start(); err != nil {
 		fmt.Fprintf(os.Stderr, "could not open a browser (%v); open %s (it works once, for 3 minutes)\n", err, u)
 	}
 }

@@ -334,7 +334,7 @@ func (a *App) runK3D(ctx context.Context, logln func(string), args ...string) (s
 		}
 	}
 	cmd.Env = append(env,
-		"DOCKER_HOST=unix://"+dockerSocket(),
+		"DOCKER_HOST="+dockerHostURL(dockerSocket()),
 		"DOCKER_SOCK="+daemonSocket(),
 		"HOME=/tmp",
 	)

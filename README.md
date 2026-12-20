@@ -175,8 +175,9 @@ Everything else is in the [HTTP API](docs/API.md), with a token. → [The `dbcan
 
 ## Install
 
-You need **Docker** and a user that can use it: Docker Engine on Linux, or Docker Desktop,
-Rancher Desktop or OrbStack on macOS (Apple Silicon included).
+You need **Docker** and a user that can use it: Docker Engine on Linux, Docker Desktop,
+Rancher Desktop or OrbStack on macOS (Apple Silicon included), or Docker Desktop or Rancher
+Desktop with the WSL2 backend on Windows 10 (1803 or later) and 11, x64 or Arm.
 
 Download `dbcanvas` for your system from the
 [releases page](https://github.com/jaimesicam/dbcanvas/releases), put it on your `PATH`, and run it:
@@ -187,7 +188,9 @@ dbcanvas
 ```
 
 On macOS, a binary downloaded in a browser is quarantined, because it is not notarized by Apple:
-run `xattr -d com.apple.quarantine ~/.local/bin/dbcanvas` once, or download it with `curl`. See
+run `xattr -d com.apple.quarantine ~/.local/bin/dbcanvas` once, or download it with `curl`. On
+Windows, the file is `dbcanvas-windows-amd64.exe` or `dbcanvas-windows-arm64.exe`: rename it
+`dbcanvas.exe` and put it in a folder on your `PATH`. See
 [Install](docs/GETTING_STARTED.md#install), which also shows how to verify a download.
 
 `dbcanvas` starts in the background, opens your browser on it signed in, and returns the prompt.
@@ -197,7 +200,7 @@ the tokens you create and the guests you invite. It stops by itself when no stac
 and nothing has used it for 10 minutes; the next command starts it again.
 
 Node images come from `ghcr.io/jaimesicam` the first time a stack needs them. Its data and
-settings are in `~/.dbcanvas`; `dbcanvas doctor` checks the whole setup. To build it from a
+settings are in `~/.dbcanvas` (`%USERPROFILE%\.dbcanvas` on Windows); `dbcanvas doctor` checks the whole setup. To build it from a
 checkout instead: `make dbcanvas`, which writes `dist/dbcanvas`.
 
 ### Optional: nodes as virtual machines

@@ -38,11 +38,41 @@ type Docker struct {
 	selfImg     string // the app's own image when it runs in a container, else ""
 }
 
-// NewDocker returns a client bound to the given unix socket path.
+// dialDocker connects to the Docker API at sock: a named pipe when it names one, else a Unix
+// socket.
+func dialDocker(ctx context.Context, sock string) (net.Conn, error) {
+	if p, ok := dockerPipePath(sock); ok {
+		return dialPipe(ctx, p)
+	}
+	return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+}
+
+// dockerPipePath is the Windows path (\\.\pipe\docker_engine) of a named-pipe endpoint
+// written in any of the forms Docker uses: npipe:////./pipe/docker_engine, //./pipe/docker_engine
+// or \\.\pipe\docker_engine. ok is false for anything else, a Unix socket's path.
+func dockerPipePath(sock string) (string, bool) {
+	s := strings.TrimPrefix(sock, "npipe://")
+	s = strings.ReplaceAll(s, "/", `\`)
+	if strings.HasPrefix(strings.ToLower(s), `\\.\pipe\`) && len(s) > len(`\\.\pipe\`) {
+		return s, true
+	}
+	return "", false
+}
+
+// dockerHostURL is sock as a DOCKER_HOST value, for the tools dbcanvas runs (k3d).
+func dockerHostURL(sock string) string {
+	if p, ok := dockerPipePath(sock); ok {
+		return "npipe://" + strings.ReplaceAll(p, `\`, "/")
+	}
+	return "unix://" + sock
+}
+
+// NewDocker returns a client bound to the given Docker endpoint: a Unix socket's path, or on
+// Windows a named pipe (see dockerPipePath).
 func NewDocker(sock string) *Docker {
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+			return dialDocker(ctx, sock)
 		},
 	}
 	return &Docker{http: &http.Client{Transport: tr}, sock: sock}
@@ -1277,7 +1307,7 @@ func (d *Docker) ExecInput(ctx context.Context, id, user string, cmd, env []stri
 		return ExecResult{}, err
 	}
 
-	conn, err := net.Dial("unix", d.sock)
+	conn, err := dialDocker(context.Background(), d.sock)
 	if err != nil {
 		return ExecResult{}, err
 	}
@@ -1585,7 +1615,7 @@ func (d *Docker) HijackExec(ctx context.Context, containerID string, cmd, env []
 		return nil, err
 	}
 
-	conn, err := net.Dial("unix", d.sock)
+	conn, err := dialDocker(context.Background(), d.sock)
 	if err != nil {
 		return nil, err
 	}

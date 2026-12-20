@@ -75,9 +75,15 @@ type limaMeta struct {
 	BindIP string      `json:"bindIp,omitempty"`
 }
 
+// limaWindowsWhy is why there are no VM nodes on Windows: Lima runs on Linux and macOS.
+const limaWindowsWhy = "VM nodes are not available on Windows"
+
 // NewLima returns a Lima engine when limactl and ssh are installed and limactl is new enough,
 // else nil and the reason (doctor shows it). home is Lima's folder for dbcanvas's instances.
 func NewLima(home string) (*Lima, string) {
+	if runtime.GOOS == "windows" {
+		return nil, limaWindowsWhy
+	}
 	lc, err := exec.LookPath("limactl")
 	if err != nil {
 		return nil, "limactl is not installed (https://lima-vm.io)"

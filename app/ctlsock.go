@@ -15,7 +15,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -23,10 +22,11 @@ import (
 // and the control socket the command line uses to talk to a running dbcanvas.
 //
 // The data folder holds the database, its encryption key and the socket (or, when the folder's
-// path is too long for one, the socket is in /tmp/dbcanvas-<uid>, see ctlSocketPath). Both are
-// the owner's alone (0700), and so is the socket, which is the whole of its
-// authentication: a request that arrives on it acts as the owner, the account every
-// stack belongs to. Nothing else listens beyond 127.0.0.1.
+// path is too long for one, the socket is in a short folder of the user's own, see
+// ctlSocketPath). Both are the owner's alone (0700 on Linux and macOS; on Windows an access list
+// that grants only the owner and the system, see ctlsock_windows.go), and so is the socket, which
+// is the whole of its authentication: a request that arrives on it acts as the owner, the account
+// every stack belongs to. Nothing else listens beyond 127.0.0.1.
 
 // dataDir is dbcanvas's data folder: DBCANVAS_DATA, else ~/.dbcanvas. It holds the
 // configuration (config.yaml), the database and its key, the engine lock, the control
@@ -51,20 +51,14 @@ func ensureDataDir() (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	fi, err := os.Stat(dir)
-	if err != nil {
-		return "", err
-	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		if err := os.Chmod(dir, 0o700); err != nil {
-			return "", fmt.Errorf("%s is open to other users and could not be made private: %v", dir, err)
-		}
+	if err := makeDirPrivate(dir); err != nil {
+		return "", fmt.Errorf("%s is open to other users and could not be made private: %v", dir, err)
 	}
 	return dir, nil
 }
 
 // ctlSocketMax is the longest control socket path used: a Unix socket's path is limited to 104
-// bytes on macOS and 108 on Linux.
+// bytes on macOS and 108 on Linux and Windows.
 const ctlSocketMax = 100
 
 // ctlSocketPath is the control socket of the data folder dir: dbcanvas.sock in it, or, when that
@@ -79,14 +73,10 @@ func ctlSocketPath(dir string) string {
 	return filepath.Join(ctlShortDir(), hex.EncodeToString(sum[:8])+".sock")
 }
 
-// ctlShortDir is the short folder for control sockets whose data folder's path is too long:
-// /tmp/dbcanvas-<uid>, the user's alone.
-var ctlShortDir = func() string { return fmt.Sprintf("/tmp/dbcanvas-%d", os.Getuid()) }
-
 // ctlSocketDirProblem says why the folder holding the socket at path cannot be trusted, or "".
-// The data folder is checked by ensureDataDir; the short folder is shared ground (/tmp), so it
-// must be a real folder, this user's, and closed to everybody else. Otherwise somebody else
-// could have made it first and put a socket there that the command line would talk to.
+// The data folder is checked by ensureDataDir; the short folder may be on shared ground (/tmp),
+// so it must be a real folder, this user's, and closed to everybody else. Otherwise somebody
+// else could have made it first and put a socket there that the command line would talk to.
 func ctlSocketDirProblem(path string) string {
 	d := filepath.Dir(path)
 	if d != ctlShortDir() {
@@ -96,23 +86,23 @@ func ctlSocketDirProblem(path string) string {
 	if err != nil {
 		return fmt.Sprintf("%s: %v", d, err)
 	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	switch {
-	case !fi.IsDir():
+	if !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
 		return fmt.Sprintf("%s is not a folder (a link or a file is refused): remove it", d)
-	case !ok || int(st.Uid) != os.Getuid():
-		return fmt.Sprintf("%s belongs to another user: remove it, or set DBCANVAS_DATA to a shorter folder", d)
-	case fi.Mode().Perm() != 0o700:
-		return fmt.Sprintf("%s is open to other users (mode %o): make it 0700, or remove it", d, fi.Mode().Perm())
 	}
-	return ""
+	return shortDirOwnerProblem(d, fi)
 }
 
 // ensureCtlSocketDir makes the short folder when the socket goes there, and checks it.
 func ensureCtlSocketDir(path string) error {
 	if d := filepath.Dir(path); d == ctlShortDir() {
-		if err := os.Mkdir(d, 0o700); err != nil && !os.IsExist(err) {
+		err := os.Mkdir(d, 0o700)
+		if err != nil && !os.IsExist(err) {
 			return err
+		}
+		if err == nil {
+			if err := makeDirPrivate(d); err != nil {
+				return err
+			}
 		}
 	}
 	if why := ctlSocketDirProblem(path); why != "" {
@@ -155,11 +145,8 @@ func lockEngine(dir string) (*engineLock, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockFileNoWait(f); err != nil {
 		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errEngineRunning
-		}
 		return nil, err
 	}
 	f.Truncate(0)
@@ -184,7 +171,7 @@ func (l *engineLock) stillOurs() bool {
 
 func (l *engineLock) release() {
 	if l != nil && l.f != nil {
-		syscall.Flock(int(l.f.Fd()), syscall.LOCK_UN)
+		unlockFile(l.f)
 		l.f.Close()
 	}
 }
@@ -197,13 +184,10 @@ func listenCtlSocket(dir string) (net.Listener, error) {
 		return nil, err
 	}
 	os.Remove(path)
-	old := syscall.Umask(0o077)
-	l, err := net.Listen("unix", path)
-	syscall.Umask(old)
+	l, err := listenUnixPrivate(path)
 	if err != nil {
 		return nil, err
 	}
-	os.Chmod(path, 0o600)
 	return l, nil
 }
 

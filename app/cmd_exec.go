@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -157,10 +158,14 @@ func execOutput(text, b64 string) []byte {
 	return []byte(text)
 }
 
-// nodePath splits NODE:/path; ok is false for a local path.
+// nodePath splits NODE:/path; ok is false for a local path. On Windows a drive letter is a
+// local path, C:/Users/… as well as C:\Users\…, so a one-letter node is not taken there.
 func nodePath(s string) (node, p string, ok bool) {
 	node, p, ok = strings.Cut(s, ":")
 	if !ok || node == "" || !strings.HasPrefix(p, "/") || strings.ContainsAny(node, `/\`) {
+		return "", "", false
+	}
+	if runtime.GOOS == "windows" && len(node) == 1 {
 		return "", "", false
 	}
 	return node, p, true

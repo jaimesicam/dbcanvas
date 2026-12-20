@@ -25,15 +25,31 @@ const k3dVersion = "v5.8.3"
 
 // k3dChecksums are k3d's published SHA-256s for k3dVersion (its release's checksums.txt).
 var k3dChecksums = map[string]string{
-	"darwin-amd64": "fd0f8e9e8ea4d8bc3674572ca6ed0833b639bf57c43c708616d937377324cfea",
-	"darwin-arm64": "8da468daa7dc7cf7cdd4735f90a9bb05179fa27858250f62e3d8cdf5b5ca0698",
-	"linux-amd64":  "dbaa79a76ace7f4ca230a1ff41dc7d8a5036a8ad0309e9c54f9bf3836dbe853e",
-	"linux-arm64":  "0b8110f2229631af7402fb828259330985918b08fefd38b7f1b788a1c8687216",
+	"darwin-amd64":  "fd0f8e9e8ea4d8bc3674572ca6ed0833b639bf57c43c708616d937377324cfea",
+	"darwin-arm64":  "8da468daa7dc7cf7cdd4735f90a9bb05179fa27858250f62e3d8cdf5b5ca0698",
+	"linux-amd64":   "dbaa79a76ace7f4ca230a1ff41dc7d8a5036a8ad0309e9c54f9bf3836dbe853e",
+	"linux-arm64":   "0b8110f2229631af7402fb828259330985918b08fefd38b7f1b788a1c8687216",
+	"windows-amd64": "655d2aadcb1f0a0dd196c5cbc564687ba945a9547c8e82c9fc532051fb260e22",
 }
 
 var k3dDownload sync.Mutex
 
-func k3dPlatform() string { return runtime.GOOS + "-" + runtime.GOARCH }
+// k3dPlatform is the k3d build for this machine. k3d publishes Windows for amd64 only, which
+// Windows on arm64 runs through its x64 emulation.
+func k3dPlatform() string {
+	if runtime.GOOS == "windows" {
+		return "windows-amd64"
+	}
+	return runtime.GOOS + "-" + runtime.GOARCH
+}
+
+// exeSuffix is what a program's file name ends in on this system: .exe on Windows.
+func exeSuffix() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
+}
 
 // k3dPinnedPath is where the downloaded k3d lives, or "" without a data folder.
 func k3dPinnedPath() string {
@@ -41,7 +57,7 @@ func k3dPinnedPath() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "bin", "k3d-"+k3dVersion)
+	return filepath.Join(dir, "bin", "k3d-"+k3dVersion+exeSuffix())
 }
 
 // k3dBinary resolves the k3d executable, downloading the pinned release when needed.
@@ -91,7 +107,7 @@ func downloadK3D(dest string) error {
 		return nil // another caller just did
 	}
 	want := k3dChecksums[k3dPlatform()]
-	url := fmt.Sprintf("https://github.com/k3d-io/k3d/releases/download/%s/k3d-%s", k3dVersion, k3dPlatform())
+	url := fmt.Sprintf("https://github.com/k3d-io/k3d/releases/download/%s/k3d-%s%s", k3dVersion, k3dPlatform(), exeSuffix())
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)

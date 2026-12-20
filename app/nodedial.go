@@ -336,7 +336,7 @@ func (d *Docker) StreamExec(ctx context.Context, containerID string, cmd, env []
 	if err := json.Unmarshal(drain(resp), &ec); err != nil {
 		return nil, err
 	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", d.sock)
+	conn, err := dialDocker(ctx, d.sock)
 	if err != nil {
 		return nil, err
 	}

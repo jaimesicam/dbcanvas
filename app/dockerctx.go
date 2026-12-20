@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// dockerContextSocket is the Unix socket of the Docker CLI's current context
-// (DOCKER_CONTEXT, else ~/.docker/config.json's currentContext), which is how Docker
-// Desktop, Rancher Desktop, Colima and OrbStack point the docker command at their engine.
-// "" when there is no such context or it is not a local socket.
+// dockerContextSocket is the Unix socket (or, on Windows, the named pipe) of the Docker CLI's
+// current context (DOCKER_CONTEXT, else ~/.docker/config.json's currentContext), which is how
+// Docker Desktop, Rancher Desktop, Colima and OrbStack point the docker command at their
+// engine. "" when there is no such context or it is not a local endpoint.
 func dockerContextSocket() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -50,6 +50,8 @@ func dockerContextSocket() string {
 	}
 	if h := meta.Endpoints["docker"].Host; strings.HasPrefix(h, "unix://") {
 		return strings.TrimPrefix(h, "unix://")
+	} else if strings.HasPrefix(h, "npipe://") {
+		return h
 	}
 	return ""
 }

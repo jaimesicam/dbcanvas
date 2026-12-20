@@ -246,27 +246,37 @@ func runServer(o serveOpts) error {
 	return nil
 }
 
-// dockerSocket is the Docker API socket: DOCKER_SOCK, else DOCKER_HOST's unix path,
-// else the current Docker context's, else the standard one.
+// dockerSocket is the Docker API endpoint: DOCKER_SOCK, else DOCKER_HOST's unix path or named
+// pipe, else the current Docker context's, else the standard one (on Windows Docker Desktop's
+// and Rancher Desktop's named pipe).
 func dockerSocket() string {
 	if s := os.Getenv("DOCKER_SOCK"); s != "" {
 		return s
 	}
 	if h := os.Getenv("DOCKER_HOST"); strings.HasPrefix(h, "unix://") {
 		return strings.TrimPrefix(h, "unix://")
+	} else if strings.HasPrefix(h, "npipe://") {
+		return h
 	}
 	if s := dockerContextSocket(); s != "" {
 		return s
 	}
+	if runtime.GOOS == "windows" {
+		return windowsDockerPipe
+	}
 	return "/var/run/docker.sock"
 }
+
+// windowsDockerPipe is where Docker Desktop and Rancher Desktop serve the Docker API on Windows.
+const windowsDockerPipe = "npipe:////./pipe/docker_engine"
 
 // daemonSocket is the Docker socket's path as the Docker daemon sees it, for bind-mounting
 // into a container (k3d's tools node, image builds). On Linux the daemon runs on this host,
 // so it is dockerSocket(), rootless Docker's /run/user/<uid>/docker.sock included. On macOS
 // the daemon runs in a VM (Docker Desktop, Rancher Desktop, OrbStack, Colima), where the
 // client's socket path (~/.rd/docker.sock, ~/.docker/run/docker.sock) does not exist and
-// the daemon's own socket is /var/run/docker.sock.
+// the daemon's own socket is /var/run/docker.sock. The same holds on Windows, where the client
+// talks to a named pipe and the daemon runs in a WSL2 VM.
 func daemonSocket() string {
 	if runtime.GOOS == "linux" {
 		return dockerSocket()

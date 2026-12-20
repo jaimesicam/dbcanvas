@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -117,10 +116,9 @@ func (a *App) hostLoad(ctx context.Context) hostLoad {
 		}
 	}
 	if dir, err := dataDir(); err == nil {
-		var fs syscall.Statfs_t
-		if syscall.Statfs(dir, &fs) == nil {
-			h.DiskTotal = int64(fs.Blocks) * int64(fs.Bsize)
-			h.DiskUsed = h.DiskTotal - int64(fs.Bfree)*int64(fs.Bsize)
+		if total, free, ok := diskSpace(dir); ok {
+			h.DiskTotal = total
+			h.DiskUsed = total - free
 		}
 	}
 	return h

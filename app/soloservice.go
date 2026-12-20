@@ -194,7 +194,7 @@ func runService() int {
 		// lock goes first, so the new process can take it; the log stays open across the exec.
 		lock.release()
 		log.Printf("restarting as the updated %s", soloBinary.path)
-		if err := syscall.Exec(soloBinary.path, []string{soloBinary.path, serviceArg}, os.Environ()); err != nil {
+		if err := reexecService(soloBinary.path); err != nil {
 			log.Printf("could not restart (%v); the next dbcanvas command starts it", err)
 		}
 		return 0
@@ -284,8 +284,8 @@ func ensureService(dir string) error {
 	before, _ := logf.Seek(0, 2)
 	cmd := exec.Command(exe, serviceArg)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = devnull, logf, logf
-	// Its own session: no terminal to lose, and Ctrl-C in this one does not reach it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// Detached: no terminal to lose, and Ctrl-C in this one does not reach it.
+	cmd.SysProcAttr = detachedProcAttr()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start the dbcanvas service: %v", err)
 	}

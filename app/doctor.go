@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"dbcanvas/internal/seal"
@@ -74,6 +73,9 @@ func (a *App) doctorChecks(ctx context.Context) []doctorCheck {
 	switch {
 	case dockerOK:
 		add("docker", "ok", "answers on "+sock, "")
+	case runtime.GOOS == "windows" && strings.Contains(strings.ToLower(pingErr.Error()), "access is denied"):
+		add("docker", "fail", "access denied on "+sock,
+			"add your account to the docker-users group (Computer Management → Local Users and Groups), then sign out and in again")
 	case strings.Contains(strings.ToLower(pingErr.Error()), "permission denied"):
 		add("docker", "fail", "permission denied on "+sock,
 			"add your user to the docker group (sudo usermod -aG docker $USER), then log in again")
@@ -143,9 +145,7 @@ func (a *App) doctorChecks(ctx context.Context) []doctorCheck {
 				add("control socket", "ok", sock+" (the data folder's path is too long for a socket in it)", "")
 			}
 		}
-		var fs syscall.Statfs_t
-		if syscall.Statfs(dir, &fs) == nil {
-			free := int64(fs.Bavail) * int64(fs.Bsize)
+		if _, free, ok := diskSpace(dir); ok {
 			gb := float64(free) / (1 << 30)
 			switch {
 			case gb < 1:
@@ -232,6 +232,9 @@ func (a *App) vmDoctorChecks() []doctorCheck {
 		if dir, err := dataDir(); err == nil {
 			lima, why = NewLima(limaHomeFor(dir))
 		}
+	}
+	if lima == nil && why == limaWindowsWhy {
+		return []doctorCheck{{Name: "vm nodes", Status: "ok", Detail: "optional, not available: " + why + " — every node runs in a container"}}
 	}
 	if lima == nil {
 		return []doctorCheck{{Name: "vm nodes", Status: "ok",

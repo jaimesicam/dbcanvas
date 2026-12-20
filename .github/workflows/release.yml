@@ -1,9 +1,11 @@
-# release: on a version tag, build the dbcanvas binary for macOS and Linux on amd64 and arm64,
-# sign each file and the checksum list with Sigstore (keyless: the signature says which workflow,
-# repository and tag built it, and there is no key to keep), and publish them on the tag's
-# GitHub release with the notes from CHANGELOG.md.
+# release: on a version tag, build the dbcanvas binary for macOS, Linux and Windows on amd64 and
+# arm64, sign each file and the checksum list with Sigstore (keyless: the signature says which
+# workflow, repository and tag built it, and there is no key to keep), and publish them on the
+# tag's GitHub release with the notes from CHANGELOG.md. The Windows files carry no Authenticode
+# signature, so SmartScreen asks before a downloaded one first runs.
 #
-# The files are dbcanvas-<os>-<arch>, the names the update check looks for (app/updatecheck.go).
+# The files are dbcanvas-<os>-<arch>, with .exe for Windows, the names the update check looks for
+# (app/updatecheck.go).
 # Each is built the way `make dbcanvas` builds one: the web app, the relay forwarders, the
 # catalogue and the bundle embedded, CGO off, -trimpath, -ldflags "-s -w -X main.appVersion=<VERSION>".
 #
@@ -85,10 +87,11 @@ jobs:
         run: |
           set -eu
           mkdir -p ../dist
-          for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
-            os="${p%/*}"; arch="${p#*/}"
+          for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os="${p%/*}"; arch="${p#*/}"; ext=""
+            [ "$os" = windows ] && ext=".exe"
             GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -buildvcs=false \
-              -ldflags="-s -w -X main.appVersion=${VERSION}" -o "../dist/dbcanvas-${os}-${arch}" .
+              -ldflags="-s -w -X main.appVersion=${VERSION}" -o "../dist/dbcanvas-${os}-${arch}${ext}" .
           done
           cd ../dist && sha256sum dbcanvas-* >dbcanvas-checksums.txt && cat dbcanvas-checksums.txt
 
@@ -137,5 +140,6 @@ jobs:
           fi
           # The binaries first, so they head the release's file list.
           gh release upload "$TAG" dist/dbcanvas-linux-amd64 dist/dbcanvas-linux-arm64 \
-            dist/dbcanvas-darwin-amd64 dist/dbcanvas-darwin-arm64 --clobber
+            dist/dbcanvas-darwin-amd64 dist/dbcanvas-darwin-arm64 \
+            dist/dbcanvas-windows-amd64.exe dist/dbcanvas-windows-arm64.exe --clobber
           gh release upload "$TAG" dist/* --clobber

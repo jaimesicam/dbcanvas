@@ -1,6 +1,7 @@
 # CI: the checks a change is expected to pass before it lands — the same ones run by hand:
 # the web build and its off-browser smoke test, then go vet and go test for the app and the
-# CLI, with every embedded shell script through shellcheck. The container job runs the keyring
+# CLI, with every embedded shell script through shellcheck. The windows job builds and tests the
+# Windows binary on Windows. The container job runs the keyring
 # scripts against real Percona Server binaries in Docker. The sims job does the same for the demo applications: gofmt, go vet and go test for
 # each (each its own module). Apart from the container job, no Docker: the tests use fixtures and fake servers, and
 # nothing here deploys.
@@ -70,6 +71,13 @@ jobs:
       - name: scripts — syntax
         run: |
           for f in images/*.sh scripts/*.sh; do bash -n "$f" || exit 1; done
+      - name: windows — cross-compile and vet (amd64, arm64)
+        working-directory: app
+        run: |
+          for arch in amd64 arm64; do
+            GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build -o /dev/null . || exit 1
+          done
+          GOOS=windows go vet ./
 
   # The keyring scripts against real Percona Server binaries (app/keyring_container_test.go):
   # staged, started, verified and restarted in a throwaway container, for 8.4 (component) and
@@ -90,6 +98,37 @@ jobs:
         run: |
           mkdir -p web/dist && touch web/dist/.keep
           go test -tags containertest -count=1 -timeout 15m -run 'InContainer' ./
+
+  # The Windows binary on Windows: it builds, says its version, and the code that is Windows's
+  # own (the data folder's access list, the engine lock, the named pipe to Docker, drive letters
+  # in cp) passes its tests. No Docker here: the named pipe is tested against one of the test's.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: |
+            app/go.sum
+      # The package embeds web/dist; an empty one is enough to build and test.
+      - name: app — build and version
+        working-directory: app
+        run: |
+          mkdir -p web/dist && touch web/dist/.keep
+          CGO_ENABLED=0 go build -ldflags="-X main.appVersion=ci" -o dbcanvas.exe .
+          got="$(./dbcanvas.exe version)"
+          echo "$got"
+          [ "$got" = "dbcanvas ci" ]
+      - name: app — Windows tests
+        working-directory: app
+        run: |
+          go test -count=1 -timeout 10m \
+            -run 'DockerPipe|DockerHost|DialDockerPipe|CtlSocket|EngineLock|DataDirIsPrivate|DiskSpace|NodePath|NoLimaOnWindows|K3D' ./
 
   sims:
     runs-on: ubuntu-latest

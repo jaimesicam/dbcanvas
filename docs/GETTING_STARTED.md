@@ -25,13 +25,15 @@ From an empty machine to a running cluster you can connect to. Already installed
 ## Install
 
 You need **Docker** (Docker Engine on Linux; Docker Desktop, Rancher Desktop or OrbStack on
-macOS) and a user that can use it. DBCanvas uses the Docker socket to create your stacks, which
+macOS; Docker Desktop or Rancher Desktop with the WSL2 backend on Windows) and a user that can
+use it. DBCanvas uses the Docker socket to create your stacks, which
 is a privileged capability: run it on a machine you trust.
 
 Download `dbcanvas` for your system from the
 [releases page](https://github.com/jaimesicam/dbcanvas/releases) (`dbcanvas-linux-amd64`,
-`dbcanvas-linux-arm64`, `dbcanvas-darwin-arm64`, `dbcanvas-darwin-amd64`), put it on your `PATH`
-and make it executable:
+`dbcanvas-linux-arm64`, `dbcanvas-darwin-arm64`, `dbcanvas-darwin-amd64`,
+`dbcanvas-windows-amd64.exe`, `dbcanvas-windows-arm64.exe`), put it on your `PATH` and make it
+executable:
 
 ```sh
 install -m 0755 dbcanvas-linux-amd64 ~/.local/bin/dbcanvas
@@ -49,11 +51,40 @@ xattr -d com.apple.quarantine ~/.local/bin/dbcanvas
 curl -fLo dbcanvas https://github.com/jaimesicam/dbcanvas/releases/latest/download/dbcanvas-darwin-arm64
 ```
 
+### Windows
+
+Windows 10 (version 1803 or later) and Windows 11 are supported, on x64 (`amd64`) and Arm
+(`arm64`). DBCanvas talks to Docker Desktop or Rancher Desktop through their named pipe
+(`//./pipe/docker_engine`); their WSL2 backend runs the nodes. In PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\dbcanvas" | Out-Null
+Move-Item dbcanvas-windows-amd64.exe "$env:LOCALAPPDATA\Programs\dbcanvas\dbcanvas.exe"
+[Environment]::SetEnvironmentVariable("Path", "$([Environment]::GetEnvironmentVariable('Path','User'));$env:LOCALAPPDATA\Programs\dbcanvas", "User")
+```
+
+Open a new terminal, then run `dbcanvas doctor`. On Windows:
+
+- The binary is signed with Sigstore but not with a Windows code-signing certificate, so
+  SmartScreen asks before a downloaded copy first runs: choose **More info**, then **Run anyway**.
+- Your account must be able to use Docker: with Docker Desktop, it must be in the
+  `docker-users` group.
+- The data folder is `%USERPROFILE%\.dbcanvas`. DBCanvas gives it an access list for your
+  account and the system only.
+- Nodes run in containers. [Nodes that run as virtual machines](VM_NODES.md) need Lima, which
+  runs on Linux and macOS only.
+- In `dbcanvas cp`, a drive letter is a local path, so `C:/Users/me/a.sql` and
+  `C:\Users\me\a.sql` are files on this machine.
+
+The Linux binary also runs inside a WSL2 distribution, with Docker Desktop's WSL integration or
+Docker Engine installed in it.
+
 Every file on the release is signed with Sigstore, and `dbcanvas-checksums.txt` lists their
 SHA-256 sums: see [Verifying a download](#verifying-a-download).
 
 To build it from a checkout instead (Go and Node.js needed): `make dbcanvas`, which writes
-`dist/dbcanvas`.
+`dist/dbcanvas`. `make dbcanvas-windows`, on Linux or macOS, writes the Windows binaries
+`dist/dbcanvas-windows-amd64.exe` and `dist/dbcanvas-windows-arm64.exe`.
 
 `dbcanvas doctor` checks Docker, the architecture, the images, the version catalogues, the
 data folder and Lima, and says how to fix anything that fails. Node images that are not on the
@@ -77,6 +108,13 @@ cosign verify-blob dbcanvas-darwin-arm64 \
   --bundle dbcanvas-darwin-arm64.sigstore.json \
   --certificate-identity-regexp '^https://github.com/jaimesicam/dbcanvas/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+On Windows, compare the checksum in PowerShell; `cosign verify-blob` works the same way there:
+
+```powershell
+(Get-FileHash dbcanvas-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
+Select-String ' dbcanvas-windows-amd64.exe$' dbcanvas-checksums.txt
 ```
 
 ## Open it

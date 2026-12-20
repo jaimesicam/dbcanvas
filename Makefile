@@ -4,7 +4,7 @@ SHELL := /bin/bash
 # What's New dialog knows whether the owner has seen these notes.
 VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
 
-.PHONY: tag release-notes github-release pull-images publish-images adopt-images images versions smoke test-container e2e stocksim-image perfsim-image pagerpanic-image clustercadet-image intranet-image vnc-image kubeadm-image relaybin catalog dbcanvas bundle
+.PHONY: tag release-notes github-release pull-images publish-images adopt-images images versions smoke test-container e2e stocksim-image perfsim-image pagerpanic-image clustercadet-image intranet-image vnc-image kubeadm-image relaybin catalog dbcanvas dbcanvas-windows bundle
 
 ## tag: create the annotated tag v$(VERSION) on HEAD, the commit this release is built from.
 ## Refuses a dirty tree or a tag that already exists. Local only; github-release publishes.
@@ -111,6 +111,18 @@ dbcanvas: relaybin catalog
 	cd app && CGO_ENABLED=0 go build -trimpath -buildvcs=false \
 	  -ldflags="-s -w -X main.appVersion=$(VERSION)" -o ../dist/dbcanvas .
 	@ls -l dist/dbcanvas
+
+## dbcanvas-windows: build the Windows binaries, amd64 and arm64, into
+## dist/dbcanvas-windows-<arch>.exe — the same embedded files as `make dbcanvas`.
+dbcanvas-windows: relaybin catalog
+	cd app/web && npm ci && npm run build
+	$(MAKE) bundle
+	mkdir -p dist
+	@for arch in amd64 arm64; do \
+	  ( cd app && GOOS=windows GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+	      -ldflags="-s -w -X main.appVersion=$(VERSION)" -o ../dist/dbcanvas-windows-$$arch.exe . ) || exit 1; \
+	done
+	@ls -l dist/dbcanvas-windows-*.exe
 
 ## relaybin: build the relay forwarder (app/cmd/dbcanvas-relay) for linux/amd64 and
 ## linux/arm64 into app/relaybin, gzipped, where DBCanvas embeds it (app/noderelay.go).

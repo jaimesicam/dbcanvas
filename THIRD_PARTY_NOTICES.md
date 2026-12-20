@@ -63,7 +63,7 @@ The rrweb packages publish no licence file; their upstream MIT text is kept in
 | Licence | Modules |
 |---|---|
 | BSD-3-Clause | the Go standard library and runtime, golang.org/x/{crypto,sync,sys,term,text}, github.com/google/uuid, github.com/golang/snappy, github.com/klauspost/compress, filippo.io/edwards25519, modernc.org/{sqlite,libc,mathutil,memory}, github.com/remyoudompheng/bigfft |
-| MIT | github.com/jackc/{pgx,puddle,pgpassfile,pgservicefile}, github.com/dustin/go-humanize, github.com/montanaflynn/stats, github.com/youmark/pkcs8, sigs.k8s.io/yaml |
+| MIT | github.com/jackc/{pgx,puddle,pgpassfile,pgservicefile}, github.com/Microsoft/go-winio (Windows builds only), github.com/dustin/go-humanize, github.com/montanaflynn/stats, github.com/youmark/pkcs8, sigs.k8s.io/yaml |
 | Apache-2.0 | go.mongodb.org/mongo-driver, github.com/xdg-go/{scram,pbkdf2,stringprep}, go.yaml.in/yaml/v2 |
 | ISC | github.com/coder/websocket |
 | MPL-2.0 | github.com/go-sql-driver/mysql |

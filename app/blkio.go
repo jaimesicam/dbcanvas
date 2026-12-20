@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -84,15 +83,15 @@ func (d *Docker) detectThrottleDevice(ctx context.Context, image string) (thrott
 	if root == "" {
 		return throttleDevice{}, fmt.Errorf("resolve docker root device: the daemon did not say where its root directory is")
 	}
-	var st syscall.Stat_t
-	if statErr := syscall.Stat(root, &st); statErr != nil || !sysfsHere() {
+	rootDev, statErr := fileDevice(root)
+	if statErr != nil || !sysfsHere() {
 		dev, err := d.probeThrottleDevice(ctx, image, root, "")
 		if err != nil {
 			return throttleDevice{}, fmt.Errorf("resolve docker root device: %s is not on this machine, and looking it up on the Docker host failed: %w", root, err)
 		}
 		return dev, nil
 	}
-	dev, err := blockDeviceFor(uint64(st.Dev))
+	dev, err := blockDeviceFor(rootDev)
 	if err != nil {
 		return throttleDevice{}, fmt.Errorf("resolve docker root device: %w", err)
 	}
@@ -317,15 +316,14 @@ func validateThrottleDevice(path string) (throttleDevice, error) {
 	if !strings.HasPrefix(path, "/dev/") {
 		return throttleDevice{}, fmt.Errorf("device path must be under /dev/, got %q", path)
 	}
-	var st syscall.Stat_t
-	if err := syscall.Stat(path, &st); err != nil {
+	rdev, isBlock, err := blockDeviceNumber(path)
+	if err != nil {
 		return throttleDevice{}, fmt.Errorf("stat %s: %w", path, err)
 	}
-	if st.Mode&syscall.S_IFMT != syscall.S_IFBLK {
+	if !isBlock {
 		return throttleDevice{}, fmt.Errorf("%s is not a block device — a rate limit on it would be silently ignored", path)
 	}
-	// For a device node, Rdev (not Dev) carries its own major:minor.
-	return throttleDevice{Path: path, Major: unixMajor(uint64(st.Rdev)), Minor: unixMinor(uint64(st.Rdev))}, nil
+	return throttleDevice{Path: path, Major: unixMajor(rdev), Minor: unixMinor(rdev)}, nil
 }
 
 // throttleDeviceFor picks the device a node's rate limits apply to: an explicit
