@@ -89,7 +89,7 @@ func TestPlanSaysTheArchitecture(t *testing.T) {
 	archCatalogs(t)
 	app := newTestApp(t)
 	app.docker = NewDocker(filepath.Join(t.TempDir(), "none.sock"))
-	app.hostArch = "arm64"
+	app.setDockerArch("arm64")
 	app.ensureOwner()
 	sf := stackFile{Name: "lab", Platform: "amd64", Nodes: []composeNodeSpec{{Kind: "ps", OS: "el9", Version: "8.0"}}}
 	p, _, err := app.planStackFile(context.Background(), sf)

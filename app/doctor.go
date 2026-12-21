@@ -67,7 +67,7 @@ func (a *App) doctorChecks(ctx context.Context) []doctorCheck {
 	}
 
 	// Docker.
-	sock := dockerSocket()
+	sock := a.docker.Endpoint()
 	pingErr := a.engCtx(ctx).Ping(ctx)
 	dockerOK := pingErr == nil
 	switch {
@@ -87,7 +87,7 @@ func (a *App) doctorChecks(ctx context.Context) []doctorCheck {
 			dockerHint()+", or set dockerSocket in ~/.dbcanvas/config.yaml")
 	}
 	if dockerOK {
-		host := firstNonEmpty(a.hostArch, hostArchName(a.docker.HostArch(ctx)))
+		host := firstNonEmpty(a.dockerArch(), hostArchName(a.docker.HostArch(ctx)))
 		add("architecture", "ok", fmt.Sprintf("Docker runs on %s; nodes default to %s, Kubernetes nodes run on %s", firstNonEmpty(host, "an unknown architecture"), platformArch(), k8sArch()), "")
 	}
 

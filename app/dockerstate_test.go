@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
@@ -32,7 +34,8 @@ func TestDockerDownErr(t *testing.T) {
 	}
 }
 
-// fakeDockerAt serves /_ping on a Unix socket at sock until the test ends or stop is called.
+// fakeDockerAt serves /_ping, and /info as an arm64 host, on a Unix socket at sock until the test
+// ends or stop is called.
 func fakeDockerAt(t *testing.T, sock string) (stop func()) {
 	t.Helper()
 	l, err := net.Listen("unix", sock)
@@ -40,6 +43,10 @@ func fakeDockerAt(t *testing.T, sock string) (stop func()) {
 		t.Fatal(err)
 	}
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/info" {
+			w.Write([]byte(`{"Architecture":"aarch64"}`))
+			return
+		}
 		w.Write([]byte("OK"))
 	})}
 	go srv.Serve(l)
@@ -57,6 +64,8 @@ func TestCheckDockerTransitions(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
 	sock := filepath.Join(base, "d.sock")
+	// Set, so the check never goes looking for the Docker of the machine running the test.
+	t.Setenv("DOCKER_SOCK", sock)
 	a := newTestApp(t)
 	a.docker = NewDocker(sock)
 	ctx := context.Background()
@@ -119,5 +128,81 @@ func TestDockerGate(t *testing.T) {
 	}
 	if err := dockerGate(answer(404, dockerHealth{})); err != nil {
 		t.Errorf("a service without the check: %v", err)
+	}
+}
+
+// shortDir is a folder of the test's with a path short enough for a socket.
+func shortDir(t *testing.T) string {
+	t.Helper()
+	base, err := os.MkdirTemp(shortTempBase(), "dbct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(base) })
+	return base
+}
+
+// dockerContextAt makes the Docker CLI's current context, in a configuration folder of the test's,
+// point at sock: as Rancher Desktop sets it when it starts.
+func dockerContextAt(t *testing.T, sock string) {
+	t.Helper()
+	cfg := t.TempDir()
+	t.Setenv("DOCKER_CONFIG", cfg)
+	t.Setenv("DOCKER_CONTEXT", "lab")
+	sum := sha256.Sum256([]byte("lab"))
+	dir := filepath.Join(cfg, "contexts", "meta", hex.EncodeToString(sum[:]))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"Name":"lab","Endpoints":{"docker":{"Host":"unix://` + sock + `"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "meta.json"), []byte(meta), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Started while Docker was down, the service looked where there was no context to say; once
+// Docker starts and its context points elsewhere, the next check finds it there, and asks it
+// for its architecture.
+func TestDockerFoundWhereTheContextPointsNow(t *testing.T) {
+	t.Setenv("DOCKER_SOCK", "")
+	t.Setenv("DOCKER_HOST", "")
+	t.Setenv("DOCKER_PLATFORM", "linux/amd64")
+	t.Setenv("K8S_PLATFORM", "linux/amd64")
+	old := platformsSet
+	platformsSet = soloPlatforms{}
+	t.Cleanup(func() { platformsSet = old })
+
+	base := shortDir(t)
+	first, real := filepath.Join(base, "none.sock"), filepath.Join(base, "rd.sock")
+	a := newTestApp(t)
+	a.docker = NewDocker(first)
+	ctx := context.Background()
+	dockerContextAt(t, filepath.Join(base, "not-yet.sock"))
+	if h := a.refreshDocker(ctx); h.Up || a.dockerArch() != "" {
+		t.Fatalf("nothing anywhere: %+v arch=%q", h, a.dockerArch())
+	}
+
+	fakeDockerAt(t, real)
+	dockerContextAt(t, real)
+	h := a.refreshDocker(ctx)
+	if !h.Up || h.Endpoint != real || a.docker.Endpoint() != real {
+		t.Fatalf("Docker started where the context points: %+v, client on %s", h, a.docker.Endpoint())
+	}
+	if a.dockerArch() != "arm64" || os.Getenv("K8S_PLATFORM") != "linux/arm64" || os.Getenv("DOCKER_PLATFORM") != "linux/arm64" {
+		t.Errorf("architecture not asked again: %q, K8S_PLATFORM=%s", a.dockerArch(), os.Getenv("K8S_PLATFORM"))
+	}
+}
+
+// An endpoint that was set is kept, even when the Docker context points somewhere that answers.
+func TestDockerEndpointSetIsKept(t *testing.T) {
+	base := shortDir(t)
+	set, other := filepath.Join(base, "set.sock"), filepath.Join(base, "other.sock")
+	t.Setenv("DOCKER_SOCK", set)
+	fakeDockerAt(t, other)
+	dockerContextAt(t, other)
+	a := newTestApp(t)
+	a.docker = NewDocker(set)
+	if h := a.refreshDocker(context.Background()); h.Up || h.Endpoint != set || a.docker.Endpoint() != set {
+		t.Errorf("the endpoint set was replaced: %+v, client on %s", h, a.docker.Endpoint())
 	}
 }

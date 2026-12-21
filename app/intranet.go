@@ -1327,7 +1327,7 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 		return append(out, issue{Level: "error", Message: "stack design is invalid"})
 	}
 	// Each node's architecture (platforms.go).
-	out = append(out, archIssues(doc, a.hostArch)...)
+	out = append(out, archIssues(doc, a.dockerArch())...)
 	out = append(out, packageArchIssues(doc)...)
 	out = append(out, a.pmmArchIssues(ctx, st.ID, doc)...)
 	// Where each node runs: a container, or a VM (engine_router.go).

@@ -133,8 +133,8 @@ func (a *App) pmmArchIssues(ctx context.Context, stackID int64, doc designDoc) [
 			out = append(out, issue{Level: "error", Message: what + ": " + err.Error()})
 		case note != "":
 			out = append(out, issue{Level: "info", Message: what + ": " + note})
-		case a.hostArch != "" && arch != a.hostArch:
-			out = append(out, issue{Level: "info", Message: fmt.Sprintf("%s runs as %s under emulation on this %s Docker host: it works, more slowly", what, arch, a.hostArch)})
+		case a.dockerArch() != "" && arch != a.dockerArch():
+			out = append(out, issue{Level: "info", Message: fmt.Sprintf("%s runs as %s under emulation on this %s Docker host: it works, more slowly", what, arch, a.dockerArch())})
 		}
 	}
 	return out

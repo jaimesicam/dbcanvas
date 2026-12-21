@@ -600,7 +600,7 @@ func (a *App) annotateArch(design json.RawMessage, p *stackPlan) {
 		for i := range items {
 			if v := arch[items[i].What+"/"+items[i].ID]; v != "" {
 				items[i].Arch = v
-				items[i].Emulated = a.hostArch != "" && v != a.hostArch
+				items[i].Emulated = a.dockerArch() != "" && v != a.dockerArch()
 			}
 		}
 	}

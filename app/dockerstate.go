@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
 	"runtime"
 	"sync"
 	"syscall"
@@ -99,16 +100,26 @@ type dockerWatch struct {
 }
 
 // checkDocker asks Docker now, keeps the answer, and reports whether it changed since the last
-// check (false on the first one).
+// check (false on the first one). When nothing answers and the endpoint was not set (DOCKER_SOCK,
+// DOCKER_HOST, dockerSocket in config.yaml), it looks for Docker where the Docker CLI's context
+// says now: Rancher Desktop, for one, takes its context away while it is stopped, so a service
+// started then is left looking at /var/run/docker.sock.
 func (a *App) checkDocker(ctx context.Context) (dockerHealth, bool) {
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	err := a.docker.Ping(cctx)
+	if isDockerDown(err) && !dockerEndpointExplicit() {
+		if now := dockerSocket(); now != a.docker.Endpoint() {
+			log.Printf("Docker is not on %s; looking for it on %s, where the Docker context points now", a.docker.Endpoint(), now)
+			a.docker.setEndpoint(now)
+			err = a.docker.Ping(cctx)
+		}
+	}
 	now := nowRFC3339()
 	w := &a.dockerWatch
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	h := dockerHealth{Up: err == nil, Endpoint: a.docker.sock, CheckedAt: now, Since: w.h.Since}
+	h := dockerHealth{Up: err == nil, Endpoint: a.docker.Endpoint(), CheckedAt: now, Since: w.h.Since}
 	if err != nil {
 		// Docker's own wording when nothing is there, without the HTTP request around it.
 		var down *errDockerDown
@@ -140,7 +151,7 @@ func (a *App) dockerState(ctx context.Context) dockerHealth {
 // watchDocker checks Docker every dockerCheckEvery until ctx ends, and says in the bell when
 // it stops answering and when it is back.
 func (a *App) watchDocker(ctx context.Context) {
-	if h, _ := a.checkDocker(ctx); !h.Up {
+	if h := a.refreshDocker(ctx); !h.Up {
 		log.Printf("Docker does not answer on %s: %s", h.Endpoint, h.Message)
 	}
 	t := time.NewTicker(dockerCheckEvery)
@@ -158,13 +169,24 @@ func (a *App) watchDocker(ctx context.Context) {
 }
 
 // refreshDocker checks Docker now and, when the answer changed, says so in the bell. Every
-// check after the first goes through here, so a change is announced once, whoever saw it.
+// check goes through here, so a change is announced once, whoever saw it. When Docker answers
+// and its architecture is not known yet (the service started while it was down), it is asked
+// now: Kubernetes nodes must run on the host's own.
 func (a *App) refreshDocker(ctx context.Context) dockerHealth {
 	h, changed := a.checkDocker(ctx)
 	if changed {
 		a.notifyDockerChange(h)
 	}
+	if h.Up && (changed || a.dockerArch() == "") {
+		a.detectPlatforms(ctx)
+	}
 	return h
+}
+
+// dockerEndpointExplicit reports whether the Docker endpoint was set rather than found:
+// DOCKER_SOCK (dockerSocket in config.yaml) or DOCKER_HOST. A set one is never replaced.
+func dockerEndpointExplicit() bool {
+	return os.Getenv("DOCKER_SOCK") != "" || os.Getenv("DOCKER_HOST") != ""
 }
 
 // notifyDockerChange logs a change and puts it in the bell.
@@ -195,3 +217,14 @@ func (a *App) handleDockerCheck(w http.ResponseWriter, r *http.Request) {
 func dockerStoppedLine(msg string) []byte {
 	return []byte("\r\n\x1b[33m" + msg + "\x1b[0m\r\n")
 }
+
+// dockerArch is the Docker host's architecture as detectPlatforms found it, or "" when it could
+// not ask.
+func (a *App) dockerArch() string {
+	if p := a.hostArchV.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+func (a *App) setDockerArch(arch string) { a.hostArchV.Store(&arch) }

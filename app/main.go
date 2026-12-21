@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -41,8 +42,10 @@ type App struct {
 	// soloURL is the browser's address, once it listens; browsers sign in by start link
 	// (soloweb.go).
 	soloURL string
-	// hostArch is the Docker host's architecture (amd64, arm64), when detectPlatforms asked.
-	hostArch string
+	// hostArchV is the Docker host's architecture (amd64, arm64), when detectPlatforms asked;
+	// read with dockerArch. Docker coming back after starting down detects it again, so it
+	// changes while the service runs.
+	hostArchV atomic.Pointer[string]
 	// activity and soloStop belong to the background service (soloservice.go): what it is
 	// serving, for the idle check, and how it stops itself.
 	activity *soloActivity

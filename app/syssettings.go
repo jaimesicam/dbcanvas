@@ -201,7 +201,7 @@ func (a *App) systemSettings(appUser string) SystemSettings {
 	if v, err := a.store.AppSetting(settingInternalWrites); err == nil {
 		s.InternalWrites = v == "1"
 	}
-	s.HostArch, s.DefaultArch, s.KubernetesArch = a.hostArch, platformArch(), k8sArch()
+	s.HostArch, s.DefaultArch, s.KubernetesArch = a.dockerArch(), platformArch(), k8sArch()
 	s.VMArch = runtime.GOARCH
 	s.VMTypes, s.VMUnavailable = vmEnabledTypes(), a.vmUnavailable()
 	if a.lima != nil {

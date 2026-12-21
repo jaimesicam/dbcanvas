@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,8 +26,10 @@ import (
 // single static binary. Container paths are unversioned (the daemon uses its
 // default API version).
 type Docker struct {
-	http          *http.Client
-	sock          string
+	http *http.Client
+	// sock is the endpoint, read with Endpoint. It changes when Docker started elsewhere than
+	// where it was looked for at start (refreshDockerEndpoint, dockerstate.go).
+	sock          atomic.Pointer[string]
 	throttleCache // resolved host block device for --device-read-bps/--device-write-bps
 	// portGuard chooses, checks and reserves every host port a create publishes
 	// (hostports.go). Nil in tests that build a bare client.
@@ -74,12 +77,31 @@ func dockerHostURL(sock string) string {
 // NewDocker returns a client bound to the given Docker endpoint: a Unix socket's path, or on
 // Windows a named pipe (see dockerPipePath).
 func NewDocker(sock string) *Docker {
+	d := &Docker{}
+	d.sock.Store(&sock)
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialDocker(ctx, sock)
+			return dialDocker(ctx, d.Endpoint())
 		},
 	}
-	return &Docker{http: &http.Client{Transport: tr}, sock: sock}
+	d.http = &http.Client{Transport: tr}
+	return d
+}
+
+// Endpoint is where the client reaches Docker: a Unix socket's path or a named pipe.
+func (d *Docker) Endpoint() string {
+	if p := d.sock.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// setEndpoint points the client at sock, dropping connections kept to the old one.
+func (d *Docker) setEndpoint(sock string) {
+	d.sock.Store(&sock)
+	if tr, ok := d.http.Transport.(*http.Transport); ok {
+		tr.CloseIdleConnections()
+	}
 }
 
 func (d *Docker) do(ctx context.Context, method, path string, body any) (*http.Response, error) {
@@ -1311,7 +1333,7 @@ func (d *Docker) ExecInput(ctx context.Context, id, user string, cmd, env []stri
 		return ExecResult{}, err
 	}
 
-	conn, err := dialDocker(context.Background(), d.sock)
+	conn, err := dialDocker(context.Background(), d.Endpoint())
 	if err != nil {
 		return ExecResult{}, err
 	}
@@ -1619,7 +1641,7 @@ func (d *Docker) HijackExec(ctx context.Context, containerID string, cmd, env []
 		return nil, err
 	}
 
-	conn, err := dialDocker(context.Background(), d.sock)
+	conn, err := dialDocker(context.Background(), d.Endpoint())
 	if err != nil {
 		return nil, err
 	}

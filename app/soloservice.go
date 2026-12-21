@@ -142,7 +142,7 @@ func (a *App) handleSoloStatus(w http.ResponseWriter, r *http.Request) {
 		"pid": os.Getpid(), "url": a.soloURL, "version": appVersion, "instance": instanceName,
 		"startedAt": soloStartedAt.UTC().Format(time.RFC3339), "keepAlive": a.soloKeepAlive(),
 		"idleGraceSeconds": int(soloIdleGrace().Seconds()),
-		"hostArch":         a.hostArch, "defaultArch": platformArch(), "kubernetesArch": k8sArch(),
+		"hostArch":         a.dockerArch(), "defaultArch": platformArch(), "kubernetesArch": k8sArch(),
 		"binaryUpdated": binaryUpdated(),
 	})
 }
@@ -352,7 +352,7 @@ func (a *App) detectPlatforms(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	arch := hostArchName(a.docker.HostArch(ctx))
-	a.hostArch = arch
+	a.setDockerArch(arch)
 	if arch == "" {
 		log.Printf("could not ask Docker for its architecture; nodes default to %s", pullPlatform())
 		return
