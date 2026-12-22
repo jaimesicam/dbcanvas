@@ -130,6 +130,7 @@ func (a *App) handleCoreList(w http.ResponseWriter, r *http.Request) {
 				mu.Unlock()
 				return
 			}
+			a.coreTakeRecordsLoad(ctx, tgt) // the abort takes' records beside the cores on this client
 			for _, c := range cores {
 				var src, dir string
 				if tgt.Hidden {
@@ -188,7 +189,7 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	cs := coreStateFor(id, tgt.BuildID)
 	envs := cs.envelopes()
 	e.How, e.At = coreHowAndAt(c.Name, c.Signal, c.Modified, c.WriterAt, envs)
-	take := readCoreTakeRecord(coreDirOf(tgt, c.Name), c.Name)
+	take := coreTakeRecordFor(tgt, c.Name)
 	if take.isAbort() {
 		e.How = "abort" // DBCanvas sent the SIGABRT (its record beside the core), whatever the core says
 	} else if e.TakenBy != nil && e.TakenBy.Source == coreLinkCrash {

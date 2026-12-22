@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -83,5 +84,37 @@ func TestCoreListAbortFromTakeRecord(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, core+".beside", "taken-by.txt"), []byte("by=dbcanvas\nkind=abort\npid=26520\nsender=31000\nat=1797927541\n"), 0o644)
 	if e := coreListEntryOf(nil, tgt, gdbCore{Name: core, Modified: "2026-12-22T10:37:53Z"}); e.How != "abort" {
 		t.Fatalf("with the record: %s", e.How)
+	}
+}
+
+// The records are read from the analysis client's /coredumps (cdt7: the host path held none, so an
+// abort core was listed as "crash"): one script lists every <core>.beside/taken-by.txt.
+func TestCoreTakeRecordsFromClient(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	d := t.TempDir()
+	core := "core.mysqld.27.8204a1d9d9014a2081c1ee8e51713e2d.23124.1797947711000000"
+	if err := os.MkdirAll(filepath.Join(d, core+".beside"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, core+".beside", "taken-by.txt"), []byte("by=dbcanvas\nkind=abort\npid=23124\nsender=900\nat=1797947710\nsent_ms=1797947710512\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.MkdirAll(filepath.Join(d, "core.live.beside"), 0o755) // no record: not listed
+	cmd := exec.Command("sh", "-c", coreTakeRecordsScript)
+	cmd.Env = append(os.Environ(), "M="+d)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := parseCoreTakeRecords(string(out))
+	if len(m) != 1 || !m[core].isAbort() || !m[core].Precise || m[core].PID != 23124 {
+		t.Fatalf("records %+v from:\n%s", m, out)
+	}
+	coreTakeRecords.Store("ctr-test", coreTakeRecordsAt{m: m, at: time.Now()})
+	t.Cleanup(func() { coreTakeRecords.Delete("ctr-test") })
+	if r := coreTakeRecordFor(gdbTarget{ContainerID: "ctr-test"}, core); !r.isAbort() {
+		t.Errorf("lookup: %+v", r)
 	}
 }

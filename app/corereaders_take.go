@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -112,4 +114,80 @@ func (e *coreEnvelope) timeOrNil() []coreTimeBound {
 		return nil
 	}
 	return e.Time
+}
+
+// The record of a collected core is on its analysis client, in /coredumps/<core>.beside/ (the
+// collection carries the beside directory there), not on DBCanvas's host: cdt7 on a VM listed an
+// abort core as "crash" because only the host path was read. coreTakeRecordsLoad reads every
+// record of a client in one exec and keeps them for a while; coreTakeRecordFor looks a core up.
+
+const coreTakeRecordsTTL = 30 * time.Second
+
+type coreTakeRecordsAt struct {
+	m  map[string]*coreTakeRecord
+	at time.Time
+}
+
+var coreTakeRecords sync.Map // container → coreTakeRecordsAt
+
+const coreTakeRecordsScript = `for f in "$M"/*.beside/taken-by.txt; do
+  [ -f "$f" ] || continue
+  d=${f%/taken-by.txt}
+  printf '@@CORE %s\n' "${d##*/}"
+  head -c 4096 "$f"
+  echo
+done`
+
+// parseCoreTakeRecords reads coreTakeRecordsScript's output: core name → record.
+func parseCoreTakeRecords(out string) map[string]*coreTakeRecord {
+	m := map[string]*coreTakeRecord{}
+	for _, part := range strings.Split(out, "@@CORE ")[1:] {
+		name, body, _ := strings.Cut(part, "\n")
+		name = strings.TrimSuffix(strings.TrimSpace(name), ".beside")
+		if name == "" {
+			continue
+		}
+		if r := parseCoreTakeRecord(body); r != nil {
+			m[name] = r
+		}
+	}
+	return m
+}
+
+// coreTakeRecordsLoad reads the take records on tgt's analysis client, at most every TTL.
+func (a *App) coreTakeRecordsLoad(ctx context.Context, tgt gdbTarget) {
+	if tgt.ContainerID == "" {
+		return
+	}
+	if v, ok := coreTakeRecords.Load(tgt.ContainerID); ok && time.Since(v.(coreTakeRecordsAt).at) < coreTakeRecordsTTL {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	res, err := a.engCtx(ctx).Exec(ctx, tgt.ContainerID, []string{"sh", "-c", coreTakeRecordsScript}, []string{"M=" + gdbCoreMount})
+	if err != nil {
+		return
+	}
+	coreTakeRecords.Store(tgt.ContainerID, coreTakeRecordsAt{m: parseCoreTakeRecords(res.Stdout), at: time.Now()})
+}
+
+// coreTakeRecordFor is a core's take record: beside it on the host (an upload, a test), else as
+// last read from its analysis client.
+func coreTakeRecordFor(tgt gdbTarget, core string) *coreTakeRecord {
+	if r := readCoreTakeRecord(coreDirOf(tgt, core), core); r != nil {
+		return r
+	}
+	if v, ok := coreTakeRecords.Load(tgt.ContainerID); ok {
+		return v.(coreTakeRecordsAt).m[core]
+	}
+	return nil
+}
+
+// coreTakeRecordOn reads the client's records first when they are not fresh (the verdict).
+func (a *App) coreTakeRecordOn(ctx context.Context, tgt gdbTarget, core string) *coreTakeRecord {
+	if r := readCoreTakeRecord(coreDirOf(tgt, core), core); r != nil {
+		return r
+	}
+	a.coreTakeRecordsLoad(ctx, tgt)
+	return coreTakeRecordFor(tgt, core)
 }

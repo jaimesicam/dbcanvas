@@ -1015,7 +1015,7 @@ func (a *App) handleCoreVerdict(w http.ResponseWriter, r *http.Request) {
 	}
 	envs := cs.envelopes()
 	in := coreVerdictInput{Envs: envs, Waits: mergeCoreWaits(envs), Engine: coreEngineOf(tgt.Product),
-		Take: readCoreTakeRecord(coreDirOf(tgt, cs.id.Core), cs.id.Core)}
+		Take: a.coreTakeRecordOn(r.Context(), tgt, cs.id.Core)}
 	if v, ok := a.gdbSessions.Load(tgt.key()); ok {
 		sess := v.(*gdbSession)
 		sess.mu.Lock()
