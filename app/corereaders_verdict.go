@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // corereaders_verdict.go — the verdict, extended (spec sections 7 and 8).
@@ -269,7 +271,20 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 		}
 		v.Headline = "This node was out of the cluster's Primary component (" + st + ")."
 		add(v.Headline, facts["cluster"].reader)
-		if hasSig {
+		if c := coreNonPrimaryClause(facts); c != nil {
+			v.Paragraph = append(v.Paragraph, *c)
+		}
+		switch {
+		case !hasSig:
+		case byDBCanvas:
+			add(fmt.Sprintf("Then DBCanvas took an abort core: its take, process %d, sent %s.", sf.SenderPID, sigName), sigEv)
+		case fromOther:
+			who := fmt.Sprintf("process %d", sf.SenderPID)
+			if sf.Sender != "" {
+				who += " (" + sf.Sender + ")"
+			}
+			add(fmt.Sprintf("Then another process, %s, sent %s.", who, sigName), sigEv)
+		default:
 			add(fmt.Sprintf("The process then stopped on %s.", sigName), sigEv)
 		}
 		if len(sig) > 0 {
@@ -362,7 +377,23 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 		} else {
 			v.Class = "snapshot"
 			v.Headline = "A live core: nothing had failed."
-			add("A core of a running process: it was not stopped by a signal, and no wait has many threads behind it.", sigEv)
+			// The same threshold as the roots told below (coreSignificant): a root with 5 behind
+			// for 2 s is not yet a hang, and is said to be what it is (MySQL re-test 4, V-2).
+			widest := coreRoot{}
+			for _, r := range w.Roots {
+				if r.Behind > widest.Behind {
+					widest = r
+				}
+			}
+			if widest.Behind > 0 {
+				t := fmt.Sprintf("A core of a running process: it was not stopped by a signal, and no wait had lasted long enough to call it hung (the widest has %d behind it", widest.Behind)
+				if widest.LongestS != nil {
+					t += ", the longest for " + coreSecs(*widest.LongestS)
+				}
+				add(t+").", sigEv)
+			} else {
+				add("A core of a running process: it was not stopped by a signal, and no thread waited on another.", sigEv)
+			}
 			if s := coreSessionsSentence(facts); s != nil {
 				v.Paragraph = append(v.Paragraph, *s)
 			}
@@ -597,6 +628,10 @@ func coreRootSentence(r coreRoot, w *coreWaits) string {
 		if doing != "" {
 			s += " (last statement: " + doing + ")"
 		}
+	} else if doing != "" && coreWaitsForClient(doing) {
+		// a session in ppoll/recv on its socket is idle, waiting for its client to send the
+		// next statement (MySQL re-test 4, V-1: "is running ppoll(fds 36)")
+		s += " is idle, waiting for its client (" + doing + ")"
 	} else if doing != "" {
 		s += " is running " + doing
 	}
@@ -604,6 +639,13 @@ func coreRootSentence(r coreRoot, w *coreWaits) string {
 		s += fmt.Sprintf("; the longest has waited %s", coreSeconds(*r.LongestS))
 	}
 	return s + "."
+}
+
+// coreWaitsForClient: what a node is "doing" is a wait for its client on the socket, not work.
+var coreClientWaitRe = regexp.MustCompile(`^(ppoll|poll|epoll_wait|epoll_pwait|select|pselect6|recv|recvfrom|recvmsg)\(`)
+
+func coreWaitsForClient(doing string) bool {
+	return coreClientWaitRe.MatchString(strings.TrimSpace(doing))
 }
 
 // coreIdleState is "idle in transaction" (the session's own words) for a node that is idle
@@ -878,7 +920,9 @@ func combineCoreTime(envs []*coreEnvelope) coreTime {
 			if p.Bound != b.Bound || p.SetAside != b.SetAside {
 				continue
 			}
-			if b.Source != "" && !strings.Contains(p.Source, b.Source) {
+			// the same words in other punctuation ("X: LWP 1, futex" and "X (LWP 1, futex)") are
+			// one source (MySQL re-test 4)
+			if b.Source != "" && !strings.Contains(coreWordsKey(p.Source), coreWordsKey(b.Source)) {
 				p.Source += " · also: " + b.Source
 			}
 			if b.Bound == "lower" && t.After(pt) {
@@ -983,4 +1027,69 @@ func coreSameInstant(a, b string) bool {
 	ta, e1 := time.Parse(time.RFC3339Nano, a)
 	tb, e2 := time.Parse(time.RFC3339Nano, b)
 	return e1 == nil && e2 == nil && ta.Equal(tb)
+}
+
+// coreNonPrimaryClause is when a Galera node left the Primary component and whom it lost, as the
+// Cluster tab's line says it (coreModel.js clusterSummary): "It was non-Primary since 08:18:23.630
+// UTC, having lost pxc-1 and pxc-2 (last Primary view 5: pxc-1, pxc-2, pxc-3)." From galera.view's
+// cluster fact and galera.errorlog's cluster_events; nil when neither says more than the headline.
+func coreNonPrimaryClause(facts map[string]coreFact) *coreClause {
+	var cl struct {
+		Status      string   `json:"status"`
+		Primary     *bool    `json:"primary"`
+		Members     []string `json:"members"`
+		LastPrimary *struct {
+			ConfID  any      `json:"conf_id"`
+			Members []string `json:"members"`
+		} `json:"last_primary"`
+	}
+	facts["cluster"].into(&cl)
+	var ev struct {
+		NonPrimarySince string `json:"non_primary_since"`
+	}
+	facts["cluster_events"].into(&ev)
+	if cl.Primary != nil && *cl.Primary {
+		return nil
+	}
+	st := coreOr(cl.Status, "non-Primary")
+	t := "It was " + st
+	ev0 := facts["cluster"].reader
+	if ev.NonPrimarySince != "" {
+		t += " since " + coreClockText(ev.NonPrimarySince)
+		ev0 = facts["cluster_events"].reader
+	}
+	lost := ""
+	if cl.LastPrimary != nil && len(cl.LastPrimary.Members) > 0 {
+		now := map[string]bool{}
+		for _, m := range cl.Members {
+			now[m] = true
+		}
+		var gone []string
+		for _, m := range cl.LastPrimary.Members {
+			if m != "" && !now[m] {
+				gone = append(gone, m)
+			}
+		}
+		if len(gone) > 0 {
+			lost = ", having lost " + coreAndList(gone)
+		}
+		lost += fmt.Sprintf(" (last Primary view %v: %s)", cl.LastPrimary.ConfID, strings.Join(cl.LastPrimary.Members, ", "))
+	}
+	if ev.NonPrimarySince == "" && lost == "" {
+		return nil
+	}
+	return &coreClause{Text: t + lost + ".", Evidence: ev0}
+}
+
+// coreAndList: "a", "a and b", "a, b and c".
+func coreAndList(xs []string) string {
+	if len(xs) <= 1 {
+		return strings.Join(xs, "")
+	}
+	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
+}
+
+// coreWordsKey is a text's words (letters and digits), lower case, one space apart.
+func coreWordsKey(s string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ")
 }

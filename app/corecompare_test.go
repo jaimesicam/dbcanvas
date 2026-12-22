@@ -379,3 +379,79 @@ func TestCoreCompareValkeyBusyScript(t *testing.T) {
 		t.Errorf("roots %+v\n%s", c.Roots.Persisting, s)
 	}
 }
+
+// Two cores of one healthy member (PXC re-test 4): a constant (the TLS offset, a position at
+// start) is not listed as unchanged, an unchanged Galera view is said in a neutral tone, and a
+// progress position that stood still is still hang evidence.
+func TestCoreCompareConstantsAndNeutralView(t *testing.T) {
+	env := func(rid string, facts map[string]string) *coreEnvelope {
+		e := &coreEnvelope{Reader: rid, OK: true, Facts: map[string]json.RawMessage{}}
+		for k, v := range facts {
+			e.Facts[k] = json.RawMessage(v)
+		}
+		return e
+	}
+	between := 7.35
+	thr := coreCompareValues(env("mysql.threadmap", map[string]string{"tls_offset": "1840"}), env("mysql.threadmap", map[string]string{"tls_offset": "1840"}), &between, true)
+	if len(thr) != 0 {
+		t.Errorf("the TLS offset is a constant: %+v", thr)
+	}
+	st := coreCompareValues(env("galera.state", map[string]string{"position_at_start": `"0000:-1"`, "last_committed": "23025"}),
+		env("galera.state", map[string]string{"position_at_start": `"0000:-1"`, "last_committed": "26582"}), &between, true)
+	for _, ch := range st {
+		if strings.Contains(ch.Label, "start") {
+			t.Errorf("a position at start is a constant: %+v", ch)
+		}
+	}
+	viewEnv := func() *coreEnvelope {
+		e := env("galera.view", nil)
+		e.Sections = []json.RawMessage{json.RawMessage(`{"title":"Current view (wsrep-lib)","kind":"kv","items":[{"label":"view seqno (conf id)","value":6},{"label":"status","value":"Primary"}]}`)}
+		return e
+	}
+	view := coreCompareValues(viewEnv(), viewEnv(), &between, true)
+	inn := coreCompareValues(env("mysql.innodb", map[string]string{"current_lsn": "51200000"}), env("mysql.innodb", map[string]string{"current_lsn": "51200000"}), &between, true)
+	lines := coreComparePositionLines(&coreCompare{}, map[string][]coreChange{"galera.view": view, "mysql.innodb": inn})
+	tones := map[string]string{}
+	for _, l := range lines {
+		tones[l.Evidence] = l.Tone + " " + l.Text
+	}
+	if !strings.HasPrefix(tones["galera.view"], "info Unchanged between the two in galera.view") {
+		t.Errorf("view: %q (changes %+v)", tones["galera.view"], view)
+	}
+	if !strings.HasPrefix(tones["mysql.innodb"], "bad Nothing moved") {
+		t.Errorf("LSN: %q", tones["mysql.innodb"])
+	}
+}
+
+// MySQL re-test 4: one counter read by three readers is named once (C-1); a clock offset is not
+// compared (C-3); the TLS offset, a constant, is not "nothing moved" (C-2).
+func TestCoreCompareCountersOnceClocksAndTLS(t *testing.T) {
+	d := 3.0
+	mk := func(rid, label string) coreChange {
+		return coreChange{Kind: "moved", What: "counter", Label: label, Delta: &d, Evidence: rid,
+			Text: label + " grew from 68 to 71 (+3)"}
+	}
+	lines := coreComparePositionLines(&coreCompare{}, map[string][]coreChange{
+		"mysql.innodb":  {mk("mysql.innodb", "History list length")},
+		"mysql.server":  {mk("mysql.server", "history_list_length")},
+		"mysql.metrics": {mk("mysql.metrics", "History list length (trx_sys)")},
+	})
+	all := ""
+	for _, l := range lines {
+		all += l.Text + "\n"
+	}
+	if strings.Count(all, "History list length") != 1 || !strings.Contains(all, "1 counter moved") {
+		t.Errorf("one counter, named once:\n%s", all)
+	}
+	kv := func(label string, v any) *coreEnvelope {
+		raw, _ := json.Marshal(map[string]any{"title": "Clocks", "kind": "kv", "items": []map[string]any{{"label": label, "value": v}}})
+		return &coreEnvelope{Reader: "mysql.time", OK: true, Sections: []json.RawMessage{raw}}
+	}
+	between := 54.0
+	if ch := coreCompareValues(kv("Wall − steady offset", "[1797926072.668, ?]"), kv("Wall − steady offset", "[1797926071.251, ?]"), &between, true); len(ch) != 0 {
+		t.Errorf("a clock offset compared: %+v", ch)
+	}
+	if ch := coreCompareValues(kv("gdb's TLS offset of current_thd", "0x8"), kv("gdb's TLS offset of current_thd", "0x8"), &between, true); len(ch) != 0 {
+		t.Errorf("the TLS offset listed: %+v", ch)
+	}
+}

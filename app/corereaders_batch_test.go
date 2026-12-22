@@ -94,3 +94,65 @@ func TestCoreRunManyBatchesAndBudget(t *testing.T) {
 		t.Errorf("solo marks are cleared after the solo run: %v", cs.solo)
 	}
 }
+
+// A gdb whose Python did not start ("Could not load the Python gdb module", after a service
+// restart cut a batch: PXC re-test 4) is tried once more, automatically; a second such failure
+// is the reader's failure.
+func TestCoreRunManyRetriesWhenGDBPythonFails(t *testing.T) {
+	dir := t.TempDir()
+	old := coreReaderCacheDir
+	coreReaderCacheDir = func() string { return dir }
+	defer func() { coreReaderCacheDir = old }()
+	reg, err := coreReaders()
+	if err != nil || reg == nil || reg.get("any.process") == nil {
+		t.Skip("no registry")
+	}
+	const noPy = "Python Exception <class 'ModuleNotFoundError'>: No module named 'gdb'\nCould not load the Python gdb module from `/usr/share/gdb/python'.\nLimited Python support is available from the _gdb module.\n"
+	for _, failTimes := range []int{1, 2} {
+		cs := &coreRunState{id: coreID{StackID: 1, NodeID: "n", Core: "core.py"}, buildID: "b", runs: map[string]*coreRun{}, vars: map[string]map[string]string{}}
+		calls := 0
+		cs.many = func(ctx context.Context, rds []*coreReader, vars map[string]string) (string, string, error) {
+			calls++
+			if calls <= failTimes {
+				return noPy, "", nil
+			}
+			return "<<DBCANVAS any.process>> {\"reader\":\"any.process\",\"v\":1,\"ok\":true}\n", "", nil
+		}
+		drained := make(chan struct{}, 8)
+		cs.idle = func() { drained <- struct{}{} }
+		cs.enqueue([]string{"any.process"}, nil)
+		<-drained
+		cs.mu.Lock()
+		r := cs.runs["any.process"]
+		cs.mu.Unlock()
+		switch failTimes {
+		case 1:
+			if calls != 2 || r.State != "done" {
+				t.Errorf("one failure: %d calls, %+v", calls, r)
+			}
+		case 2:
+			if calls != 2 || r.State != "failed" || !strings.Contains(r.Error, "Could not load the Python gdb module") {
+				t.Errorf("two failures: %d calls, %+v", calls, r)
+			}
+		}
+	}
+	// the single-reader path too
+	cs := &coreRunState{id: coreID{StackID: 1, NodeID: "n", Core: "core.py1"}, buildID: "b", runs: map[string]*coreRun{}, vars: map[string]map[string]string{}}
+	oldWait := coreGDBPythonRetryWait
+	coreGDBPythonRetryWait = 0
+	defer func() { coreGDBPythonRetryWait = oldWait }()
+	n := 0
+	cs.runOne("any.process", nil, func(ctx context.Context, rd *coreReader, vars map[string]string) (string, error) {
+		n++
+		if n == 1 {
+			return noPy, nil
+		}
+		return "<<DBCANVAS any.process>> {\"reader\":\"any.process\",\"v\":1,\"ok\":true}\n", nil
+	})
+	if n != 2 || cs.runs["any.process"].State != "done" {
+		t.Errorf("runOne: %d calls, %+v", n, cs.runs["any.process"])
+	}
+	if coreGDBPythonFailed("Traceback ... KeyError: 'x'") {
+		t.Error("a reader's own error is not gdb's Python failing")
+	}
+}

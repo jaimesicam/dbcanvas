@@ -23,6 +23,7 @@ type helperEngine struct {
 	setup    int
 	dead     map[string]bool
 	n        int
+	dropEnv  []string // the env coreHelperDropCacheScript last ran with
 }
 
 func (e *helperEngine) ImageExists(context.Context, string) (bool, error) { return true, nil }
@@ -68,6 +69,10 @@ func (e *helperEngine) Exec(ctx context.Context, id string, cmd []string, env []
 		return ExecResult{Stdout: "sysroot=" + m["LIBS"] + "\n"}, nil
 	case script == coreHelperSetupScript:
 		e.setup++
+	case script == coreHelperDropCacheScript:
+		e.dropEnv = append([]string(nil), env...)
+		e.hmu.Unlock()
+		return ExecResult{Stdout: "1048576\n"}, nil
 	}
 	e.hmu.Unlock()
 	if dead {
@@ -249,6 +254,11 @@ func TestCoreHelperRunBuildsAndReuses(t *testing.T) {
 	if prep.Steps[0].ID != corePrepClient || prep.Steps[0].State != "warn" || !strings.Contains(prep.Steps[0].Detail, "emulated") {
 		t.Errorf("the client step comes first and warns of emulation: %+v", prep.Steps[0])
 	}
+	// The Analyse that built the client says so, with the build detail (PXC re-test 4: every
+	// Analyse said "reused", the builder too).
+	if d := prep.Steps[0].Detail; !strings.HasPrefix(d, "built ") || !strings.Contains(d, "GB of memory") || strings.Contains(d, "reused") {
+		t.Errorf("the building Analyse: %q", d)
+	}
 	if prep.Status != "ready" {
 		t.Errorf("status %s %+v", prep.Status, prep.Steps)
 	}
@@ -267,6 +277,8 @@ func TestCoreHelperRunBuildsAndReuses(t *testing.T) {
 	coreRecordCollected(&c2)
 	if p := app.coreHelperRun(context.Background(), st, c2, false); p == nil || p.Steps[0].ID != corePrepClient {
 		t.Fatalf("second core: %+v", p)
+	} else if d := p.Steps[0].Detail; !strings.HasPrefix(d, "reused "+h.Container+" (built at ") || !strings.Contains(d, "GB of memory") {
+		t.Errorf("the reusing Analyse names the client and how it was built: %q", d)
 	}
 	if len(eng.specs) != 1 {
 		t.Errorf("a second core of the build must reuse the client: %d containers", len(eng.specs))
@@ -417,5 +429,115 @@ func TestCoreHelperUploadHook(t *testing.T) {
 	}
 	if cs := coreHelpers.collected(); len(cs) != 1 || cs[0].StackID != st.ID || cs[0].SourceLabel != "upload" {
 		t.Errorf("record %+v", cs)
+	}
+}
+
+// A hidden client is removed on request (DELETE …/coreclient), refused while readers run on its
+// cores, and rebuilt (POST …/coreclient/rebuild) into a new container; dropCache deletes its
+// build's packages from the cache volume.
+func TestCoreHelperRemoveAndRebuild(t *testing.T) {
+	app, eng, st := newHelperTest(t)
+	c := helperCore(st.ID, "core.1", "8.4.13-13.1", "amd64")
+	coreRecordCollected(&c)
+	nid := coreHelperNodeID(coreHelperKeyOf(c))
+	call := func(h http.HandlerFunc, method, query string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/api/stacks/x/nodes/"+nid+"/coreclient"+query, nil)
+		r = withPrincipal(r, principal{User: User{ID: 1}})
+		r.SetPathValue("id", itoa64(st.ID))
+		r.SetPathValue("nid", nid)
+		w := httptest.NewRecorder()
+		h(w, r)
+		return w
+	}
+	if w := call(app.handleCoreHelperDelete, "DELETE", ""); w.Code != http.StatusNotFound {
+		t.Errorf("never built: %d %s", w.Code, w.Body.String())
+	}
+	app.coreHelperRun(context.Background(), st, c, false)
+	h, _ := coreHelpers.get(st.ID, nid)
+	if h.State != "ready" || h.ContainerID == "" {
+		t.Fatalf("not built: %+v", h)
+	}
+
+	// Readers running on one of its cores: refused.
+	id := coreID{StackID: st.ID, NodeID: nid, Core: "core.1"}
+	cs := &coreRunState{id: id, runs: map[string]*coreRun{}, queue: []string{"any.process"}}
+	coreRunStates.Store(id.String(), cs)
+	defer coreRunStates.Delete(id.String())
+	if w := call(app.handleCoreHelperDelete, "DELETE", ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "readers") {
+		t.Errorf("readers running: %d %s", w.Code, w.Body.String())
+	}
+	cs.mu.Lock()
+	cs.queue = nil
+	cs.mu.Unlock()
+
+	// Listed with its state.
+	r := httptest.NewRequest("GET", "/api/gdb/clients", nil)
+	r = withPrincipal(r, principal{User: User{ID: 1}})
+	w := httptest.NewRecorder()
+	app.handleCoreHelperList(w, r)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"nodeId":"`+nid+`"`) || !strings.Contains(w.Body.String(), `"state":"ready"`) {
+		t.Errorf("list: %d %s", w.Code, w.Body.String())
+	}
+
+	// Removed, with its build's packages.
+	w = call(app.handleCoreHelperDelete, "DELETE", "?dropCache=1")
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
+	}
+	if !sliceHas(eng.removed, h.ContainerID) {
+		t.Errorf("the container was not removed: %v", eng.removed)
+	}
+	if env := eng.dropEnv; !sliceHas(env, "K="+coreHelperCacheKey(h.Key)) {
+		t.Errorf("the cache of the build was not dropped: %v", env)
+	}
+	h2, _ := coreHelpers.get(st.ID, nid)
+	if h2.State != "removed" || h2.ContainerID != "" || h2.Removed != "removed on request" {
+		t.Errorf("after delete: %+v", h2)
+	}
+	// Its core is offered Analyse again.
+	if es := app.coreHelperPendingEntries(nil, map[string]bool{}, map[string]bool{}); len(es) != 1 || es[0].State != "new" {
+		t.Errorf("pending after delete: %+v", es)
+	}
+
+	// Rebuild: a new container for the same build.
+	n := len(eng.specs)
+	if w := call(app.handleCoreHelperRebuild, "POST", ""); w.Code != http.StatusAccepted {
+		t.Fatalf("rebuild: %d %s", w.Code, w.Body.String())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h3, _ := coreHelpers.get(st.ID, nid)
+		if h3.State == "ready" && h3.ContainerID != "" {
+			if len(eng.specs) != n+1 || !strings.HasPrefix(h3.Step.Detail, "built ") {
+				t.Errorf("rebuilt: %d specs, %+v", len(eng.specs), h3.Step)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not rebuilt: %+v", h3)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// A Linux Client's id is not a hidden client.
+	nid = "lc1"
+	if w := call(app.handleCoreHelperDelete, "DELETE", ""); w.Code != http.StatusBadRequest {
+		t.Errorf("not a coreclient: %d", w.Code)
+	}
+}
+
+// A collected live core is dated by the core writer's clock before Analyse, not by when it was
+// collected (PXC re-test 4: q1/q2 showed the collection time).
+func TestCoreHelperPendingDatedByWriter(t *testing.T) {
+	app, _, st := newHelperTest(t)
+	c := helperCore(st.ID, "core.mysqld.live.1797927541", "8.4.13-13.1", "amd64")
+	c.At = "2026-12-22T08:19:12Z" // collected
+	c.WriterAt = coreWriterAtText("1797927542.3")
+	coreRecordCollected(&c)
+	es := app.coreHelperPendingEntries(nil, map[string]bool{}, map[string]bool{})
+	if len(es) != 1 || es[0].At != c.WriterAt || es[0].How != "live" || es[0].At == c.At {
+		t.Fatalf("entries %+v (writer %s)", es, c.WriterAt)
+	}
+	if coreWriterAtText("x") != "" || coreWriterAtText("0") != "" {
+		t.Error("not a time")
 	}
 }

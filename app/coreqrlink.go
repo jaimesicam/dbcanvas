@@ -220,7 +220,26 @@ func (a *App) coreIDForDir(dir, name string) string {
 			}
 		}
 	}
+	// No Linux Client mounts it: the stack's hidden analysis client reads it (corehelper.go),
+	// under the id the collection recorded.
+	for _, c := range coreHelpers.collected() {
+		if c.ID != "" && coreQRCoreName(c.Core) == coreQRCoreName(name) && path.Clean(c.CoreDir) == path.Clean(dir) {
+			return c.ID
+		}
+	}
 	return ""
+}
+
+// coreDirOf is the host directory a core of a target lies in: the target's mounted directory on
+// a Linux Client; on a hidden analysis client, which mounts all of GDB_MOUNT_ROOT, the directory
+// the core was collected (or uploaded) to. A Query Runner take records that directory.
+func coreDirOf(tgt gdbTarget, core string) string {
+	if tgt.Hidden {
+		if _, dir := coreHelperSource(tgt.StackID, tgt.NodeID, core); dir != "" {
+			return dir
+		}
+	}
+	return tgt.CoreDir
 }
 
 // qrExpectLine is an expectation as the run's check names it ("alter waited ms > 5000").

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -222,6 +223,15 @@ echo "at=$(date +%s)"
 # handler re-raises the signal (mongod, valkey-server: the core then says "sent by itself")
 printf 'by=dbcanvas\nkind=abort\npid=%s\nsender=%s\nat=%s\n' "$T" "$$" "$(date +%s)" > ` + coreTakeDir + `/$NAME.beside/taken-by.txt 2>/dev/null
 kill -ABRT "$T" && echo "aborted=$T"`
+
+// coreAbortInfoScript writes systemd-coredump's record of the fatal core (coredumpctl info, by
+// the crashed pid P) into the beside directory B, waiting a little for the journal entry.
+const coreAbortInfoScript = `command -v coredumpctl >/dev/null 2>&1 || exit 0
+for _ in 1 2 3 4 5; do
+  if coredumpctl --no-pager info "$P" > "$B/coredumpctl.txt" 2>&1 && grep -q 'PID:' "$B/coredumpctl.txt"; then exit 0; fi
+  sleep 2
+done
+exit 0`
 
 // coreFindScript lists cores newer than AT where a fatal core can land: the process's working
 // directory (a relative core_pattern), systemd-coredump's store, /var/crash, apport's store.
@@ -652,6 +662,13 @@ func (a *App) coreWaitAfterAbort(stackID int64, nodeID string, state *captureSta
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			_, _ = a.qrNodeScript(ctx, stackID, nodeID, "printf '%s\\n' '"+f[1]+"' > '"+beside+"/core.txt'", 30*time.Second)
 			cancel()
+			// systemd-coredump's record of this core: the beside files were taken before the
+			// signal, when it had none (PXC re-test 4: coredumpctl.txt was empty).
+			if m := coreSDCName.FindStringSubmatch(path.Base(f[1])); m != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				_, _ = a.qrNodeScript(ctx, stackID, nodeID, "B='"+beside+"'\nP="+m[1]+"\n"+coreAbortInfoScript, 50*time.Second)
+				cancel()
+			}
 			state.Status, state.Name = captureDone, f[1]
 			state.Message = "fatal core written to " + f[1] + "; collected beside it: " + beside
 			if st, _, err := a.qrNodeDeployment(stackID, nodeID); err == nil && coreTakeEngine(nodeTypeIn(st, nodeID)) != "" &&

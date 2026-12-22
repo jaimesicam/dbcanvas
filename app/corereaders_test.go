@@ -697,3 +697,120 @@ func TestCoreKitEmbeddedLayout(t *testing.T) {
 		}
 	}
 }
+
+// PXC re-test 4 (V1): the abort core of a non-Primary member DBCanvas took. The verdict is of
+// class cluster and still says who sent the abort (the take's record, read by any.process) and
+// when the node left the Primary component and whom it lost (galera.view, galera.errorlog).
+func TestCoreVerdictClusterAbortTakenByDBCanvas(t *testing.T) {
+	proc := &coreEnvelope{Reader: "any.process", OK: true, Facts: map[string]json.RawMessage{
+		"process":   json.RawMessage(`{"pid":26520,"exe":"/usr/sbin/mysqld"}`),
+		"signal":    json.RawMessage(`{"no":6,"name":"SIGABRT","code":-6,"self":false,"sender_pid":41234,"sender_name":"DBCanvas, the abort take"}`),
+		"kind_hint": json.RawMessage(`"crash"`)}}
+	elog := &coreEnvelope{Reader: "galera.errorlog", OK: true, Facts: map[string]json.RawMessage{
+		"cluster_events": json.RawMessage(`{"episode_start":"2026-12-22T08:18:17.100Z","non_primary_since":"2026-12-22T08:18:23.630Z"}`)}}
+	view := &coreEnvelope{Reader: "galera.view", OK: true, Facts: map[string]json.RawMessage{
+		"cluster": json.RawMessage(`{"status":"non-Primary","conf_id":-1,"primary":false,"members":["pxc-3"],"size":1,"last_primary":{"conf_id":5,"members":["pxc-1","pxc-2","pxc-3"]}}`)}}
+	v := buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{proc, elog, view}, Engine: "mysql"})
+	if v.Class != "cluster" {
+		t.Fatalf("class %s", v.Class)
+	}
+	var texts []string
+	ev := map[string]string{}
+	for _, c := range v.Paragraph {
+		texts = append(texts, c.Text)
+		ev[c.Text] = c.Evidence
+	}
+	all := strings.Join(texts, "\n")
+	np := "It was non-Primary since 08:18:23.630 UTC, having lost pxc-1 and pxc-2 (last Primary view 5: pxc-1, pxc-2, pxc-3)."
+	if ev[np] != "galera.errorlog" {
+		t.Errorf("non-Primary clause missing or without evidence:\n%s", all)
+	}
+	sent := "Then DBCanvas took an abort core: its take, process 41234, sent SIGABRT."
+	if ev[sent] != "any.process" {
+		t.Errorf("sender clause missing or without evidence:\n%s", all)
+	}
+	if strings.Contains(all, "The process then stopped on") {
+		t.Errorf("the plain stop sentence is said beside the sender:\n%s", all)
+	}
+	// A Primary node says nothing of the kind.
+	if c := coreNonPrimaryClause(mergeCoreFacts([]*coreEnvelope{{Reader: "galera.view", Facts: map[string]json.RawMessage{
+		"cluster": json.RawMessage(`{"status":"Primary","primary":true,"members":["a","b"]}`)}}})); c != nil {
+		t.Errorf("primary: %+v", c)
+	}
+}
+
+// MySQL re-test 4: an idle session in ppoll on its socket is idle, not "running ppoll" (V-1); a
+// live core whose widest wait is not yet a hang says what it is, not "no wait has many threads
+// behind it" (V-2).
+func TestCoreVerdictIdleInPollAndWidestRoot(t *testing.T) {
+	w := &coreWaits{byID: map[string]*coreNode{"session:19": {ID: "session:19", Label: "conn 19", Doing: "ppoll(fds 36)"}}}
+	s := coreRootSentence(coreRoot{ID: "session:19", Behind: 4, Holds: []string{"MDL on shop.orders"}}, w)
+	if strings.Contains(s, "running ppoll") || !strings.Contains(s, "is idle, waiting for its client (ppoll(fds 36))") {
+		t.Errorf("idle in ppoll: %s", s)
+	}
+	w.byID["session:20"] = &coreNode{ID: "session:20", Label: "conn 20", Doing: "ALTER TABLE t ADD c INT"}
+	if s := coreRootSentence(coreRoot{ID: "session:20", Behind: 1}, w); !strings.Contains(s, "is running ALTER TABLE") {
+		t.Errorf("running: %s", s)
+	}
+	var snap coreEnvelope
+	if err := json.Unmarshal([]byte(`{"reader":"any.process","ok":true,"facts":{"kind_hint":"snapshot"},
+		"graph":{"nodes":[{"id":"session:343","label":"conn 343"},{"id":"session:1","label":"conn 1"},{"id":"session:2","label":"conn 2"},{"id":"session:3","label":"conn 3"},{"id":"session:4","label":"conn 4"},{"id":"session:5","label":"conn 5"}],
+		"edges":[{"from":"session:1","to":"session:343","kind":"mdl","since_s":2.3},{"from":"session:2","to":"session:343","kind":"mdl","since_s":1},{"from":"session:3","to":"session:343","kind":"mdl","since_s":1},{"from":"session:4","to":"session:343","kind":"mdl","since_s":1},{"from":"session:5","to":"session:343","kind":"mdl","since_s":1}]}}`), &snap); err != nil {
+		t.Fatal(err)
+	}
+	v := buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{&snap}, Engine: "mysql"})
+	all := ""
+	for _, c := range v.Paragraph {
+		all += c.Text + "\n"
+	}
+	if strings.Contains(all, "no wait has many threads behind it") {
+		t.Errorf("contradiction:\n%s", all)
+	}
+	if v.Class != "snapshot" || !strings.Contains(all, "the widest has 5 behind it, the longest for 2.3 s") {
+		t.Errorf("snapshot sentence:\n%s", all)
+	}
+}
+
+// MySQL re-test 4: "19 of 18 readers": a hidden reader's result (the core facts) is not counted
+// as done when it is not counted in the total.
+func TestCoreListReadersDoneOfTotal(t *testing.T) {
+	reg, err := coreReaders()
+	if err != nil || reg == nil {
+		t.Skip("no registry")
+	}
+	hidden := ""
+	for _, rd := range reg.Readers {
+		if rd.Hidden {
+			hidden = rd.ID
+			break
+		}
+	}
+	if hidden == "" {
+		t.Skip("no hidden reader")
+	}
+	dir := t.TempDir()
+	old := coreReaderCacheDir
+	coreReaderCacheDir = func() string { return dir }
+	defer func() { coreReaderCacheDir = old }()
+	id := coreID{StackID: 77, NodeID: "lc", Core: "core.count"}
+	cs := coreStateFor(id, "")
+	for _, rid := range []string{hidden, "any.process"} {
+		cs.adopt(rid, json.RawMessage(`{"reader":"`+rid+`","v":1,"ok":true}`), time.Now(), false, true)
+	}
+	e := coreListEntryOf(reg, gdbTarget{StackID: 77, NodeID: "lc", Product: "ps"}, gdbCore{Name: "core.count"})
+	if e.Readers.Done != 1 || e.Readers.Done > e.Readers.Total {
+		t.Errorf("readers %+v", e.Readers)
+	}
+}
+
+// MySQL re-test 4: one instant from two readers in other punctuation is said once.
+func TestCoreTimeMergedSourceNotRepeated(t *testing.T) {
+	a := &coreEnvelope{Reader: "any.syscalls", Time: []coreTimeBound{{Bound: "lower", TS: "2026-12-22T08:00:15.320Z", Source: "earliest pending CLOCK_REALTIME deadline: LWP 23839, futex wait deadline"}}}
+	b := &coreEnvelope{Reader: "mysql.time", Time: []coreTimeBound{{Bound: "lower", TS: "2026-12-22T08:00:15.321Z", Source: "earliest pending CLOCK_REALTIME deadline (LWP 23839, futex wait deadline)"}}}
+	ct := combineCoreTime([]*coreEnvelope{a, b})
+	for _, s := range ct.Sources {
+		if strings.Contains(s.Source, "also:") {
+			t.Errorf("repeated: %q", s.Source)
+		}
+	}
+}

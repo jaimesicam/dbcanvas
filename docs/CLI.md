@@ -16,6 +16,8 @@ dbcanvas down STACK | --id ID remove a stack's containers, keep its design
 dbcanvas rm STACK | --id ID   delete a stack and everything it deployed
 dbcanvas exec STACK NODE [--user USER] [--timeout 10m] [-i] [--json] -- CMD [ARG...]
 dbcanvas cp STACK NODE:/path ./file | dbcanvas cp STACK ./file NODE:/path
+dbcanvas coreclient ls [STACK] | coreclient rm|rebuild STACK CLIENT [--drop-cache]
+                              the hidden analysis clients Analyse builds for core dumps
 dbcanvas token create NAME [--scope read|write|admin] [--days 30]
                [--own-stacks] [--label k=v]... [--max-ttl 8h] [--deny TYPE,...]
 dbcanvas token ls | token rm ID

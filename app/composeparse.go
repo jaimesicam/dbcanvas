@@ -48,6 +48,7 @@ func parseComposeNode(arg string) (map[string]any, error) {
 		"pgaudit":           "pgaudit", "setuser": "setUser", "tdewal": "tdeWal",
 		"mca": "mca", "viewonly": "viewOnly",
 	}
+	catalogBoolOpts := map[string]string{"keepcoredumps": "keepCoreDumps"}
 	strOpts := map[string]string{
 		"name": "name", "os": "os", "arch": "arch", "version": "version", "runtime": "runtime", "selinux": "selinux",
 		// "…With" names which provider, when a spec has more than one.
@@ -115,6 +116,24 @@ func parseComposeNode(arg string) (map[string]any, error) {
 		key = strings.ToLower(strings.TrimSpace(key))
 		val = strings.TrimSpace(val)
 
+		// Catalogued switches that also have a bare word: set as opt.<field>= is, on the node or
+		// the cluster's frame (keepCoreDumps: core_file on a MySQL node or every member).
+		if field, ok := catalogBoolOpts[key]; ok {
+			b := true
+			if hasVal {
+				var err error
+				if b, err = strconv.ParseBool(val); err != nil {
+					return nil, fmt.Errorf("%s=%s: want true or false", key, val)
+				}
+			}
+			m, _ := out["options"].(map[string]any)
+			if m == nil {
+				m = map[string]any{}
+				out["options"] = m
+			}
+			m[field] = b
+			continue
+		}
 		if field, ok := boolOpts[key]; ok {
 			b := true
 			if hasVal {
@@ -161,7 +180,7 @@ func parseComposeNode(arg string) (map[string]any, error) {
 			"  wire to: to=<name>  — the backend a proxy fronts, the database a sim drives\n"+
 			"           standbyOf=<name> — a Patroni cluster as a standby of another\n"+
 			"  flags:   export, cert, proxy, gtid, mysqlRouter, tls, netAllTraffic, pgvector,\n"+
-			"           pgaudit, setUser, tdeWal, mca, viewOnly\n"+
+			"           pgaudit, setUser, tdeWal, mca, viewOnly, keepCoreDumps\n"+
 			"  any:     opt.<field>=, member.<field>= — a catalogued field by its design name\n"+
 			"  values:  name=, os=, arch=, version=, count=, cpus=, memoryGb=, exportPort=,\n"+
 			"           replMode=, mode=, setup=, certTtl=, pgauditLog=, pgbench=, replicas=,\n"+

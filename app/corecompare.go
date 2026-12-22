@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // corecompare.go — comparing two cores of one engine (spec section 10).
@@ -662,6 +663,19 @@ func coreCompareRootLines(c *coreCompare) []coreCompareLine {
 // server works and stays put while it does not.
 var corePositionLabel = regexp.MustCompile(`(?i)(\blsn\b|_lsn\b|lsn\)|\blsn |gtid|seqno|\boffset\b|_offset\b|repl_offset|optime|op ?time|\bposition\b|_pos\b|\bpos\b|insert position|written \(|flushed \(|act_id|last applied|last committed|commit point|nextxid|executed)`)
 
+// Values that do not move in a running server whatever it does: an offset into a structure (the
+// TLS offset mysql.threadmap reads), what a value was at start, a configured id. Unchanged between
+// two cores they say nothing, so they are not listed as "unchanged" (PXC re-test 4).
+var coreConstantLabel = regexp.MustCompile(`(?i)(\btls\b|tls[ _]offset|at[ _]start(up)?\b|on[ _]start\b|\binitial\b|start(ing)?[ _]position)`)
+
+// Membership positions (a Galera view, its id and members): unchanged on a healthy node that kept
+// its view, so "nothing moved" there is said in a neutral tone, never as hang evidence.
+var coreViewLabel = regexp.MustCompile(`(?i)(conf(iguration)?[ _]id|\bview\b|members?\b|cluster size|\bstatus\b)`)
+
+// A clock's offset from another (mysql.time's "Wall − steady offset"): it moves with NTP and the
+// moment it was read, and says nothing of the server. Not a position, though it says "offset".
+var coreClockOffsetLabel = regexp.MustCompile(`(?i)((wall|steady|realtime|monotonic|boottime|clock)[^,;]*offset|offset[^,;]*(clock|wall|steady))`)
+
 // Values that change between any two cores and say nothing: addresses and clocks.
 // Valkey's cached clocks (server.ustime, mstime, unixtime, cmd_time_snapshot, lruclock) are
 // clocks too (re-test V4-1).
@@ -873,9 +887,15 @@ func coreCompareValues(ea, eb *coreEnvelope, between *float64, sameServer bool) 
 			continue
 		}
 		seen[pair] = true
+		if coreClockOffsetLabel.MatchString(b.label) {
+			continue // a clock, or the offset between two: not compared (MySQL re-test 4, C-3)
+		}
 		isPos := corePositionLabel.MatchString(b.label) || corePositionLabel.MatchString(b.section)
 		if !isPos && coreNoiseLabel.MatchString(b.label) {
 			continue
+		}
+		if a.val.text == b.val.text && coreConstantLabel.MatchString(b.label) {
+			continue // a constant: unchanged says nothing
 		}
 		if !isPos && (coreHexOnly.MatchString(a.val.text) || coreHexOnly.MatchString(b.val.text)) {
 			continue
@@ -977,8 +997,19 @@ func coreComparePositionLines(c *coreCompare, changes map[string][]coreChange) [
 		}
 		switch {
 		case len(adv) == 0 && len(stuck) > 0:
-			out = append(out, coreCompareLine{Evidence: id, Tone: "bad",
-				Text: fmt.Sprintf("Nothing moved between the two in %s: %s.", id, coreJoinTexts(stuck, 3))})
+			// Hang evidence only when a progress position stood still; a view that stayed the
+			// same (a healthy member) is said in a neutral tone.
+			tone := "info"
+			for _, ch := range stuck {
+				if id != "galera.view" && !coreViewLabel.MatchString(ch.Label) {
+					tone = "bad"
+				}
+			}
+			text := fmt.Sprintf("Nothing moved between the two in %s: %s.", id, coreJoinTexts(stuck, 3))
+			if tone == "info" {
+				text = fmt.Sprintf("Unchanged between the two in %s: %s.", id, coreJoinTexts(stuck, 3))
+			}
+			out = append(out, coreCompareLine{Evidence: id, Tone: tone, Text: text})
 		case len(adv) > 0:
 			t := fmt.Sprintf("In %s, %s", id, coreJoinTexts(adv, 2))
 			if len(stuck) > 0 {
@@ -997,6 +1028,19 @@ func coreComparePositionLines(c *coreCompare, changes map[string][]coreChange) [
 		}
 		return math.Abs(coreF(counters[i].Delta)) > math.Abs(coreF(counters[j].Delta))
 	})
+	// One counter read by several readers (History list length from mysql.innodb, the server's
+	// status and the InnoDB metrics) is one counter (MySQL re-test 4, C-1).
+	seenCounter := map[string]bool{}
+	uniq := counters[:0]
+	for _, ch := range counters {
+		k := coreCounterKey(ch.Label)
+		if seenCounter[k] {
+			continue
+		}
+		seenCounter[k] = true
+		uniq = append(uniq, ch)
+	}
+	counters = uniq
 	if len(counters) > 0 {
 		show := counters
 		if len(show) > 3 {
@@ -1013,6 +1057,20 @@ func coreComparePositionLines(c *coreCompare, changes map[string][]coreChange) [
 		out = append(out, coreCompareLine{Evidence: show[0].Evidence, Text: t + ": " + strings.Join(parts, "; ") + "."})
 	}
 	return out
+}
+
+// coreCounterKey is a counter's label as one name: the last part of a fact path, without a
+// parenthesised source, case, underscores and punctuation ("History list length (trx_sys)",
+// "innodb.history_list_length" and "History list length" are one).
+func coreCounterKey(label string) string {
+	l := strings.ToLower(label)
+	if i := strings.LastIndex(l, "."); i >= 0 && !strings.Contains(l[i:], " ") {
+		l = l[i+1:]
+	}
+	if i := strings.Index(l, "("); i > 0 {
+		l = l[:i]
+	}
+	return strings.Join(strings.FieldsFunc(l, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ")
 }
 
 // ---------------------------------------------------------------- words

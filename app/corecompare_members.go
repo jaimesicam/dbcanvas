@@ -45,6 +45,12 @@ type coreMember struct {
 	Peers           []coreMemberPeer  `json:"peers"`
 	Missing         []string          `json:"missing,omitempty"` // readers with no result on this core
 	Evidence        map[string]string `json:"evidence,omitempty"`
+	// Taken: when its core was taken (the readers' time bounds, else the core writer's clock or
+	// systemd-coredump's name), and from what.
+	Taken     string `json:"taken,omitempty"`
+	TakenFrom string `json:"taken_from,omitempty"`
+	// NonPrimarySince: galera.errorlog's first non-Primary event of the last episode, when read.
+	NonPrimarySince string `json:"non_primary_since,omitempty"`
 }
 
 type coreMembersAnswer struct {
@@ -67,6 +73,10 @@ type coreMembersCompare struct {
 const coreMembersMaxSpread = 120.0
 
 var coreMemberReaders = []string{"galera.state", "galera.view", "galera.gcomm"}
+
+// coreMembersFarSlack: a Primary member further behind the highest than the commits made between
+// the cores (at the rate the members' own positions show) and this many more is "far behind".
+const coreMembersFarSlack = 100
 
 func coreMemberOf(in coreCompareInput) coreMember {
 	m := coreMember{Core: in.Side, Peers: []coreMemberPeer{}, Evidence: map[string]string{}}
@@ -166,10 +176,37 @@ func coreMemberOf(in coreCompareInput) coreMember {
 		if f, ok := e.Facts["peers"]; ok && json.Unmarshal(f, &ps) == nil {
 			m.Peers = ps
 			m.Evidence["peers"] = "galera.gcomm"
-			for _, p := range ps {
+			for i, p := range ps {
 				if p.Self && m.Name == "" {
 					m.Name = p.Peer
 				}
+				if p.Self {
+					// A node's view of itself has no link, and "heard 0.3 s ago" from itself is
+					// its own clock (PXC re-test 4).
+					m.Peers[i].Link, m.Peers[i].LastHeard = "this node", ""
+				}
+			}
+		}
+	}
+	if e := by["galera.errorlog"]; e != nil {
+		var ce struct {
+			NonPrimarySince string `json:"non_primary_since"`
+		}
+		if f, ok := e.Facts["cluster_events"]; ok && json.Unmarshal(f, &ce) == nil {
+			m.NonPrimarySince = ce.NonPrimarySince
+		}
+	}
+	switch {
+	case m.Core.At != "":
+		m.Taken, m.TakenFrom = m.Core.At, "the readers' time bounds"
+		if m.Core.NowUpper == "" {
+			m.TakenFrom = "the readers' lower time bound"
+		}
+	default:
+		if how, at := coreHowAndAt(m.Core.Name, "", "", "", in.Envs); at != "" {
+			m.Taken, m.TakenFrom = at, "the core writer's clock"
+			if how != "live" || coreSDCName.MatchString(m.Core.Name) {
+				m.TakenFrom = "systemd-coredump's file name"
 			}
 		}
 	}
@@ -227,6 +264,23 @@ func compareMembers(ins []coreCompareInput) (*coreMembersCompare, error) {
 		}
 	}
 	sort.Strings(out.Peers)
+	// A member's own row has no address where its reader did not read one: the others' rows
+	// for it do.
+	addr := map[string]string{}
+	for _, m := range out.Members {
+		for _, p := range m.Peers {
+			if !p.Self && p.Address != "" && addr[p.Peer] == "" {
+				addr[p.Peer] = p.Address
+			}
+		}
+	}
+	for i := range out.Members {
+		for j, p := range out.Members[i].Peers {
+			if p.Self && p.Address == "" {
+				out.Members[i].Peers[j].Address = addr[p.Peer]
+			}
+		}
+	}
 	// One moment?
 	if len(times) == len(out.Members) {
 		sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
@@ -298,6 +352,7 @@ func compareMembers(ins []coreCompareInput) (*coreMembersCompare, error) {
 		out.Answer = coreMembersAnswer{Node: best.Name, Core: best.Core.ID, Seqno: best.Position,
 			Text: fmt.Sprintf("Bootstrap from %s: highest seqno %d (from its %s).", best.Name, *best.Position, best.PositionFrom)}
 	}
+	out.Warnings = append(out.Warnings, coreMembersStandingLines(out, best, main)...)
 	if best != nil && best.PositionFrom == "last committed" {
 		out.Warnings = append(out.Warnings, "Positions read from memory's last committed seqno (grastate says -1 on a running node): on a restart each node's position comes from InnoDB recovery (--wsrep-recover), which should agree; check it before bootstrapping.")
 	}
@@ -305,6 +360,115 @@ func compareMembers(ins []coreCompareInput) (*coreMembersCompare, error) {
 		out.Warnings = append(out.Warnings, fmt.Sprintf("%s has safe_to_bootstrap=0: set it to 1 in its grastate.dat before bootstrapping from it.", best.Name))
 	}
 	return out, nil
+}
+
+// coreMembersStandingLines names the members whose position is not the cluster's: one that was
+// non-Primary while another was Primary (it had left), and a Primary one further behind than the
+// commits made between the cores explain. With every member Primary in one view and none far
+// behind, it says the gaps are those commits, not lag.
+func coreMembersStandingLines(out *coreMembersCompare, best *coreMember, main string) []string {
+	if best == nil || best.Position == nil {
+		return nil
+	}
+	var lines []string
+	primary := func(m *coreMember) bool { return strings.EqualFold(m.ViewStatus, "primary") }
+	anyPrimary := false
+	for i := range out.Members {
+		anyPrimary = anyPrimary || primary(&out.Members[i])
+	}
+	// The commit rate the other Primary members show: their positions against when their cores
+	// were taken (the member judged left out, or its own lag would set the rate).
+	rateWithout := func(skip *coreMember) float64 {
+		var first, last *coreMember
+		var ft, lt time.Time
+		for i := range out.Members {
+			m := &out.Members[i]
+			t, ok := coreParseTS(m.Taken)
+			if m == skip || !ok || m.Position == nil || !primary(m) || (main != "" && m.UUID != main) {
+				continue
+			}
+			if first == nil || t.Before(ft) {
+				first, ft = m, t
+			}
+			if last == nil || t.After(lt) {
+				last, lt = m, t
+			}
+		}
+		if first == nil || first == last {
+			return -1
+		}
+		dt := lt.Sub(ft).Seconds()
+		if r := float64(*last.Position-*first.Position) / dt; dt >= 0.2 && r >= 0 {
+			return r
+		}
+		return -1
+	}
+	bt, bok := coreParseTS(best.Taken)
+	far := 0
+	for i := range out.Members {
+		m := &out.Members[i]
+		if m == best || m.Position == nil || (main != "" && m.UUID != main) {
+			continue
+		}
+		behind := *best.Position - *m.Position
+		switch {
+		case m.ViewStatus != "" && !primary(m) && anyPrimary:
+			t := fmt.Sprintf("%s is %s", m.Name, m.ViewStatus)
+			if m.NonPrimarySince != "" {
+				t += " since " + coreClockText(m.NonPrimarySince)
+			}
+			if behind > 0 {
+				t += fmt.Sprintf(" and %d behind the highest (%s at %d)", behind, best.Name, *best.Position)
+			}
+			t += ": it had left the cluster, so its position is not the cluster's; leave it out of the bootstrap choice and let it rejoin (IST or SST)."
+			lines = append(lines, t)
+			far++
+		case primary(m) && behind > 0:
+			expected := 0.0
+			if mt, ok := coreParseTS(m.Taken); ok && bok && bt.After(mt) {
+				if rate := rateWithout(m); rate >= 0 {
+					expected = rate * bt.Sub(mt).Seconds()
+				}
+			}
+			if float64(behind) > expected+coreMembersFarSlack && float64(behind) > 2*expected {
+				t := fmt.Sprintf("%s is %d behind the highest (%s at %d) though it was Primary", m.Name, behind, best.Name, *best.Position)
+				if expected > 0 {
+					t += fmt.Sprintf(": more than the %.0f or so commits made between their cores", expected)
+				}
+				lines = append(lines, t+"; it was lagging (flow control, a slow applier), or its core is of another moment.")
+				far++
+			}
+		}
+	}
+	if far > 0 || len(out.Members) < 2 {
+		return lines
+	}
+	// All Primary in one view: the gaps are the commits between the cores.
+	conf := out.Members[0].ViewConfID
+	var pos []string
+	for i := range out.Members {
+		m := &out.Members[i]
+		if !primary(m) || m.ViewConfID == nil || conf == nil || *m.ViewConfID != *conf || m.Position == nil {
+			return lines
+		}
+		pos = append(pos, fmt.Sprintf("%s %d", m.Name, *m.Position))
+	}
+	if out.Answer.Equal {
+		return lines
+	}
+	t := fmt.Sprintf("All %d members were Primary in one view (id %d): the differences in position (%s) are commits made between the cores", len(out.Members), *conf, strings.Join(pos, ", "))
+	if out.SpreadS != nil {
+		t += fmt.Sprintf(", taken within %s", coreSecs(*out.SpreadS))
+	}
+	return append(lines, t+", not lag.")
+}
+
+// coreClockText is an RFC 3339 time as the page's clock shows it (15:04:05.000 UTC).
+func coreClockText(ts string) string {
+	if t, ok := coreParseTS(ts); ok {
+		return t.UTC().Format("15:04:05.000") + " UTC"
+	}
+	return ts
 }
 
 func coreSafe(m *coreMember) bool { return m.SafeToBootstrap != nil && *m.SafeToBootstrap == 1 }

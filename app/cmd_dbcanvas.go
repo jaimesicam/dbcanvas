@@ -91,6 +91,8 @@ func runCLI(args []string) int {
 		err = cliExec(rest)
 	case "cp":
 		err = cliCp(rest)
+	case "coreclient":
+		err = cliCoreClient(rest)
 	case "datagen":
 		err = cliDatagen(rest)
 	case "perfsim":

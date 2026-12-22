@@ -154,6 +154,18 @@ first step under **Preparing** is **Build the analysis client**.
 Readers, **Analyse**, **Read with types**, **By hand** and the **Stack** tab all work on it; the
 Stack tab's client list names it **Analysis client · *product version* · *OS* · *arch***.
 
+**Analysis clients** on the Core dump page lists them (`GET /api/gdb/clients`; `dbcanvas
+coreclient ls`), each with **Remove** and **Rebuild**. **Remove**
+(`DELETE /api/stacks/{id}/nodes/{nid}/coreclient`, `dbcanvas coreclient rm STACK CLIENT`) takes
+its container away as idle removal does; **Rebuild** (`POST …/coreclient/rebuild`, `dbcanvas
+coreclient rebuild`) also builds a new one at once. Both are refused while a reader is queued or
+running on one of its cores, or while it is being built. **drop its downloads** (`?dropCache=1`,
+`--drop-cache`) also deletes the packages downloaded for its build from the cache volume, so the
+next build downloads them again (to check a proxy or a mirror). The build step says **built …**
+on the Analyse that built the client, with its image, memory and proxy, and **reused …** on the
+others. `GET /api/stacks/{id}/nodes/{nid}/diagnose` looks inside one; `dbcanvas exec` and
+`dbcanvas cp` take its `coreclient-…` id.
+
 A CentOS 7 core gets no built client (there is no image to build one from): add a Linux Client.
 
 ## Upload a core from a customer
@@ -434,7 +446,7 @@ id like any other. An uploaded core that no analysis client reads yet is `upload
 | `GET /api/gdb/cores/{core}/waits` | one wait-for graph, joined from every result, with its roots |
 | `DELETE /api/stacks/{id}/nodes/{nid}/gdb/session` | close the interactive gdb session (the Stack tab's) on that analysis client |
 | `GET /api/gdb/cores/{core}/verdict` | what happened: a class, a paragraph whose sentences name their reader, when the core was taken, tiles, `beside` (the files collected beside the core), and `takenBy` when a Query Runner run took it |
-| `GET /api/gdb/compare?cores=a,b,c` | cores of several Galera members at one moment (see [Members of one cluster](#members-of-one-cluster)): `{members: [{core, name, uuid, seqno, safe_to_bootstrap, file_seqno, last_committed, last_applied, position, position_from, view_status, view_conf_id, view_size, peers, missing}], peers, answer: {text, node, core, seqno, equal}, warnings, spread_s}`. 2 to 9 cores; 400 for a malformed or repeated core, 422 for a core that is not MySQL/Galera |
+| `GET /api/gdb/compare?cores=a,b,c` | cores of several Galera members at one moment (see [Members of one cluster](#members-of-one-cluster)): `{members: [{core, name, uuid, seqno, safe_to_bootstrap, file_seqno, last_committed, last_applied, position, position_from, view_status, view_conf_id, view_size, view_members, peers, missing, evidence, taken, taken_from, non_primary_since}], peers, answer: {text, node, core, seqno, equal}, warnings, spread_s}`. 2 to 9 cores; 400 for a malformed or repeated core, 422 for a core that is not MySQL/Galera |
 | `GET /api/gdb/cores/{core}/compare?with={other}` | two cores of one engine compared (see [Comparing two cores](#comparing-two-cores)): `{a, b, sameBuild, sameServer, sameProcess, between_s, summary: [{text, evidence}], readers: [{id, changes}], roots: {persisting, new, resolved}, onlyA, onlyB}`. 400 when `with` is missing, malformed or the same core; 422 for cores of different engines |
 | `POST /api/gdb/cores/upload` | upload a core (see [Upload a core from a customer](#upload-a-core-from-a-customer)). Multipart in one request: file parts `bundle`, or `core` and `binary` (`libs`, `beside`, `options`, `errorlog` optional), fields `product`, `version`, `os`, `osVersion`, `arch` when the bundle cannot say them; 202 with the upload. Or raw pieces, resumable: the body is one piece, `?part=…&name=…&offset=<bytes of this file already sent>[&upload=<id>][&done=1][&finish=1]`; a piece past what arrived is refused (409) with what did arrive. Over `CORE_UPLOAD_MAX_BYTES`: 413 |
 | `GET /api/gdb/uploads`, `GET /api/gdb/uploads/{id}` | the uploads: `state` receiving, queued, unpacking, checking, placing, done or failed, `step`, `progress`, `received` per file, and when checked `check` (`buildIdMatch`, `missing`, `mismatched`, `truncated`, `warnings`), `build` (product, version, OS, architecture, `coreDir`, `libDir`), `notes`, `masked`, `coreId` |
@@ -518,12 +530,18 @@ each member close in time (or collect the cores they left), run the readers on e
 - warnings: cores taken more than two minutes apart (not one moment), cluster UUIDs that differ
   (seqnos of different histories do not compare: only the members of the most common UUID are
   weighed), a member whose readers have not run, positions from memory rather than grastate, and
-  `safe_to_bootstrap=0` on the node to bootstrap from;
+  `safe_to_bootstrap=0` on the node to bootstrap from; a member that was non-Primary while another
+  was Primary ("pxc-3 is non-Primary since 08:18:23.630 UTC and 535 behind the highest"), and a
+  Primary one further behind than the commits made between the cores; with every member Primary in
+  one view, that the differences are those commits, not lag;
 - a row per field and a column per member: cluster UUID, seqno and `safe_to_bootstrap` in memory,
   the seqno in the `grastate.dat` collected beside the core, last committed, last applied, the
   position it would rejoin at, its view, when its core was taken;
 - how each member saw the others: a row per member and a column per peer, with the link state and
-  when it last heard from that peer.
+  when it last heard from that peer (its own cell says **this node**).
+
+The picker lists the cores of the open core's cluster on whichever analysis client each is: the
+same cluster UUID once `galera.state` has read them, else the Galera cores of the same stack.
 
 ### A core taken by a Query Runner run
 

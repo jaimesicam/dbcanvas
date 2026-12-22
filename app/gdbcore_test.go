@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -757,6 +758,16 @@ func TestGDBInstallVerifiesDebugPackages(t *testing.T) {
 	for _, s := range []string{gdbInstallRHEL, gdbInstallDebian} {
 		if !strings.Contains(s, "for p in $DEBUG") || !strings.Contains(s, "exit 78") {
 			t.Error("an install script does not verify $DEBUG")
+		}
+	}
+}
+
+// file(1) is installed with gdb, so the cores listing checks each core instead of noting that it
+// cannot (MySQL re-test 4).
+func TestGDBToolPackagesHaveFile(t *testing.T) {
+	for _, os := range []string{"oraclelinux", "ubuntu"} {
+		if !slices.Contains(corePrepTools(coreDebugPlan{}, isDebianOS(os)), "file") {
+			t.Errorf("%s: %v", os, corePrepTools(coreDebugPlan{}, isDebianOS(os)))
 		}
 	}
 }

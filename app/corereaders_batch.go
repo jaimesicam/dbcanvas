@@ -197,6 +197,7 @@ func (cs *coreRunState) runMany(rids []string, vars map[string]string, run coreM
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	var requeue []string
+	pyFailed := coreGDBPythonFailed(out) || (err != nil && coreGDBPythonFailed(err.Error()))
 	for _, rd := range rds {
 		rid := rd.ID
 		r := cs.runs[rid]
@@ -211,6 +212,7 @@ func (cs *coreRunState) runMany(rids []string, vars map[string]string, run coreM
 			env, raw, perr = parseCoreEnvelope(out, rid)
 		}
 		if perr == nil {
+			delete(cs.pyRetry, rid)
 			done := cs.adopt(rid, raw, now, true, true)
 			if done == nil {
 				cs.runs[rid] = &coreRun{State: "failed", Error: "unreadable envelope", At: &now}
@@ -227,6 +229,17 @@ func (cs *coreRunState) runMany(rids []string, vars map[string]string, run coreM
 		}
 		msg := perr.Error()
 		state := "failed"
+		if why == "" && !errors.Is(err, context.Canceled) && (pyFailed || coreGDBPythonFailed(msg)) && !cs.pyRetry[rid] {
+			// gdb's Python did not start: the readers of that gdb are tried once more.
+			if cs.pyRetry == nil {
+				cs.pyRetry = map[string]bool{}
+			}
+			cs.pyRetry[rid] = true
+			requeue = append(requeue, rid)
+			cs.runs[rid] = cs.keepResult(&coreRun{State: "queued"}, rid)
+			continue
+		}
+		delete(cs.pyRetry, rid)
 		switch {
 		case why != "":
 			msg, state = why, "idle"

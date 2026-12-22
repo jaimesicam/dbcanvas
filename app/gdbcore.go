@@ -296,11 +296,13 @@ func gdbReleaseRepo(product, major string) string {
 // gdbToolPackages are the analysis tools themselves. elfutils is not optional decoration: eu-unstrip
 // reading a core's build-id notes is the only way to answer "are these the right libraries?"
 // without guessing, and that question is half of what goes wrong here.
+// gdbToolPackages: gdb, eu-unstrip (elfutils), readelf (binutils) and file(1), which the cores
+// listing checks a core with (MySQL re-test 4: "file(1) is not installed" on every core).
 func gdbToolPackages(os string) []string {
 	if isDebianOS(os) {
-		return []string{"gdb", "elfutils"}
+		return []string{"gdb", "elfutils", "file"}
 	}
-	return []string{"gdb", "elfutils", "binutils"}
+	return []string{"gdb", "elfutils", "binutils", "file"}
 }
 
 // gdbInstallRHEL / gdbInstallDebian install the tools and the pinned symbol packages.

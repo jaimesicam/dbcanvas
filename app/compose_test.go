@@ -1658,3 +1658,49 @@ func TestComposeGTIDOnlyOnMySQLFrames(t *testing.T) {
 		}
 	}
 }
+
+// keepCoreDumps is a word of the shorthand (PXC re-test 4: `up` did not take it): on a PXC
+// cluster it lands on the frame (every member), on a Percona Server node on the node, and a kind
+// that has no such setting refuses it.
+func TestComposeKeepCoreDumps(t *testing.T) {
+	composeCatalogFixture(t)
+	build := func(entry string) (designDoc, error) {
+		spec, err := parseComposeNode(entry)
+		if err != nil {
+			return designDoc{}, err
+		}
+		raw, _ := json.Marshal(spec)
+		var s composeNodeSpec
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return designDoc{}, err
+		}
+		doc, _, _, _, err := buildCompose(composeSpec{Name: "k", Nodes: []composeNodeSpec{s}})
+		return doc, err
+	}
+	doc, err := build("pxc:3,version=8.4,keepCoreDumps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range doc.Frames {
+		if f.Type == "pxc" {
+			found = f.KeepCoreDumps
+		}
+	}
+	if !found {
+		t.Errorf("pxc frame: keepCoreDumps not set: %+v", doc.Frames)
+	}
+	doc, err = build("ps,keepCoreDumps=true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps := nodesOfType(doc, "ps"); len(ps) != 1 || !ps[0].KeepCoreDumps {
+		t.Errorf("ps node: keepCoreDumps not set")
+	}
+	if _, err := parseComposeNode("ps,keepCoreDumps=maybe"); err == nil {
+		t.Error("keepCoreDumps=maybe accepted")
+	}
+	if _, err := build("valkey,keepCoreDumps"); err == nil {
+		t.Error("valkey took keepCoreDumps")
+	}
+}

@@ -149,3 +149,77 @@ func TestCompareMembersEndpointValidation(t *testing.T) {
 		}
 	}
 }
+
+// Each member says when its core was taken, and its own row of the peer matrix is "this node"
+// (no last heard from itself); PXC re-test 4, C3 and C4.
+func TestCompareMembersTakenAndSelfRow(t *testing.T) {
+	c, err := compareMembers(galeraThree(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range c.Members {
+		if m.Taken == "" || m.TakenFrom == "" || m.Taken != m.Core.At {
+			t.Errorf("%s: taken %q from %q", m.Name, m.Taken, m.TakenFrom)
+		}
+		selfs := 0
+		for _, p := range m.Peers {
+			if p.Self {
+				selfs++
+				if p.Link != "this node" || p.LastHeard != "" {
+					t.Errorf("%s self row: %+v", m.Name, p)
+				}
+			}
+		}
+		if selfs != 1 {
+			t.Errorf("%s: %d self rows", m.Name, selfs)
+		}
+	}
+	// All non-Primary (the whole cluster failed): no member is named as having left.
+	if w := strings.Join(c.Warnings, "\n"); strings.Contains(w, "had left the cluster") {
+		t.Errorf("warnings: %s", w)
+	}
+}
+
+func membersAt(name, status string, conf int64, pos int64, taken string) coreMember {
+	p, cf := pos, conf
+	return coreMember{Name: name, ViewStatus: status, ViewConfID: &cf, Position: &p, PositionFrom: "last committed", Taken: taken, UUID: "u"}
+}
+
+// A member that left the Primary component while the others stayed, and one far behind though
+// Primary, are named; three Primary members of one view are said to differ by the commits between
+// their cores (PXC re-test 4, C2).
+func TestCompareMembersStanding(t *testing.T) {
+	// The isolated case: pxc-3 non-Primary since 08:18:23.630, 535 behind.
+	out := &coreMembersCompare{Members: []coreMember{
+		membersAt("pxc-1", "Primary", 6, 8851, "2026-12-22T08:19:02.3Z"),
+		membersAt("pxc-2", "Primary", 6, 8860, "2026-12-22T08:19:03.2Z"),
+		membersAt("pxc-3", "non-Primary", -1, 8325, "2026-12-22T08:19:01.2Z"),
+	}}
+	out.Members[2].NonPrimarySince = "2026-12-22T08:18:23.630Z"
+	w := strings.Join(coreMembersStandingLines(out, &out.Members[1], ""), "\n")
+	if !strings.Contains(w, "pxc-3 is non-Primary since 08:18:23.630 UTC and 535 behind the highest (pxc-2 at 8860)") {
+		t.Errorf("non-Primary: %s", w)
+	}
+	if strings.Contains(w, "pxc-1") || strings.Contains(w, "one view") {
+		t.Errorf("pxc-1 is 9 behind in 0.9 s, in step: %s", w)
+	}
+
+	// The healthy case: three Primary in view 5, 302 / 314 / 323 over 2.3 s.
+	sp := 2.3
+	out = &coreMembersCompare{SpreadS: &sp, Members: []coreMember{
+		membersAt("pxc-1", "Primary", 5, 302, "2026-12-22T08:08:17.6Z"),
+		membersAt("pxc-2", "Primary", 5, 314, "2026-12-22T08:08:18.6Z"),
+		membersAt("pxc-3", "Primary", 5, 323, "2026-12-22T08:08:19.9Z"),
+	}}
+	w = strings.Join(coreMembersStandingLines(out, &out.Members[2], ""), "\n")
+	if !strings.Contains(w, "All 3 members were Primary in one view (id 5)") || !strings.Contains(w, "not lag") || strings.Contains(w, "behind") {
+		t.Errorf("healthy: %s", w)
+	}
+
+	// A Primary member far behind: 5000 behind while the others moved 21 in 2.3 s.
+	*out.Members[0].Position = 323 - 5000
+	w = strings.Join(coreMembersStandingLines(out, &out.Members[2], ""), "\n")
+	if !strings.Contains(w, "pxc-1 is 5000 behind the highest (pxc-3 at 323) though it was Primary") || strings.Contains(w, "one view") {
+		t.Errorf("far behind: %s", w)
+	}
+}

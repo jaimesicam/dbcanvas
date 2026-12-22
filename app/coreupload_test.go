@@ -665,3 +665,93 @@ func TestCoreMaskLinesLikeTheCollector(t *testing.T) {
 		}
 	}
 }
+
+// MySQL re-test 4 (U-1): a library the server loads at run time (dlopen: MySQL's components) is
+// mapped but not in ldd's list; the kit's collector packs it too, from the core's NT_FILE note.
+func TestCoreCollectorPacksDlopenedLibraries(t *testing.T) {
+	for _, tool := range []string{"gcc", "gcore", "readelf"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " is not installed")
+		}
+	}
+	if os.Geteuid() != 0 {
+		t.Skip("the collector runs as root")
+	}
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "plugin", "component_test_dl.so")
+	os.MkdirAll(filepath.Dir(lib), 0o755)
+	os.WriteFile(filepath.Join(dir, "c.c"), []byte("int component_x(void){return 7;}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "srv.c"), []byte("#include <dlfcn.h>\n#include <stdio.h>\n#include <unistd.h>\nint main(int c,char**v){if(!dlopen(v[1],RTLD_NOW))return 1;printf(\"ready\\n\");fflush(stdout);for(;;)pause();}\n"), 0o644)
+	bin := filepath.Join(dir, "mysqld")
+	for _, args := range [][]string{{"-shared", "-fPIC", "-o", lib, filepath.Join(dir, "c.c")}, {"-o", bin, filepath.Join(dir, "srv.c"), "-ldl"}} {
+		if out, err := exec.Command("gcc", args...).CombinedOutput(); err != nil {
+			t.Skipf("gcc: %s", out)
+		}
+	}
+	cmd := exec.Command(bin, lib)
+	stdout, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	buf := make([]byte, 6)
+	io.ReadFull(stdout, buf)
+	prefix := filepath.Join(dir, "core.mysqld")
+	if out, err := exec.Command("gcore", "-o", prefix, fmt.Sprint(cmd.Process.Pid)).CombinedOutput(); err != nil {
+		t.Skipf("gcore: %s", lastLines(string(out), 200))
+	}
+	core := fmt.Sprintf("%s.%d", prefix, cmd.Process.Pid)
+	cmd.Process.Kill()
+	out := t.TempDir()
+	script, _ := filepath.Abs("core_readers/_kit/dbcanvas-core-collect.sh")
+	c := exec.Command("bash", script, "--core", core, "--binary", bin, "--out", out, "--engine", "mysql")
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3")
+	}
+	c.Env = append(os.Environ(), "PATH="+filepath.Dir(py)+":/usr/bin:/bin:/usr/sbin:/sbin")
+	res, err := c.CombinedOutput()
+	if err != nil {
+		t.Fatalf("collector: %v\n%s", err, res)
+	}
+	bundles, _ := filepath.Glob(filepath.Join(out, "core-bundle-*.tar*"))
+	if len(bundles) != 1 {
+		t.Fatalf("bundles %v\n%s", bundles, res)
+	}
+	list, err := exec.Command("tar", "-tf", bundles[0]).CombinedOutput()
+	if err != nil {
+		t.Fatalf("tar: %v %s", err, list)
+	}
+	if !strings.Contains(string(list), "sysroot"+lib) {
+		t.Errorf("the dlopen'ed library is not in the bundle's sysroot:\n%s\n%s", list, res)
+	}
+}
+
+// MySQL re-test 4 (U-2): "Waiting for another upload to be unpacked" only while another upload
+// holds the one unpacking slot.
+func TestCoreUploadWaitsOnlyForAnother(t *testing.T) {
+	app, _, _ := uploadTestEnv(t)
+	coreUploadRun <- struct{}{} // another upload is being unpacked
+	u := &coreUpload{ID: "up-wait-test", State: "queued", Step: "Starting to unpack"}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { app.coreUploadProcess(ctx, u); close(done) }()
+	deadline := time.Now().Add(3 * time.Second)
+	for u.view().Step != "Waiting for another upload to be unpacked" {
+		if time.Now().After(deadline) {
+			t.Fatalf("step %q while another upload unpacks", u.view().Step)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	<-coreUploadRun
+	// The slot free: never "waiting".
+	u2 := &coreUpload{ID: "up-wait-test-2", State: "queued", Step: "Starting to unpack"}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	cancel2()
+	app.coreUploadProcess(ctx2, u2)
+	if strings.Contains(u2.view().Step, "another upload") {
+		t.Errorf("the only upload waited for another: %q", u2.view().Step)
+	}
+}

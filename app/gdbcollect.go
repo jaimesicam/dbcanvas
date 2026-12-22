@@ -87,6 +87,10 @@ type coreCollected struct {
 	SourceLabel string `json:"sourceLabel,omitempty"`
 	At          string `json:"at,omitempty"`
 	ID          string `json:"id,omitempty"`
+	// WriterAt: the DBCanvas core writer's clock when it took this live core (writer.json beside
+	// it), RFC 3339, so the Cores list dates a collected core by when it was taken, not when it
+	// was copied, before any reader ran.
+	WriterAt string `json:"writerAt,omitempty"`
 }
 
 // coreEngineNames are the process names of an engine's server, for the node's scripts.
@@ -503,7 +507,9 @@ tar -xzf "$IN/libs.tgz" -C "$DEST/libs"
 if [ -f "$IN/beside.tgz" ]; then rm -rf "$DEST/cores/$NAME.beside"; mkdir -p "$DEST/cores/$NAME.beside" && tar -xzf "$IN/beside.tgz" -C "$DEST/cores/$NAME.beside"; fi
 rm -rf "$IN"
 chmod -R a+rX "$DEST"
-printf 'core=%s\nlibs=%s\nbin=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(find "$DEST/libs" -name '*.so*' -type f -exec cksum {} + | awk '{print $1, $2}' | sort -u | wc -l)" "$(find "$DEST/libs" -name "$BINNAME" -type f | wc -l)"`,
+printf 'core=%s\nlibs=%s\nbin=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(find "$DEST/libs" -name '*.so*' -type f -exec cksum {} + | awk '{print $1, $2}' | sort -u | wc -l)" "$(find "$DEST/libs" -name "$BINNAME" -type f | wc -l)"
+W="$DEST/cores/$NAME.beside/writer.json"
+if [ -f "$W" ]; then printf 'writerat=%s\n' "$(sed -n 's/.*"at": *\([0-9.]*\).*/\1/p' "$W" | tail -1)"; fi`,
 		[]string{"IN=" + in, "DEST=" + dest, "NAME=" + where.Core, "BINNAME=" + where.Binary})
 	if err != nil {
 		return fmt.Errorf("unpack under %s: %w", where.CoreDir, err)
@@ -514,6 +520,9 @@ printf 'core=%s\nlibs=%s\nbin=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(find 
 	for _, ln := range strings.Split(got, "\n") {
 		if k, v, ok := strings.Cut(strings.TrimSpace(ln), "="); ok {
 			arrived[k], _ = strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+			if k == "writerat" {
+				where.WriterAt = coreWriterAtText(v)
+			}
 		}
 	}
 	if arrived["core"] <= 0 {
@@ -524,6 +533,16 @@ printf 'core=%s\nlibs=%s\nbin=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(find 
 	}
 	where.CoreBytes, where.Libs = arrived["core"], int(arrived["libs"])
 	return nil
+}
+
+// coreWriterAtText is writer.json's "at" (unix seconds with a fraction) in RFC 3339, "" when it
+// is not a time.
+func coreWriterAtText(v string) string {
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || f <= 0 {
+		return ""
+	}
+	return time.UnixMilli(int64(f * 1000)).UTC().Format(time.RFC3339)
 }
 
 // carryFile copies one file from a node to a directory in another container, a piece at a

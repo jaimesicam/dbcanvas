@@ -312,10 +312,64 @@ export function CoresHome({ data, error, api, openId, onOpen, onRefresh, onByHan
         <TakeCore nodes={data?.nodes} api={api} onTaken={onRefresh} onByHand={onByHand} />
         <CoresList cores={data?.cores} error={error} openId={openId} onOpen={onOpen} onAnalyse={analyse} onRefresh={onRefresh} onRemoveUpload={api?.removeUpload ? removeUpload : undefined} />
       </div>
+      {api?.clients && <AnalysisClients api={api} data={data} onChanged={onRefresh} />}
       <div className="flex flex-wrap items-start gap-3">
         {preparing.map((c) => <Preparing key={c.id} core={c} />)}
         <WhatACoreTells />
       </div>
     </div>
+  )
+}
+
+const CLIENT_TONE = { ready: 'success', building: 'progress', failed: 'danger', removed: 'muted' }
+
+// AnalysisClients: the hidden analysis clients Analyse built (one per stack and build), which the
+// designer does not show, with Remove and Rebuild. Both are refused while readers run on one of
+// its cores; "drop its downloads" also deletes the packages its build downloaded, so the next
+// build fetches them again (to check a proxy or a mirror).
+export function AnalysisClients({ api, data, onChanged }) {
+  const [clients, setClients] = useState(null)
+  const [err, setErr] = useState('')
+  const [drop, setDrop] = useState({})
+  const [busy, setBusy] = useState('')
+  const load = () => api.clients().then(setClients).catch((e) => { setClients([]); setErr(e.message) })
+  useEffect(() => { load() }, [api, data]) // eslint-disable-line react-hooks/exhaustive-deps
+  const act = async (h, what) => {
+    setErr(''); setBusy(h.nodeId)
+    try {
+      if (what === 'rebuild') await api.rebuildClient(h.stackId, h.nodeId, !!drop[h.nodeId])
+      else await api.removeClient(h.stackId, h.nodeId, !!drop[h.nodeId])
+      await load(); onChanged?.()
+    } catch (e) { setErr(e.message) } finally { setBusy('') }
+  }
+  if (!clients || clients.length === 0) return err ? <p role="alert" className="text-xs text-danger">{err}</p> : null
+  return (
+    <Card title="Analysis clients" subtitle="built by Analyse, one per stack and build; not in the designer">
+      {err && <p role="alert" className="mb-2 text-xs text-danger">{err}</p>}
+      <ul className="divide-y text-xs">
+        {clients.map((h) => {
+          const blocked = h.readers ? 'Readers are running on one of its cores: wait for them, or cancel them'
+            : h.state === 'building' ? 'It is being built: wait for its build step to end' : ''
+          return (
+            <li key={`${h.stackId}:${h.nodeId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+              <StatusPill tone={CLIENT_TONE[h.state] || 'muted'} label={h.state} />
+              <span className="font-mono text-fg">{h.nodeId}</span>
+              <span className="text-muted">{h.stackName} · {[h.key?.product, h.key?.version, `${h.key?.os || ''} ${h.key?.osVersion || ''}`.trim(), h.key?.arch].filter(Boolean).join(' · ')}</span>
+              <span className="text-muted">{h.cores?.length ? `${h.cores.length} core${h.cores.length === 1 ? '' : 's'}` : 'no core linked'}</span>
+              <span className="min-w-0 flex-1 basis-64 break-words text-muted">{h.removed ? `removed: ${h.removed}` : h.why || h.step?.detail || ''}</span>
+              <label className="flex items-center gap-1 text-muted" title="Also delete the packages downloaded for this build, so the next build downloads them again">
+                <input type="checkbox" checked={!!drop[h.nodeId]} onChange={(e) => setDrop((d) => ({ ...d, [h.nodeId]: e.target.checked }))} /> drop its downloads
+              </label>
+              <ConfirmButton size="sm" variant="outline" confirmLabel="Rebuild?" disabled={!!blocked || busy === h.nodeId}
+                title={blocked || 'Discard it and build a new one for the same build now'} onConfirm={() => act(h, 'rebuild')}>Rebuild</ConfirmButton>
+              {h.state !== 'removed' && (
+                <ConfirmButton size="sm" variant="ghost" confirmLabel="Remove?" disabled={!!blocked || busy === h.nodeId}
+                  title={blocked || 'Remove it; its readers’ results stay, and Analyse builds it again'} onConfirm={() => act(h, 'remove')}>Remove</ConfirmButton>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </Card>
   )
 }

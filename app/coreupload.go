@@ -576,7 +576,7 @@ func (a *App) coreUploadFinish(u *coreUpload) (int, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	u.set(func(u *coreUpload) {
-		u.State, u.Step, u.Progress, u.Error, u.cancel = "queued", "Waiting for another upload to be unpacked", 0, "", cancel
+		u.State, u.Step, u.Progress, u.Error, u.cancel = "queued", "Starting to unpack", 0, "", cancel
 		u.Bundle = has("bundle")
 	})
 	go a.coreUploadProcess(ctx, u)
@@ -590,10 +590,17 @@ type coreUploadErr struct{ msg string }
 func (e coreUploadErr) Error() string { return e.msg }
 
 func (a *App) coreUploadProcess(ctx context.Context, u *coreUpload) {
+	// One upload is unpacked at a time: "waiting for another" only when another holds the slot
+	// (MySQL re-test 4: it was said of the only upload there was).
 	select {
 	case coreUploadRun <- struct{}{}:
-	case <-ctx.Done():
-		return
+	default:
+		u.set(func(u *coreUpload) { u.Step = "Waiting for another upload to be unpacked" })
+		select {
+		case coreUploadRun <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
 	}
 	defer func() { <-coreUploadRun }()
 	dir := coreUploadDir(u.ID)

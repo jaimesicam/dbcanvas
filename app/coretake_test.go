@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -315,5 +316,31 @@ func TestCoreTakeWarnsDState(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(coreTakeWarnings("live", coreNodeFacts{Engine: "mysql"}, 1<<30, 1.1), " "), "uninterruptible") {
 		t.Error("no D threads, no warning")
+	}
+}
+
+// After an abort, systemd-coredump's record of the core is written beside it (PXC re-test 4:
+// coredumpctl.txt, taken before the signal, was empty). A fake coredumpctl answers by pid.
+func TestCoreAbortInfoScript(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	bin, b := t.TempDir(), t.TempDir()
+	fake := "#!/bin/sh\n[ \"$1\" = --no-pager ] && [ \"$2\" = info ] && [ \"$3\" = 26520 ] && { echo '           PID: 26520 (mysqld)'; echo '        Signal: 6 (ABRT)'; exit 0; }\necho 'No coredumps found.' >&2; exit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "coredumpctl"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bash, "-c", "B='"+b+"'\nP=26520\n"+coreAbortInfoScript)
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	got, _ := os.ReadFile(filepath.Join(b, "coredumpctl.txt"))
+	if !strings.Contains(string(got), "PID: 26520 (mysqld)") || !strings.Contains(string(got), "Signal: 6") {
+		t.Errorf("coredumpctl.txt: %q", got)
+	}
+	if m := coreSDCName.FindStringSubmatch("core.mysqld.500.0123456789abcdef0123456789abcdef.26520.1797927541000000.zst"); m == nil || m[1] != "26520" {
+		t.Errorf("the pid from the systemd-coredump name: %v", m)
 	}
 }

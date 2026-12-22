@@ -94,6 +94,14 @@ function Side({ side, label }) {
   )
 }
 
+// behindLabel: "(many behind it)" from MANY_BEHIND threads on, else the count (MySQL re-test 4:
+// "many" for 2 or 3).
+const MANY_BEHIND = 5
+export function behindLabel(r) {
+  const n = Math.max(r?.a?.behind || 0, r?.b?.behind || 0)
+  return n >= MANY_BEHIND ? '(many behind it)' : n > 0 ? `(${n} behind it)` : ''
+}
+
 function RootList({ title, roots, empty, tone }) {
   return (
     <div className="min-w-0">
@@ -103,7 +111,7 @@ function RootList({ title, roots, empty, tone }) {
           {roots.map((r) => (
             <li key={r.id} className="text-xs">
               <span className="text-fg">{r.text}</span>
-              {r.significant && <span className="ml-1 text-[11px] text-danger">(many behind it)</span>}
+              {r.significant && <span className="ml-1 text-[11px] text-danger">{behindLabel(r)}</span>}
               {r.deadlock && <span className="ml-1 text-[11px] text-danger">(deadlock)</span>}
             </li>
           ))}
@@ -252,9 +260,32 @@ export function CompareFlow({ api, coreId, engine, onBack, onOpen }) {
 
 // ---------------------------------------------------------------- members of one cluster
 
-// MembersPicker: this core and the other cores of the engine; two or more are chosen.
-export function MembersPicker({ cores, current, engine, onCompare, onCancel, error }) {
-  const list = (cores || []).filter((c) => !engine || engine === 'any' || c.engine === engine)
+// isGaleraCore: a core of a Galera member, as the cores list says (its product, or a Galera
+// reader having read it).
+const isGaleraCore = (c) => !!(c && (c.galera || c.product === 'pxc' || c.engine === 'galera'))
+
+// membersOf: the cores of the open core's cluster, on whichever analysis client each is (a
+// member's core on a Linux Client, another's on the hidden client): the same cluster UUID once
+// galera.state has read both, else a Galera core of the same stack. The open core is always in
+// the list, first, even when the cores list does not have it. Exported for the smoke test.
+export function membersOf(cores, current) {
+  const all = cores || []
+  const cur = all.find((c) => c.id === current)
+  const same = (c) => {
+    if (c.id === current) return true
+    if (!isGaleraCore(c)) return false
+    if (!cur) return true
+    if (cur.cluster && c.cluster) return c.cluster === cur.cluster
+    return String(c.stackId) === String(cur.stackId) || (!!cur.cluster && c.cluster === cur.cluster)
+  }
+  const list = all.filter(same)
+  const self = cur || (current ? { id: current, name: String(current).split('~').slice(2).join('~') || current } : null)
+  return self ? [self, ...list.filter((c) => c.id !== current)] : list
+}
+
+// MembersPicker: this core and the other cores of its cluster; two or more are chosen.
+export function MembersPicker({ cores, current, onCompare, onCancel, error }) {
+  const list = membersOf(cores, current)
   const [picked, setPicked] = useState(() => new Set(current ? [current] : []))
   const toggle = (id) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
   return (
@@ -313,7 +344,7 @@ export function MembersView({ data, error, onBack, onOpen }) {
     ['Last applied', (m) => m.last_applied],
     ['Would rejoin at', (m) => (m.position != null ? `${m.position} (${m.position_from})` : null)],
     ['View', (m) => (m.view_status ? `${m.view_status}${m.view_conf_id != null ? `, id ${m.view_conf_id}` : ''}${m.view_size != null ? `, ${m.view_size} member${m.view_size === 1 ? '' : 's'}` : ''}` : null)],
-    ['Core taken', (m) => (m.core?.at ? clock(m.core.at) : null)],
+    ['Core taken', (m) => ((m.taken || m.core?.at) ? clock(m.taken || m.core.at) : null)],
   ]
   const peerOf = (m, p) => (m.peers || []).find((x) => x.peer === p)
   return (
@@ -374,7 +405,7 @@ export function MembersView({ data, error, onBack, onOpen }) {
                   return (
                     <td key={p} className="px-2 py-1.5">
                       {!x ? <span className="text-muted">{(m.missing || []).includes('galera.gcomm') ? 'not read' : 'not known to it'}</span>
-                        : x.self ? <span className="text-muted">itself</span>
+                        : x.self ? <span className="text-muted">this node</span>
                           : <span className={x.link === 'no link' ? 'text-danger' : 'text-fg'}>{x.link || 'linked'}{x.last_heard ? ` · heard ${x.last_heard}` : ''}{x.flags ? ` · ${x.flags}` : ''}</span>}
                     </td>
                   )
@@ -389,7 +420,7 @@ export function MembersView({ data, error, onBack, onOpen }) {
 }
 
 // MembersFlow: the picker, then the view.
-export function MembersFlow({ api, coreId, engine, onBack, onOpen }) {
+export function MembersFlow({ api, coreId, onBack, onOpen }) {
   const [cores, setCores] = useState(null)
   const [listErr, setListErr] = useState('')
   const [chosen, setChosen] = useState(null)
@@ -407,6 +438,6 @@ export function MembersFlow({ api, coreId, engine, onBack, onOpen }) {
     api.compareMembers(chosen).then((r) => { if (live) setData(r) }).catch((e) => { if (live) setErr(e.message) })
     return () => { live = false }
   }, [api, chosen])
-  if (!chosen) return <MembersPicker cores={cores} current={coreId} engine={engine} onCompare={setChosen} onCancel={onBack} error={listErr} />
+  if (!chosen) return <MembersPicker cores={cores} current={coreId} onCompare={setChosen} onCancel={onBack} error={listErr} />
   return <MembersView data={data} error={err} onBack={onBack} onOpen={onOpen} />
 }

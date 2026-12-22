@@ -90,6 +90,7 @@ type coreRunState struct {
 	run     coreRunner
 	many    coreManyRunner                        // when set, readers run in batch gdbs (corereaders_batch.go)
 	solo    map[string]bool                       // readers to run alone next time (their batch ended before them)
+	pyRetry map[string]bool                       // readers re-run once because gdb's Python did not start
 	store   func(rid string, raw json.RawMessage) // writes the node copy; nil in tests
 	idle    func()                                // called when the queue drains
 }
@@ -331,15 +332,29 @@ func (cs *coreRunState) runOne(rid string, vars map[string]string, run coreRunne
 	defer cancel()
 
 	start := time.Now()
-	out, err := run(ctx, rd, vars)
+	var (
+		out string
+		err error
+		env *coreEnvelope
+		raw json.RawMessage
+	)
+	for attempt := 0; ; attempt++ {
+		out, err = run(ctx, rd, vars)
+		if err == nil {
+			env, raw, err = parseCoreEnvelope(out, rid)
+		}
+		// gdb whose Python did not start (a restart of DBCanvas or the client cut a batch while
+		// gdb was loading it) is tried once more before the reader is called failed.
+		if err == nil || attempt > 0 || ctx.Err() != nil || !coreGDBPythonFailed(out+"\n"+err.Error()) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(coreGDBPythonRetryWait):
+		}
+	}
 	took := time.Since(start).Milliseconds()
 	now := time.Now()
-
-	var env *coreEnvelope
-	var raw json.RawMessage
-	if err == nil {
-		env, raw, err = parseCoreEnvelope(out, rid)
-	}
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	if err != nil {
@@ -370,6 +385,21 @@ func (cs *coreRunState) runOne(rid string, vars map[string]string, run coreRunne
 		go cs.store(rid, raw)
 	}
 }
+
+// coreGDBPythonFailed: gdb started without its Python (the reader could not run at all), which a
+// second gdb normally does not repeat (PXC re-test 4: "Could not load the Python gdb module from
+// /usr/share/gdb/python" once, after a service restart cut a batch).
+func coreGDBPythonFailed(s string) bool {
+	for _, k := range []string{"Could not load the Python gdb module", "Python scripting is not supported in this copy of GDB", "Python not initialized"} {
+		if strings.Contains(s, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// coreGDBPythonRetryWait is the pause before trying a reader again after gdb's Python failed.
+var coreGDBPythonRetryWait = 2 * time.Second
 
 // envelopes is every stored envelope, sorted by reader id.
 func (cs *coreRunState) envelopes() []*coreEnvelope {
@@ -986,7 +1016,7 @@ func (a *App) handleCoreVerdict(w http.ResponseWriter, r *http.Request) {
 	}
 	v := buildCoreVerdict(in)
 	v.Beside = a.coreBesideCached(r.Context(), tgt, cs.id.Core)
-	v.TakenBy = coreQRAnnotate(coreQRLinkFor(tgt.CoreDir, cs.id.Core), in.Waits)
+	v.TakenBy = coreQRAnnotate(coreQRLinkFor(coreDirOf(tgt, cs.id.Core), cs.id.Core), in.Waits)
 	writeJSON(w, http.StatusOK, v)
 }
 

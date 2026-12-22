@@ -406,9 +406,9 @@ export const FIX_COMPARE = {
 const fxMember = (name, at, lc, peers) => ({
   core: { id: `fx:${name}`, name: 'core.mysqld.2291', source: `lab-${name}`, at: T(at) }, name, uuid: '2ede90ae-fb91-11f1-8dbd-672fd645a6bf',
   seqno: -1, safe_to_bootstrap: 0, file_seqno: '-1', last_committed: lc, last_applied: lc, position: lc, position_from: 'last committed',
-  view_status: 'non-Primary', view_conf_id: -1, view_size: 1, peers,
+  view_status: 'non-Primary', view_conf_id: -1, view_size: 1, peers, taken: T(at), taken_from: "the readers' time bounds",
 })
-const fxPeer = (peer, self, heard) => ({ peer, self, link: self ? '' : 'no link', last_heard: heard, flags: self ? 'this node' : 'partitioned' })
+const fxPeer = (peer, self, heard) => ({ peer, self, link: self ? 'this node' : 'no link', last_heard: heard, flags: self ? '' : 'partitioned' })
 export const FIX_MEMBERS = {
   members: [
     fxMember('pxc-01', '09:58:00', 48211, [fxPeer('pxc-01', true, ''), fxPeer('pxc-02', false, '41.2 s ago'), fxPeer('pxc-03', false, '40.8 s ago')]),
@@ -474,5 +474,8 @@ export const FIXTURE_API = {
   upload: () => Promise.reject(Object.assign(new Error('no such upload'), { status: 404 })),
   removeUpload: (id) => later({ removed: id }),
   compareMembers: () => later(FIX_MEMBERS),
+  clients: () => later([]),
+  removeClient: () => later({ state: 'removed' }),
+  rebuildClient: () => later({ state: 'building' }),
   compare: (core, other) => later({ ...FIX_COMPARE, a: { ...FIX_COMPARE.a, id: other }, b: { ...FIX_COMPARE.b, id: core } }),
 }

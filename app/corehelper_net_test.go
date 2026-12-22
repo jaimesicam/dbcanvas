@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -319,5 +321,59 @@ func TestFindNodeHelperID(t *testing.T) {
 	n, err := ctl{}.findNode(Stack{ID: 1, Name: "lab"}, "coreclient-d73338c2f8")
 	if err != nil || n.ID != "coreclient-d73338c2f8" {
 		t.Errorf("%+v %v", n, err)
+	}
+}
+
+// diagnose's script prints every section: the downloads probe inside it ends with exit 0, which
+// once ended the whole script after "downloads" (PXC re-test 4).
+func TestCoreHelperDiagScriptPrintsEverySection(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	out, err := exec.Command(sh, "-c", coreHelperDiagScript).Output()
+	if err != nil {
+		t.Fatalf("the script failed: %v\n%s", err, out)
+	}
+	m := splitDiagSections(string(out))
+	for _, s := range []string{"processes", "downloads", "resolver", "install log"} {
+		if _, ok := m[s]; !ok {
+			t.Errorf("section %q missing: %q", s, out)
+		}
+	}
+	if !strings.Contains(m["downloads"], "bytes ") {
+		t.Errorf("downloads: %q", m["downloads"])
+	}
+}
+
+type archiveSpyEngine struct {
+	*netHelperEngine
+	got string
+}
+
+func (e *archiveSpyEngine) GetArchiveStream(_ context.Context, id, p string) (io.ReadCloser, error) {
+	e.got = id + ":" + p
+	return nil, errors.New("spy")
+}
+
+// `dbcanvas cp` to a hidden client: the file endpoints take its coreclient id as exec does
+// (MySQL re-test 4: "node is not deployed").
+func TestCoreHelperFileDownload(t *testing.T) {
+	app, eng, st := newNetHelperTest(t, false)
+	c := helperCore(st.ID, "core.1", "8.4.13-13.1", "amd64")
+	coreRecordCollected(&c)
+	app.coreHelperRun(context.Background(), st, c, false)
+	nid := coreHelperNodeID(coreHelperKeyOf(c))
+	h, _ := coreHelpers.get(st.ID, nid)
+	spy := &archiveSpyEngine{netHelperEngine: eng}
+	coreHelperEng = func(*App) Engine { return spy }
+	r := httptest.NewRequest("GET", "/api/stacks/x/nodes/"+nid+"/fs/download?path=/etc/hosts", nil)
+	r = withPrincipal(r, principal{User: User{ID: 1}})
+	r.SetPathValue("id", itoa64(st.ID))
+	r.SetPathValue("nid", nid)
+	w := httptest.NewRecorder()
+	app.handleFSDownload(w, r)
+	if spy.got != h.ContainerID+":/etc/hosts" {
+		t.Errorf("download: %d %s (read %q)", w.Code, w.Body.String(), spy.got)
 	}
 }

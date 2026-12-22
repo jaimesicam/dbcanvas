@@ -60,6 +60,11 @@ type coreListEntry struct {
 	Note    string   `json:"note,omitempty"`
 	// Upload: the upload the core came from (coreupload.go); how is then "uploaded".
 	Upload *coreUploadRef `json:"upload,omitempty"`
+	// Galera: a core of a Galera member (PXC, or a Galera reader read it), and Cluster its
+	// cluster's UUID once galera.state has read it: Compare members lists the cores of the same
+	// cluster, on whichever analysis client each is.
+	Galera  bool   `json:"galera,omitempty"`
+	Cluster string `json:"cluster,omitempty"`
 }
 
 type coreListVerd struct {
@@ -176,7 +181,7 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	if e.Missing == nil {
 		e.Missing = []string{}
 	}
-	e.TakenBy = coreQRLinkFor(tgt.CoreDir, c.Name)
+	e.TakenBy = coreQRLinkFor(coreDirOf(tgt, c.Name), c.Name)
 	if isLimaID(tgt.ContainerID) {
 		e.NodeKind = "vm"
 	}
@@ -186,14 +191,34 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	if strings.TrimSpace(e.Signal) == "" {
 		e.Signal = coreSignalOf(envs) // the listing reads none for a collected abort core (MongoDB test)
 	}
+	e.Readers.Done = len(envs)
 	if reg != nil {
+		counted := map[string]bool{}
 		for _, rd := range reg.Readers {
 			if !rd.Hidden && rd.applies(tgt.Product) {
 				e.Readers.Total++
+				counted[rd.ID] = true
+			}
+		}
+		// done counts the same readers as total: a hidden one (core facts) or one of another
+		// engine is not "19 of 18" (MySQL re-test 4)
+		e.Readers.Done = 0
+		for _, env := range envs {
+			if env != nil && counted[env.Reader] {
+				e.Readers.Done++
 			}
 		}
 	}
-	e.Readers.Done = len(envs)
+	for _, env := range envs {
+		if env != nil && strings.HasPrefix(env.Reader, "galera.") {
+			e.Galera = true
+			break
+		}
+	}
+	e.Galera = e.Galera || tgt.Product == "pxc"
+	if e.Galera && len(envs) > 0 {
+		e.Cluster = coreMemberOf(coreCompareInput{Envs: envs}).UUID
+	}
 	e.State, e.Steps, e.Progress, e.Why, e.Warnings = corePrepView(tgt, c.Name, len(envs))
 	e.Types = !coreGDBOptsFor(tgt, c.Name).SymbolsOnly
 	if len(envs) > 0 {

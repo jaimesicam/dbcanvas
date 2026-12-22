@@ -100,6 +100,17 @@ export const httpCoreApi = {
   //   view_status, view_conf_id, view_size, peers: [{ peer, self, link, last_heard, flags }], missing }],
   //   peers: [names], answer: { text, node, core, seqno, equal }, warnings, spread_s }
   compareMembers: (cores) => request('GET', `/api/gdb/compare?cores=${cores.map(enc).join(',')}`),
+
+  // The hidden analysis clients Analyse builds (corehelper_remove.go): GET /api/gdb/clients →
+  //   { clients: [{ stackId, stackName, nodeId, label, container, key, state: building|ready|failed|removed,
+  //   step, why, removed, memoryMB, proxy, cores, created, lastUsed, readers }] };
+  //   DELETE …/nodes/{nid}/coreclient[?dropCache=1] removes one (409 while readers run on it);
+  //   POST …/coreclient/rebuild[?dropCache=1] → 202, a new one is built.
+  clients: () => request('GET', '/api/gdb/clients').then((r) => r?.clients || []),
+  removeClient: (stackId, nodeId, dropCache) =>
+    request('DELETE', `/api/stacks/${enc(stackId)}/nodes/${enc(nodeId)}/coreclient${dropCache ? '?dropCache=1' : ''}`),
+  rebuildClient: (stackId, nodeId, dropCache) =>
+    request('POST', `/api/stacks/${enc(stackId)}/nodes/${enc(nodeId)}/coreclient/rebuild${dropCache ? '?dropCache=1' : ''}`),
 }
 
 // coreApi is what the page uses: the server, or the fixtures while developing.

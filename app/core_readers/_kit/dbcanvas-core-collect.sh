@@ -201,7 +201,7 @@ if command -v journalctl >/dev/null 2>&1; then
   journalctl -q --no-pager --since "-2h" -n 2000 2>/dev/null | grep -iE 'oom|killed process|dumped core|coredump|segfault|mysqld|postgres|mongod|valkey' > "$B/journal.txt" || true
   [ -s "$B/journal.txt" ] || rm -f "$B/journal.txt"
 fi
-command -v coredumpctl >/dev/null 2>&1 && coredumpctl --no-pager list 2>/dev/null | tail -20 > "$B/coredumpctl.txt" || true
+if command -v coredumpctl >/dev/null 2>&1; then coredumpctl --no-pager list 2>&1 | tail -20 > "$B/coredumpctl.txt" || true; fi
 command -v rpm >/dev/null 2>&1 && [ -n "$BIN" ] && rpm -qf "$BIN" > "$B/package.txt" 2>/dev/null
 command -v dpkg >/dev/null 2>&1 && [ -n "$BIN" ] && [ ! -s "$B/package.txt" ] && dpkg -S "$BIN" > "$B/package.txt" 2>/dev/null
 [ -s "$B/package.txt" ] || rm -f "$B/package.txt"
@@ -210,6 +210,39 @@ buildid() { readelf -n "$1" 2>/dev/null | sed -n 's/.*Build ID: *//p' | head -1;
 LIBLIST=""
 if [ -n "$BIN" ] && [ -f "$BIN" ]; then
   LIBLIST=$(ldd "$BIN" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' | sort -u)
+  # what the process loaded at run time (dlopen: MySQL's components and plugins) is mapped but
+  # not in ldd's list: from the core's NT_FILE note, else from the maps of the running process
+  MAPPED=""
+  if [ -z "$ONLY_BESIDE" ] && [ -f "$CORE" ] && command -v python3 >/dev/null 2>&1; then
+    MAPPED=$(python3 - "$CORE" 2>/dev/null <<'PY' | sort -u
+import struct, sys
+with open(sys.argv[1], "rb") as f:
+    h = f.read(64)
+    if h[:4] != b"\x7fELF" or h[4] != 2: sys.exit()
+    phoff, = struct.unpack_from("<Q", h, 32); phnum, = struct.unpack_from("<H", h, 56)
+    f.seek(phoff); notes = []
+    for i in range(phnum):
+        t, fl, off, va, pa, fs, ms, al = struct.unpack("<IIQQQQQQ", f.read(56))
+        if t == 4: notes.append((off, fs))
+    for off, size in notes:
+        f.seek(off); d = f.read(size); p = 0
+        while p + 12 <= len(d):
+            nsz, dsz, typ = struct.unpack_from("<III", d, p); p += 12
+            p += (nsz + 3) & ~3; desc = d[p:p + dsz]; p += (dsz + 3) & ~3
+            if typ != 0x46494c45 or len(desc) < 16: continue
+            n, = struct.unpack_from("<Q", desc, 0)
+            for name in desc[16 + 24 * n:].split(b"\0"):
+                if name.startswith(b"/") and b".so" in name: print(name.decode("utf-8", "replace"))
+PY
+)
+  fi
+  if [ -z "$MAPPED" ] && [ "$ALIVE" = 1 ] && [ -r "/proc/$PID/maps" ]; then
+    MAPPED=$(awk '$6 ~ /^\// && $6 ~ /\.so/ {print $6}' "/proc/$PID/maps" | sort -u)
+  fi
+  for m in $MAPPED; do
+    if [ -f "$m" ]; then LIBLIST=$(printf '%s\n%s\n' "$LIBLIST" "$m"); fi
+  done
+  LIBLIST=$(printf '%s\n' "$LIBLIST" | sed '/^$/d' | sort -u)
   if command -v readelf >/dev/null 2>&1; then
     for f in "$BIN" $LIBLIST; do printf '%s %s\n' "$(buildid "$f")" "$f"; done > "$B/build-ids.txt"
   fi

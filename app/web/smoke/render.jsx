@@ -298,7 +298,7 @@ import { ByHandView as CoreByHand } from '../src/components/coredump/ByHand.jsx'
 import { UploadCore, UploadResult as CoreUploadResult, NeedsClient as CoreNeedsClient } from '../src/components/coredump/Upload.jsx'
 import { uploadKey as coreUploadKey } from '../src/lib/coreUpload.js'
 import { CoreTabs, CoreWorkspace } from '../src/components/coredump/CoreViews.jsx'
-import { ComparePicker as CoreComparePicker, CompareView as CoreCompareView, cmpAnchor, MembersPicker as CoreMembersPicker, MembersView as CoreMembersView } from '../src/components/coredump/Compare.jsx'
+import { ComparePicker as CoreComparePicker, CompareView as CoreCompareView, cmpAnchor, MembersPicker as CoreMembersPicker, MembersView as CoreMembersView, membersOf as coreMembersOf, behindLabel as coreBehindLabel } from '../src/components/coredump/Compare.jsx'
 import { TakenBy as CoreTakenBy } from '../src/components/coredump/Overview.jsx'
 
 const noop = () => {}
@@ -4399,10 +4399,26 @@ check('core dump: Compare members — who to bootstrap from, each member side by
   if (!pick.includes('type="checkbox"') || !pick.includes('this core') || pick.includes('core.postgres.118')) throw new Error('members picker')
   const html = renderToString(<CoreMembersView data={FIX_MEMBERS} onBack={noop} onOpen={noop} />)
   for (const want of ['3 members at one moment', 'Bootstrap from pxc-02: highest seqno 48215', 'safe_to_bootstrap=0', 'taken within 4 s',
-    'Cluster UUID (grastate in memory)', 'Last committed (commit monitor)', '48215 (last committed)', 'How each member saw the others', 'heard 41.2 s ago', 'itself', '(bootstrap)', 'scope="row"']) {
+    'Cluster UUID (grastate in memory)', 'Last committed (commit monitor)', '48215 (last committed)', 'How each member saw the others', 'heard 41.2 s ago', 'this node', '(bootstrap)', 'scope="row"']) {
     if (!html.includes(want)) throw new Error(`no "${want}"`)
   }
   if (typeof httpCoreApi.compareMembers !== 'function') throw new Error('no compareMembers call')
+  // PXC re-test 4 (C1): the members' cores are on different analysis clients (Linux Clients, the
+  // hidden one) and the open core's readers say engine galera: every core of the cluster is listed,
+  // the open one first and ticked; a core of another cluster and a PostgreSQL core are not.
+  const pxc = [
+    { id: '110~lc-1~core.a', name: 'core.a', engine: 'mysql', product: 'pxc', stackId: 110, galera: true, cluster: 'u1', node: 'pxc-1' },
+    { id: '110~lc-2~core.b', name: 'core.b', engine: 'mysql', product: 'pxc', stackId: 110, galera: true, cluster: 'u1', node: 'pxc-2' },
+    { id: '110~coreclient-0f~core.c', name: 'core.c', engine: 'mysql', product: 'pxc', stackId: 110, client: 'hidden', node: 'pxc-3' },
+    { id: '111~lc-9~core.d', name: 'core.d', engine: 'mysql', product: 'pxc', stackId: 111, galera: true, cluster: 'u2', node: 'other-1' },
+    { id: '110~lc-4~core.pg', name: 'core.pg', engine: 'postgres', product: 'ppg', stackId: 110, node: 'pg-1' },
+  ]
+  const ids = coreMembersOf(pxc, '110~lc-2~core.b').map((c) => c.id).join(',')
+  if (ids !== '110~lc-2~core.b,110~lc-1~core.a,110~coreclient-0f~core.c') throw new Error('members of the cluster: ' + ids)
+  const pick2 = renderToString(<CoreMembersPicker cores={pxc} current="110~lc-2~core.b" engine="galera" onCompare={noop} onCancel={noop} />)
+  if (!pick2.includes('core.a') || !pick2.includes('core.c') || pick2.includes('core.d') || pick2.includes('core.pg') || !pick2.includes('this core')) throw new Error('members picker across clients')
+  if (coreMembersOf([], '110~lc-2~core.b')[0]?.name !== 'core.b') throw new Error('the open core, not listed, is still offered')
+  if (coreBehindLabel({ a: { behind: 2 }, b: { behind: 3 } }) !== '(3 behind it)' || coreBehindLabel({ b: { behind: 6 } }) !== '(many behind it)') throw new Error('behind label')
   return html
 })
 

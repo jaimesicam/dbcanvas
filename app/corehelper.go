@@ -722,7 +722,7 @@ func (a *App) coreHelperRun(ctx context.Context, st Stack, c coreCollected, with
 		corePrepMu.Unlock()
 	}
 	t0 := time.Now()
-	cid, err := a.coreHelperBuild(ctx, st, c, func(msg string) { setPending("running", msg) })
+	cid, built, err := a.coreHelperBuild(ctx, st, c, func(msg string) { setPending("running", msg) })
 	if err == nil {
 		err = a.coreHelperAttach(ctx, st.ID, nid, cid, c)
 	}
@@ -731,8 +731,10 @@ func (a *App) coreHelperRun(ctx context.Context, st Stack, c coreCollected, with
 		return nil
 	}
 	h, _ := coreHelpers.get(st.ID, nid)
-	detail := "reused: " + h.Container
-	if time.Since(t0) > 5*time.Second || h.Step.State == "running" {
+	// Built by this Analyse, or reused: decided by the build itself, never by how long the
+	// Analyse waited (one waiting on another's build waited as long, and reused it).
+	detail := coreHelperReuseDetail(h)
+	if built {
 		detail = h.Step.Detail
 	}
 	state := "done"
@@ -785,8 +787,9 @@ func coreHelperAlive(ctx context.Context, eng Engine, cid string) bool {
 }
 
 // coreHelperBuild returns the client's container for a core's build, creating it when there is
-// none (or it is gone). progress names what it is doing.
-func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, progress func(string)) (string, error) {
+// none (or it is gone). progress names what it is doing. built is true when this call made the
+// container, false when it reused (or restarted) the one there was.
+func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, progress func(string)) (cid string, built bool, err error) {
 	key := coreHelperKeyOf(c)
 	nid := coreHelperNodeID(key)
 	lock := coreHelpers.buildLock(st.ID, nid)
@@ -798,12 +801,12 @@ func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, pr
 	h, _ := coreHelpers.get(st.ID, nid)
 	if h.ContainerID != "" && h.State == "ready" {
 		if coreHelperAlive(ctx, eng, h.ContainerID) {
-			return h.ContainerID, nil
+			return h.ContainerID, false, nil
 		}
 		// Stopped (the Docker host restarted): started again, its packages and links are in it.
 		if eng.ContainerStart(ctx, h.ContainerID) == nil && eng.WaitSystemd(ctx, h.ContainerID, 90*time.Second) == nil &&
 			coreHelperAlive(ctx, eng, h.ContainerID) {
-			return h.ContainerID, nil
+			return h.ContainerID, false, nil
 		}
 	}
 	step := func(state, detail string) {
@@ -817,12 +820,12 @@ func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, pr
 			progress(detail)
 		}
 	}
-	fail := func(err error) (string, error) {
+	fail := func(err error) (string, bool, error) {
 		coreHelpers.update(st.ID, nid, true, func(h *coreHelper) {
 			h.State, h.Why, h.ContainerID = "failed", err.Error(), "" // a failed build removed its container
 			h.Step.State, h.Step.Detail = "failed", err.Error()
 		})
-		return "", err
+		return "", false, err
 	}
 	coreHelpers.update(st.ID, nid, true, func(h *coreHelper) {
 		h.Key, h.Major, h.ContainerID, h.Removed, h.Warnings, h.Cores, h.Sysroot = key, c.Major, "", "", nil, nil, ""
@@ -866,7 +869,7 @@ func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, pr
 		spec.Network, spec.DNS, spec.DNSSearch = networkName(st.ID), []string{hnet.intranetIP}, []string{hnet.domain}
 	}
 	step("running", "Building the analysis client: starting "+name)
-	cid, err := eng.ContainerCreate(ctx, spec)
+	cid, err = eng.ContainerCreate(ctx, spec)
 	if err != nil {
 		return fail(fmt.Errorf("create the analysis client: %w", err))
 	}
@@ -920,7 +923,22 @@ func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, pr
 		h.Step = corePrepStep{ID: corePrepClient, Title: coreHelperStepTitle, State: "done", Detail: detail}
 		h.Created, h.LastUsed = time.Now().UTC(), time.Now().UTC()
 	})
-	return cid, nil
+	return cid, true, nil
+}
+
+// coreHelperReuseDetail is the client step of an Analyse that found the client built: which
+// one, and how it was built (when, from what image, its memory and proxy).
+func coreHelperReuseDetail(h coreHelper) string {
+	d := "reused " + coreOr(h.Container, h.NodeID)
+	if b := strings.TrimSpace(strings.TrimPrefix(h.Step.Detail, "built "+h.Container)); h.Step.State == "done" && strings.HasPrefix(h.Step.Detail, "built ") {
+		b = strings.TrimPrefix(b, " ")
+		when := ""
+		if !h.Created.IsZero() {
+			when = " at " + h.Created.UTC().Format("15:04:05") + " UTC"
+		}
+		d += " (built" + when + " " + b + ")"
+	}
+	return d
 }
 
 // coreHelperSetupScript keeps the client's downloaded packages on the cache volume, per build.
@@ -1029,7 +1047,9 @@ func (a *App) coreHelperPendingEntries(reg *coreRegistry, seen map[string]bool, 
 		if s := corePrepSnapshot(tgt.ContainerID, coreClientPath(c.Core)); s == nil && h.ContainerID != "" {
 			tgt.ContainerID = h.ContainerID // linked once, on a client since removed
 		}
-		e := coreListEntryOf(reg, tgt, gdbCore{Name: c.Core, Size: c.CoreBytes, Modified: c.At, BuildIDMatch: true})
+		// Dated by the core writer's clock (a live core) or systemd-coredump's name, not by when
+		// it was collected (PXC re-test 4: q1/q2 showed the collection time before Analyse).
+		e := coreListEntryOf(reg, tgt, gdbCore{Name: c.Core, Size: c.CoreBytes, Modified: c.At, WriterAt: c.WriterAt, BuildIDMatch: true})
 		e.Node, e.Client, e.dir = c.SourceLabel, "hidden", path.Clean(c.CoreDir)
 		if e.Node == "" {
 			e.Node = c.SourceNode
@@ -1086,6 +1106,21 @@ func (a *App) coreHelperBusy(h coreHelper) bool {
 			return true
 		}
 	}
+	if coreHelperReadersRunning(h) {
+		return true
+	}
+	busy := false
+	if v, ok := a.gdbSessions.Load(h.key()); ok {
+		sess := v.(*gdbSession)
+		sess.submu.Lock()
+		busy = len(sess.subs) > 0
+		sess.submu.Unlock()
+	}
+	return busy
+}
+
+// coreHelperReadersRunning: a reader queued or running on one of the client's cores.
+func coreHelperReadersRunning(h coreHelper) bool {
 	busy := false
 	prefix := fmt.Sprintf("%d~%s~", h.StackID, h.NodeID)
 	coreRunStates.Range(func(k, v any) bool {
@@ -1097,15 +1132,6 @@ func (a *App) coreHelperBusy(h coreHelper) bool {
 		}
 		return !busy
 	})
-	if busy {
-		return true
-	}
-	if v, ok := a.gdbSessions.Load(h.key()); ok {
-		sess := v.(*gdbSession)
-		sess.submu.Lock()
-		busy = len(sess.subs) > 0
-		sess.submu.Unlock()
-	}
 	return busy
 }
 
@@ -1134,16 +1160,7 @@ func (a *App) coreHelperReap(ctx context.Context, now time.Time) []string {
 		if now.Sub(h.LastUsed) < idle {
 			continue
 		}
-		if v, ok := a.gdbSessions.Load(h.key()); ok {
-			v.(*gdbSession).teardown("the analysis client was idle and is removed")
-			a.gdbSessions.Delete(h.key())
-		}
-		eng.ContainerRemove(withEngine(ctx, eng), h.ContainerID)
-		why := "idle for " + coreHelperIdleText(idle)
-		coreHelpers.update(h.StackID, h.NodeID, false, func(x *coreHelper) {
-			x.ContainerID, x.State, x.Removed, x.Cores, x.Sysroot = "", "removed", why, nil, ""
-			x.Step = corePrepStep{ID: corePrepClient, Title: coreHelperStepTitle, State: "pending"}
-		})
+		a.coreHelperDiscard(ctx, h, "idle for "+coreHelperIdleText(idle))
 		removed = append(removed, h.key())
 	}
 	return removed

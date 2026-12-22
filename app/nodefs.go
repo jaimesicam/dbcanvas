@@ -504,12 +504,24 @@ func (a *App) handleFSIdentities(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"users": users, "groups": groups})
 }
 
+// loadRunningNodeOrHelper is loadRunningNode, or a hidden analysis client named by its
+// coreclient id (corehelper.go), as exec takes it: `dbcanvas cp` reaches it too (MySQL re-test 4:
+// "node is not deployed").
+func (a *App) loadRunningNodeOrHelper(w http.ResponseWriter, r *http.Request) (Deployment, bool) {
+	if coreIsHelperNode(r.PathValue("nid")) {
+		dep, _, ok := a.coreHelperExecTarget(w, r)
+		return dep, ok
+	}
+	dep, _, ok := a.loadRunningNode(w, r)
+	return dep, ok
+}
+
 // handleFSUpload copies host files into an arbitrary directory on the node.
 // Same machinery and the same configured ceiling as the drag-and-drop drop
 // (nodeupload.go); only the destination whitelist is gone, which is the whole
 // difference between "drop it somewhere obvious" and "a file manager".
 func (a *App) handleFSUpload(w http.ResponseWriter, r *http.Request) {
-	dep, _, ok := a.loadRunningNode(w, r)
+	dep, ok := a.loadRunningNodeOrHelper(w, r)
 	if !ok {
 		return
 	}
@@ -560,7 +572,7 @@ func (a *App) handleFSUpload(w http.ResponseWriter, r *http.Request) {
 // comes back as a .tar.gz. Both stream — a download is not bounded by the
 // upload ceiling and may be the whole of /var.
 func (a *App) handleFSDownload(w http.ResponseWriter, r *http.Request) {
-	dep, _, ok := a.loadRunningNode(w, r)
+	dep, ok := a.loadRunningNodeOrHelper(w, r)
 	if !ok {
 		return
 	}

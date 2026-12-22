@@ -112,3 +112,29 @@ func TestCoreQRAnnotate(t *testing.T) {
 		t.Fatal("annotating changed the record")
 	}
 }
+
+// MySQL re-test 4 (Q-1): a run's core read on the stack's hidden analysis client (which mounts
+// all of GDB_MOUNT_ROOT) carries takenBy, and the run's takes give its core id.
+func TestCoreQRLinkOnHiddenClient(t *testing.T) {
+	withQRLinkDir(t)
+	app, _, st := newHelperTest(t)
+	c := helperCore(st.ID, "core.mysqld.343.1797926764", "8.4.13-13.1", "amd64")
+	coreRecordCollected(&c)
+	recordCoreQRLink(coreQRLink{RunID: "r9", Kind: "gcore", Server: "ps1", StackID: st.ID, NodeID: "ps1",
+		CoreDir: c.CoreDir, Core: c.Core, Text: "Taken by Query Runner run r9"})
+	nid := coreHelperNodeID(coreHelperKeyOf(c))
+	h := coreHelper{StackID: st.ID, NodeID: nid, Key: coreHelperKeyOf(c), State: "ready", ContainerID: "cid"}
+	tgt := coreHelperTarget(st, h)
+	if tgt.CoreDir == c.CoreDir {
+		t.Fatal("the test needs the hidden client's mount root to differ from the core's directory")
+	}
+	if got := coreQRLinkFor(coreDirOf(tgt, c.Core), c.Core); got == nil || got.RunID != "r9" {
+		t.Errorf("takenBy on the hidden client: %+v", got)
+	}
+	if e := coreListEntryOf(nil, tgt, gdbCore{Name: c.Core}); e.TakenBy == nil || e.TakenBy.RunID != "r9" {
+		t.Errorf("list entry takenBy: %+v", e.TakenBy)
+	}
+	if id := app.coreIDForDir(c.CoreDir, c.Core); id != c.ID || id == "" {
+		t.Errorf("core id for the run's take: %q, want %q", id, c.ID)
+	}
+}
