@@ -51,6 +51,7 @@ var sealedColumns = []sealedColumn{
 	{"kanban_cards", "description", `'kanban_cards.description:' || board_id`},
 	{"kanban_card_links", "links", `'kanban_card_links.links:' || board_id`},
 	{"scratchboards", "data", `'scratchboards.data:' || board_id`},
+	{"dex_state", "data", `'dex_state.data:' || key`}, // dbexplorer_history.go
 	{"node_passwords", "value", `'node_passwords.value:' || name`},
 	{"core_secrets", "value", `'core_secrets.value:' || core || ':' || reader || ':' || ref`}, // corereaders_secrets.go
 }

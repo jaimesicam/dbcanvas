@@ -48,6 +48,10 @@ var paramDoc = map[string]string{
 	"cid":      "A Database Explorer connection id, as returned by GET /api/dbexplorer/connections. It is an opaque token that is re-resolved and re-authorized on every request.",
 	"hid":      "A Database Explorer history entry's numeric id.",
 	"sid":      "A saved Database Explorer query's numeric id.",
+	"ses":      "A Database Explorer session's id, as POST /api/dbexplorer/sessions returned it.",
+	"check":    "A check of your own, by its id as GET /api/dbexplorer/checks lists it (own:<name>).",
+	"nb":       "A Database Explorer notebook's id, as GET /api/dbexplorer/notebooks lists it.",
+	"xid":      "A Database Explorer export's id, as POST /api/dbexplorer/exports returned it.",
 	"bid":      "A Scratchboard board's id, chosen by the page (letters, digits, - and _; up to 40).",
 }
 

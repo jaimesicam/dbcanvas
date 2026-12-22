@@ -23,7 +23,10 @@ export const SHORTCUTS = [
   ] },
   { area: 'Database Explorer', keys: [
     [[MOD, 'Enter'], 'Run the editor'],
-    [[MOD, 'Shift', 'Enter'], 'Run the selected text'],
+    [[MOD, 'Shift', 'Enter'], 'Run the selected text, or the statement at the cursor'],
+    [[MOD, 'E'], 'Explain the selected text, or what is in the editor'],
+    [[MOD, '.'], 'Cancel what is running'],
+    [[MOD, 'P'], 'Find a table, column, routine or key'],
   ] },
   { area: 'Scratchboard', keys: [
     [[MOD, 'Z'], 'Bring back a closed card, cleared board or removed arrow'],
@@ -48,7 +51,8 @@ export function typingIn(el) {
   return !!el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], .xterm')
 }
 
-export function ShortcutSheet({ onClose }) {
+// areas: only these, for a page's own list of its shortcuts.
+export function ShortcutSheet({ onClose, areas }) {
   const closeRef = useRef(null)
   useEffect(() => {
     closeRef.current?.focus()
@@ -64,7 +68,7 @@ export function ShortcutSheet({ onClose }) {
           <h2 id="shortcuts-title" className="flex-1 text-base font-semibold">Keyboard shortcuts</h2>
           <button ref={closeRef} type="button" aria-label="Close" onClick={onClose} className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg"><Icon.Close size={14} /></button>
         </div>
-        {SHORTCUTS.map((g) => (
+        {SHORTCUTS.filter((g) => !areas || areas.includes(g.area)).map((g) => (
           <section key={g.area} aria-label={g.area} className="mb-3 last:mb-0">
             <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{g.area}</h3>
             <dl className="divide-y rounded-lg border">

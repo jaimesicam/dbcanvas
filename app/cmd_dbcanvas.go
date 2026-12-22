@@ -99,6 +99,14 @@ func runCLI(args []string) int {
 		err = cliPerfSim(rest)
 	case "queryrun":
 		err = cliQueryRun(rest)
+	case "query":
+		err = cliQuery(rest)
+	case "check":
+		err = cliCheck(rest)
+	case "members":
+		err = cliMembers(rest)
+	case "notebook":
+		err = cliNotebook(rest)
 	case "packets":
 		err = cliPackets(rest)
 	case "kinds":

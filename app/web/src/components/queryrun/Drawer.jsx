@@ -6,7 +6,7 @@ import { fmtS, fmtMs, fmtN, sumSeconds, clip, STATE_WORD } from './model.js'
 // statements; an error tick its class, count by second and the statements that failed; a
 // range its totals. "Expect this" turns a figure into an expectation line.
 
-export function Drawer({ runId, sel, cards, views, onClose, onExpect, height = 200 }) {
+export function Drawer({ runId, sel, cards, views, onClose, onExpect, height = 200, onExplore }) {
   const [stmts, setStmts] = useState(null)
   const [err, setErr] = useState('')
   const card = sel?.card ? cards.find((c) => c.id === sel.card) : null
@@ -115,7 +115,7 @@ export function Drawer({ runId, sel, cards, views, onClose, onExpect, height = 2
       <div className="overflow-auto px-3 pb-2" style={{ maxHeight: height }}>
         {body}
         {err && <p className="text-xs text-danger">{err}</p>}
-        {stmts && <StatementTable list={stmts} />}
+        {stmts && <StatementTable list={stmts} onExplore={onExplore && sel.card ? (s) => onExplore(sel.card, s) : null} />}
         {stmts === null && (sel.kind === 'segment' || sel.kind === 'error' || sel.kind === 'second') && !err && <p className="text-xs text-muted">Reading statements…</p>}
       </div>
     </section>
@@ -134,7 +134,7 @@ function ErrorSparkline({ secs, cls }) {
   )
 }
 
-export function StatementTable({ list }) {
+export function StatementTable({ list, onExplore }) {
   if (!list.length) return <p className="text-xs text-muted">No statements were kept for this stretch (the log keeps the last 2,000 and every one that failed or took over a second).</p>
   return (
     <table className="w-full text-[11px]">
@@ -142,6 +142,7 @@ export function StatementTable({ list }) {
         <tr className="border-b text-left text-muted">
           <th scope="col" className="py-1 pr-2">Session</th><th scope="col" className="pr-2">Run</th><th scope="col" className="pr-2">Start</th>
           <th scope="col" className="pr-2 text-right">Took</th><th scope="col" className="pr-2">Outcome</th><th scope="col">Statement</th>
+          {onExplore && <th scope="col"><span className="sr-only">Open</span></th>}
         </tr>
       </thead>
       <tbody>
@@ -155,6 +156,7 @@ export function StatementTable({ list }) {
               {s.outcome}{s.class ? ` · ${s.class}` : ''}{s.code ? ` ${s.code}` : ''}{s.rows != null ? ` · ${fmtN(s.rows)} rows` : ''}
             </td>
             <td className="font-mono"><span title={s.sql}>{clip(s.sql, 110)}</span>{s.message && <div className="text-danger">{clip(s.message, 160)}</div>}</td>
+            {onExplore && <td className="whitespace-nowrap pl-2 text-right"><button type="button" className="text-primary hover:underline" onClick={() => onExplore(s)} title="Open this statement in a Database Explorer tab, with the values it ran with. It is not run there.">Open in Explorer</button></td>}
           </tr>
         ))}
       </tbody>

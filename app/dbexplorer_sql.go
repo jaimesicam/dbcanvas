@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // dexStmt is one statement out of a submission, with the offset it started at so an
@@ -113,6 +115,42 @@ func dexSplitSQL(src string) []dexStmt {
 		flush(n)
 	}
 	return out
+}
+
+// dexErrorPos turns a position in one statement (characters, from 1; 0 is unknown) into one in the
+// text that was submitted, counted as the editor counts (UTF-16 units, from 1). at is where the
+// statement starts in the trimmed text; added is how much was put in front of it (EXPLAIN …).
+func dexErrorPos(src string, at, pos, added int) int {
+	pos -= max(0, added)
+	if pos <= 0 {
+		return 0
+	}
+	at += len(src) - len(strings.TrimLeftFunc(src, unicode.IsSpace))
+	for ; pos > 1 && at < len(src); pos-- {
+		_, n := utf8.DecodeRuneInString(src[at:])
+		at += n
+	}
+	return dexTextPos(src, at)
+}
+
+// dexCountsRows says a statement answers with a count and no rows. The drivers give the count only
+// when they are not asked for rows.
+func dexCountsRows(stmt string) bool {
+	switch dexVerbOf(dexStripLeadingComments(stmt)) {
+	case "INSERT", "UPDATE", "DELETE", "REPLACE", "MERGE":
+		return !dexHasWord(strings.ToUpper(stmt), "RETURNING")
+	}
+	return false
+}
+
+// dexTagged puts the Explorer's tag in a comment after a statement: after, so an error position
+// still counts from the statement's own first character, and on a line of its own, so a trailing
+// "--" comment does not swallow it.
+func dexTagged(stmt, tag string) string {
+	if tag == "" {
+		return stmt
+	}
+	return stmt + "\n/* " + tag + " */"
 }
 
 func dexIsDollarTag(s string) bool {
@@ -310,7 +348,7 @@ func dexSemanticOf(dbType string) string {
 		return dexSemDate
 	case t == "TIME" || t == "TIMETZ":
 		return dexSemTime
-	case strings.HasPrefix(t, "INT") || strings.HasPrefix(t, "UINT") ||
+	case strings.HasPrefix(t, "INT") && t != "INTERVAL" || strings.HasPrefix(t, "UINT") ||
 		t == "BIGINT" || t == "SMALLINT" || t == "TINYINT" || t == "MEDIUMINT" ||
 		t == "SERIAL" || t == "BIGSERIAL" || t == "INT2" || t == "INT4" || t == "INT8" ||
 		t == "YEAR":
@@ -362,7 +400,7 @@ func dexCell(v any, sem string) any {
 		}
 		return x
 	case float32:
-		return float64(x)
+		return dexFloat32(float64(x))
 	case uint64:
 		if x > 1<<53 {
 			return dexBigNum{Marker: "bignum", Text: strconv.FormatUint(x, 10)}
@@ -416,7 +454,20 @@ func dexFormatTime(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
+	if t.Nanosecond()%1e6 != 0 { // the database holds microseconds: keep them when there are any
+		return t.UTC().Format("2006-01-02T15:04:05.000000Z07:00")
+	}
 	return t.UTC().Format("2006-01-02T15:04:05.000Z07:00")
+}
+
+// dexFloat32 is a single-precision value as the float64 that prints the same digits: 0.1, not
+// the 0.10000000149011612 a plain conversion gives.
+func dexFloat32(x float64) float64 {
+	f, err := strconv.ParseFloat(strconv.FormatFloat(x, 'g', -1, 32), 64)
+	if err != nil {
+		return x
+	}
+	return f
 }
 
 // dexScanRows drains a *sql.Rows into a result set, stopping at limit and reporting
@@ -435,7 +486,13 @@ func dexScanRows(rows *sql.Rows, limit int) (dexResultSet, error) {
 		dbt := ct.DatabaseTypeName()
 		sems[i] = dexSemanticOf(dbt)
 		vecs[i] = strings.EqualFold(dbt, "VECTOR")
-		set.Columns = append(set.Columns, dexColumn{Name: ct.Name(), DatabaseType: dbt, SemanticType: sems[i]})
+		col := dexColumn{Name: ct.Name(), DatabaseType: dbt, SemanticType: sems[i]}
+		if sems[i] == dexSemDateTime {
+			if _, scale, ok := ct.DecimalSize(); ok {
+				col.Decimals = int(scale)
+			}
+		}
+		set.Columns = append(set.Columns, col)
 	}
 	for rows.Next() {
 		if len(set.Rows) >= limit {
@@ -457,6 +514,13 @@ func dexScanRows(rows *sql.Rows, limit int) (dexResultSet, error) {
 					row[i] = s
 					continue
 				}
+			}
+			if x, ok := hold[i].(float64); ok && set.Columns[i].DatabaseType == "FLOAT4" {
+				hold[i] = float32(x)
+			}
+			if b, ok := hold[i].([]byte); ok && set.Columns[i].DatabaseType == "BIT" {
+				row[i] = dexBinaryCell(b) // MySQL sends BIT(8) 0x41 as the byte "A"
+				continue
 			}
 			row[i] = dexCell(hold[i], sems[i])
 		}

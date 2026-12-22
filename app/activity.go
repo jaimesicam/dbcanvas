@@ -55,6 +55,8 @@ type actSession struct {
 	Killable  bool     `json:"killable"`
 	// Backend is the database connection a proxy session is on (ProxySQL), resolved to its node.
 	Backend *actBackend `json:"backend,omitempty"`
+	// Owner is the DBCanvas tool whose session it is, where the Explorer can tell.
+	Owner *actOwner `json:"owner,omitempty"`
 }
 
 type actWait struct {
@@ -629,6 +631,11 @@ func lockedKey(p string) string {
 	if (n == 1 || n == 2 || n == 4 || n == 8) && len(m[2]) == 2*n {
 		if v, err := strconv.ParseUint(m[2], 16, 64); err == nil {
 			bits := uint(8 * n)
+			// An unsigned key has no flipped bit. The two read apart by which is nearer to zero: a
+			// row 6 of an unsigned key would otherwise be row -9223372036854775802.
+			if v < 1<<(bits-2) {
+				return fmt.Sprintf("key %d", v)
+			}
 			v ^= 1 << (bits - 1)
 			if v&(1<<(bits-1)) != 0 { // negative: sign-extend
 				return fmt.Sprintf("key %d", int64(v)-int64(1)<<bits)

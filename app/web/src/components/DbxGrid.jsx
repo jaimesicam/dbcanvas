@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icons.jsx'
 import { Badge, Button } from './ui.jsx'
 import {
-  NULL_MARK, cellDisplay, cellText, cellNumber, copyText, csvField, download,
+  cellText, cellNumber, copyText, csvField, download,
   filterRows, fmtNumber, isBinary, isNull, isNumericCol, looksJson, prettyJson,
-  sortRows, toCSV, toJSON,
+  sortRows,
 } from '../lib/dbxApi.js'
+import { FORMATS, clientText, isGeometry, rangeStats, readGeometry, toVertical } from '../lib/dbxText.js'
+import { CellBody, CellEdit, GeometryDrawing, LinkButton, ZoneSwitch, cellState, cellTitle, editText, useZone } from './dbx/CellParts.jsx'
+import { RecordsView, TransposedView } from './dbx/RecordsView.jsx'
 
 // DbxGrid — the result grid.
 //
@@ -19,6 +22,11 @@ import {
 // not the empty string, numbers are right-aligned so their magnitudes line up, a
 // value too long to show is cut with the whole thing still one click away, binary is
 // shown as a length and a hex head rather than as mojibake, and the header stays put.
+//
+// The same rows can be read three ways (mode): the grid, Records (each row vertically) and
+// Transposed (a few rows side by side). The filter, the hidden columns, the sort, the row in hand
+// and the staged edits belong to the result, not to the view, so they are held here and the views
+// draw them.
 
 const ROW_H = 28
 const HEAD_H = 34
@@ -38,9 +46,17 @@ function widthFor(col) {
   return base
 }
 
+// Props beyond the rows. All optional: a grid without them is a table to read.
+//   mode, onMode(m)      grid | records | transposed; without onMode there is no switch
+//   engine, table        how values are written, and the table INSERT statements name
+//   stage                staged edits: {key(row), change(row), canEdit(i, row), nullable(i), edit(row, i, text), remove(row)}
+//   link(row, i)         {title, go} for a cell that names a row elsewhere (a foreign key)
+//   onReferences(row), onServerSort(i, dir), onSummary(i), onFilterByValue({col, value})
+//   more                 {label, title, onClick, busy} for the rows past the limit; onExport for all of them
 export function DbxGrid({
-  columns = [], rows = [], truncated = false, rowLimit = 0, name = 'result',
-  editable = false, onEditRow, onDeleteRow, onInsertRow,
+  columns = [], rows = [], truncated = false, rowLimit = 0, name = 'result', engine = '', table = '',
+  editable = false, onEditRow, onInsertRow, onPasteRows, mode = 'grid', onMode, stage = null, link = null,
+  onReferences, onServerSort, onSummary, more = null, onExport,
   onFilterByValue, onOpenValue, emptyLabel = 'No rows.', footerExtra = null,
 }) {
   const [sort, setSort] = useState({ index: null, dir: null })
@@ -50,7 +66,15 @@ export function DbxGrid({
   const [widths, setWidths] = useState(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewport, setViewport] = useState(520)
-  const [sel, setSel] = useState(null) // {r, c}
+  const [sel, setSelOne] = useState(null) // {r, c}, and {r2, c2} where a range ends
+  const [picked, setPicked] = useState(() => new Set()) // whole rows, by their place in the view
+  const [editing, setEditing] = useState(null) // {row, i}
+  const [focusRecords, setFocusRecords] = useState(false)
+  const zone = useZone()
+  const setSel = useCallback((next, extend) => {
+    setSelOne((cur) => (extend && cur && next ? { ...cur, r2: next.r, c2: next.c } : next))
+  }, [])
+  const anchor = useRef(null)
   const [menu, setMenu] = useState(null)
   const [picker, setPicker] = useState(false)
   const scroller = useRef(null)
@@ -64,6 +88,7 @@ export function DbxGrid({
     setOrder(columns.map((_, i) => i))
     setWidths(columns.map(widthFor))
     setSel(null)
+    setPicked(new Set())
     if (scroller.current) scroller.current.scrollTop = 0
     setScrollTop(0)
   }, [colKey]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -78,6 +103,9 @@ export function DbxGrid({
     [filtered, sort.index, sort.dir, columns],
   )
 
+  // A place in the view means another row once the view is ordered or narrowed differently.
+  useEffect(() => { setSel(null); setPicked(new Set()); setEditing(null) }, [term, sort.index, sort.dir, setSel])
+
   useEffect(() => {
     const el = scroller.current
     if (!el || typeof ResizeObserver === 'undefined') return undefined
@@ -85,7 +113,7 @@ export function DbxGrid({
     ro.observe(el)
     setViewport(el.clientHeight || 520)
     return () => ro.disconnect()
-  }, [])
+  }, [mode])
 
   const first = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN)
   const count = Math.ceil(viewport / ROW_H) + OVERSCAN * 2
@@ -120,19 +148,72 @@ export function DbxGrid({
     })
   }, [columns])
 
-  const copyCell = () => sel && copyText(cellText(view[sel.r][sel.c]))
-  const copyRow = () => sel && copyText(view[sel.r].map(csvField).join('\t'))
+  const pick = useCallback((n, e = {}) => {
+    setPicked((cur) => {
+      const next = new Set(cur)
+      if (e.shiftKey && anchor.current !== null) {
+        for (let i = Math.min(anchor.current, n); i <= Math.max(anchor.current, n); i += 1) next.add(i)
+      } else if (next.has(n)) next.delete(n)
+      else next.add(n)
+      return next
+    })
+    if (!e.shiftKey) anchor.current = n
+  }, [])
+
+  // The range of cells selected: rows r0..r1 of the view, and columns as they are ordered.
+  const range = useMemo(() => {
+    if (!sel || sel.r2 === undefined || !view[sel.r]) return null
+    const a = visibleCols.indexOf(sel.c)
+    const b = visibleCols.indexOf(sel.c2)
+    return { r0: Math.min(sel.r, sel.r2), r1: Math.min(view.length - 1, Math.max(sel.r, sel.r2)), cols: visibleCols.slice(Math.min(a, b), Math.max(a, b) + 1) }
+  }, [sel, view, visibleCols.join()]) // eslint-disable-line react-hooks/exhaustive-deps
+  const inRange = (r, i) => (range ? r >= range.r0 && r <= range.r1 && range.cols.includes(i) : !!sel && sel.r === r && sel.c === i)
+
+  // What a copy or a download takes: the rows picked, else the range of cells, else what is shown.
+  const taken = useMemo(() => {
+    const some = picked.size ? [...picked].sort((a, b) => a - b).map((n) => view[n]).filter(Boolean) : range ? view.slice(range.r0, range.r1 + 1) : view
+    const cols = !picked.size && range ? range.cols : visibleCols
+    const n = `${fmtNumber(some.length)} ${some.length === 1 ? 'row' : 'rows'}`
+    return {
+      label: picked.size ? `${n} selected` : range ? `${n} by ${cols.length} columns selected` : `${n} shown`,
+      ctx: () => ({
+        engine, zone, table: table || 'table_name',
+        columns: cols.map((i) => columns[i]), rows: some.map((r) => cols.map((i) => r[i])),
+        at: Math.max(0, cols.indexOf(sel ? sel.c : cols[0])),
+      }),
+    }
+  }, [picked, range, view, columns, engine, zone, table, sel, visibleCols.join()]) // eslint-disable-line react-hooks/exhaustive-deps
+  const one = (n) => ({ engine, zone, columns: visibleCols.map((i) => columns[i]), rows: [visibleCols.map((i) => view[n][i])] })
+
+  const copyCell = () => {
+    if (!sel || !view[sel.r]) return
+    if (range) copyText(range2text(range, view, columns, engine, zone))
+    else copyText(clientText(view[sel.r][sel.c], columns[sel.c], engine, zone) ?? '')
+  }
+  const copyRow = () => sel && view[sel.r] && copyText(view[sel.r].map((v, i) => csvField(clientText(v, columns[i], engine, zone))).join('\t'))
+  const openRecord = (r) => { setSel({ r, c: sel ? sel.c : visibleCols[0] }); setFocusRecords(true); onMode('records') }
+
+  const cur = Math.min(sel ? sel.r : 0, Math.max(0, view.length - 1))
+  const ctx = { columns, engine, stage, link, onReferences, onOpenValue, editing, setEditing }
 
   // Keyboard: arrows move the selection, Ctrl/Cmd+C copies it. The handler is bound
   // to the grid rather than the document so it never steals keys from the editor.
   const onKeyDown = (e) => {
-    if (!sel) return
+    if (!sel || !view[sel.r]) return
+    if (e.key === ' ' && onMode) { e.preventDefault(); openRecord(sel.r); return }
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      if (stage && cellState(ctx, view[sel.r], sel.c).canEdit) setEditing({ row: view[sel.r], i: sel.c })
+      else if (onOpenValue) onOpenValue({ value: view[sel.r][sel.c], col: columns[sel.c], engine })
+      return
+    }
+    if (e.key === 'Escape') { setPicked(new Set()); setSel({ r: sel.r, c: sel.c }); return }
     const vis = visibleCols
-    const at = vis.indexOf(sel.c)
+    const at = vis.indexOf(e.shiftKey && range ? sel.c2 : sel.c)
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      const r = Math.min(view.length - 1, Math.max(0, sel.r + (e.key === 'ArrowDown' ? 1 : -1)))
-      setSel({ ...sel, r })
+      const r = Math.min(view.length - 1, Math.max(0, (e.shiftKey && range ? sel.r2 : sel.r) + (e.key === 'ArrowDown' ? 1 : -1)))
+      setSel({ r, c: e.shiftKey && range ? sel.c2 : sel.c }, e.shiftKey)
       if (scroller.current) {
         const top = r * ROW_H
         const el = scroller.current
@@ -142,7 +223,7 @@ export function DbxGrid({
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault()
       const j = Math.min(vis.length - 1, Math.max(0, at + (e.key === 'ArrowRight' ? 1 : -1)))
-      setSel({ ...sel, c: vis[j] })
+      setSel({ r: e.shiftKey && range ? sel.r2 : sel.r, c: vis[j] }, e.shiftKey)
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
       e.preventDefault()
       if (e.shiftKey) copyRow(); else copyCell()
@@ -160,14 +241,20 @@ export function DbxGrid({
       <GridToolbar
         columns={columns} hidden={hidden} setHidden={setHidden} picker={picker} setPicker={setPicker}
         term={term} setTerm={setTerm} shown={view.length} total={rows.length}
-        truncated={truncated} rowLimit={rowLimit}
-        onCSV={() => download(`${name}.csv`, toCSV(visibleCols.map((i) => columns[i]), view.map((r) => visibleCols.map((i) => r[i]))), 'text/csv')}
-        onJSON={() => download(`${name}.json`, toJSON(visibleCols.map((i) => columns[i]), view.map((r) => visibleCols.map((i) => r[i]))), 'application/json')}
-        onInsertRow={editable ? onInsertRow : null}
+        truncated={truncated} rowLimit={rowLimit} mode={mode} onMode={onMode && ((m) => { setFocusRecords(m === 'records'); onMode(m) })}
+        taken={taken} name={name} engine={engine} more={more} onExport={onExport}
+        onInsertRow={editable ? onInsertRow : null} onPasteRows={editable ? onPasteRows : null}
         extra={footerExtra}
       />
 
-      <div
+      {mode === 'records' && view.length > 0 && (
+        <RecordsView ctx={ctx} rows={view} cols={visibleCols} cur={cur} setCur={(r) => setSel({ r, c: sel ? sel.c : visibleCols[0] })}
+          picked={picked} onPick={pick} focus={focusRecords} onLeave={() => onMode && onMode('grid')}
+          onCopy={(n) => copyText(toVertical(one(n)))} />
+      )}
+      {mode === 'transposed' && view.length > 0 && <TransposedView ctx={ctx} rows={view} cols={visibleCols} picked={picked} cur={cur} zone={zone} />}
+
+      {(mode === 'grid' || !view.length) && <div
         ref={scroller}
         tabIndex={0}
         onKeyDown={onKeyDown}
@@ -192,17 +279,21 @@ export function DbxGrid({
             return (
               <div
                 key={r}
-                className={`flex border-b border-border/40 ${sel && sel.r === r ? 'bg-primary/5' : 'hover:bg-surface2/60'}`}
+                className={`flex border-b border-border/40 text-[13px] ${picked.has(r) ? 'bg-primary/10' : sel && sel.r === r ? 'bg-primary/5' : 'hover:bg-surface2/60'} ${
+                  stage && stage.change(row)?.op === 'delete' ? 'text-danger line-through' : ''}`}
                 style={{ height: ROW_H }}
               >
-                <div className="shrink-0 select-none border-r px-2 text-right text-[11px] leading-[28px] text-muted" style={{ width: NUM_COL_W }}>
+                <div className="shrink-0 cursor-pointer select-none border-r px-2 text-right text-[11px] leading-[28px] text-muted hover:text-fg" style={{ width: NUM_COL_W }}
+                  onClick={(e) => pick(r, e)} onDoubleClick={() => onMode && openRecord(r)}
+                  title={`Click to select the row, with Shift for several${onMode ? '. Double-click, or Space, to read it vertically' : ''}`}>
                   {r + 1}
                 </div>
                 {visibleCols.map((i) => (
                   <Cell
-                    key={i} value={row[i]} col={columns[i]} width={colWidths[i]}
-                    selected={!!sel && sel.r === r && sel.c === i}
-                    onSelect={() => setSel({ r, c: i })}
+                    key={i} ctx={ctx} row={row} i={i} width={colWidths[i]} zone={zone}
+                    selected={inRange(r, i)}
+                    onSelect={(e) => { if (e.button === 0) setSel({ r, c: i }, e.shiftKey) }}
+                    onDrag={(e) => { if (e.buttons === 1 && sel && (sel.r !== r || sel.c !== i || range)) setSel({ r, c: i }, true) }}
                     onMenu={(ev) => {
                       ev.preventDefault()
                       setSel({ r, c: i })
@@ -221,59 +312,127 @@ export function DbxGrid({
             </div>
           )}
         </div>
-      </div>
+      </div>}
+      {mode === 'grid' && range && <RangeStats range={range} view={view} columns={columns} />}
 
-      {menu && (
+      {menu && view[menu.r] && (
         <CellMenu
           at={menu}
-          value={view[menu.r] ? view[menu.r][menu.c] : null}
+          value={view[menu.r][menu.c]}
           col={columns[menu.c]}
           row={view[menu.r]}
-          columns={columns}
-          editable={editable}
+          engine={engine}
+          editable={editable} stage={stage}
+          link={link ? link(view[menu.r], menu.c) : null}
           onClose={() => setMenu(null)}
           onCopyCell={copyCell}
           onCopyRow={copyRow}
+          onCopyVertical={() => copyText(toVertical(one(menu.r)))}
+          onRecord={onMode ? () => openRecord(menu.r) : null}
+          onEditCell={() => setEditing({ row: view[menu.r], i: menu.c })}
+          canEditCell={!!stage && cellState(ctx, view[menu.r], menu.c).canEdit}
+          onReferences={onReferences} onSummary={onSummary ? () => onSummary(menu.c) : null}
           onSort={(dir) => setSort({ index: menu.c, dir })}
+          onServerSort={onServerSort ? (dir) => onServerSort(menu.c, dir) : null}
           onFilterByValue={onFilterByValue}
           onOpenValue={onOpenValue}
           onEditRow={onEditRow}
-          onDeleteRow={onDeleteRow}
         />
       )}
     </div>
   )
 }
 
+function range2text(range, view, columns, engine, zone) {
+  return view.slice(range.r0, range.r1 + 1)
+    .map((r) => range.cols.map((i) => csvField(clientText(r[i], columns[i], engine, zone))).join('\t')).join('\n')
+}
+
+function RangeStats({ range, view, columns }) {
+  const s = useMemo(() => rangeStats(view.slice(range.r0, range.r1 + 1).flatMap((r) => range.cols.map((i) => ({ v: r[i], col: columns[i] })))), [range, view, columns])
+  const n = (v) => Number(v.toPrecision(15)).toLocaleString('en', { maximumFractionDigits: 6 })
+  return (
+    <div className="flex shrink-0 gap-4 border-t bg-surface px-3 py-1 text-xs tabular-nums text-muted" role="status">
+      <span>Cells {fmtNumber(s.count)}</span>
+      {s.nulls > 0 && <span>NULL {fmtNumber(s.nulls)}</span>}
+      {s.nums > 0 && <><span>Sum <b className="font-medium text-fg">{n(s.sum)}</b></span><span>Average <b className="font-medium text-fg">{n(s.avg)}</b></span></>}
+    </div>
+  )
+}
+
+// Menu is a button with a list under it. The list closes on a choice, a click elsewhere or Escape.
+export function Menu({ label, title, children }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !(box.current && box.current.contains(e.target))) setOpen(false) }
+    addEventListener('mousedown', away)
+    addEventListener('keydown', away)
+    return () => { removeEventListener('mousedown', away); removeEventListener('keydown', away) }
+  }, [open])
+  return (
+    <div ref={box} className="relative">
+      <button aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={title}
+        className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-surface2">{label}<Icon.Chevron size={10} /></button>
+      {open && (
+        <div role="menu" onClick={() => setOpen(false)} className="absolute right-0 z-40 mt-1 w-60 rounded-lg border bg-surface p-1 shadow-lg">{children}</div>
+      )}
+    </div>
+  )
+}
+const menuItem = 'block w-full rounded px-2 py-1 text-left text-xs hover:bg-surface2'
+
+export const MODES = [['grid', 'Grid', 'A table'], ['records', 'Records', 'Every row vertically, as \\G and \\x print it'], ['transposed', 'Transposed', 'A few rows side by side, what differs marked']]
+
 function GridToolbar({
   columns, hidden, setHidden, picker, setPicker, term, setTerm, shown, total,
-  truncated, rowLimit, onCSV, onJSON, onInsertRow, extra,
+  truncated, rowLimit, mode, onMode, taken, name, engine, more, onExport, onInsertRow, onPasteRows, extra,
 }) {
+  const [copied, setCopied] = useState('')
+  const sqlish = engine === 'mysql' || engine === 'postgres' || engine === 'clickhouse'
+  const copy = async (f) => {
+    setCopied(await copyText(f.make(taken.ctx())) ? 'Copied' : 'Could not copy')
+    setTimeout(() => setCopied(''), 1500)
+  }
+  const save = (f) => download(`${name}.${f.ext}`, f.make(taken.ctx()), f.mime)
   return (
     <div className="flex flex-wrap items-center gap-2 border-b bg-surface px-2 py-1.5">
+      {onMode && (
+        <div className="inline-flex overflow-hidden rounded-md border text-xs" role="group" aria-label="How to show the rows">
+          {MODES.map(([id, label, title], k) => (
+            <button key={id} aria-pressed={mode === id} onClick={() => onMode(id)} title={title}
+              className={`px-2 py-1 ${k ? 'border-l' : ''} ${mode === id ? 'bg-surface2 font-medium text-fg' : 'text-muted hover:bg-surface2'}`}>{label}</button>
+          ))}
+        </div>
+      )}
       <div className="relative flex items-center">
         <Icon.Search size={13} className="pointer-events-none absolute left-2 text-muted" />
         <input aria-label="Filter rows"
           value={term}
           onChange={(e) => setTerm(e.target.value)}
-          placeholder="Filter rows…"
+          placeholder="Filter the rows here"
           className="ui-input w-44 rounded-md border bg-bg py-1 pl-7 pr-2 text-xs outline-none focus:border-primary"
         />
       </div>
       <span className="text-xs tabular-nums text-muted">
-        {shown === total ? `${fmtNumber(total)} rows` : `${fmtNumber(shown)} of ${fmtNumber(total)} rows`}
+        {shown === total ? `${fmtNumber(total)} ${total === 1 ? 'row' : 'rows'}` : `${fmtNumber(shown)} of ${fmtNumber(total)} rows`}
       </span>
-      {truncated && (
-        <Badge tone="warning">
-          capped at {fmtNumber(rowLimit || total)} — raise the limit to fetch more
-        </Badge>
+      {truncated && !more && <Badge tone="warning">capped at {fmtNumber(rowLimit || total)} rows, there are more</Badge>}
+      {more && (
+        <button onClick={more.onClick} disabled={more.busy} title={more.title}
+          className="rounded-md border border-warning/50 px-2 py-1 text-xs text-warning hover:bg-warning/10 disabled:opacity-50">{more.busy ? 'Reading…' : more.label}</button>
       )}
       <div className="flex-1" />
       {extra}
+      <ZoneSwitch columns={columns} />
       {onInsertRow && (
         <button onClick={onInsertRow} className="rounded-md border px-2 py-1 text-xs hover:bg-surface2" title="Insert a row">
           <Icon.Plus size={12} className="inline" /> Row
         </button>
+      )}
+      {onPasteRows && (
+        <button onClick={onPasteRows} className="rounded-md border px-2 py-1 text-xs hover:bg-surface2" title="Add rows copied from a spreadsheet">Paste rows</button>
       )}
       <div className="relative">
         <button
@@ -307,8 +466,23 @@ function GridToolbar({
           </div>
         )}
       </div>
-      <button onClick={onCSV} className="rounded-md border px-2 py-1 text-xs hover:bg-surface2" title="Download the rows shown as CSV">CSV</button>
-      <button onClick={onJSON} className="rounded-md border px-2 py-1 text-xs hover:bg-surface2" title="Download the rows shown as JSON">JSON</button>
+      <Menu label={copied || 'Copy'} title="Copy these rows">
+        <div className="px-2 py-1 text-[11px] text-muted">{taken.label}</div>
+        {FORMATS.filter((f) => sqlish || !f.sql).map((f) => (
+          <button key={f.id} role="menuitem" className={menuItem} onClick={() => copy(f)}>{f.label}</button>
+        ))}
+      </Menu>
+      <Menu label="Download" title="Download these rows as a file">
+        <div className="px-2 py-1 text-[11px] text-muted">{taken.label}</div>
+        {FORMATS.filter((f) => f.ext && (sqlish || !f.sql)).map((f) => (
+          <button key={f.id} role="menuitem" className={menuItem} onClick={() => save(f)}>{f.label}</button>
+        ))}
+        {onExport && (
+          <div className="mt-1 border-t pt-1">
+            <button role="menuitem" className={menuItem} onClick={onExport} title="Streamed by the server, however many rows there are">Every row, past the limit…</button>
+          </div>
+        )}
+      </Menu>
     </div>
   )
 }
@@ -364,42 +538,37 @@ function HeaderCell({ col, index, width, sort, onSort, onWidth, onMove, onHide }
   )
 }
 
-function Cell({ value, col, width, selected, onSelect, onMenu }) {
-  const numeric = isNumericCol(col)
-  const nul = isNull(value)
-  const bin = isBinary(value)
-  const bool = col && col.semanticType === 'boolean'
-  let body
-  if (nul) {
-    // NULL gets its own mark and its own colour, so it is never mistaken for an
-    // empty string sitting in the same column.
-    body = <span className="italic text-muted/70" title="NULL">{NULL_MARK}</span>
-  } else if (bool) {
-    const on = value === true || value === 1 || value === '1' || value === 'true' || value === 't'
-    body = <span className={on ? 'text-success' : 'text-muted'}>{on ? '✓ true' : '✗ false'}</span>
-  } else if (bin) {
-    body = <span className="text-accent" title={`${value.len} bytes`}>{cellDisplay(value)}</span>
-  } else {
-    body = cellDisplay(value)
+function Cell({ ctx, row, i, width, zone, selected, onSelect, onDrag, onMenu }) {
+  const s = cellState(ctx, row, i)
+  if (s.editing) {
+    return (
+      <div className="relative shrink-0" style={{ width }}>
+        <CellEdit text={editText(ctx, row, i, zone)} nullable={ctx.stage.nullable(i)} className="absolute left-0 top-0 z-30 w-full min-w-[180px] bg-surface"
+          onCancel={() => ctx.setEditing(null)} onSave={(t) => { ctx.stage.edit(row, i, t); ctx.setEditing(null) }} />
+      </div>
+    )
   }
   return (
     <div
       onMouseDown={onSelect}
+      onMouseEnter={onDrag}
       onContextMenu={onMenu}
-      className={`shrink-0 truncate border-r px-2 leading-[28px] ${numeric ? 'text-right tabular-nums' : ''} ${
-        selected ? 'bg-primary/15 ring-1 ring-inset ring-primary/50' : ''
+      onDoubleClick={() => { if (s.canEdit) ctx.setEditing({ row, i }) }}
+      className={`flex shrink-0 items-center gap-1 border-r px-2 leading-[28px] ${isNumericCol(s.col) ? 'justify-end text-right tabular-nums' : ''} ${
+        selected ? 'bg-primary/15 ring-1 ring-inset ring-primary/50' : s.edited ? 'bg-warning/20' : ''
       }`}
       style={{ width }}
-      title={nul ? 'NULL' : cellText(value).slice(0, 2000)}
+      title={s.edited ? `Was ${clientText(row[i], s.col, ctx.engine, zone) ?? 'NULL'}` : cellTitle(row[i], s.col, ctx.engine, zone)}
     >
-      {body}
+      <span className="select-none truncate"><CellBody value={s.value} col={s.shownCol} engine={ctx.engine} /></span>
+      {s.link && <LinkButton link={s.link} />}
     </div>
   )
 }
 
 function CellMenu({
-  at, value, col, row, columns, editable, onClose, onCopyCell, onCopyRow,
-  onSort, onFilterByValue, onOpenValue, onEditRow, onDeleteRow,
+  at, value, col, row, engine, editable, stage, link, onClose, onCopyCell, onCopyRow, onCopyVertical,
+  onRecord, onReferences, onSummary, onSort, onServerSort, onFilterByValue, onOpenValue, onEditRow, onEditCell, canEditCell,
 }) {
   useEffect(() => {
     const close = () => onClose()
@@ -421,26 +590,36 @@ function CellMenu({
   const json = looksJson(value, col)
   return (
     <div
-      className="fixed z-50 w-52 rounded-lg border bg-surface p-1 shadow-xl"
-      style={{ left: Math.min(at.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 220), top: at.y }}
+      className="fixed z-50 w-56 overflow-auto rounded-lg border bg-surface p-1 shadow-xl"
+      style={{ left: Math.min(at.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 220),
+        // Opened upwards in the lower half, so the last entries stay on the screen.
+        ...(typeof window !== 'undefined' && at.y > window.innerHeight / 2 ? { bottom: window.innerHeight - at.y, maxHeight: at.y - 8 } : { top: at.y, maxHeight: `calc(100vh - ${at.y + 8}px)` }) }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <div className="truncate px-2 py-1 text-[10px] uppercase tracking-wide text-muted">{col ? col.name : 'cell'}</div>
       {item('Copy cell', onCopyCell)}
       {item('Copy row (TSV)', onCopyRow)}
+      {item('Copy row vertically', onCopyVertical)}
       {item('Copy column name', () => copyText(col ? col.name : ''))}
       <div className="my-1 border-t" />
-      {item('View full value', () => onOpenValue && onOpenValue({ value, col, row, columns }))}
-      {json && item('View as JSON', () => onOpenValue && onOpenValue({ value, col, row, columns, json: true }))}
+      {onRecord && item('Read this row vertically', onRecord)}
+      {link && item(link.title, link.go)}
+      {onReferences && item('Referenced by…', () => onReferences(row))}
+      {item('View full value', () => onOpenValue && onOpenValue({ value, col, engine }))}
+      {json && item('View as JSON', () => onOpenValue && onOpenValue({ value, col, engine, json: true }))}
       <div className="my-1 border-t" />
-      {item('Sort ascending', () => onSort('asc'))}
-      {item('Sort descending', () => onSort('desc'))}
-      {onFilterByValue && item('Filter by this value', () => onFilterByValue({ col, value }))}
-      {editable && onEditRow && (
+      {item('Sort these rows, ascending', () => onSort('asc'))}
+      {item('Sort these rows, descending', () => onSort('desc'))}
+      {onServerSort && item('Sort on the server, ascending', () => onServerSort('asc'))}
+      {onServerSort && item('Sort on the server, descending', () => onServerSort('desc'))}
+      {onFilterByValue && item('Only rows with this value', () => onFilterByValue({ col, value }))}
+      {onSummary && item('Summarise this column', onSummary)}
+      {editable && stage && stage.key(row) && (
         <>
           <div className="my-1 border-t" />
-          {item('Edit row…', () => onEditRow(row))}
-          {item('Delete row…', () => onDeleteRow(row), 'text-danger')}
+          {canEditCell && item('Edit this cell', onEditCell)}
+          {onEditRow && item('Edit row…', () => onEditRow(row))}
+          {stage.change(row)?.op === 'delete' ? item('Keep this row', () => stage.remove(row)) : item('Delete row', () => stage.remove(row), 'text-danger')}
         </>
       )}
     </div>
@@ -453,8 +632,9 @@ function CellMenu({
 export function ValueViewer({ open, onClose }) {
   const [copied, setCopied] = useState(false)
   if (!open) return null
-  const { value, col, json } = open
-  const text = isNull(value) ? 'NULL' : cellText(value)
+  const { value, col, json, engine } = open
+  const text = isNull(value) ? 'NULL' : engine ? clientText(value, col, engine) : cellText(value)
+  const geometry = isGeometry(col) ? readGeometry(value) : null
   const shown = json ? prettyJson(text) : text
   const n = cellNumber(value)
   return (
@@ -480,6 +660,7 @@ export function ValueViewer({ open, onClose }) {
           </div>
         </div>
         <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-xs leading-relaxed">
+          {geometry && <span className="mb-3 flex items-center gap-3"><GeometryDrawing g={geometry} />{geometry.text}{geometry.srid ? ` (SRID ${geometry.srid})` : ''}</span>}
           {isBinary(value) ? `${value.len} bytes\nbase64: ${value.b64}` : shown}
         </pre>
       </div>

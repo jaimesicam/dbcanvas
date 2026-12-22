@@ -31,6 +31,7 @@ function PlanNode({ n, flagged, focused, onFocus, details }) {
         {n.relation && <span className="font-mono text-fg">on {n.relation}{n.alias ? ` ${n.alias}` : ''}</span>}
         {n.index && <span className="font-mono text-success">using {n.index}</span>}
         <Metrics n={n} />
+        {n.off && <Badge tone="warning">{fmtN(n.off.times)}× {n.off.more ? 'more' : 'fewer'} than expected</Badge>}
       </div>
       {n.conds.map(([k, v], i) => (
         <div key={i} className="break-all pl-3 font-mono text-[11px] text-muted"><span className="text-fg/70">{k}:</span> {v}</div>

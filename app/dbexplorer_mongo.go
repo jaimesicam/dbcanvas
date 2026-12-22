@@ -17,6 +17,7 @@ package main
 // cell opens the real value.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -32,6 +33,7 @@ import (
 
 type dexMongoAdapter struct {
 	client *mongo.Client
+	sess   mongo.Session // a tab's session (dexsession.go); nil: the driver's implicit one
 	closer func()
 	caps   dexCaps
 }
@@ -287,7 +289,21 @@ func dexBSONTypeName(v any) string {
 // ---------------------------------------------------------------- query
 
 func (m *dexMongoAdapter) Query(ctx context.Context, req dexQueryRequest) (dexResult, error) {
+	if m.sess != nil {
+		ctx = mongo.NewSessionContext(ctx, m.sess)
+	}
 	res := dexResult{Engine: dexMongoDB, Limit: req.Limit}
+	// What is typed is shell text (dexsuggest_shell.go); the fields of req.Mongo are what the tree
+	// and API clients send.
+	if strings.TrimSpace(req.Command) != "" {
+		start := time.Now()
+		res.Sets, res.Error = m.shell(ctx, req, dexClampLimit(req.Limit))
+		res.DurationMs = float64(time.Since(start).Microseconds()) / 1000
+		if res.Error != nil {
+			res.Error.ElapsedMs = res.DurationMs
+		}
+		return res, nil
+	}
 	db := strings.TrimSpace(req.Database)
 	if db == "" {
 		res.Error = &dexError{Engine: dexMongoDB, Message: "a database is required", Display: "a database is required"}
@@ -490,8 +506,12 @@ func (m *dexMongoAdapter) explain(ctx context.Context, db string, req dexQueryRe
 		msg := "only find and aggregate have a plan to explain"
 		return dexResultSet{}, &dexError{Engine: dexMongoDB, Message: msg, Display: msg}
 	}
+	return m.explainCommand(ctx, db, inner, cmp.Or(req.Verbosity, "queryPlanner"))
+}
+
+func (m *dexMongoAdapter) explainCommand(ctx context.Context, db string, inner bson.D, verbosity string) (dexResultSet, *dexError) {
 	var out bson.D
-	cmd := bson.D{{Key: "explain", Value: inner}, {Key: "verbosity", Value: "queryPlanner"}}
+	cmd := bson.D{{Key: "explain", Value: inner}, {Key: "verbosity", Value: verbosity}}
 	if err := m.client.Database(db).RunCommand(ctx, cmd).Decode(&out); err != nil {
 		return dexResultSet{}, dexMongoError(err, ctx)
 	}

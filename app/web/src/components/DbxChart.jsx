@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icons.jsx'
 import { Badge } from './ui.jsx'
 import {
-  AGGREGATIONS, CHART_TYPES, buildChartData, download, fmtNumber, isNumericCol,
-  suggestChart,
+  AGGREGATIONS, CHART_TYPES, buildChartData, chartSpecFor, columnsKey, download, fmtNumber,
+  isNumericCol,
 } from '../lib/dbxApi.js'
 
 // DbxChart — the Chart view over a result set.
@@ -34,18 +34,19 @@ function isDarkSurface() {
   return 0.299 * r + 0.587 * g + 0.114 * b < 128
 }
 
-export function DbxChart({ columns = [], rows = [], name = 'chart' }) {
+// kept and onSpec: the settings it was left with, and where to keep them when they change.
+export function DbxChart({ columns = [], rows = [], name = 'chart', kept = null, onSpec }) {
   const [spec, setSpec] = useState(null)
-  const colKey = useMemo(() => columns.map((c) => `${c.name}:${c.semanticType}`).join('|'), [columns])
+  const colKey = useMemo(() => columnsKey(columns), [columns])
 
   // The suggestion is applied as the builder's starting state rather than rendered
   // as a separate "suggested chart". It is a proposal in controls the user can see
   // and change, which is the honest way to suggest something.
-  useEffect(() => { setSpec(suggestChart(columns)) }, [colKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSpec(chartSpecFor(columns, kept)) }, [colKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const s = spec || suggestChart(columns)
+  const s = spec || chartSpecFor(columns, kept)
   const data = useMemo(() => buildChartData(columns, rows, s), [columns, rows, s])
-  const patch = (p) => setSpec({ ...s, ...p })
+  const patch = (p) => { const next = { ...s, ...p, cols: colKey }; setSpec(next); if (onSpec) onSpec(next) }
 
   if (!columns.length) {
     return <div className="flex h-full items-center justify-center p-8 text-sm text-muted">Run a query to chart its result.</div>

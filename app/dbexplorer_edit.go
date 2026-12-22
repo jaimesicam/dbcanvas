@@ -22,6 +22,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -112,6 +113,10 @@ type dexSQLMutation struct {
 	SQL     string
 	Args    []any
 	Preview string
+	// Where and WhereArgs name the row of a MySQL update by itself (numbered placeholders do not
+	// restart), to look for it when the server says nothing changed.
+	Where     string
+	WhereArgs []any
 }
 
 // dexBuildMutation turns a request into a statement for a SQL engine.
@@ -165,9 +170,9 @@ func dexBuildMutation(engine string, detail dexObjectDetail, qualified string, r
 			ph := dexPlaceholder(engine, len(cols))
 			if s, isText := v.(string); isText && dexIsVectorType(engine, c.Type) {
 				ph = "TO_VECTOR(" + ph + ")"
-				display = append(display, "TO_VECTOR("+dexDisplayValue(s)+")")
+				display = append(display, "TO_VECTOR("+dexDisplayValue(engine, s)+")")
 			} else {
-				display = append(display, dexDisplayValue(v))
+				display = append(display, dexDisplayValue(engine, v))
 			}
 			phs = append(phs, ph)
 		}
@@ -204,10 +209,10 @@ func dexBuildMutation(engine string, detail dexObjectDetail, qualified string, r
 				}
 				if s, isText := v.(string); isText && dexIsVectorType(engine, c.Type) {
 					setParts = append(setParts, dexQuoteIdent(engine, c.Name)+" = TO_VECTOR("+dexPlaceholder(engine, n)+")")
-					setDisplay = append(setDisplay, dexQuoteIdent(engine, c.Name)+" = TO_VECTOR("+dexDisplayValue(s)+")")
+					setDisplay = append(setDisplay, dexQuoteIdent(engine, c.Name)+" = TO_VECTOR("+dexDisplayValue(engine, s)+")")
 				} else {
 					setParts = append(setParts, dexQuoteIdent(engine, c.Name)+" = "+dexPlaceholder(engine, n))
-					setDisplay = append(setDisplay, dexQuoteIdent(engine, c.Name)+" = "+dexDisplayValue(v))
+					setDisplay = append(setDisplay, dexQuoteIdent(engine, c.Name)+" = "+dexDisplayValue(engine, v))
 				}
 				args = append(args, v)
 				n++
@@ -226,7 +231,7 @@ func dexBuildMutation(engine string, detail dexObjectDetail, qualified string, r
 				return fail(fmt.Sprintf("the identity column %q is NULL, so this row cannot be named uniquely", name))
 			}
 			whereParts = append(whereParts, dexQuoteIdent(engine, name)+" = "+dexPlaceholder(engine, n))
-			whereDisplay = append(whereDisplay, dexQuoteIdent(engine, name)+" = "+dexDisplayValue(v))
+			whereDisplay = append(whereDisplay, dexQuoteIdent(engine, name)+" = "+dexDisplayValue(engine, v))
 			args = append(args, v)
 			n++
 		}
@@ -243,6 +248,7 @@ func dexBuildMutation(engine string, detail dexObjectDetail, qualified string, r
 			SQL:     fmt.Sprintf("UPDATE %s SET %s WHERE %s", qualified, strings.Join(setParts, ", "), where),
 			Args:    args,
 			Preview: fmt.Sprintf("UPDATE %s SET %s WHERE %s", qualified, strings.Join(setDisplay, ", "), whereShown),
+			Where:   where, WhereArgs: args[len(args)-len(keyCols):],
 		}, nil
 	}
 	return fail("unsupported operation " + strconv.Quote(req.Op))
@@ -319,7 +325,17 @@ func dexDecodeValue(raw json.RawMessage) (any, error) {
 			return i, nil
 		}
 		return strconv.ParseFloat(x.String(), 64)
-	case map[string]any, []any:
+	case map[string]any:
+		// The two wrappers a cell travels in (dexCell): a value read from the grid and sent back.
+		switch x["__dbx"] {
+		case "bignum":
+			return x["text"], nil
+		case "binary":
+			b64, _ := x["b64"].(string)
+			return base64.StdEncoding.DecodeString(b64)
+		}
+		return s, nil
+	case []any:
 		// A JSON or array column: bind the text, which is what both engines accept
 		// for a json/jsonb column and what MySQL accepts for JSON.
 		return s, nil
@@ -327,13 +343,18 @@ func dexDecodeValue(raw json.RawMessage) (any, error) {
 	return v, nil
 }
 
-// dexDisplayValue renders a bound value for the preview only.
-func dexDisplayValue(v any) string {
+// dexDisplayValue renders a bound value for the preview only, as a literal the engine reads.
+func dexDisplayValue(engine string, v any) string {
 	switch x := v.(type) {
 	case nil:
 		return "NULL"
 	case string:
+		if engine == dexMySQL {
+			x = strings.ReplaceAll(x, `\`, `\\`)
+		}
 		return "'" + strings.ReplaceAll(x, "'", "''") + "'"
+	case []byte:
+		return dexBytesLiteral(engine, x)
 	case bool:
 		return strconv.FormatBool(x)
 	case int64:

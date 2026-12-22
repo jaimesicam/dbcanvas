@@ -121,6 +121,7 @@ func TestLockedKey(t *testing.T) {
 		" 0: len 4; hex 80000001; asc     ;;":             "key 1",
 		" 0: len 8; hex 8000000000000016; asc         ;;": "key 22",
 		" 0: len 4; hex 7ffffffe; asc     ;;":             "key -2",
+		" 0: len 8; hex 0000000000000006; asc         ;;": "key 6",
 		" 0: len 5; hex 616c696365; asc alice;;":          "key 'alice'",
 		"Record lock, heap no 1 PHYSICAL RECORD: n_fields 1; compact format; info bits 0\n 0: len 8; hex 73757072656d756d; asc supremum;;": "the end of the index (a gap lock)",
 	} {

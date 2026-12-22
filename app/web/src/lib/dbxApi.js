@@ -6,7 +6,7 @@
 // should suggest, how a CSV field is quoted — and rules are worth testing off-browser
 // (see smoke/render.jsx). The components stay about layout.
 
-async function request(method, path, body) {
+export async function request(method, path, body) {
   const opts = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' }
   if (body !== undefined) opts.body = JSON.stringify(body)
   const res = await fetch(path, opts)
@@ -45,8 +45,20 @@ export const dbxApi = {
   viewData: (id, p) => request('GET', `/api/dbexplorer/connections/${cid(id)}/viewdata${qs(p)}`),
   query: (req) => request('POST', '/api/dbexplorer/query', req),
   cancel: (queryId) => request('POST', '/api/dbexplorer/cancel', { queryId }),
+  // Sessions: a tab's held connection (app/dexsession.go). {session}, or {unavailable: why},
+  // {error}, {ended: why}.
+  sessionOpen: (p) => request('POST', '/api/dbexplorer/sessions', p),
+  sessionGet: (id) => request('GET', `/api/dbexplorer/sessions/${id}`),
+  sessionKeep: (id) => request('POST', `/api/dbexplorer/sessions/${id}/keep`),
+  sessionReset: (id) => request('POST', `/api/dbexplorer/sessions/${id}/reset`),
+  sessionClose: (id) => request('DELETE', `/api/dbexplorer/sessions/${id}`),
   mutate: (req) => request('POST', '/api/dbexplorer/mutate', req),
-  history: (limit) => request('GET', `/api/dbexplorer/history${qs({ limit })}`),
+  // filters: q, engine, connection, failed=1, pinned=1, slowMs, since, digest, limit.
+  history: (f) => request('GET', `/api/dbexplorer/history${qs(typeof f === 'object' ? f : { limit: f })}`),
+  historyGroups: (f) => request('GET', `/api/dbexplorer/history/groups${qs(f)}`),
+  pinHistory: (id, pinned) => request('POST', `/api/dbexplorer/history/${id}/pin`, { pinned }),
+  tabs: () => request('GET', '/api/dbexplorer/tabs'),
+  saveTabs: (t) => request('PUT', '/api/dbexplorer/tabs', t),
   clearHistory: () => request('DELETE', '/api/dbexplorer/history'),
   deleteHistory: (id) => request('DELETE', `/api/dbexplorer/history/${id}`),
   expose: (connectionId) => request('POST', '/api/dbexplorer/expose', { connectionId }),
@@ -54,6 +66,9 @@ export const dbxApi = {
   saved: () => request('GET', '/api/dbexplorer/saved'),
   save: (q) => request('POST', '/api/dbexplorer/saved', q),
   deleteSaved: (id) => request('DELETE', `/api/dbexplorer/saved/${id}`),
+  // The editor: names to complete (app/dexsuggest.go), and an aggregation stage by stage.
+  suggest: (id, p) => request('GET', `/api/dbexplorer/connections/${cid(id)}/suggest${qs(p)}`),
+  pipeline: (id, p) => request('POST', `/api/dbexplorer/connections/${cid(id)}/pipeline`, p),
 }
 
 // ------------------------------------------------------------------ cell values
@@ -271,6 +286,11 @@ export function suggestChart(columns) {
   return { ...base, type: 'histogram', x: num[0].i, y: null, agg: 'count' }
 }
 
+// chartSpecFor is the settings a chart was left with, while the result still has the columns they
+// name; else the suggestion.
+export const columnsKey = (columns) => (columns || []).map((c) => `${c.name}:${c.semanticType}`).join('|')
+export const chartSpecFor = (columns, kept) => (kept && kept.cols === columnsKey(columns) ? kept : suggestChart(columns))
+
 const SERIES_SEP = ' '
 
 // buildChartData applies the builder's settings to the rows. Everything it does is a
@@ -407,7 +427,7 @@ export const KIND_ICON = {
 // between running a DROP and running one on purpose.
 const DESTRUCTIVE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(DROP|TRUNCATE|DELETE|ALTER|RENAME|GRANT|REVOKE|SHUTDOWN|FLUSH|RESET|KILL)\b/i
 
-export const isDestructiveSQL = (sql) => DESTRUCTIVE.test(sql || '')
+export const isDestructiveSQL = (sql) => splitStatements(sql || '').some((b) => DESTRUCTIVE.test(sql.slice(b.start, b.end)))
 
 // splitStatements finds statement boundaries outside quotes and comments — the same
 // rule the server splits on, so "run the statement I am in" picks the statement the
@@ -424,8 +444,24 @@ export function splitStatements(sql) {
       continue
     }
     if (c === "'" || c === '"' || c === '`') { q = c; continue }
+    if (c === '$') {
+      const tag = /^\$[A-Za-z0-9_]*\$/.exec(sql.slice(i, i + 70))
+      const j = tag ? sql.indexOf(tag[0], i + tag[0].length) : -1
+      if (j >= 0) i = j + tag[0].length - 1
+      continue
+    }
+    if (c === '#' && /[ \t]/.test(sql[i + 1] || '')) { while (i < sql.length && sql[i] !== '\n') i += 1; continue }
     if (c === '-' && sql[i + 1] === '-') { while (i < sql.length && sql[i] !== '\n') i += 1; continue }
     if (c === '/' && sql[i + 1] === '*') { const j = sql.indexOf('*/', i + 2); i = j < 0 ? sql.length : j + 1; continue }
+    // The clients' own terminators (\G, \gx: lib/dbxFormat.js) end a statement too, and stay on it.
+    const own = c === '\\' && /^\\(gx|x|[Gg])(?=\s|;|$)/.exec(sql.slice(i, i + 4))
+    if (own) {
+      const end = i + own[0].length
+      if (sql.slice(start, i).trim()) out.push({ start, end })
+      start = end
+      i = end - 1
+      continue
+    }
     if (c === ';') {
       if (sql.slice(start, i).trim()) out.push({ start, end: i })
       start = i + 1
@@ -446,24 +482,4 @@ export function statementAt(sql, caret) {
   return sql.slice(last.start, last.end).trim()
 }
 
-// formatSQL is a light, predictable reformat: the major keywords start a line, and
-// nothing else moves. It deliberately does not try to be a full SQL formatter — a
-// half-clever one that reflows a query wrongly is worse than none, and this one only
-// ever moves whitespace.
-const FORMAT_KEYWORDS = [
-  'SELECT', 'FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT', 'OFFSET',
-  'INNER JOIN', 'LEFT JOIN', 'RIGHT JOIN', 'FULL JOIN', 'CROSS JOIN', 'JOIN',
-  'UNION ALL', 'UNION', 'INSERT INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE FROM',
-  'RETURNING', 'ON CONFLICT', 'WITH',
-]
-export function formatSQL(sql) {
-  if (!sql || !sql.trim()) return sql
-  let out = sql.replace(/\s+/g, ' ').trim()
-  for (const kw of FORMAT_KEYWORDS) {
-    // The matched text is re-emitted as it was written: a formatter that also
-    // upper-cased keywords would be changing the statement, not laying it out, and
-    // somebody who writes lower-case SQL did not ask for that.
-    out = out.replace(new RegExp(`\\s+(${kw.replace(/ /g, '\\s+')})\\s+`, 'gi'), (_m, k) => `\n${k} `)
-  }
-  return out.replace(/\n{2,}/g, '\n').trim()
-}
+export { formatSQL } from './dbxFormat.js'

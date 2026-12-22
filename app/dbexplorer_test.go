@@ -573,8 +573,8 @@ func TestDexCellKeepsNullBinaryAndWideIntegersHonest(t *testing.T) {
 func TestDexTimestampsFormatOneWay(t *testing.T) {
 	ts := time.Date(2026, 3, 4, 5, 6, 7, 123456789, time.FixedZone("x", 3600))
 	got := dexFormatTime(ts)
-	if got != "2026-03-04T04:06:07.123Z" {
-		t.Errorf("dexFormatTime = %q, want UTC with milliseconds", got)
+	if got != "2026-03-04T04:06:07.123456Z" {
+		t.Errorf("dexFormatTime = %q, want UTC with every digit the server sent", got)
 	}
 	if dexFormatTime(time.Time{}) != "" {
 		t.Error("a zero time is not a moment")

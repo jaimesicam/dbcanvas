@@ -23,18 +23,11 @@ func (a *App) mongoActivity(ctx context.Context, c dbConn) (*actSnapshot, error)
 		return nil, err
 	}
 	defer closer()
-	cmd := bson.D{{Key: "currentOp", Value: 1}, {Key: "$all", Value: true},
-		{Key: "$or", Value: bson.A{
-			bson.D{{Key: "active", Value: true}, {Key: "op", Value: bson.D{{Key: "$ne", Value: "none"}}}},
-			bson.D{{Key: "transaction", Value: bson.D{{Key: "$exists", Value: true}}}},
-		}}}
-	var res struct {
-		Inprog []bson.M `bson:"inprog"`
-	}
-	if err := client.Database("admin").RunCommand(ctx, cmd).Decode(&res); err != nil {
+	ops, err := mongoCurrentOp(ctx, client)
+	if err != nil {
 		return nil, err
 	}
-	return parseMongoActivity(res.Inprog), nil
+	return parseMongoActivity(ops), nil
 }
 
 func parseMongoActivity(ops []bson.M) *actSnapshot {
@@ -68,6 +61,11 @@ func parseMongoActivity(ops []bson.M) *actSnapshot {
 		}
 		x := &actSession{ID: strconv.FormatInt(int64(num(op["opid"])), 10), Command: str(op["op"]), DB: str(op["ns"]),
 			Host: str(op["client"]), App: str(op["appName"]), State: str(op["msg"]), Killable: op["opid"] != nil}
+		if id, ok := op["opid"].(string); ok {
+			x.ID = id // mongos names an operation "shard:number"
+		} else if h := mongoLSID(op); op["opid"] == nil && h != "" {
+			x.ID = "lsid:" + h // an idle transaction has no operation, only its session
+		}
 		if us, ok := op["effectiveUsers"].(bson.A); ok && len(us) > 0 {
 			if u, ok := us[0].(bson.M); ok {
 				x.User = str(u["user"])

@@ -246,9 +246,7 @@ func (s *qrEvServer) mysqlSnapshot(why []string) []qrEvSection {
 	}
 	add("processlist", s.table("Processlist",
 		"SELECT ID, USER, HOST, DB, COMMAND, TIME, STATE, INFO FROM performance_schema.processlist WHERE COMMAND <> 'Daemon' ORDER BY TIME DESC"))
-	add("mdl", s.table("Metadata locks", `SELECT m.OBJECT_TYPE, m.OBJECT_SCHEMA, m.OBJECT_NAME, m.LOCK_TYPE, m.LOCK_DURATION, m.LOCK_STATUS,
-		t.PROCESSLIST_ID, m.SOURCE FROM performance_schema.metadata_locks m
-		LEFT JOIN performance_schema.threads t ON t.THREAD_ID = m.OWNER_THREAD_ID
+	add("mdl", s.table("Metadata locks", lockReadMyMDL+`
 		WHERE m.OBJECT_TYPE <> 'USER LEVEL LOCK' AND COALESCE(m.OBJECT_SCHEMA,'') NOT IN ('performance_schema','information_schema','sys','mysql')
 		ORDER BY m.OBJECT_SCHEMA, m.OBJECT_NAME, m.LOCK_STATUS`))
 	add("mdl", s.table("sys.schema_table_lock_waits", "SELECT * FROM sys.schema_table_lock_waits"))
@@ -265,16 +263,13 @@ func (s *qrEvServer) mysqlSnapshot(why []string) []qrEvSection {
 	add("trx", s.table("Transactions", `SELECT trx_id, trx_state, trx_started, trx_wait_started, trx_mysql_thread_id,
 		trx_operation_state, trx_tables_locked, trx_lock_structs, trx_rows_locked, trx_rows_modified, trx_isolation_level, trx_query
 		FROM information_schema.INNODB_TRX ORDER BY trx_started`))
-	add("statements", s.table("Statements running", `SELECT t.PROCESSLIST_ID, e.EVENT_NAME, ROUND(e.TIMER_WAIT/1e9, 1) AS ms,
-		ROUND(e.LOCK_TIME/1e9, 1) AS lock_ms, e.ROWS_EXAMINED, e.ROWS_AFFECTED, e.SQL_TEXT
-		FROM performance_schema.events_statements_current e JOIN performance_schema.threads t ON t.THREAD_ID = e.THREAD_ID
-		WHERE t.PROCESSLIST_ID IS NOT NULL AND e.SQL_TEXT IS NOT NULL`))
+	add("statements", s.table("Statements running", lockReadMyRunning))
 	add("statements", s.table("Statements recent", `SELECT t.PROCESSLIST_ID, e.EVENT_NAME, ROUND(e.TIMER_WAIT/1e9, 1) AS ms,
 		e.MYSQL_ERRNO, e.ROWS_EXAMINED, e.ROWS_AFFECTED, e.SQL_TEXT
 		FROM performance_schema.events_statements_history e JOIN performance_schema.threads t ON t.THREAD_ID = e.THREAD_ID
 		WHERE t.PROCESSLIST_ID IS NOT NULL AND e.SQL_TEXT LIKE ? ORDER BY e.TIMER_START DESC LIMIT 200`, "%"+qrMarker+"-"+s.run.id+"%"))
 	if s.has("innodb") {
-		sec := s.table("InnoDB status", "SHOW ENGINE INNODB STATUS")
+		sec := s.table("InnoDB status", lockReadMyInnoDB)
 		text := ""
 		if sec.Error == "" && len(sec.Rows) > 0 {
 			if i := sec.col("Status"); i >= 0 {

@@ -185,7 +185,7 @@ func apiRoutes() []apiRoute {
 // buildAPIRoutes is the table itself. Order follows the feature it belongs to, not
 // the URL, so a related pair (GET/POST on the same path) stays adjacent.
 func buildAPIRoutes() []apiRoute {
-	return []apiRoute{
+	return append([]apiRoute{
 		// --- setup & sign-in ----------------------------------------------------
 		{Method: "GET", Path: "/api/setup/status", Group: gAuth, Auth: authPublic, Handler: m((*App).handleStatus),
 			Summary: "Report the version, and who the caller is: the owner, a token or a guest."},
@@ -1525,7 +1525,7 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "This catalogue: every endpoint, its group, what it does, and the access it needs."},
 		{Method: "GET", Path: "/api/meta/openapi.json", Group: gMeta, Handler: m((*App).handleAPIOpenAPI),
 			Summary: "The same surface as an OpenAPI 3.1 document, for generated clients and API tools."},
-	}
+	}, dexRoutes()...)
 }
 
 // registerRoutes installs every route on the mux, wrapping each in the two things

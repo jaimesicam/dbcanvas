@@ -57,6 +57,9 @@ func (a *App) dexOpenUnlocked(ctx context.Context, t dexTarget) (dexAdapter, err
 
 // dexOpen builds the adapter for a resolved target. The caller closes it.
 func (a *App) dexOpen(ctx context.Context, t dexTarget) (dexAdapter, error) {
+	if dexOpenStub != nil {
+		return dexOpenStub(ctx, t)
+	}
 	switch t.Conn.Engine {
 	case dexMySQL:
 		return a.dexOpenMySQL(ctx, t)
@@ -92,6 +95,9 @@ func (a *App) dexNodeAddr(ctx context.Context, t dexTarget) (string, error) {
 	}
 	return fmt.Sprintf("%s:%d", ip, t.Port), nil
 }
+
+// dexOpenStub replaces dexOpen in tests that have a database server but no stack.
+var dexOpenStub func(context.Context, dexTarget) (dexAdapter, error)
 
 func (a *App) dexOpenMySQL(ctx context.Context, t dexTarget) (dexAdapter, error) {
 	addr, err := a.dexNodeAddr(ctx, t)
@@ -267,7 +273,8 @@ func (a *App) dexOpenValkey(ctx context.Context, t dexTarget) (dexAdapter, error
 	if err != nil {
 		return nil, err
 	}
-	ad := &dexValkeyAdapter{addr: addr, pass: t.Pass, caps: t.Conn.Caps, dial: a.stackNodeDial(t.Conn.StackID, t.ContainerID)}
+	ad := &dexValkeyAdapter{addr: addr, pass: t.Pass, caps: t.Conn.Caps, dial: a.stackNodeDial(t.Conn.StackID, t.ContainerID),
+		cluster: t.Conn.Kind == "valkeycluster" && t.Conn.Hosts != nil}
 	pingCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if err := ad.TestConnection(pingCtx); err != nil {

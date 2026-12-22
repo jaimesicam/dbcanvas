@@ -7,13 +7,14 @@ import { useDialog } from '../components/Dialog.jsx'
 import { queryrunApi, targetKey, splitTargetKey } from '../lib/queryrunApi.js'
 import { usePolling, usePageVisible } from '../lib/usePolling.jsx'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
-import { useHandoff } from '../lib/handoff.js'
+import { nudgeHandoff, sendHandoff, useHandoff } from '../lib/handoff.js'
+import { addCards, cardToTab, readCards, statementToTab } from '../lib/dbxLoop.js'
 import { getSharedTarget } from '../lib/sharedTarget.js'
 import { fmtTime } from '../lib/time.js'
 import {
   newCard, newCardId, emptyScenario, normalizeScenario, normalizeCard, scenarioToRequest, scenarioToFile,
   exportYAML, importYAML, validate, blocking, plan, colorOf, fmtS, fmtN, fmtMs, fmtClock, clip,
-  startSentence, labelFromSQL, mergeSeconds, mergeSegments, sumSeconds, OUTCOME_TONE, outcomeLabel, STATE_WORD, FAULT_KINDS,
+  startSentence, mergeSeconds, mergeSegments, sumSeconds, OUTCOME_TONE, outcomeLabel, STATE_WORD, FAULT_KINDS,
 } from '../components/queryrun/model.js'
 import { Axis, LiveLane, PlanLane, SessionStrips, Charts, Patterns, useWidth, LANE_H, LEFT_W } from '../components/queryrun/Timeline.jsx'
 import { CardEditor } from '../components/queryrun/CardEditor.jsx'
@@ -187,33 +188,35 @@ export default function QueryRunner() {
   // ---- the hand-off from the Explorer ----
 
   const [handed, setHanded] = useState(null)
-  useHandoff('qr-sql', (raw) => {
-    try {
-      const h = JSON.parse(raw)
-      if (h && (h.sql || h.nodeId)) setHanded(h)
-    } catch { /* a malformed hand-off is not worth an error banner */ }
-  })
+  const [arrived, setArrived] = useState(null) // where the last cards came from, until dismissed
+  const receive = (key) => (raw) => {
+    const h = readCards(key, raw)
+    if (h?.unread) setErr('These cards were sent by a newer page than this one. Reload DBCanvas and send them again.')
+    else if (h) setHanded(h)
+  }
+  useHandoff('qr-cards', receive('qr-cards'))
+  useHandoff('qr-sql', receive('qr-sql'))
+  // Filled in and nothing started: the servers are matched once the targets are in.
   useEffect(() => {
     if (!handed || targets === null) return
-    const t = targets.find((x) => String(x.stackId) === String(handed.stackId) && x.nodeId === handed.nodeId)
-    const sql = (handed.sql || '').trim() || 'SELECT 1'
-    setDraft((d) => {
-      const base = d || emptyScenario()
-      const card = newCard(base.cards.length + 1, {
-        label: labelFromSQL(sql), sql, database: handed.database || '',
-        ...(t ? { stackId: t.stackId, nodeId: t.nodeId } : {}), threads: 4, count: 0, timeLimitS: 30,
-      })
-      const first = base.cards[0]
-      const untouched = base.cards.length === 1 && first.sql.trim() === 'SELECT 1' && !first.setupSQL && !first.teardownSQL
-      const cards = untouched ? [{ ...card, id: first.id }] : [...base.cards, card]
-      setOpenId(untouched ? first.id : card.id)
-      return { ...base, cards }
-    })
+    const r = addCards(draft, handed, targets)
+    setDraft(r.draft)
+    setOpenId(r.added[0]?.id || null)
     setTab('draft')
     setPast(false)
     setHanded(null)
-    if (!t) setErr('That server is not one the Query Runner can reach right now; pick a server for the statement.')
+    if (handed.from) setArrived({ from: handed.from, notes: handed.notes || [], labels: r.added.map((c) => c.label), proxies: r.proxies, asked: r.draft.cards.length - r.added.length })
+    if (r.left > 0) setErr(`A scenario holds 16 cards: ${r.left} ${r.left === 1 ? 'was' : 'were'} left out.`)
+    else if (r.missing.length) setErr(`${r.missing.join(' and ')}: that server is not one the Query Runner can reach right now. Pick a server for ${r.missing.length === 1 ? 'it' : 'them'}.`)
   }, [handed, targets])
+
+  // The other way: a card, or a statement of a run, in an Explorer tab. Nothing runs there either.
+  const explore = (h) => {
+    sendHandoff('dex-open', JSON.stringify(h))
+    location.hash = 'database-explorer'
+    nudgeHandoff()
+  }
+  const exploreCard = (c) => (c.stackId && c.nodeId ? () => explore(cardToTab(c)) : null)
 
   // ---- running ----
 
@@ -662,6 +665,8 @@ export default function QueryRunner() {
               </span>
             )}
             {live && tab === 'run' && <Button size="sm" variant="subtle" className="shrink-0 whitespace-nowrap" onClick={() => setTab('draft')}>Edit<span className="hidden xl:inline">&nbsp;for next run</span></Button>}
+            {live && cards[0]?.nodeId && <Button size="sm" variant="subtle" className="shrink-0 whitespace-nowrap" title="Open the Database Explorer's Activity page on the first card's server: its sessions and who blocks whom."
+              onClick={() => explore({ v: 1, stackId: cards[0].stackId, nodeId: cards[0].nodeId, page: 'activity' })}>Watch<span className="hidden xl:inline">&nbsp;in Explorer</span></Button>}
           </>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-0.5 xl:gap-1.5">
@@ -673,6 +678,7 @@ export default function QueryRunner() {
       </div>
 
       {err && <ErrBar text={err} onClose={() => setErr('')} />}
+      {arrived && draft && !showRun && <Arrived info={arrived} onClose={() => setArrived(null)} />}
       {run?.phase === 'starting' && (
         <div className="rounded-lg border border-info/40 bg-info/5 px-3 py-2 text-xs" role="status">
           <p className="font-medium">Connecting {cards.filter((c) => !c.skip).reduce((a, c) => a + (Number(c.threads) || 0), 0)} sessions…</p>
@@ -768,6 +774,7 @@ export default function QueryRunner() {
                       <p>{laneSummary(c, v)}</p>
                       {(v.notes || []).map((n, k) => <p key={k} className="text-warning">{n}</p>)}
                       <button type="button" className="text-primary hover:underline" onClick={() => { setTab('draft'); setOpenId(c.id) }}>Edit this card for the next run</button>
+                      {exploreCard(c) && <button type="button" className="block text-primary hover:underline" onClick={exploreCard(c)}>Open in Database Explorer</button>}
                     </div>
                     <div className="min-w-0 flex-1"><SessionStrips view={v} idx={i} domain={domain} width={laneW - 12 - 300} now={nowS} onPick={setSel} /></div>
                   </div>
@@ -777,7 +784,7 @@ export default function QueryRunner() {
               {open && !showRun && draft && (
                 <CardEditor card={c} cards={cards} targets={targets} problems={problemsFor(c.id)} readOnly={false}
                   onChange={(patch) => updateCard(c.id, patch)} onRun={doRun} onDuplicate={() => duplicateCard(c.id)} onRemove={() => removeCard(c.id)}
-                  onSkip={() => updateCard(c.id, { skip: !c.skip })} openRule={openRule} setOpenRule={(r) => { setOpenRule(r); if (!r) setStartPreset(null) }} lastServer={lastServer}
+                  onExplore={exploreCard(c)} onSkip={() => updateCard(c.id, { skip: !c.skip })} openRule={openRule} setOpenRule={(r) => { setOpenRule(r); if (!r) setStartPreset(null) }} lastServer={lastServer}
                   startPreset={startPreset} />
               )}
             </div>
@@ -806,7 +813,7 @@ export default function QueryRunner() {
           <p className="px-3 py-3 text-xs text-muted">Completed per second, latency and errors appear here, on the lanes' time axis, when the run starts.</p>
         )}
         {hover != null && showRun && <HoverLine cards={cards} views={views} t={hover} />}
-        {showRun && <Drawer runId={past ? null : runId} sel={sel} cards={cards} views={views} onClose={() => { setSel(null); setRange(null) }} onExpect={addExpect} />}
+        {showRun && <Drawer runId={past ? null : runId} sel={sel} cards={cards} views={views} onClose={() => { setSel(null); setRange(null) }} onExpect={addExpect} onExplore={(id, s) => { const c = cards.find((x) => x.id === id); if (c) explore(statementToTab(c, s)) }} />}
       </div>
 
       {compare && run && (
@@ -849,6 +856,21 @@ export default function QueryRunner() {
       )}
       {dialog}
       <Toast toast={toast} onAction={undo} onClose={() => setToast(null)} />
+    </div>
+  )
+}
+
+// Arrived says where cards came from and that nothing has started.
+export function Arrived({ info, onClose }) {
+  const n = info.labels.length
+  return (
+    <div role="status" className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs">
+      <div className="min-w-0 flex-1">
+        <p><b className="font-medium">{info.labels.join(', ')}</b> came from the {info.from}{info.asked ? `, added to the ${info.asked} ${info.asked === 1 ? 'card' : 'cards'} already here` : ''}. Nothing has started: check {n === 1 ? 'it' : 'them'}, then press Run.</p>
+        {info.proxies.length > 0 && <p className="mt-0.5 text-warning">{info.proxies.join(', ')} {info.proxies.length === 1 ? 'goes' : 'go'} through a proxy: cutting a statement closes the proxy's connection, and the statement may still run on the server behind it.</p>}
+        {info.notes.length > 0 && <ul className="mt-0.5 list-inside list-disc text-muted">{info.notes.map((x) => <li key={x}>{x}</li>)}</ul>}
+      </div>
+      <button type="button" onClick={onClose} aria-label="Dismiss" className="rounded px-1.5 text-muted hover:bg-surface2">✕</button>
     </div>
   )
 }

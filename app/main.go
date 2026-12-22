@@ -121,6 +121,7 @@ func runServer(o serveOpts) error {
 	// Query Runner scenarios, and the presets written beside them (queryrun_scenarios.go).
 	qrScenarioDir = filepath.Join(o.dataDir, "queryrun", "scenarios")
 	qrInstallPresets()
+	dexNotebookDir = filepath.Join(o.dataDir, "notebooks")
 	// People's own Data Generator scenarios (datagen_scn_yaml.go).
 	userScenarioDir = filepath.Join(o.dataDir, "scenarios")
 	lsUserLabDir = filepath.Join(o.dataDir, "logsummary", "labcases")

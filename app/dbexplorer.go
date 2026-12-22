@@ -380,6 +380,9 @@ type dexColumn struct {
 	Name         string `json:"name"`
 	DatabaseType string `json:"databaseType,omitempty"`
 	SemanticType string `json:"semanticType"`
+	// Decimals is how many fractional digits a MySQL time has, so it can be written as the mysql
+	// client writes it.
+	Decimals int `json:"decimals,omitempty"`
 }
 
 // Result-set kinds. A submission can produce more than one, and they are not all
@@ -481,6 +484,11 @@ type dexResult struct {
 	// submission writable. It is reported back so the result panel can say so:
 	// a write that succeeded against PMM's own inventory is worth seeing stated.
 	Unlocked bool `json:"unlocked,omitempty"`
+	// Session is the state of the session the submission ran on, after it (dexsession.go).
+	Session      *dexSessInfo `json:"session,omitempty"`
+	SessionEnded bool         `json:"sessionEnded,omitempty"`
+	// Extra is filled by the optional readers of a run (cost, who answered), keyed by reader.
+	Extra map[string]any `json:"extra,omitempty"`
 }
 
 // ---------------------------------------------------------------- requests
@@ -518,7 +526,16 @@ type dexQueryRequest struct {
 	// before the setting changed does not carry this, so pressing Run in it cannot
 	// write into a PMM database.
 	AllowWrites bool `json:"allowWrites"`
-	Selection   bool `json:"selection"` // the text was a selection, for history's benefit
+	// SessionID runs the submission on a session's held connection (dexsession.go).
+	SessionID string `json:"sessionId"`
+	// Tag is put in a comment at the end of each statement, so the Explorer's own statements can
+	// be told apart in a processlist, a blocker or a statement digest. Set by the server only.
+	Tag       string `json:"-"`
+	Selection bool   `json:"selection"` // the text was a selection, for history's benefit
+	// Measure reads what the run cost, into the result's extra.cost (dexmeasure_cost.go).
+	Measure bool `json:"measure"`
+	// Verbosity is MongoDB's explain verbosity; "" is queryPlanner, which runs nothing.
+	Verbosity string `json:"-"`
 }
 
 // dexAdapter is what every engine implements. It is deliberately not a SQL

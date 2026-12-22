@@ -196,6 +196,23 @@ func (a *App) handleDexQuery(w http.ResponseWriter, r *http.Request) {
 	dexRegisterRun(runID, cancel)
 	defer dexUnregisterRun(runID)
 
+	if req.SessionID != "" {
+		s, err := dexSessionGet(req.SessionID)
+		if err != nil {
+			writeJSON(w, http.StatusOK, dexResult{SessionEnded: true, Error: &dexError{Code: "DBX_SESSION", Message: err.Error(), Display: err.Error()}})
+			return
+		}
+		res := a.dexSessionQuery(ctx, s, req)
+		a.dexWhoAnswered(ctx, s, req, &res)
+		res.Limit, res.Unlocked = req.Limit, s.unlocked
+		in := s.info()
+		res.Session, res.SessionEnded = &in, in.Closed != ""
+		if stmt := dexStatementOf(req); stmt != "" {
+			a.dexRecordHistory(s.Target, req, res, stmt)
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
 	t, err := a.dexResolve(ctx, req.ConnectionID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err.Error())
@@ -216,7 +233,7 @@ func (a *App) handleDexQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ad.Close()
 
-	res, err := ad.Query(ctx, req)
+	res, err := dexCosted(ctx, ad, req)
 	if err != nil {
 		res.Engine = t.Conn.Engine
 		res.Error = dexAsDexError(t.Conn.Engine, err)
@@ -284,8 +301,7 @@ func (a *App) handleDexHistory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	entries, err := a.store.DexHistory(limit)
+	entries, err := a.store.DexHistorySearch(dexHistoryFilterOf(r))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "could not read the history")
 		return

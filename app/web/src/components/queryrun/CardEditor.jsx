@@ -54,7 +54,7 @@ function ScriptEditor({ value, onChange, onRun, readOnly, label, invalid }) {
 }
 
 // CardEditor edits one card. Every change goes through onChange(patch).
-export function CardEditor({ card, cards, targets, problems, readOnly, onChange, onRun, onDuplicate, onRemove, onSkip, openRule, setOpenRule, lastServer, startPreset }) {
+export function CardEditor({ card, cards, targets, problems, readOnly, onChange, onRun, onDuplicate, onRemove, onSkip, onExplore, openRule, setOpenRule, lastServer, startPreset }) {
   const [tab, setTab] = useState('sql')
   const p = (field) => fieldProblems(problems, card.id, field)
   const set = (patch) => !readOnly && onChange(patch)
@@ -171,6 +171,7 @@ export function CardEditor({ card, cards, targets, problems, readOnly, onChange,
         </RuleChip>
         <span className="ml-auto flex items-center gap-1.5">
           {!readOnly && <>
+            {onExplore && <Button size="sm" variant="subtle" onClick={onExplore} title="Open the Body in a Database Explorer tab on this server, with the Setup offered first. Nothing runs there until you press Run.">Open in Database Explorer</Button>}
             <Button size="sm" variant="subtle" onClick={onDuplicate} title="Duplicate (⌘/Ctrl+D)">Duplicate</Button>
             <Button size="sm" variant="subtle" onClick={onSkip}>{card.skip ? 'Include in runs' : 'Skip in this run'}</Button>
             <Button size="sm" variant="subtle" onClick={onRemove} className="text-danger">Remove</Button>

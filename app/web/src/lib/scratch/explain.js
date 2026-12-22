@@ -95,7 +95,10 @@ function fromJSON(t) {
   }
   const first = Array.isArray(v) ? v[0] : v
   if (first && first.Plan) return pgJSON(Array.isArray(v) ? v : [v])
-  if (first && first.query_block) return { format: 'MySQL FORMAT=JSON', roots: [myBlock(first.query_block)], summary: first.query_block.cost_info ? [['Query cost', first.query_block.cost_info.query_cost]] : [] }
+  if (first && first.query_block) return { format: first.query_block.r_loops !== undefined ? 'MariaDB ANALYZE FORMAT=JSON' : 'MySQL FORMAT=JSON', roots: [myBlock(first.query_block)], summary: [
+    ...(first.query_block.cost_info ? [['Query cost', first.query_block.cost_info.query_cost]] : []),
+    ...(first.query_block.r_total_time_ms !== undefined ? [['Execution time', `${fmtN(first.query_block.r_total_time_ms)} ms`]] : []),
+  ] }
   // MySQL 9 wraps the version-2 plan: { query, query_plan: { operation, inputs, … }, query_type,
   // json_schema_version }. 8.4 with explain_json_format_version=2 prints the plan bare.
   const v2 = first && first.query_plan && typeof first.query_plan === 'object'
@@ -244,6 +247,8 @@ function pgJSON(arr) {
 }
 
 // MySQL classic FORMAT=JSON: query_block → table / nested_loop / ordering_operation / ...
+// MariaDB names its wrappers for what they are: the table is inside filesort, temporary_table, ...
+const MARIA_WRAP = { filesort: 'Sort (filesort)', read_sorted_file: 'Read sorted rows', temporary_table: 'Temporary table', 'block-nl-join': 'Block nested loop' }
 const WRAP = { ordering_operation: 'Order', grouping_operation: 'Group', duplicates_removal: 'Distinct', windowing: 'Window', buffer_result: 'Buffer result' }
 
 function myBlock(qb, label) {
@@ -267,6 +272,13 @@ function myWalk(obj, parent) {
       if (v.using_temporary_table) { n.temporary = true; n.notes.push('Using temporary') }
       myWalk(v, n)
       parent.children.push(n)
+    } else if (MARIA_WRAP[k]) {
+      const n = mk(MARIA_WRAP[k], { engine: 'mysql', rowsAct: num(v.r_output_rows), loops: num(v.r_loops), timeMs: num(v.r_total_time_ms) })
+      if (v.sort_key) n.conds.push(['Sort', v.sort_key])
+      if (k === 'filesort') n.filesort = true
+      if (k === 'temporary_table') n.temporary = true
+      myWalk(v, n)
+      parent.children.push(n)
     } else if (/^(union|except|intersect)_result$/.test(k)) {
       const n = mk(k.split('_')[0].replace(/^./, (c) => c.toUpperCase()), { relation: v.table_name || null, engine: 'mysql' })
       if (v.using_temporary_table) { n.temporary = true; n.notes.push('Using temporary') }
@@ -286,7 +298,9 @@ function myWalk(obj, parent) {
 function myTable(t) {
   const n = mk(accessLabel(t.access_type), {
     relation: t.table_name || null, index: t.key || null,
-    rowsEst: num(t.rows_examined_per_scan), cost: t.cost_info?.prefix_cost ?? t.cost_info?.read_cost ?? null, engine: 'mysql',
+    // MariaDB says rows, and with ANALYZE what it found under r_ names, per loop.
+    rowsEst: num(t.rows_examined_per_scan ?? t.rows), rowsAct: num(t.r_rows), loops: num(t.r_loops),
+    timeMs: num(t.r_total_time_ms ?? t.r_table_time_ms), cost: t.cost_info?.prefix_cost ?? t.cost_info?.read_cost ?? null, engine: 'mysql',
   })
   n.access = t.access_type
   n.possibleKeys = t.possible_keys ? [].concat(t.possible_keys).join(',') : null
@@ -298,6 +312,8 @@ function myTable(t) {
   if (t.used_key_parts) n.details.push(`key parts: ${[].concat(t.used_key_parts).join(', ')}`)
   if (n.possibleKeys) n.details.push(`possible_keys: ${n.possibleKeys}`)
   if (t.rows_produced_per_join !== undefined) n.details.push(`rows produced per join: ${fmtN(t.rows_produced_per_join)}, filtered ${t.filtered}%`)
+  if (t.r_filtered !== undefined) n.details.push(`kept by the condition: ${fmtN(t.r_filtered)}% (expected ${t.filtered}%)`)
+  if (t.r_loops === 0) n.neverExecuted = true
   if (t.using_index) n.notes.push('Using index')
   if (t.using_join_buffer) { n.joinBuffer = true; n.notes.push(`Using join buffer (${t.using_join_buffer})`) }
   if (t.using_filesort) { n.filesort = true; n.notes.push('Using filesort') }
@@ -557,7 +573,8 @@ export function findings(nodes) {
     if (ran && n.rowsEst !== null && n.rowsAct !== null) {
       const hi = Math.max(n.rowsEst, n.rowsAct)
       const lo = Math.max(Math.min(n.rowsEst, n.rowsAct), 1)
-      if (hi >= MIN_ROWS && hi / lo >= OFF_BY) add('warning', n, `Estimated ${fmtN(n.rowsEst)} rows, actual ${fmtN(n.rowsAct)} (${n.rowsAct > n.rowsEst ? 'under' : 'over'}estimated ${fmtN(Math.round(hi / lo))}×).`)
+      if (hi >= MIN_ROWS && hi / lo >= OFF_BY) n.off = { times: Math.round(hi / lo), more: n.rowsAct > n.rowsEst }
+      if (n.off) add('warning', n, `Estimated ${fmtN(n.rowsEst)} rows, actual ${fmtN(n.rowsAct)} (${n.rowsAct > n.rowsEst ? 'under' : 'over'}estimated ${fmtN(Math.round(hi / lo))}×).`)
     }
     if (n.removed && n.removed >= BIG_SCAN && n.removed >= OFF_BY * Math.max(n.rowsAct ?? 0, 1)) add('warning', n, `Filter removes ${fmtN(n.removed)} rows per loop and keeps ${fmtN(n.rowsAct ?? 0)}.`)
     if (n.filtered !== null && n.filtered !== undefined && n.filtered < 10 && (n.rowsEst ?? 0) >= BIG_SCAN) add('muted', n, `filtered ${n.filtered}%: most of the ${fmtN(n.rowsEst)} rows read are expected to be discarded by the condition.`)

@@ -71,6 +71,9 @@ const (
 
 // dexRESPConn is one connection to a Valkey server.
 type dexRESPConn struct {
+	// redial opens a connection to another shard, on a cluster's connection (dexvalkeyfollow.go).
+	redial func(ctx context.Context, addr string) (*dexRESPConn, error)
+
 	c  net.Conn
 	br *bufio.Reader
 }
@@ -268,7 +271,13 @@ type dexValkeyAdapter struct {
 	addr string
 	pass string
 	caps dexCaps
-	dial dialFunc // nil: a plain TCP dial
+	dial dialFunc     // nil: a plain TCP dial
+	pin  *dexRESPConn // a session's connection (dexsession.go)
+	// cluster: this connection stands for the whole cluster, so redirects are followed.
+	cluster bool
+	// pinDB is the database picked in the tab when pin last selected one. A SELECT the user types
+	// is left alone until the picker changes.
+	pinDB int
 }
 
 func (v *dexValkeyAdapter) Capabilities() dexCaps { return v.caps }
@@ -281,6 +290,11 @@ func (v *dexValkeyAdapter) conn(ctx context.Context, db int) (*dexRESPConn, *dex
 	c, err := dexRESPDial(ctx, v.dial, v.addr, v.pass, db)
 	if err != nil {
 		return nil, dexValkeyError(err.Error(), ctx)
+	}
+	if v.cluster {
+		c.redial = func(ctx context.Context, addr string) (*dexRESPConn, error) {
+			return dexRESPDial(ctx, v.dial, addr, v.pass, 0)
+		}
 	}
 	return c, nil
 }
@@ -541,29 +555,110 @@ func (v *dexValkeyAdapter) Query(ctx context.Context, req dexQueryRequest) (dexR
 	limit := dexClampLimit(req.Limit)
 	start := time.Now()
 
-	c, derr := v.conn(ctx, db)
-	if derr != nil {
-		res.Error = derr
-		return res, nil
+	c, derr := v.pin, (*dexError)(nil)
+	if c == nil {
+		if c, derr = v.conn(ctx, db); derr != nil {
+			res.Error = derr
+			return res, nil
+		}
+		defer c.Close()
+	} else if db != v.pinDB && strings.TrimSpace(req.Database) != "" {
+		r, err := c.do(ctx, "SELECT", strconv.Itoa(db))
+		if err == nil && r.Kind == dexRESPError {
+			err = fmt.Errorf("%s", r.Str)
+		}
+		if err != nil {
+			res.Error = dexValkeyError(err.Error(), ctx)
+			return res, nil
+		}
+		v.pinDB = db
 	}
-	defer c.Close()
 
 	// Two shapes reach here: "open this key with the viewer its type deserves"
 	// (Mongo's View Data equivalent), and "run this command", which is the console.
-	var set dexResultSet
 	if req.Mongo.Collection != "" && strings.TrimSpace(req.Command) == "" {
-		set, derr = dexValkeyOpenKey(ctx, c, req.Mongo.Collection, limit)
+		var set dexResultSet
+		if set, derr = dexValkeyOpenKey(ctx, c, req.Mongo.Collection, limit); derr == nil {
+			res.Sets = []dexResultSet{set}
+		}
 	} else {
-		set, derr = dexValkeyCommand(ctx, c, req.Command, limit)
+		res.Sets, derr = dexValkeyCommands(ctx, c, req.Command, limit)
 	}
 	res.DurationMs = float64(time.Since(start).Microseconds()) / 1000
 	if derr != nil {
 		derr.ElapsedMs = res.DurationMs
 		res.Error = derr
-		return res, nil
 	}
-	res.Sets = []dexResultSet{set}
 	return res, nil
+}
+
+// dexValkeyLines splits the console's text into commands, one per line. A quote that is still open
+// at the end of a line goes on to the next, so a value can hold a newline. A line that starts with
+// # or // is a note.
+func dexValkeyLines(src string) ([]dexStmt, error) {
+	var out []dexStmt
+	for i := 0; i < len(src); {
+		start, q := i, byte(0)
+		if t := strings.TrimLeft(src[i:], " \t"); strings.HasPrefix(t, "#") || strings.HasPrefix(t, "//") {
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			i++
+			continue
+		}
+		for ; i < len(src); i++ {
+			c := src[i]
+			if q != 0 {
+				if c == '\\' {
+					i++
+				} else if c == q {
+					q = 0
+				}
+			} else if c == '\'' || c == '"' {
+				q = c
+			} else if c == '\n' {
+				break
+			}
+		}
+		frag := src[start:min(i, len(src))]
+		at := start + len(frag) - len(strings.TrimLeft(frag, " \t\r"))
+		if q != 0 {
+			return out, &dexShErr{At: at, Msg: "unclosed quote"}
+		}
+		if t := strings.TrimSpace(frag); t != "" {
+			out = append(out, dexStmt{Text: t, Offset: at, Verb: strings.ToUpper(dexFirstWord(t))})
+		}
+		i++
+	}
+	return out, nil
+}
+
+// dexValkeyCommands runs the text's commands in order on one connection, each with its own result,
+// and stops at the first that fails: the results before it are kept, and the error says which it was.
+func dexValkeyCommands(ctx context.Context, c *dexRESPConn, src string, limit int) ([]dexResultSet, *dexError) {
+	lines, err := dexValkeyLines(src)
+	if err != nil {
+		return nil, &dexError{Engine: dexValkey, Message: err.Error(), Display: err.Error(), Position: dexTextPos(src, err.(*dexShErr).At)}
+	}
+	if len(lines) == 0 {
+		return nil, &dexError{Engine: dexValkey, Message: "nothing to run", Display: "nothing to run"}
+	}
+	var sets []dexResultSet
+	for i, ln := range lines {
+		set, derr := dexValkeyCommand(ctx, c, ln.Text, limit)
+		if derr != nil {
+			if derr.Position = dexTextPos(src, ln.Offset); len(lines) > 1 {
+				derr.Detail = fmt.Sprintf("Command %d of %d: %s", i+1, len(lines), ln.Text)
+				if i+1 < len(lines) {
+					derr.Detail += ". The commands after it were not run."
+				}
+			}
+			return sets, derr
+		}
+		set.Statement = ln.Text
+		sets = append(sets, set)
+	}
+	return sets, nil
 }
 
 // dexValkeyCommand runs one arbitrary command from the console and renders its reply
@@ -594,7 +689,7 @@ func dexValkeyCommand(ctx context.Context, c *dexRESPConn, cmd string, limit int
 			Message: "KEYS scans the whole keyspace in one blocking call. Use the key browser (which uses SCAN), or SCAN directly.",
 			Display: "KEYS scans the whole keyspace in one blocking call — use SCAN, or the key browser"}
 	}
-	r, err := c.do(ctx, args...)
+	r, from, err := dexValkeyDo(ctx, c, args)
 	if err != nil {
 		return dexResultSet{}, dexValkeyError(err.Error(), ctx)
 	}
@@ -604,7 +699,11 @@ func dexValkeyCommand(ctx context.Context, c *dexRESPConn, cmd string, limit int
 	if name == "INFO" {
 		return dexValkeyInfoSet(r.text()), nil
 	}
-	return dexValkeyRenderReply(name, r, limit), nil
+	set := dexValkeyRenderReply(name, r, limit)
+	if from != "" {
+		set.Message = "answered by " + from
+	}
+	return set, nil
 }
 
 // dexSplitCommand splits a console line into arguments, honouring quotes so a value
@@ -926,7 +1025,7 @@ func dexValkeyError(msg string, ctx context.Context) *dexError {
 	// MOVED tells a client which shard owns the slot. Saying so is more useful than
 	// the raw line, because on a cluster it is the commonest thing to hit.
 	if e.Name == "MOVED" || e.Name == "ASK" {
-		e.Hint = "this key lives on another shard of the cluster — pick that shard's connection in the tree"
+		e.Hint = "this key lives on another shard: use the cluster's connection, which follows it there, or that shard's own"
 	}
 	return e
 }

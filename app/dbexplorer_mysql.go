@@ -15,15 +15,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-sql-driver/mysql"
 )
 
 type dexMySQLAdapter struct {
 	db   *sql.DB
+	pin  *sql.Conn // a session's connection (dexsession.go); nil: one from the pool per run
 	caps dexCaps
 }
 
@@ -378,12 +381,16 @@ func (m *dexMySQLAdapter) Query(ctx context.Context, req dexQueryRequest) (dexRe
 	limit := dexClampLimit(req.Limit)
 	start := time.Now()
 
-	conn, err := m.db.Conn(ctx)
-	if err != nil {
-		res.Error = dexMySQLError(err, ctx)
-		return res, nil
+	conn := m.pin
+	if conn == nil {
+		c, err := m.db.Conn(ctx)
+		if err != nil {
+			res.Error = dexMySQLError(err, ctx)
+			return res, nil
+		}
+		defer c.Close()
+		conn = c
 	}
-	defer conn.Close()
 	if db := strings.TrimSpace(req.Database); db != "" {
 		if _, err := conn.ExecContext(ctx, "USE "+dexQuoteIdent(dexMySQL, db)); err != nil {
 			res.Error = dexMySQLError(err, ctx)
@@ -396,9 +403,11 @@ func (m *dexMySQLAdapter) Query(ctx context.Context, req dexQueryRequest) (dexRe
 		if req.Explain {
 			stmt = dexMySQLExplainStmt(stmt)
 		}
-		set, derr := dexMySQLRun(ctx, conn, stmt, limit)
+		set, derr := dexMySQLRun(ctx, conn, dexTagged(stmt, req.Tag), limit)
 		if derr != nil {
 			derr.ElapsedMs = float64(time.Since(start).Microseconds()) / 1000
+			dexMySQLErrorSpot(derr, stmt, req.Tag)
+			derr.Position = dexErrorPos(req.SQL, st.Offset, derr.Position, len(stmt)-len(st.Text))
 			res.Error = derr
 			res.DurationMs = derr.ElapsedMs
 			res.Warnings = append(res.Warnings, dexMySQLWarnings(ctx, conn)...)
@@ -426,22 +435,20 @@ func (m *dexMySQLAdapter) Query(ctx context.Context, req dexQueryRequest) (dexRe
 // the driver rather than by classifying the SQL: a CALL can return rows, a SELECT
 // INTO does not, and the verb is a poor guide to either.
 func dexMySQLRun(ctx context.Context, conn *sql.Conn, stmt string, limit int) (dexResultSet, *dexError) {
-	rows, err := conn.QueryContext(ctx, stmt)
-	if err != nil {
-		var me *mysql.MySQLError
-		// Statements the text protocol will not return a result for come back as
-		// this specific error; re-running them as Exec is the ordinary path, not a
-		// fallback for something going wrong.
-		if errors.As(err, &me) && me.Number == 1064 {
-			return dexResultSet{}, dexMySQLError(err, ctx)
-		}
-		r, xerr := conn.ExecContext(ctx, stmt)
-		if xerr != nil {
+	if dexCountsRows(stmt) {
+		r, err := conn.ExecContext(ctx, stmt)
+		if err != nil {
 			return dexResultSet{}, dexMySQLError(err, ctx)
 		}
 		n, _ := r.RowsAffected()
 		id, _ := r.LastInsertId()
 		return dexResultSet{Kind: dexSetAffected, AffectedRows: n, InsertID: id}, nil
+	}
+	rows, err := conn.QueryContext(ctx, stmt)
+	if err != nil {
+		// Never run again: after a deadlock the transaction is gone, so a second run would commit
+		// the statement alone, and a statement that was cancelled would start over.
+		return dexResultSet{}, dexMySQLError(err, ctx)
 	}
 	defer rows.Close()
 	set, err := dexScanRows(rows, limit)
@@ -452,6 +459,55 @@ func dexMySQLRun(ctx context.Context, conn *sql.Conn, stmt string, limit int) (d
 		set.Kind = dexSetAffected
 	}
 	return set, nil
+}
+
+var (
+	dexReMyNear = regexp.MustCompile(`(?s)near '(.*)' at line (\d+)$`)
+	dexReMyName = regexp.MustCompile(`^(?:Unknown column|Table|FUNCTION|PROCEDURE|Column|Unknown database|Unknown system variable) '?([^' ]+)'?`)
+)
+
+// dexMySQLErrorSpot reads where an error is out of its message, which is the only place MySQL
+// says so: the text it stopped at, or the name it does not know. The Explorer's own tag is taken
+// out of the quoted text, where it would read as part of the statement.
+func dexMySQLErrorSpot(e *dexError, stmt, tag string) {
+	if tag != "" {
+		if i := strings.Index(e.Message, "\n/* "+tag); i >= 0 {
+			if j := strings.LastIndex(e.Message, "' at line "); j > i {
+				cut := e.Message[i:j]
+				e.Message, e.Display = strings.Replace(e.Message, cut, "", 1), strings.Replace(e.Display, cut, "", 1)
+			}
+		} else if i := strings.Index(e.Message, "/* "+tag); i >= 0 {
+			if j := strings.LastIndex(e.Message, "' at line "); j > i {
+				cut := e.Message[i:j]
+				e.Message, e.Display = strings.Replace(e.Message, cut, "", 1), strings.Replace(e.Display, cut, "", 1)
+			}
+		}
+	}
+	at := -1
+	if m := dexReMyNear.FindStringSubmatch(e.Message); m != nil {
+		line, _ := strconv.Atoi(m[2])
+		from := 0
+		for ; line > 1; line-- {
+			j := strings.IndexByte(stmt[from:], '\n')
+			if j < 0 {
+				break
+			}
+			from += j + 1
+		}
+		if m[1] == "" {
+			at = max(0, len(stmt)-1)
+		} else if at = strings.Index(stmt[from:], m[1]); at >= 0 {
+			at += from
+		}
+	} else if m := dexReMyName.FindStringSubmatch(e.Message); m != nil {
+		name := m[1][strings.LastIndexByte(m[1], '.')+1:]
+		if loc := regexp.MustCompile(`(?i)(?:^|[^\w$])(` + regexp.QuoteMeta(name) + `)(?:$|[^\w$])`).FindStringSubmatchIndex(stmt); loc != nil {
+			at = loc[2]
+		}
+	}
+	if at >= 0 {
+		e.Position = utf8.RuneCountInString(stmt[:at]) + 1
+	}
 }
 
 // dexMySQLExplainStmt asks for the JSON plan. FORMAT=JSON is what a plan visualiser

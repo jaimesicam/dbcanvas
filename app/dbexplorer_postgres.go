@@ -581,10 +581,10 @@ func (p *dexPGAdapter) Query(ctx context.Context, req dexQueryRequest) (dexResul
 		if req.Explain {
 			stmt = dexPGExplainStmt(stmt)
 		}
-		set, derr := p.t.exec(ctx, p.db(req.Database), stmt, dexClampLimit(req.Limit))
+		set, derr := p.t.exec(ctx, p.db(req.Database), dexTagged(stmt, req.Tag), dexClampLimit(req.Limit))
 		if derr != nil {
 			derr.ElapsedMs = float64(time.Since(start).Microseconds()) / 1000
-			derr.Position += st.Offset // map back to the whole submission
+			derr.Position = dexErrorPos(req.SQL, st.Offset, derr.Position, len(stmt)-len(st.Text)) // of the whole submission
 			res.Error = derr
 			res.DurationMs = derr.ElapsedMs
 			return res, nil
@@ -625,10 +625,12 @@ func dexPGExplainStmt(stmt string) string {
 // pool is held per database name and opened on first use — switching database in the
 // tree must not cost a reconnect every time you click.
 type dexPGNet struct {
-	dsn  func(database string) string
-	open func(dsn string) (*sql.DB, error) // sql.Open("pgx", …) through the stack's dialer
-	mu   sync.Mutex
-	db   map[string]*sql.DB
+	dsn   func(database string) string
+	open  func(dsn string) (*sql.DB, error) // sql.Open("pgx", …) through the stack's dialer
+	mu    sync.Mutex
+	db    map[string]*sql.DB
+	pin   *sql.Conn // a session's connection, in database pinDB (dexsession.go)
+	pinDB string
 }
 
 func (n *dexPGNet) readOnly() bool { return false }
@@ -667,11 +669,31 @@ func (n *dexPGNet) pool(database string) (*sql.DB, error) {
 }
 
 func (n *dexPGNet) exec(ctx context.Context, database, stmt string, limit int) (dexResultSet, *dexError) {
-	db, err := n.pool(database)
-	if err != nil {
-		return dexResultSet{}, &dexError{Engine: dexPostgres, Message: err.Error(), Display: err.Error()}
+	var q interface {
+		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+		ExecContext(context.Context, string, ...any) (sql.Result, error)
+	} = n.pin
+	if n.pin != nil {
+		if database != n.pinDB {
+			msg := "this session is in database " + n.pinDB + "; a PostgreSQL connection cannot change database, so " + database + " needs a session of its own"
+			return dexResultSet{}, &dexError{Engine: dexPostgres, Code: "DBX_DATABASE", Message: msg, Display: msg}
+		}
+	} else {
+		db, err := n.pool(database)
+		if err != nil {
+			return dexResultSet{}, &dexError{Engine: dexPostgres, Message: err.Error(), Display: err.Error()}
+		}
+		q = db
 	}
-	rows, err := db.QueryContext(ctx, stmt)
+	if dexCountsRows(stmt) {
+		r, err := q.ExecContext(ctx, stmt)
+		if err != nil {
+			return dexResultSet{}, dexPGError(err, ctx)
+		}
+		n, _ := r.RowsAffected()
+		return dexResultSet{Kind: dexSetAffected, AffectedRows: n}, nil
+	}
+	rows, err := q.QueryContext(ctx, stmt)
 	if err != nil {
 		// A statement that returns nothing (an INSERT without RETURNING) is not an
 		// error; pgx reports it through Query as an ordinary empty result, so the

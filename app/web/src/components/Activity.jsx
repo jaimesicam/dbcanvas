@@ -264,7 +264,7 @@ function badgeFor(id, s) {
   }
 }
 
-const isIdle = (x) => /^(sleep|idle|idle in transaction.*)$/i.test(x.command || '')
+export const isIdle = (x) => /^(sleep|idle|idle in transaction.*)$/i.test(x.command || '')
 
 // sessionLine is a session in one line, for the trees and lists.
 function SessionCard({ s, a, wait, depth = 0, note, children }) {
@@ -274,6 +274,7 @@ function SessionCard({ s, a, wait, depth = 0, note, children }) {
     <div className={`rounded-lg border bg-surface ${hi ? 'ring-2 ring-primary' : ''}`} style={{ marginLeft: depth * 22 }}>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
         <span className="font-mono font-semibold">#{s.id}</span>
+        {a.mark?.(s)}
         <span className="text-muted">{s.user}{s.host ? `@${s.host}` : ''}{s.db ? ` · ${s.db}` : ''}</span>
         <span className="rounded bg-surface2 px-1.5 py-px text-[10px]">{s.command}{s.state ? ` · ${s.state}` : ''}</span>
         <span className="font-mono">{fmtDur(s.timeSec)}</span>
@@ -287,6 +288,7 @@ function SessionCard({ s, a, wait, depth = 0, note, children }) {
         <span className="flex-1" />
         {s.history?.length > 0 && <button type="button" className="text-primary hover:underline" onClick={() => setOpen((o) => !o)}>{open ? 'hide' : 'what it ran'}</button>}
         {a.explainable && s.statement && !isIdle(s) && <button type="button" className="text-primary hover:underline" onClick={() => a.explain(s)}>EXPLAIN</button>}
+        {a.open && s.statement && <button type="button" className="text-primary hover:underline" onClick={() => a.open(s)}>open in a tab</button>}
         {s.statement && <button type="button" className="text-muted hover:text-fg" title="Copy the statement" onClick={() => navigator.clipboard?.writeText(s.statement)}>copy</button>}
         {a.killable && s.killable && (
           <>
@@ -380,7 +382,7 @@ function Spark({ series }) {
 // up by several (an ALTER waits for every session that touched the table) says who else on its
 // card, and a second root whose waiters are already shown says whom it also blocks. A cycle (a
 // deadlock in the making) has no root and is shown from any of its members.
-function Blocking({ s, a }) {
+export function Blocking({ s, a }) {
   const sessions = new Map((s.sessions || []).map((x) => [x.id, x]))
   const waits = s.waits || []
   if (!waits.length) return <Empty text="Nobody is waiting for a lock." />
@@ -448,7 +450,7 @@ function countUnder(id, kids, seen = new Set()) {
   return n
 }
 
-function Transactions({ s, a }) {
+export function Transactions({ s, a }) {
   const trx = (s.sessions || []).filter((x) => x.trxAgeSec != null).sort((x, y) => y.trxAgeSec - x.trxAgeSec)
   if (!trx.length) return <Empty text="No transaction is open." />
   return (
@@ -459,7 +461,7 @@ function Transactions({ s, a }) {
   )
 }
 
-function Sessions({ s, a, resources, setResources }) {
+export function Sessions({ s, a, resources, setResources }) {
   const [q, setQ] = useState('')
   const [hideIdle, setHideIdle] = useState(true)
   const [sort, setSort] = useState('time')
@@ -473,11 +475,11 @@ function Sessions({ s, a, resources, setResources }) {
       <div className="flex flex-wrap items-center gap-3 text-xs">
         <input aria-label="Filter sessions" placeholder="Filter: user, host, statement…" value={q} onChange={(e) => setQ(e.target.value)} className="w-64 rounded-md border bg-surface px-2 py-1" />
         <label className="flex items-center gap-1"><input type="checkbox" checked={hideIdle} onChange={(e) => setHideIdle(e.target.checked)} /> hide idle</label>
-        <label className="flex items-center gap-1" title="CPU and I/O per session from the OS (/proc), memory and network from the server's own accounting — nothing is switched on to get them">
-          <input type="checkbox" checked={resources} onChange={(e) => setResources(e.target.checked)} /> CPU / I/O / memory per session</label>
+        {setResources && <label className="flex items-center gap-1" title="CPU and I/O per session from the OS (/proc), memory and network from the server's own accounting — nothing is switched on to get them">
+          <input type="checkbox" checked={resources} onChange={(e) => setResources(e.target.checked)} /> CPU / I/O / memory per session</label>}
         <span className="flex-1" />
         <span className="text-muted">sort</span>
-        <select aria-label="Sort sessions by" value={sort} onChange={(e) => setSort(e.target.value)} className="rounded-md border bg-surface px-1 py-0.5"><option value="time">time</option><option value="cpu">CPU</option><option value="mem">memory</option></select>
+        <select aria-label="Sort sessions by" value={sort} onChange={(e) => setSort(e.target.value)} className="rounded-md border bg-surface px-1 py-0.5"><option value="time">time</option>{setResources && <><option value="cpu">CPU</option><option value="mem">memory</option></>}</select>
       </div>
       <div className="overflow-hidden rounded-lg border bg-surface">
         <table className="w-full border-collapse text-[11px]">
@@ -490,7 +492,7 @@ function Sessions({ s, a, resources, setResources }) {
             {rows.map((x) => (
               <tr key={x.id} className={`border-t align-top ${x.isNew ? 'bg-primary/5' : ''} ${a.highlight && (a.highlight === x.id || (x.host || '').endsWith(':' + a.highlight)) ? 'bg-primary/15' : ''}`}>
                 <td className="px-2 py-1 font-mono">{x.id}{x.waiting && <span className="ml-1" style={{ color: 'var(--danger)' }} title={`waits for ${(x.blockedBy || []).join(', ') || 'a lock'}`}>🔒</span>}</td>
-                <td className="max-w-[180px] truncate px-2 py-1" title={`${x.user}@${x.host}`}>{x.user}@{x.host}</td>
+                <td className="max-w-[180px] truncate px-2 py-1" title={`${x.user}@${x.host}`}>{a.mark?.(x)} {x.user}@{x.host}</td>
                 <td className="max-w-[160px] truncate px-2 py-1" title={x.state}>{x.command}{x.state ? ` · ${x.state}` : ''}</td>
                 <td className="px-2 py-1 font-mono">{fmtDur(x.timeSec)}</td>
                 {resources && (
@@ -504,6 +506,7 @@ function Sessions({ s, a, resources, setResources }) {
                 <td className="max-w-[360px] px-2 py-1 font-mono" title={x.statement}><div className="line-clamp-2">{oneLine(x.statement)}</div></td>
                 <td className="whitespace-nowrap px-2 py-1 text-right">
                   {a.explainable && x.statement && !isIdle(x) && <button type="button" className="mr-2 text-primary hover:underline" onClick={() => a.explain(x)}>EXPLAIN</button>}
+                  {a.open && x.statement && <button type="button" className="mr-2 text-primary hover:underline" onClick={() => a.open(x)}>open</button>}
                   {x.backend?.node && a.onOpenNode && <button type="button" className="mr-2 text-primary hover:underline" onClick={() => a.onOpenNode(x.backend.node, x.backend.localPort)}>→ {x.backend.label}</button>}
                   {a.killable && x.killable && <button type="button" className="text-danger hover:underline" onClick={() => a.kill(x, 'connection')}>kill</button>}
                 </td>
@@ -519,7 +522,7 @@ function Sessions({ s, a, resources, setResources }) {
 
 // DDL shows each running change with its progress and an ETA from the progress rate between two
 // snapshots, and the sessions queued behind it.
-function DDL({ s, prev }) {
+export function DDL({ s, prev }) {
   const ddl = s.ddl || []
   if (!ddl.length) return <Empty text="No DDL is running." />
   const before = new Map((prev?.ddl || []).map((d) => [d.session, d]))

@@ -249,7 +249,7 @@ import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import * as nodeFs from 'node:fs'
 import { HELP, MENU_HELP, TOOL_HELP, DEP_HELP, MORE_HELP, FTDC_HELP, nodeHelp } from '../src/lib/help.js'
 import DatabaseExplorer, {
-  ConnectionTree as DbxTree, HistoryPanel as DbxHistory, SavedPanel as DbxSaved,
+  ConnectionTree as DbxTree, SavedPanel as DbxSaved,
   Overview as DbxOverview, ColumnsView as DbxColumns, IndexesView as DbxIndexes,
   DDLView as DbxDDL, ErrorPanel as DbxError, MessagesView as DbxMessages,
   DocumentsView as DbxDocuments, JsonNode as DbxJsonNode, SqlEditor as DbxSql,
@@ -8052,18 +8052,10 @@ check('explorer: a value too big for a cell is still reachable whole', () => {
   return 'ok'
 })
 
-check('explorer: the history and saved panels render, with and without entries', () => {
-  const empty = renderToString(<DbxHistory entries={[]} onRerun={noop} onDelete={noop} onClear={noop} />)
-  if (!empty.includes('never its password')) throw new Error('the empty state should say what is recorded')
-  const full = renderToString(<DbxHistory entries={[{
-    id: 1, at: new Date().toISOString(), connectionId: dbxConn.id, connection: 'lab · pg-01',
-    engine: 'postgres', database: 'shop', statement: 'SELECT 1', durationMs: 12.5, rowCount: 1, success: true,
-  }]} onRerun={noop} onDelete={noop} onClear={noop} />)
-  if (!full.includes('SELECT 1')) throw new Error('an entry shows its statement')
-  if (full.includes('password')) throw new Error('a stored entry never carries one')
+check('explorer: the saved panel renders', () => {
   const saved = renderToString(<DbxSaved items={[{ id: 1, name: 'top orders', engine: 'postgres', statement: 'SELECT 1' }]} onOpen={noop} onDelete={noop} />)
   if (!saved.includes('top orders')) throw new Error('a saved query shows its name')
-  return 'history, saved'
+  return 'saved'
 })
 
 check('explorer: messages report what happened, including a read-only refusal', () => {
@@ -9303,6 +9295,19 @@ check('bell: a deploy\'s result takes the place of its "started" entry', () => {
   if (withNotification(Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, type: 'x' })), done).items.length !== 50) throw new Error('the list is not capped')
   return 'ok'
 })
+
+// The Database Explorer's own checks, a file per part: `checks` is [name, fn], fn throws.
+for (const [file, mod] of Object.entries(import.meta.glob('./dbx-*.jsx', { eager: true }))) {
+  for (const [name, fn] of mod.checks) {
+    try {
+      await fn()
+      console.log(`  ok    ${file.slice(6, -4)}: ${name}`)
+    } catch (err) {
+      failures++
+      console.log(`  FAIL  ${file.slice(6, -4)}: ${name}\n        ${err.message}`)
+    }
+  }
+}
 
 if (failures > 0) {
   console.error(`\n${failures} render failure(s)`)
