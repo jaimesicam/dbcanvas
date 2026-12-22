@@ -701,6 +701,7 @@ if [ ! -f "$DATADIR/mysql.ibd" ] && [ ! -f "$DATADIR/mysql/user.frm" ]; then
   INITCNF=/tmp/aio-init-$INST.cnf
   printf '[mysqld]\nuser=mysql\ndatadir=%s\nsocket=%s\nlog-error=%s\npid-file=%s/mysqld.pid\n' \
     "$DATADIR" "$SOCK" "$LOGERR" "$RUNDIR" > "$INITCNF"
+  chmod 0644 "$INITCNF" # a world-writable file is ignored, and mysqld would initialize its own default directory
   mysqld --defaults-file="$INITCNF" --initialize-insecure >/tmp/aio-init-$INST.log 2>&1 || { say_err "datadir initialize failed"; exit 1; }
   rm -f "$INITCNF"
   chown -R mysql:mysql "$DATADIR"
