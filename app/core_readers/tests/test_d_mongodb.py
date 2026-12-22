@@ -1,6 +1,6 @@
 # Unit tests of the mongodb readers' pure functions, with fixtures from the lab's out/ files
 # (coredump-lab-2026-12-19/mongodb).
-import json, os, re, struct, sys, unittest
+import json, os, re, shutil, struct, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import d_harness as H
@@ -112,6 +112,45 @@ class Mongo(unittest.TestCase):
         R = H.load_reader("mongodb/repl.py")
         self.assertEqual(R.member_state(True, True, 6, "PRIMARY", -1), ("PRIMARY (self)", 1))
         self.assertEqual(R.member_state(False, True, 2, "PRIMARY", 1), ("SECONDARY", 1))
+
+    def test_locks_collection_from_the_command(self):
+        # re-test PSMDB 8.0.40: the collMod waiter's CurOp namespace is lab.$cmd; truth lab.orders
+        L = H.load_reader("mongodb/locks.py")
+        self.assertEqual(L.op_namespace("lab.$cmd", {"collMod": "orders", "validator": {}}), "lab.orders")
+        self.assertEqual(L.op_namespace("lab.orders", {"insert": "orders"}), "lab.orders")
+        self.assertEqual(L.op_namespace("lab.$cmd", {"ping": 1}), "lab.$cmd")
+        self.assertEqual(L.op_namespace("admin.$cmd", {"renameCollection": "lab.a", "to": "lab.b"}), "lab.a")
+        # the waiters in lockInfo order: collMod X first, then the three inserts
+        self.assertEqual(L.collection_name(["lab.$cmd", "lab.orders", "lab.orders", None]), "lab.orders")
+        self.assertIsNone(L.collection_name(["lab.$cmd", None]))
+
+    def test_config_reads_a_vector_of_strings_with_gdb(self):
+        # re-test: bind_ips (std::vector<std::string>, truth "*") was absent: its type name matched the
+        # std::string case, and vec() sized the elements by the typedef'd pointer (8 bytes)
+        if not (shutil.which("gdb") and shutil.which("g++")): self.skipTest("no gdb or g++")
+        d = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(d, "v.cpp"), "w") as f:
+                f.write('#include <vector>\n#include <string>\nstd::vector<std::string> bind_ips;\nstd::string one = "x";\n'
+                        'int main(){ bind_ips.push_back("*"); bind_ips.push_back("127.0.0.1"); __builtin_trap(); }\n')
+            subprocess.check_call(["g++", "-g", "-O0", "-o", os.path.join(d, "v"), os.path.join(d, "v.cpp")])
+            with open(os.path.join(d, "t.py"), "w") as f:
+                f.write("import sys\nsys.path.insert(0, %r)\nimport d_harness as H\nC = H.load_reader('mongodb/config.py')\n"
+                        "print('VEC=' + C.simple(gdb.parse_and_eval('bind_ips')))\nprint('STR=' + C.simple(gdb.parse_and_eval('one')))\n"
+                        % os.path.dirname(os.path.abspath(__file__)))
+            out = subprocess.run(["gdb", "-q", "-batch", "-nx", "-ex", "run", "-x", os.path.join(d, "t.py"), os.path.join(d, "v")],
+                                 capture_output=True, text=True, timeout=120).stdout
+            if "VEC=" not in out: self.skipTest("gdb could not run the program here: " + out[-200:])
+            self.assertIn("VEC=*, 127.0.0.1", out)
+            self.assertIn("STR=x", out)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_config_fcv_text(self):
+        C2 = H.load_reader("mongodb/config.py")
+        self.assertEqual(C2.fcv_text("kVersion_8_0"), "8.0")            # truth getParameter: 8.0
+        self.assertEqual(C2.fcv_text("kUpgradingFrom_7_0_To_8_0"), "upgrading from 7.0 to 8.0")
+        self.assertEqual(C2.fcv_text("kInvalid"), "kInvalid")
 
     def test_config_checked_str(self):
         C2 = H.load_reader("mongodb/config.py")

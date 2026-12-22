@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"os"
 	"os/exec"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -547,5 +548,61 @@ exit 0
 	}
 	if out := run(); !strings.Contains(out, "cached") {
 		t.Errorf("second run: %s", out)
+	}
+}
+
+// MongoDB re-test N-2/N-3: the thin build creates its cache directory and checks the room there,
+// a build already done is found without building, and once it exists the readers get types.
+func TestCoreMongoThinCacheAndUse(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	dir := t.TempDir()
+	bin := dir + "/bin"
+	_ = os.MkdirAll(bin, 0o755)
+	_ = os.WriteFile(bin+"/readelf", []byte("#!/bin/bash\necho '    Build ID: 55506bda7b2559d9656ac1cbc36d0de1ce187c33'\n"), 0o755)
+	_ = os.WriteFile(bin+"/dnf", []byte("#!/bin/bash\nexit 1\n"), 0o755)
+	cache := dir + "/var/cache/dbcanvas/mongodb-thin" // does not exist, as on a new client
+	run := func(extra ...string) string {
+		cmd := exec.Command("bash", "-c", coreMongoThinScript)
+		cmd.Env = append([]string{"PATH=" + bin + ":/usr/bin:/bin", "BIN=/usr/bin/mongod", "CACHE=" + cache, "PKG=percona-server-mongodb-server-debuginfo",
+			"VR=8.0.40-17.el9", "REPO=", "URL=", "TOOL=/nonexistent"}, extra...)
+		out, _ := cmd.CombinedOutput()
+		return strings.TrimSpace(string(out))
+	}
+	if out := run("CHECK_ONLY=1"); !strings.Contains(out, "@@NONE") {
+		t.Errorf("check only, nothing built: %q", out)
+	}
+	if out := run("NEED_KB=999999999999"); !strings.Contains(out, "GB needed") {
+		t.Errorf("room check: %q", out)
+	}
+	if fi, err := os.Stat(cache); err != nil || !fi.IsDir() {
+		t.Fatalf("the cache directory was not created: %v", err)
+	}
+	if out := run("NEED_KB=1"); strings.Contains(out, "no room") || strings.Contains(out, "work directory") || !strings.Contains(out, "could not be downloaded") {
+		t.Errorf("a new client's build must get past the work directory: %q", out)
+	}
+	thinDir := cache + "/55506bda7b2559d9656ac1cbc36d0de1ce187c33"
+	f := thinDir + "/.build-id/55/506bda7b2559d9656ac1cbc36d0de1ce187c33.debug"
+	_ = os.MkdirAll(path.Dir(f), 0o755)
+	_ = os.WriteFile(f, []byte("x"), 0o644)
+	if out := run("CHECK_ONLY=1"); out != "@@THIN "+thinDir+" cached" {
+		t.Errorf("check only, built: %q", out)
+	}
+	// the preparation is symbols-only for MongoDB; the thin file turns types on for the readers
+	st := &corePrepState{SymbolsOnly: true, ThinDebug: thinDir, Status: "limited"}
+	o := st.gdbOpts()
+	if o.SymbolsOnly || o.DebugDir != thinDir || !strings.Contains(strings.Join(o.InitArgs(), " "), "debug-file-directory "+thinDir) {
+		t.Errorf("readers do not get the thin file: %+v", o)
+	}
+	if s := o.sessionOpts(); !s.SymbolsOnly {
+		t.Errorf("the Stack session should stay symbols-only: %+v", s)
+	}
+	in := coreReaderInfoFor(&coreReader{ID: "mongodb.ops", Engine: "mongodb", Needs: "debuginfo"}, "psmdb", o)
+	if !strings.Contains(in.Command, "set debug-file-directory "+thinDir+"'") {
+		t.Errorf("by hand: %s", in.Command)
+	}
+	if o := (&corePrepState{SymbolsOnly: true}).gdbOpts(); !o.SymbolsOnly {
+		t.Error("no thin file: still symbols only")
 	}
 }

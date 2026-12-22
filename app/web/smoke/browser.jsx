@@ -18,6 +18,8 @@ import { PageVisibleProvider } from '../src/lib/usePolling.jsx'
 import { TerminalProvider } from '../src/terminal/TerminalProvider.jsx'
 import OperatorDebugger from '../src/pages/OperatorDebugger.jsx'
 import CoreDumpAnalyzer from '../src/pages/CoreDumpAnalyzer.jsx'
+import { CoresHome } from '../src/components/coredump/Open.jsx'
+import { FIX_CORES, FIXTURE_API } from '../src/lib/coreFixtures.js'
 import SampleCode from '../src/pages/SampleCode.jsx'
 import OperatorSummary from '../src/pages/OperatorSummary.jsx'
 import LogSummary from '../src/pages/LogSummary.jsx'
@@ -948,6 +950,28 @@ async function fitAt(width) {
 }
 driveFit().catch((err) => record('fit', err))
 
+// The cores table (re-test PG/Valkey): a systemd-coredump name of 90 characters does not push the
+// table into a horizontal scroll in the page's width at a 1024 px window (about 930 px), nor at 1280.
+let coresWidthDone = false
+async function driveCoresWidth() {
+  const long = { ...FIX_CORES.cores[0], id: 'fx:sdc', name: 'core.postgres.26.4c1d5e0f8a9b4c2d9e7f6a5b4c3d2e1f.20451.1797915180000000', how: 'abort',
+    verdict: { class: 'hang-abort', line: 'Hung, then aborted: 3 wait behind pid 20381 holder, which holds AccessShareLock on qr_lab.t and is idle in transaction.' } }
+  for (const width of [930, 1184]) {
+    const host = document.createElement('div')
+    host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;visibility:hidden`
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    root.render(<Boundary name="cores width"><CoresHome data={{ cores: [long, ...FIX_CORES.cores], nodes: [] }} api={FIXTURE_API} onOpen={() => {}} onRefresh={() => {}} /></Boundary>)
+    for (let i = 0; i < 40 && !host.querySelector('table'); i++) await new Promise((r) => setTimeout(r, 50))
+    const box = host.querySelector('table')?.parentElement
+    if (!box) throw new Error(`${width} px: no cores table`)
+    if (box.scrollWidth > box.clientWidth + 1) throw new Error(`${width} px: the cores table scrolls (${box.scrollWidth} > ${box.clientWidth} px)`)
+    root.unmount(); host.remove()
+  }
+  coresWidthDone = true
+}
+driveCoresWidth().catch((err) => record('cores width', err))
+
 // The icon rail: a group (Data tools) opens its menu beside the rail with the first page focused,
 // the arrow keys move through it, a pick opens that page and closes the menu, and Escape closes
 // it and gives focus back to the rail button. Diagnose is one workspace: its button opens it.
@@ -1691,6 +1715,9 @@ function report() {
   }
   if (!pktDone && !failures.some((f) => f.startsWith('packet views'))) {
     record('packet views', new Error('never finished'))
+  }
+  if (!coresWidthDone && !failures.some((f) => f.startsWith('cores width'))) {
+    record('cores width', new Error('never finished'))
   }
   if (!finderDone && !failures.some((f) => f.startsWith('rail menu'))) {
     record('rail menu', new Error('never finished'))

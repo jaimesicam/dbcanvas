@@ -148,7 +148,11 @@ def opt(v):
 
 def vec(v, cap=100000):
     b = v["_M_impl"]["_M_start"]; e = v["_M_impl"]["_M_finish"]
-    n = (int(e) - int(b)) // b.type.target().sizeof if int(b) else 0
+    # _M_start is a typedef (allocator_traits::pointer): its target() is the pointer, 8 bytes
+    # (re-test: bind_ips read as 4 empty strings), so the element size comes after stripping it
+    pt = b.type.strip_typedefs()
+    b = b.cast(pt)
+    n = (int(e) - int(b)) // pt.target().sizeof if int(b) else 0
     return [(b + i).dereference() for i in range(max(0, min(n, cap)))]
 
 

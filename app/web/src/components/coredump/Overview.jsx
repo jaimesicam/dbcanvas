@@ -104,8 +104,8 @@ export function TimeStrip({ time, onEvidence }) {
               {m.evidence && onEvidence ? (
                 <button type="button" onClick={() => onEvidence(m.evidence)} className="text-left text-fg underline decoration-dotted hover:text-primary">{m.label}</button>
               ) : <span className="text-fg">{m.label}</span>}
-              {m.kind === 'lower' && <span className="ml-1 text-[10px] text-muted">(newest in the core)</span>}
-              {m.kind === 'upper' && <span className="ml-1 text-[10px] text-muted">(at the latest)</span>}
+              {m.newest && <span className="ml-1 text-[10px] text-muted">(newest in the core)</span>}
+              {m.latest && <span className="ml-1 text-[10px] text-muted">(at the latest)</span>}
             </span>
           </li>
         ))}

@@ -60,7 +60,11 @@ or Valkey.
 - **Abort the server now.** SIGABRT: the kernel writes the core and the server dies, so every
   session ends. It always asks for the node's name typed back. For PostgreSQL a backend is
   aborted, not the postmaster: its core holds the instance's shared memory, and the postmaster
-  restarts the instance.
+  restarts the instance. Without a pid, DBCanvas picks a client backend by its process title
+  (`postgres: USER DATABASE HOST ACTIVITY`), never the logger, checkpointer, background writer,
+  walwriter, autovacuum, archiver, a walsender or another auxiliary process; when no client is
+  connected it asks for a pid. The verdict names such a core as DBCanvas's own abort (the
+  `taken-by.txt` record beside it), not as a watchdog's.
 
 **VM or container.** A fatal core is offered only where it is sure to land where it can be
 collected:
@@ -114,7 +118,12 @@ One reader by hand:
 gdb -q -batch -nx -ex 'set pagination off' [-ex 'py DBC_TEXT=1'] -x <reader>.py /path/to/binary /path/to/core
 ```
 
-`DBC_TEXT=1` prints tables for people instead of the JSON line. The core holds whatever the
+`DBC_TEXT=1` prints tables for people instead of the JSON line. A Valkey reader also needs
+`DBC_TYPE_DONOR=<the type donor>` in the environment, and a MongoDB reader that needs types
+`-iex 'set debug-file-directory <the reduced debug directory>'`: for a core that was prepared,
+the reader's By hand drawer gives the command with the analysis client's real paths
+(`/var/cache/dbcanvas/valkey-donor/<version>-<arch>/valkey-server`,
+`/var/cache/dbcanvas/mongodb-thin/<build id>`). The core holds whatever the
 server had in memory, passwords included. Masking covers the option files only: treat a core and
 its bundle like the data.
 
@@ -275,7 +284,7 @@ what it could not read as absent, with the reason.
 | MySQL, Percona Server | `mysql.mdl`, `mysql.rowlocks`, `mysql.sessions`, `mysql.server`, `mysql.binlog`, `mysql.replication` | 8.4.13 | |
 | | `mysql.threadmap`, `mysql.time`, `mysql.innodb`, `mysql.innodb.semaphores`, `mysql.files`, `mysql.errorlog`, `mysql.server.memory` | | 8.4.13 |
 | Galera, PXC | `galera.state`, `galera.view`, `galera.gcomm`, `galera.flow`, `galera.monitors`, `galera.sessions`, `galera.errorlog` (and every MySQL reader) | | 8.4.13 |
-| PostgreSQL | `postgres.activity`, `postgres.backend`, `postgres.locks`, `postgres.time`, `postgres.settings`, `postgres.shmem`, `postgres.wal` | 19.0.1 | 13 to 18 (`postgres.wal` 15 to 18) |
+| PostgreSQL | `postgres.activity`, `postgres.backend`, `postgres.locks`, `postgres.time`, `postgres.settings`, `postgres.shmem`, `postgres.wal` | 17.12.1, 19.0.1 | 13 to 18 (`postgres.wal` 15 to 18) |
 | MongoDB | `mongodb.hang`, `mongodb.ops`, `mongodb.locks`, `mongodb.repl`, `mongodb.wiredtiger`, `mongodb.config`, `mongodb.log` | 8.0.40-17 | `mongodb.hang` on 6.0 and 7.0 |
 | Valkey | `valkey.clients`, `valkey.hang`, `valkey.info`, `valkey.keyspace`, `valkey.replication`, `valkey.persistence`, `valkey.cluster`, `valkey.time`, `valkey.slowlog` | 9.1.5 | 8.0 to 9.0 (varies per reader; the By hand tab lists each) |
 
@@ -312,7 +321,7 @@ client's, and the file is the core's name in that client's `/coredumps`, for exa
 | --- | --- |
 | `GET /api/gdb/cores` | every core on your analysis clients (`id`, engine, build, size, signal, node, `state` new, preparing, ready, limited or failed, with `steps` and `progress` while preparing, the verdict so far and how many readers have run), and `nodes`: the nodes a core can be taken of, with `can.live` and `can.abort` (`{ok, why}`) |
 | `POST /api/gdb/cores/take` | take a core: `{stackId, nodeId, kind: live\|abort, confirm, pid, dryRun}`. `dryRun` answers with the size, the pause, the warnings and whether an abort is offered |
-| `POST /api/gdb/cores/{core}/analyse` | prepare the analysis client for this core, then run the quick readers (202). Body `{"withTypes": true}` builds MongoDB's reduced debug file first (a download of about 3 GB; the Cores list's **Read with types** does this). Analyse again runs once more the readers that failed or read nothing |
+| `POST /api/gdb/cores/{core}/analyse` | prepare the analysis client for this core, then run the quick readers (202). Body `{"withTypes": true}` builds MongoDB's reduced debug file first (a download of about 3 GB; the Cores list's **Read with types** does this). Analyse again runs once more every reader, of any cost, that failed, read nothing or read only part of the core (ok with errors) |
 | `GET /api/gdb/readers` | the registry; `?core=` or `?product=` marks which readers apply |
 | `GET /api/gdb/readers/{rid}/script` | the stand-alone script, as text (`?download=1` to save it) |
 | `GET /api/gdb/kit?engine=` | a `.tar.gz` with every reader for that engine and the kit's own files |
@@ -380,7 +389,8 @@ The banner reads the whole stack and states what went wrong, why, and the eviden
 | `signal` | The process was killed by a signal that matches none of the above |
 
 The readers' verdict on the Overview adds the classes a stack alone cannot tell: `hang`,
-`hang-abort` (a server aborted by its own watchdog while stuck), `snapshot` (a live core),
+`hang-abort` (a server aborted while stuck: by its own long-wait monitor, by another process, or
+by DBCanvas's abort take, each named as such), `snapshot` (a live core),
 `killed`, `out-of-memory` and `cluster`.
 
 The banner also shows, where available:

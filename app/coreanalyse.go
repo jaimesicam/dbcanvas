@@ -174,8 +174,12 @@ func (a *App) handleCoreAnalyse(w http.ResponseWriter, r *http.Request) {
 		}
 		var todo []string
 		cs.mu.Lock()
+		cheap := map[string]bool{}
 		for _, rid := range coreSetFor(reg, tgt.Product, "cheap") {
-			if coreAnalyseRerun(cs.runs[rid]) {
+			cheap[rid] = true
+		}
+		for _, rid := range coreSetFor(reg, tgt.Product, "all") {
+			if coreAnalyseRerun(cs.runs[rid], cheap[rid]) {
 				todo = append(todo, rid)
 			}
 		}
@@ -252,7 +256,7 @@ func corePrepView(tgt gdbTarget, core string, readersDone int) (state string, st
 	default:
 		state = "preparing"
 	}
-	if state == "limited" && st.SymbolsOnly {
+	if state == "limited" && st.SymbolsOnly && st.ThinDebug == "" {
 		warnings = append(warnings, "symbols only: stacks by function name; readers that need types stay off")
 	}
 	warnings = append(warnings, st.Warnings...)
@@ -438,12 +442,14 @@ func parseCoreBeside(out string) []coreBesideFile {
 	return files
 }
 
-// coreAnalyseRerun: Analyse runs a cheap reader again unless it already read the core. One that
-// failed, or answered ok:false (no types before the type donor was built, no debug packages
-// before they were installed), is run again now that the preparation has run.
-func coreAnalyseRerun(run *coreRun) bool {
-	if run == nil {
-		return true
+// coreAnalyseRerun: Analyse (and Analyse again) runs a cheap reader that has not run, and any
+// reader, cheap or not, that ran and did not read everything: one that failed, answered ok:false
+// (no types before the type donor was built, no debug packages before they were installed), or
+// read only part of the core (ok with errors: a section that needed a type). One that read the
+// core whole is kept.
+func coreAnalyseRerun(run *coreRun, cheap bool) bool {
+	if run == nil || run.State == "" || run.State == "idle" {
+		return cheap
 	}
 	switch run.State {
 	case "queued", "running":
@@ -451,5 +457,5 @@ func coreAnalyseRerun(run *coreRun) bool {
 	case "failed":
 		return true
 	}
-	return run.env == nil || !run.env.OK
+	return run.env == nil || !run.env.OK || len(run.env.Errors) > 0
 }

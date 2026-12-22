@@ -39,12 +39,16 @@ type coreGraphPart struct {
 }
 
 type coreNode struct {
-	ID       string   `json:"id"`
-	Kind     string   `json:"kind,omitempty"`
-	Label    string   `json:"label,omitempty"`
-	Sub      string   `json:"sub,omitempty"`
-	LWP      int64    `json:"lwp,omitempty"`
-	Doing    string   `json:"doing,omitempty"`
+	ID    string `json:"id"`
+	Kind  string `json:"kind,omitempty"`
+	Label string `json:"label,omitempty"`
+	Sub   string `json:"sub,omitempty"`
+	LWP   int64  `json:"lwp,omitempty"`
+	Doing string `json:"doing,omitempty"`
+	// State is what the node itself is doing when it waits on nothing: "running" (on a CPU, or
+	// the command the main thread executes) or "idle" (a session between statements, holding
+	// what others want). Empty when the reader cannot tell.
+	State    string   `json:"state,omitempty"`
 	Evidence []string `json:"evidence,omitempty"` // filled by the merge: the readers that named it
 }
 
@@ -189,6 +193,9 @@ func mergeCoreWaits(envs []*coreEnvelope) *coreWaits {
 			}
 			if cur.Doing == "" {
 				cur.Doing = n.Doing
+			}
+			if cur.State == "" {
+				cur.State = n.State
 			}
 			if cur.Kind == "" {
 				cur.Kind = coreNodeKindOf(n)
@@ -369,9 +376,10 @@ func (w *coreWaits) computeRoots() {
 	out := map[string][]coreEdge{} // waiter -> its edges
 	in := map[string][]string{}    // waited-on -> distinct waiters
 	for _, e := range w.Edges {
-		if e.SinceS == nil && e.SinceSMax != nil {
-			e.SinceS = e.SinceSMax
-		}
+		// a wait known only as a range (InnoDB's sync array: 0.0 to 146 s) counts as long as it may
+		// have lasted: with its lower bound 0.0 a root of 13 latch waiters was not "hung" (MySQL
+		// re-test: "the wait graph has not been read yet" with every reader done)
+		e.SinceS = coreEdgeLongest(e)
 		out[e.From] = append(out[e.From], e)
 		if !containsStr(in[e.To], e.From) {
 			in[e.To] = append(in[e.To], e.From)

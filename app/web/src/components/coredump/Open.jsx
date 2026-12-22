@@ -62,7 +62,7 @@ export function TakeCore({ nodes, api, onTaken, onByHand }) {
 
   const label = how === 'live' ? `Take a live core of ${name || 'the node'}` : `Abort ${name || 'the node'} and keep the core`
   return (
-    <Card title="Take a core" className="min-w-0 flex-1">
+    <Card title="Take a core" className="min-w-0 flex-1 basis-[22rem]">
       <div className="space-y-3 text-sm">
         {list.length === 0 ? (
           <p className="text-xs text-muted">No running database node in your stacks. Deploy one, or open a core from a mounted directory below.</p>
@@ -136,7 +136,7 @@ const HOW_WORD = { crash: 'crash', live: 'live', abort: 'abort', upload: 'upload
 export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh }) {
   const list = cores || []
   return (
-    <Card title="Cores" subtitle={`${list.length} · the summary line is the verdict each core’s readers reached`} className="min-w-0 flex-[1.4]"
+    <Card title="Cores" subtitle={`${list.length} · the summary line is the verdict each core’s readers reached`} className="min-w-0 flex-[1.4] basis-[40rem]"
       action={onRefresh && <Button size="sm" variant="ghost" onClick={onRefresh}><Icon.Refresh size={13} /> Look again</Button>}>
       {error && <p className="mb-2 text-xs text-danger">{error}</p>}
       {list.length === 0 ? (
@@ -162,14 +162,16 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh }
                 const openable = c.state !== 'preparing'
                 return (
                   <tr key={c.id || c.name} className={`border-b align-top last:border-0 ${openId && openId === c.id ? 'bg-primary/10' : ''}`}>
-                    <td className="px-4 py-2">
+                    {/* systemd-coredump's names run to 90 characters: they break anywhere rather than
+                        push the table into a horizontal scroll at 1024 px */}
+                    <td className="max-w-[15rem] break-all px-4 py-2">
                       {openable && onOpen ? (
-                        <button type="button" onClick={() => onOpen(c)} className="font-mono text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">{c.name}</button>
-                      ) : <span className="font-mono text-fg">{c.name}</span>}
+                        <button type="button" onClick={() => onOpen(c)} className="break-all text-left font-mono text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">{c.name}</button>
+                      ) : <span className="break-all font-mono text-fg">{c.name}</span>}
                       <div className="text-muted">{[c.product, c.version].filter(Boolean).join(' ')}</div>
                       <div className="text-muted">{[c.node, c.nodeKind === 'vm' ? 'VM' : c.nodeKind].filter(Boolean).join(' · ')}{c.how ? <> · <span className="text-fg">{HOW_WORD[c.how] || c.how}</span></> : null}</div>
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="min-w-[10rem] break-words px-2 py-2">
                       {c.verdict?.class && ready && <StatusPill tone={CLASS_TONE[c.verdict.class] || 'muted'} label={classLabel(c.verdict.class)} />}
                       {c.verdict?.line && <div className="mt-0.5 text-fg">{c.verdict.line}</div>}
                     </td>
@@ -183,7 +185,8 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh }
                               <span className="text-muted" title={c.warnings?.join('\n') || undefined}>
                                 Read{c.readers?.done != null ? ` · ${c.readers.done} reader${c.readers.done === 1 ? '' : 's'}` : ''}
                                 {c.state === 'limited' && <> · <span className="text-warning">limited</span></>}
-                                {c.engine === 'mongodb' && onAnalyse && <TypesButton core={c} onAnalyse={onAnalyse} />}
+                                {c.engine === 'mongodb' && onAnalyse && !c.types && <TypesButton core={c} onAnalyse={onAnalyse} />}
+                                {c.engine === 'mongodb' && c.types && <span className="mt-1 block text-muted">with types (reduced debug file)</span>}
                               </span>
                             )}
                     </td>

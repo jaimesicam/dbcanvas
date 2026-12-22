@@ -72,11 +72,82 @@ def resolve_globals():
             ADDR[n] = a
 
 
+_TYPES = {}            # name -> gdb.Type, for this gdb (a batch gdb sources several readers)
+
+
+def type_tag(name):
+    """pure: ("struct", "hashtable") for "struct hashtable", ("", "bucket") for a typedef"""
+    for k in ("struct ", "union ", "enum "):
+        if name.startswith(k): return k.strip(), name[len(k):].strip()
+    return "", name.strip()
+
+
+def _complete(t):
+    try:
+        return t is not None and (t.sizeof > 0 or len(t.strip_typedefs().fields()) > 0)
+    except Exception:
+        return t is not None
+
+
+def _type_by_symbol(name):
+    """the type through the symbol tables, objfile by objfile (the donor's statics included):
+    gdb.lookup_type looks in the global scope of the selected frame's program, which is the
+    packaged binary, and a struct defined in one file of the donor (struct hashtable, in
+    hashtable.c) is a static symbol there"""
+    tag, bare = type_tag(name)
+    dom = gdb.SYMBOL_STRUCT_DOMAIN if tag else gdb.SYMBOL_VAR_DOMAIN
+    cands = []
+    try: cands.extend(gdb.lookup_static_symbols(bare, dom))
+    except Exception: pass
+    for o in gdb.objfiles():
+        for f in ("lookup_global_symbol", "lookup_static_symbol"):
+            try:
+                x = getattr(o, f)(bare, dom)
+                if x is not None: cands.append(x)
+            except Exception: pass
+    try:
+        x = gdb.lookup_symbol(bare, None, dom)[0]
+        if x is not None: cands.append(x)
+    except Exception: pass
+    for x in cands:
+        try:
+            if x.addr_class == gdb.SYMBOL_LOC_TYPEDEF and _complete(x.type): return x.type
+        except Exception: pass
+    return None
+
+
+def _type_fallback(name):
+    t = _type_by_symbol(name)
+    if t is not None: return t
+    try:
+        t = gdb.parse_and_eval("(%s *)0" % name).type.target()
+        if _complete(t): return t
+    except Exception: pass
+    # expand the compilation units that define it (by the type's name, then by a file named after
+    # it: hashtable.c holds struct hashtable), then look again
+    tag, bare = type_tag(name)
+    for cmd in ("info types ^%s$" % re.escape(bare), "maint expand-symtabs /%s\\." % re.escape(bare)):
+        try: gdb.execute(cmd, to_string=True)
+        except Exception: continue
+        try: return gdb.lookup_type(name)
+        except Exception: pass
+        t = _type_by_symbol(name)
+        if t is not None: return t
+    return None
+
+
 def T(*names):
+    for n in names:
+        if n in _TYPES: return _TYPES[n]
     err = None
     for n in names:
-        try: return gdb.lookup_type(n)
+        try:
+            _TYPES[n] = gdb.lookup_type(n); return _TYPES[n]
         except Exception as e: err = e
+    for n in names:
+        t = _type_fallback(n)
+        if t is not None:
+            _TYPES[n] = t; return t
     raise gdb.error("type %s not found (%s)" % ("/".join(names), err))
 
 
@@ -84,23 +155,42 @@ def server_type():
     return T("struct valkeyServer", "struct redisServer")
 
 
+def donor_loaded(d, loaded):
+    """pure: the donor D is among the loaded objfile names"""
+    try: rd = os.path.realpath(d)
+    except Exception: rd = d
+    return any(f and (f == d or os.path.realpath(f) == rd) for f in loaded)
+
+
 def load_types():
-    """-> None when types are available, else the reason"""
+    """-> None when types are available, else the reason. A configured donor is always loaded
+    (once per gdb): the packaged build's debug information may name struct valkeyServer and still
+    lack what only one source file defines (struct hashtable), which the donor has. Addresses
+    never come from it (resolve_globals)."""
     global TYPES_FROM
+    d = os.environ.get("DBC_TYPE_DONOR") or os.environ.get("VALKEY_TYPES") or ""
+    own = None
     try:
-        server_type(); TYPES_FROM = "the binary's own debug information"; return None
+        server_type(); own = "the binary's own debug information"
     except Exception:
         pass
-    d = os.environ.get("DBC_TYPE_DONOR") or os.environ.get("VALKEY_TYPES") or ""
     if not d:
+        if own:
+            TYPES_FROM = own; return None
         return ("no types: this build's debug information has no struct valkeyServer. Build a type donor "
                 "(_tools/valkey-type-donor.sh) and set DBC_TYPE_DONOR to its unstripped valkey-server")
     if not os.path.exists(d):
+        if own:
+            TYPES_FROM = own; return None
         return "DBC_TYPE_DONOR=%s does not exist" % d
     try:
-        gdb.execute("add-symbol-file %s -o 0x%x" % (d, DONOR_OFFSET), to_string=True)
+        if not donor_loaded(d, [o.filename for o in gdb.objfiles()]):
+            gdb.execute("add-symbol-file %s -o 0x%x" % (d, DONOR_OFFSET), to_string=True)
+            _TYPES.clear()
         server_type()
     except Exception as e:
+        if own:
+            TYPES_FROM = own; return None
         return "type donor %s could not be used: %s" % (d, e)
     TYPES_FROM = "type donor " + d
     return None
@@ -574,6 +664,11 @@ def thread_kind(frames):
     return "?"
 
 
+def busy_answered(last_interaction, snap_ms):
+    """a client whose last interaction (unix s) is after the running command started (unix ms) (pure)"""
+    return bool(last_interaction and snap_ms) and last_interaction > snap_ms // 1000
+
+
 def hang_graph(main, exe, clients, replicas):
     """pure: main {"lwp", "frames"}, exe None | {"id","name","argv","for_s","script","timedout"},
     clients [{"id","name","addr","blocked": None | {"type","keys","numreplicas","reploffset","timeout_s"},
@@ -585,7 +680,7 @@ def hang_graph(main, exe, clients, replicas):
         if exe.get("script"): what += "; script %s%s" % (exe["script"], " TIMED OUT: other clients get -BUSY" if exe.get("timedout") else "")
         # kind "session": a client node is "outside the process" to the graph (a wait on it ends a
         # chain); the executing client is the server's own work on the main thread
-        nodes.append((root, "session", "client %d %s" % (exe["id"], exe.get("name") or ""), {"lwp": main["lwp"], "doing": exe["argv"],
+        nodes.append((root, "session", "client %d %s" % (exe["id"], exe.get("name") or ""), {"lwp": main["lwp"], "doing": exe["argv"], "state": "running",
                       "sub": "executing on the main thread for >= %.1f s" % exe["for_s"] if exe.get("for_s") is not None else "executing on the main thread"}))
         root_text = "client id %d (%s) %s" % (exe["id"], exe.get("name") or "", what)
         if exe.get("for_s") is not None: root_text += " for >= %.1f s" % exe["for_s"]
@@ -593,7 +688,7 @@ def hang_graph(main, exe, clients, replicas):
         root = "thread:%d" % main["lwp"]
         idle = any("aeApiPoll" in f or "epoll" in f for f in main["frames"][:4])
         nodes.append((root, "thread", "main thread", {"lwp": main["lwp"], "doing": main["frames"][0] if main["frames"] else "?",
-                      "sub": "event loop idle" if idle else "running"}))
+                      "sub": "event loop idle" if idle else "running", "state": None if idle else "running"}))
         root_text = "main thread %s" % ("idle in the event loop (epoll)" if idle else "in " + (main["frames"][0] if main["frames"] else "?"))
     loop = "the single-threaded event loop, busy: %s" % root_text
     # A command that holds the main thread (a busy script, a long command) is the root: nothing
@@ -624,6 +719,12 @@ def hang_graph(main, exe, clients, replicas):
         if c.get("unprocessed") and exe:
             nodes.append((cid, "client", lab, {"sub": "%d bytes of input not processed" % c["unprocessed"]}))
             edges.append((cid, root, "client", loop, since if busy else None))
+        elif busy and exe.get("timedout") and c.get("busy_answered") and not b:
+            # a command that came in while the script ran past its time limit was answered -BUSY by
+            # processEventsWhileBlocked: nothing is queued, but it is behind the script all the same
+            cmd = (c.get("lastcmd") or "a command").upper()
+            nodes.append((cid, "client", lab, {"sub": "%s answered -BUSY" % cmd}))
+            edges.append((cid, root, "client", "%s answered -BUSY while the script holds the event loop; nothing queued" % cmd, None))
         if (c.get("unsent") or 0) > 1000000:
             peer = "peer:%s" % (c.get("addr") or "client %d" % c["id"])
             nodes.append((cid, "client", lab, {"sub": "slow consumer"}))
@@ -670,10 +771,16 @@ def body(env):
             d["blocked"] = {"type": bt, "keys": gf(lambda: [robj_str(k, 40) for k, _ in dict_iter(bs["keys"], 5)], []),
                             "numreplicas": gf(lambda: I(bs["numreplicas"]), 0), "reploffset": gf(lambda: I(bs["reploffset"]), 0),
                             "timeout_s": ((to - ms) / 1000.0) if to else None}
+        # it spoke after the running command started (seconds; the command started at snap ms): a
+        # command it sent then was answered -BUSY once the script ran past its limit
+        li = gf(lambda: I(c["last_interaction"]))
+        d["busy_answered"] = busy_answered(li, snap)
+        d["lastcmd"] = gf(lambda: sds(c["lastcmd"].dereference()["fullname"]) if I(c["lastcmd"]) else "", "")
         qb = gf(lambda: sdslen(c["querybuf"]) if I(c["querybuf"]) else 0, 0) or 0
         d["unprocessed"] = max(0, qb - (gf(lambda: I(c["qb_pos"]), 0) or 0))
         if cflag(c, "multi"): d["multi"] = gf(lambda: I(sub(c, "mstate")["count"]))
         clients.append(d)
+    behind_busy = lambda c: bool(exe and exe.get("timedout") and c.get("busy_answered") and not c.get("blocked") and not c.get("unprocessed"))
     nodes, edges, root_text = hang_graph(main, exe, clients, nrep)
     for nid, kind, label, extra in nodes: env.node(nid, kind, label, **extra)
     for f, t, k, o, s in edges: env.edge(f, t, k, o, s)
@@ -684,8 +791,11 @@ def body(env):
                           ("blocked %s on %s" % (c["blocked"]["type"], c["blocked"]["keys"] or "replica ACKs")) if c.get("blocked") else "",
                           ("%d bytes of input not processed" % c["unprocessed"]) if c.get("unprocessed") else "",
                           ("%d bytes of replies not drained" % c["unsent"]) if (c.get("unsent") or 0) > 1000000 else "",
-                          ("inside MULTI, %s queued" % c["multi"]) if c.get("multi") is not None else "") if x)}
-                       for c in clients if c.get("blocked") or c.get("unprocessed") or (c.get("unsent") or 0) > 1000000 or c.get("multi") is not None])
+                          ("inside MULTI, %s queued" % c["multi"]) if c.get("multi") is not None else "",
+                          ("%s answered -BUSY: behind the script, nothing queued" % (c.get("lastcmd") or "a command").upper())
+                          if behind_busy(c) else "") if x)}
+                       for c in clients if c.get("blocked") or c.get("unprocessed") or (c.get("unsent") or 0) > 1000000 or c.get("multi") is not None
+                       or behind_busy(c)])
     env.section_kv("Event loop", [("paused actions", "0x%x" % (gf(lambda: I(SRV["paused_actions"]), 0) or 0)),
                                   ("postponed / unblocked / pending write", "%s / %s / %s" % (gf(lambda: list_len(SRV["postponed_clients"])), gf(lambda: list_len(SRV["unblocked_clients"])), gf(lambda: list_len(SRV["clients_pending_write"]))))])
     env.fact("valkey_hang", {"root": root_text, "executing": exe is not None, "script_timed_out": bool(exe and exe.get("timedout"))})

@@ -72,11 +72,82 @@ def resolve_globals():
             ADDR[n] = a
 
 
+_TYPES = {}            # name -> gdb.Type, for this gdb (a batch gdb sources several readers)
+
+
+def type_tag(name):
+    """pure: ("struct", "hashtable") for "struct hashtable", ("", "bucket") for a typedef"""
+    for k in ("struct ", "union ", "enum "):
+        if name.startswith(k): return k.strip(), name[len(k):].strip()
+    return "", name.strip()
+
+
+def _complete(t):
+    try:
+        return t is not None and (t.sizeof > 0 or len(t.strip_typedefs().fields()) > 0)
+    except Exception:
+        return t is not None
+
+
+def _type_by_symbol(name):
+    """the type through the symbol tables, objfile by objfile (the donor's statics included):
+    gdb.lookup_type looks in the global scope of the selected frame's program, which is the
+    packaged binary, and a struct defined in one file of the donor (struct hashtable, in
+    hashtable.c) is a static symbol there"""
+    tag, bare = type_tag(name)
+    dom = gdb.SYMBOL_STRUCT_DOMAIN if tag else gdb.SYMBOL_VAR_DOMAIN
+    cands = []
+    try: cands.extend(gdb.lookup_static_symbols(bare, dom))
+    except Exception: pass
+    for o in gdb.objfiles():
+        for f in ("lookup_global_symbol", "lookup_static_symbol"):
+            try:
+                x = getattr(o, f)(bare, dom)
+                if x is not None: cands.append(x)
+            except Exception: pass
+    try:
+        x = gdb.lookup_symbol(bare, None, dom)[0]
+        if x is not None: cands.append(x)
+    except Exception: pass
+    for x in cands:
+        try:
+            if x.addr_class == gdb.SYMBOL_LOC_TYPEDEF and _complete(x.type): return x.type
+        except Exception: pass
+    return None
+
+
+def _type_fallback(name):
+    t = _type_by_symbol(name)
+    if t is not None: return t
+    try:
+        t = gdb.parse_and_eval("(%s *)0" % name).type.target()
+        if _complete(t): return t
+    except Exception: pass
+    # expand the compilation units that define it (by the type's name, then by a file named after
+    # it: hashtable.c holds struct hashtable), then look again
+    tag, bare = type_tag(name)
+    for cmd in ("info types ^%s$" % re.escape(bare), "maint expand-symtabs /%s\\." % re.escape(bare)):
+        try: gdb.execute(cmd, to_string=True)
+        except Exception: continue
+        try: return gdb.lookup_type(name)
+        except Exception: pass
+        t = _type_by_symbol(name)
+        if t is not None: return t
+    return None
+
+
 def T(*names):
+    for n in names:
+        if n in _TYPES: return _TYPES[n]
     err = None
     for n in names:
-        try: return gdb.lookup_type(n)
+        try:
+            _TYPES[n] = gdb.lookup_type(n); return _TYPES[n]
         except Exception as e: err = e
+    for n in names:
+        t = _type_fallback(n)
+        if t is not None:
+            _TYPES[n] = t; return t
     raise gdb.error("type %s not found (%s)" % ("/".join(names), err))
 
 
@@ -84,23 +155,42 @@ def server_type():
     return T("struct valkeyServer", "struct redisServer")
 
 
+def donor_loaded(d, loaded):
+    """pure: the donor D is among the loaded objfile names"""
+    try: rd = os.path.realpath(d)
+    except Exception: rd = d
+    return any(f and (f == d or os.path.realpath(f) == rd) for f in loaded)
+
+
 def load_types():
-    """-> None when types are available, else the reason"""
+    """-> None when types are available, else the reason. A configured donor is always loaded
+    (once per gdb): the packaged build's debug information may name struct valkeyServer and still
+    lack what only one source file defines (struct hashtable), which the donor has. Addresses
+    never come from it (resolve_globals)."""
     global TYPES_FROM
+    d = os.environ.get("DBC_TYPE_DONOR") or os.environ.get("VALKEY_TYPES") or ""
+    own = None
     try:
-        server_type(); TYPES_FROM = "the binary's own debug information"; return None
+        server_type(); own = "the binary's own debug information"
     except Exception:
         pass
-    d = os.environ.get("DBC_TYPE_DONOR") or os.environ.get("VALKEY_TYPES") or ""
     if not d:
+        if own:
+            TYPES_FROM = own; return None
         return ("no types: this build's debug information has no struct valkeyServer. Build a type donor "
                 "(_tools/valkey-type-donor.sh) and set DBC_TYPE_DONOR to its unstripped valkey-server")
     if not os.path.exists(d):
+        if own:
+            TYPES_FROM = own; return None
         return "DBC_TYPE_DONOR=%s does not exist" % d
     try:
-        gdb.execute("add-symbol-file %s -o 0x%x" % (d, DONOR_OFFSET), to_string=True)
+        if not donor_loaded(d, [o.filename for o in gdb.objfiles()]):
+            gdb.execute("add-symbol-file %s -o 0x%x" % (d, DONOR_OFFSET), to_string=True)
+            _TYPES.clear()
         server_type()
     except Exception as e:
+        if own:
+            TYPES_FROM = own; return None
         return "type donor %s could not be used: %s" % (d, e)
     TYPES_FROM = "type donor " + d
     return None
@@ -562,6 +652,14 @@ def gf(fn, d=None):
     except Exception: return d
 # <<< valkey/_common.py
 
+
+def zmalloc_used_sum(vals):
+    """used_memory from the per-thread zmalloc counters (pure). Each is a signed 64-bit counter: a
+    thread that frees what another allocated goes below zero, so the words are summed as signed
+    (re-test 9.1.5: unsigned, the sum was 2^64 + 37,113,456)."""
+    return sum((v - (1 << 64)) if v >> 63 else v for v in vals)
+
+
 RID = "valkey.info"
 NT = {"NUMERIC_TYPE_INT": (4, 1), "NUMERIC_TYPE_UINT": (4, 0), "NUMERIC_TYPE_LONG": (8, 1), "NUMERIC_TYPE_ULONG": (8, 0),
       "NUMERIC_TYPE_LONG_LONG": (8, 1), "NUMERIC_TYPE_ULONG_LONG": (8, 0), "NUMERIC_TYPE_SIZE_T": (8, 0),
@@ -595,10 +693,12 @@ def body(env):
         um = 0; n = 0
         a = ADDR.get("used_memory_thread_padded")
         if a:
+            vals = []
             for i in range(32):
                 v = u(a + 8 * i, 8)
                 if v is None: break
-                um += v; n += 1
+                vals.append(v)
+            um, n = zmalloc_used_sum(vals), len(vals)
             if n:
                 kv.append(("used_memory", "%d (sum of %d per-thread zmalloc counters)" % (um, n)))
             else:

@@ -278,6 +278,14 @@ class TestBeside(unittest.TestCase):
         r = L.parse_taken_by("by=dbcanvas\nkind=abort\npid=18925\nsender=23897\nat=1797912512\n")
         self.assertEqual((r["by"], r["kind"], r["pid"], r["sender"]), ("dbcanvas", "abort", 18925, 23897))
 
+    def test_taken_by_dbcanvas(self):
+        # re-test PG 17.12 abort of backend 20451: the core says sender 22056 (the take's shell)
+        tb = L.parse_taken_by("by=dbcanvas\nkind=abort\npid=20451\nsender=22056\nat=1797915180\n")
+        self.assertTrue(L.taken_by_dbcanvas(tb, 20451, 22056))
+        self.assertFalse(L.taken_by_dbcanvas(tb, 20451, 4242))
+        self.assertFalse(L.taken_by_dbcanvas(tb, 20452, 22056))
+        self.assertFalse(L.taken_by_dbcanvas(None, 20451, 22056))
+
     def test_systemd_core_time(self):
         # P-13: the collected copy's mtime was 17 s late; the name carries the crash time
         n = "core.postgres.26.4c1d5e0f8a9b4c2d9e7f6a5b4c3d2e1f.20779.1797909278000000"
@@ -286,6 +294,19 @@ class TestBeside(unittest.TestCase):
         self.assertEqual(L.iso_ms(t), "2026-12-22T03:14:38.000Z")
         self.assertEqual(L.systemd_core_time(n + ".zst")[0], 20779)
         self.assertIsNone(L.systemd_core_time("core.valkey-server.17377.1797910727"))
+
+    def test_systemd_core_upper_whole_seconds(self):
+        # re-test Valkey crash core: the name's 1797915636000000 is whole seconds while the core's own
+        # clocks say 05:00:36.262 (mstime) and .321 (blocked_last_cron): the upper bound is .636 + 1 s
+        n = "core.valkey-server.991.0123456789abcdef0123456789abcdef.17351.1797915636000000.zst"
+        t, whole = L.systemd_core_upper(n)
+        self.assertTrue(whole)
+        self.assertEqual(L.iso_ms(t), "2026-12-22T05:00:37.000Z")
+        self.assertGreater(t, 1797915636.321)
+        t, whole = L.systemd_core_upper(n.replace("1797915636000000", "1797915636412345"))
+        self.assertFalse(whole)
+        self.assertEqual(L.iso_ms(t), "2026-12-22T05:00:36.412Z")
+        self.assertIsNone(L.systemd_core_upper("core.1234"))
 
 
 class TestStacks(unittest.TestCase):

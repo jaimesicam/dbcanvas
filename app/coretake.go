@@ -156,18 +156,25 @@ fi
 `
 
 // corePGBackendPick sets T to a client backend of the postmaster PID (P-9: it was the
-// checkpointer): the first child whose title is not an auxiliary process's, the checkpointer only
-// when no session is connected.
+// checkpointer, then the logger). A client backend is told by its process title, which
+// PostgreSQL sets to "postgres: [cluster: ]USER DATABASE HOST ACTIVITY", HOST being [local] or
+// ADDR(PORT): that shape, not a list of auxiliary processes alone, is what picks it. Auxiliary
+// processes ("postgres: logger", checkpointer, background writer, walwriter, autovacuum
+// launcher/worker, archiver, walsender USER HOST(PORT) …, stats, background workers) are never
+// picked; with no client backend connected the take stops and asks for a pid.
 const corePGBackendPick = `B=""
   for c in $(pgrep -P "$PID"); do
     a=$(tr '\0' ' ' <"${PROCFS:-/proc}/$c/cmdline" 2>/dev/null)
-    case "$a" in
-      *checkpointer*|*"background writer"*|*walwriter*|*autovacuum*|*"logical replication"*|*walsender*|*walreceiver*|*archiver*|*startup*|*"io worker"*|*"stats collector"*|*walsummarizer*|*slotsync*|*"parallel worker"*|"") ;;
-      *) B=$c; break ;;
+    t=${a#*: }; [ "$t" != "$a" ] || continue
+    case "$t" in *": "*) case "${t%%: *}" in *" "*) ;; *) t=${t#*: } ;; esac ;; esac
+    case "${t%% *}" in
+      logger|checkpointer|background|walwriter|autovacuum|archiver|walsender|walreceiver|walsummarizer|startup|io|stats|logical|slotsync|parallel|syslogger|bgworker:|"") continue ;;
     esac
+    echo "$t" | grep -Eq '^[^ ]+ [^ ]+ (\[local\]|[^ ]+\([0-9]+\))( |$)' || continue
+    B=$c; break
   done
-  [ -n "$B" ] || B=$(pgrep -P "$PID" -f 'checkpointer' | head -1)
-  [ -n "$B" ] && T=$B`
+  [ -n "$B" ] || { echo "no client backend is connected to postgres pid $PID: an abort needs one (its core holds the shared memory); give the pid of a backend"; exit 1; }
+  T=$B`
 
 // coreProbeScript prints what the take decides on, as key=value lines, and the writer's size
 // estimate as the last line.

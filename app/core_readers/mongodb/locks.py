@@ -151,7 +151,11 @@ def opt(v):
 
 def vec(v, cap=100000):
     b = v["_M_impl"]["_M_start"]; e = v["_M_impl"]["_M_finish"]
-    n = (int(e) - int(b)) // b.type.target().sizeof if int(b) else 0
+    # _M_start is a typedef (allocator_traits::pointer): its target() is the pointer, 8 bytes
+    # (re-test: bind_ips read as 4 empty strings), so the element size comes after stripping it
+    pt = b.type.strip_typedefs()
+    b = b.cast(pt)
+    n = (int(e) - int(b)) // pt.target().sizeof if int(b) else 0
     return [(b + i).dereference() for i in range(max(0, min(n, cap)))]
 
 
@@ -432,6 +436,30 @@ def lsid_from_debuginfo(s):
 # <<< mongodb/_common.py
 
 RID = "mongodb.locks"
+
+# commands sent to db.$cmd whose first field names the collection they act on
+_COLL_CMDS = ("collMod", "create", "drop", "createIndexes", "dropIndexes", "insert", "update", "delete", "find",
+              "findAndModify", "findandmodify", "aggregate", "count", "distinct", "compact", "validate",
+              "renameCollection", "convertToCapped", "cloneCollectionAsCapped", "reIndex", "listIndexes")
+
+
+def op_namespace(ns, cmd):
+    """pure: the collection an operation acts on. A command's CurOp namespace is DB.$cmd; its
+    first field names the collection (collMod: "orders" on lab.$cmd is lab.orders)."""
+    if not ns or not ns.endswith(".$cmd"): return ns
+    if isinstance(cmd, dict) and cmd:
+        k, v = next(iter(cmd.items()))
+        if k in _COLL_CMDS and isinstance(v, str) and v:
+            return v if k == "renameCollection" and "." in v else ns[:-len(".$cmd")] + "." + v
+    return ns
+
+
+def collection_name(namespaces):
+    """pure: a collection resource's name from the namespaces of the operations holding or queued
+    on it, in that order: the first that names a collection (not DB.$cmd), else None"""
+    for ns in namespaces:
+        if ns and not ns.endswith(".$cmd"): return ns
+    return None
 STATUS = ["NEW", "GRANTED", "WAITING", "CONVERTING"]
 
 
@@ -469,7 +497,7 @@ def body(env):
                 st = deco(decorations(op, "mongo::OperationContext"), "CurOpStack", "mongo::CurOp::CurOpStack")
                 cu = st.dereference()["_top"].dereference(); ns = nss(cu["_nss"]); cmd = bsonobj(cu["_opDescription"])
             except Exception: pass
-            who[int(lk)] = {"opid": int(op.dereference()["_opId"]), "desc": sstr(cv["_desc"]), "ns": ns, "cmd": js(cmd, 160) if cmd else ""}
+            who[int(lk)] = {"opid": int(op.dereference()["_opId"]), "desc": sstr(cv["_desc"]), "ns": op_namespace(ns, cmd), "cmd": js(cmd, 160) if cmd else ""}
             if lm is None: lm = lk.dereference()["_lockManager"]
         except Exception as e:
             env.error("client %#x: %s" % (int(c), str(e)[:120]))
@@ -541,10 +569,9 @@ def body(env):
     # holding or queued on it (MongoDB test: the resource showed as its hash, not lab.orders)
     for h, d in heads.items():
         if names.get(h) or (h >> 60) != RTYPE.index("COLLECTION"): continue
-        for lp in [x[0] for x in d["pending"] + d["granted"]]:
-            ns = (who.get(lp) or {}).get("ns")
-            if ns:
-                names[h] = ns + " (an operation's namespace)"; break
+        ns = collection_name([(who.get(lp) or {}).get("ns") for lp in [x[0] for x in d["pending"] + d["granted"]]])
+        if ns:
+            names[h] = ns + " (an operation's namespace)"
     rows = []
     for h, d in sorted(heads.items(), key=lambda kv: (-len(kv[1]["pending"]), kv[0])):
         res = resid_h(h) + ((" [" + names[h] + "]") if names.get(h) else "")

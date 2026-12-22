@@ -381,11 +381,24 @@ func (s *corePrepState) step(id string) *corePrepStep {
 	return nil
 }
 
-// gdbOpts is how a gdb on this core should be started (see coreprep_gdb.go).
+// gdbOpts is how a reader gdb on this core should be started (see coreprep_gdb.go). MongoDB's
+// preparation is symbols-only (its debug package is not installed), but once the reduced debug
+// file exists for the build it is what the readers get: types on, the thin directory as the
+// debug-file-directory (re-test N-3: it was built and never used).
 func (s *corePrepState) gdbOpts() coreGDBOpts {
 	o := coreGDBOpts{SymbolsOnly: s.SymbolsOnly, DebugDir: s.DebugDir, TypeDonor: s.TypeDonor, FactsPath: s.FactsPath}
-	if s.ThinDebug != "" && !s.SymbolsOnly {
-		o.DebugDir = s.ThinDebug
+	if s.ThinDebug != "" {
+		o.SymbolsOnly, o.DebugDir = false, s.ThinDebug
+	}
+	return o
+}
+
+// sessionOpts is gdbOpts for the interactive Stack-tab session: MongoDB's reduced debug file
+// costs 1.1 to 1.6 GB of gdb memory, which the session would hold beside the readers' gdb, so
+// the session stays symbols-only there.
+func (o coreGDBOpts) sessionOpts() coreGDBOpts {
+	if strings.Contains(o.DebugDir, "/mongodb-thin/") {
+		o.SymbolsOnly, o.DebugDir = true, ""
 	}
 	return o
 }
@@ -597,7 +610,7 @@ func (a *App) corePrepare(ctx context.Context, cid string, in corePrepInput, rep
 	switch {
 	case st.Facts == nil:
 		st.set(func() { st.Status = "failed" })
-	case st.Plan == nil || st.SymbolsOnly || st.stepState(corePrepInstall) != "done" ||
+	case st.Plan == nil || (st.SymbolsOnly && st.ThinDebug == "") || st.stepState(corePrepInstall) != "done" ||
 		(st.Plan.Types != "" && st.stepState(corePrepTypes) != "done"):
 		st.set(func() { st.Status = "limited" })
 	default:

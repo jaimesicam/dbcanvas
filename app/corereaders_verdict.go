@@ -210,6 +210,8 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 	}
 	// sent by another process: only with a sender's pid (si_pid 0 is the kernel, or no signal)
 	fromOther := hasSig && sf.SenderPID > 0 && ((sf.Self != nil && !*sf.Self) || (proc.PID > 0 && sf.SenderPID != proc.PID && sf.Self == nil))
+	// DBCanvas's own abort take (its record beside the core, read by any.process)
+	byDBCanvas := fromOther && strings.HasPrefix(sf.Sender, "DBCanvas")
 	var as coreAssertFact
 	hasAssert := facts["assertion"].into(&as) && (as.Text != "" || as.File != "")
 	hint := facts["kind_hint"].str()
@@ -278,6 +280,9 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 			}
 		}
 		v.Headline = fmt.Sprintf("Killed: %s was sent by %s.", orUnknown(sigName), who)
+		if byDBCanvas {
+			v.Headline = fmt.Sprintf("DBCanvas took an abort core: its take, process %d, sent %s.", sf.SenderPID, orUnknown(sigName))
+		}
 		add(v.Headline, sigReader)
 		if len(sig) > 0 {
 			addRoots("Before that, the server was hung: ", 3)
@@ -297,9 +302,19 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 			r := sig[0]
 			v.Headline = "Hung, then aborted: " + coreLowerFirst(coreRootSentence(r, w))
 			addRoots("The server was hung underneath: ", 3)
+		} else if len(w.Roots) > 0 {
+			// roots, none wide enough to call the server hung by itself: the widest is still the answer
+			r := w.Roots[0]
+			v.Headline = "Hung, then aborted: " + coreLowerFirst(coreRootSentence(r, w))
+			add("The server was stuck underneath: "+coreLowerFirst(coreRootSentence(r, w)), coreFirstOr(r.Evidence))
 		} else {
 			v.Headline = "The server aborted itself for a hang."
-			add("The server aborted itself for a long wait; the wait graph has not been read yet, so what it was stuck on is not known.", "")
+			ev := coreFirstNonEmpty(facts["assertion"].reader, coreReaderLike(in.Envs, "semaphores"), sigReader)
+			if coreGraphRead(in.Envs) {
+				add("The server aborted itself for a long wait; the readers that ran found no thread waiting on another, so what it was stuck on is not in the wait graph.", ev)
+			} else {
+				add("The server aborted itself for a long wait; the wait graph has not been read yet, so what it was stuck on is not known.", ev)
+			}
 		}
 		switch {
 		case hasAssert:
@@ -315,15 +330,22 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 				t += ")"
 			}
 			add(t+".", facts["assertion"].reader)
+		case fromOther && byDBCanvas:
+			add(fmt.Sprintf("Then DBCanvas took an abort core: its take, process %d, sent %s.", sf.SenderPID, sigName), sigReader)
 		case fromOther:
-			add(fmt.Sprintf("Then a watchdog, process %d, sent %s.", sf.SenderPID, sigName), sigReader)
+			who := fmt.Sprintf("process %d", sf.SenderPID)
+			if sf.Sender != "" {
+				who += " (" + sf.Sender + ")"
+			}
+			add(fmt.Sprintf("Then another process, %s, sent %s.", who, sigName), sigReader)
 		case self:
 			add("Then it aborted itself with "+orUnknown(sigName)+".", sigReader)
 		default:
 			add("Then it stopped on "+orUnknown(sigName)+".", sigReader)
 		}
 		if engine == "mysql" || engine == "galera" {
-			add("InnoDB's semaphore monitor sees only InnoDB latches: waits on the redo log, the binary log and the slow log are invisible to it, so the latch it reported is a symptom, not the cause.", "")
+			add("InnoDB's semaphore monitor sees only InnoDB latches: waits on the redo log, the binary log and the slow log are invisible to it, so the latch it reported is a symptom, not the cause.",
+				coreFirstNonEmpty(coreReaderLike(in.Envs, "semaphores"), facts["assertion"].reader, sigReader))
 		}
 
 	case live:
@@ -379,12 +401,103 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 			addRoots("Meanwhile: ", 2)
 		}
 	}
+	if v.Class != "unknown" {
+		for _, c := range coreOtherWaits(w, sig) {
+			add(c.Text, c.Evidence)
+		}
+	}
 	addTime()
 	v.Tiles = buildCoreTiles(facts, w)
 	if in.Diagnosis != nil && in.Diagnosis.Class != "" && in.Diagnosis.Class != v.Class {
 		v.Previous = in.Diagnosis.Class
 	}
 	return v
+}
+
+func coreFirstNonEmpty(xs ...string) string {
+	for _, x := range xs {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}
+
+// coreReaderLike is the id of a reader that ran whose id contains part ("semaphores").
+func coreReaderLike(envs []*coreEnvelope, part string) string {
+	for _, e := range envs {
+		if e != nil && strings.Contains(e.Reader, part) {
+			return e.Reader
+		}
+	}
+	return ""
+}
+
+// coreGraphRead: some reader that ran contributes to the wait graph (it may have found nothing).
+func coreGraphRead(envs []*coreEnvelope) bool {
+	for _, e := range envs {
+		if e != nil && e.OK && (e.Graph != nil || strings.Contains(e.Reader, "semaphores") || strings.Contains(e.Reader, "syscalls") ||
+			strings.Contains(e.Reader, "mdl") || strings.Contains(e.Reader, "rowlocks") || strings.Contains(e.Reader, "locks")) {
+			return true
+		}
+	}
+	return false
+}
+
+// coreOtherWaitKinds are waits outside the process that the roots' sentences do not tell: a
+// write that waits for its write concern, a replica's acknowledgements, flow control.
+var coreOtherWaitKinds = map[string]string{"write concern": "for write concern", "replication": "for replication", "flow control": "for flow control"}
+
+// coreOtherWaits: one clause per kind of such wait on something that waits on nothing itself (a
+// peer, the replica set's acknowledgements), so it is not under a root already told (MongoDB
+// re-test: the graph had opid 289794 waiting for write concern; the verdict did not say so).
+func coreOtherWaits(w *coreWaits, sig []coreRoot) []coreClause {
+	told := map[string]bool{}
+	for _, r := range sig {
+		told[r.ID] = true
+	}
+	hasOut := map[string]bool{}
+	for _, e := range w.Edges {
+		hasOut[e.From] = true
+	}
+	type grp struct {
+		who      []string
+		to, ev   string
+		longest  *float64
+		kindWord string
+	}
+	var order []string
+	groups := map[string]*grp{}
+	for _, e := range w.Edges {
+		word, ok := coreOtherWaitKinds[e.Kind]
+		if !ok || hasOut[e.To] || told[e.To] {
+			continue
+		}
+		g := groups[e.Kind]
+		if g == nil {
+			g = &grp{to: e.To, ev: e.Evidence, kindWord: word}
+			groups[e.Kind] = g
+			order = append(order, e.Kind)
+		}
+		g.who = append(g.who, coreNodeName(e.From, w))
+		if e.SinceS != nil && (g.longest == nil || *e.SinceS > *g.longest) {
+			g.longest = e.SinceS
+		}
+	}
+	var out []coreClause
+	for _, k := range order {
+		g := groups[k]
+		who := strings.Join(g.who, ", ")
+		if len(g.who) > 3 {
+			who = strings.Join(g.who[:3], ", ") + fmt.Sprintf(" and %d more", len(g.who)-3)
+		}
+		t := fmt.Sprintf("Also, %d %s %s: %s, on %s", len(g.who), plural(len(g.who), "waits", "wait"), g.kindWord, who, coreNodeName(g.to, w))
+		if g.longest != nil {
+			t += " for " + coreSeconds(*g.longest)
+		}
+		out = append(out, coreClause{Text: t + ".", Evidence: g.ev})
+	}
+	return out
 }
 
 // coreRealSignal: a signal fact that names a signal the process received (si_signo != 0).
@@ -411,12 +524,17 @@ func coreRootSentence(r coreRoot, w *coreWaits) string {
 		return fmt.Sprintf("Deadlock between %s; %d wait behind them.", strings.Join(names, ", "), r.Behind)
 	}
 	s := fmt.Sprintf("%d %s behind %s", r.Behind, plural(r.Behind, "waits", "wait"), name)
+	n := w.byID[r.ID]
+	idle, doing := "", ""
+	if n != nil {
+		idle, doing = coreIdleState(n), coreTrimStatement(n.Doing)
+	}
 	if len(r.Holds) > 0 {
 		s += ", which holds " + strings.Join(r.Holds, ", ")
-		if len(r.WaitsOn) > 0 {
+		if len(r.WaitsOn) > 0 || idle != "" || doing != "" {
 			s += " and"
 		}
-	} else if len(r.WaitsOn) > 0 {
+	} else if len(r.WaitsOn) > 0 || idle != "" || doing != "" {
 		s += ", which"
 	}
 	if len(r.WaitsOn) > 0 {
@@ -431,13 +549,43 @@ func coreRootSentence(r coreRoot, w *coreWaits) string {
 		if e.SinceS != nil {
 			s += " for " + coreSeconds(*e.SinceS)
 		}
-	} else if n := w.byID[r.ID]; n != nil && n.Doing != "" {
-		s += ", which is in " + n.Doing
+	} else if idle != "" {
+		// an idle session holding what others want: its last statement is history, not work
+		s += " is " + idle
+		if doing != "" {
+			s += " (last statement: " + doing + ")"
+		}
+	} else if doing != "" {
+		s += " is running " + doing
 	}
 	if len(r.WaitsOn) == 0 && r.LongestS != nil {
 		s += fmt.Sprintf("; the longest has waited %s", coreSeconds(*r.LongestS))
 	}
 	return s + "."
+}
+
+// coreIdleState is "idle in transaction" (the session's own words) for a node that is idle
+// between statements, "" for one that runs or whose state is not known.
+func coreIdleState(n *coreNode) string {
+	sub := strings.TrimSpace(strings.SplitN(n.Sub, " · ", 2)[0])
+	if n.State == "idle" || (n.State == "" && strings.HasPrefix(strings.ToLower(sub), "idle")) {
+		if strings.HasPrefix(strings.ToLower(sub), "idle") {
+			return sub
+		}
+		return "idle"
+	}
+	return ""
+}
+
+// coreTrimStatement makes a statement fit in a sentence: one line, no trailing semicolon (the
+// sentence's own punctuation follows it), at most 160 characters.
+func coreTrimStatement(q string) string {
+	q = strings.Join(strings.Fields(q), " ")
+	q = strings.TrimRight(q, "; ")
+	if r := []rune(q); len(r) > 160 {
+		q = string(r[:159]) + "…"
+	}
+	return q
 }
 
 func coreNodeName(id string, w *coreWaits) string {
@@ -523,6 +671,14 @@ func coreSessionsValue(f coreFact) string {
 	return out
 }
 
+// coreEdgeLongest is how long an edge's wait may have lasted: its upper bound when it has one.
+func coreEdgeLongest(e coreEdge) *float64 {
+	if e.SinceSMax != nil && (e.SinceS == nil || *e.SinceSMax > *e.SinceS) {
+		return e.SinceSMax
+	}
+	return e.SinceS
+}
+
 func buildCoreTiles(facts map[string]coreFact, w *coreWaits) []coreTile {
 	tiles := []coreTile{}
 	if n, ok := facts["threads"].num(); ok {
@@ -533,21 +689,29 @@ func buildCoreTiles(facts map[string]coreFact, w *coreWaits) []coreTile {
 			tiles = append(tiles, coreTile{Key: "sessions", Label: "Sessions", Value: t, Evidence: f.reader})
 		}
 	}
+	// The longest wait is the edge with the longest time, its upper bound included: InnoDB's sync
+	// array knows a wait only as a range (since_s 0.0, since_s_max 146), and the tile said "0.0 s"
+	// (MySQL re-test).
 	var longest *coreEdge
+	longestS := -1.0
 	for i := range w.Edges {
 		e := &w.Edges[i]
-		if e.SinceS != nil && (longest == nil || *e.SinceS > *longest.SinceS) {
-			longest = e
+		if d := coreEdgeLongest(*e); d != nil && *d > longestS {
+			longest, longestS = e, *d
 		}
 	}
 	if longest != nil {
 		tone := ""
-		if *longest.SinceS >= 60 {
+		if longestS >= 60 {
 			tone = "bad"
-		} else if *longest.SinceS >= 5 {
+		} else if longestS >= 5 {
 			tone = "warn"
 		}
-		tiles = append(tiles, coreTile{Key: "longest_wait", Label: "Longest wait", Value: coreSeconds(*longest.SinceS), Sub: longest.Kind + ": " + longest.Object, Tone: tone, Evidence: longest.Evidence})
+		val := coreSeconds(longestS)
+		if longest.SinceSMax != nil && *longest.SinceSMax == longestS && (longest.SinceS == nil || *longest.SinceS < longestS) {
+			val = "up to " + val
+		}
+		tiles = append(tiles, coreTile{Key: "longest_wait", Label: "Longest wait", Value: val, Sub: longest.Kind + ": " + longest.Object, Tone: tone, Evidence: longest.Evidence})
 	}
 	if len(w.Roots) > 0 {
 		tiles = append(tiles, coreTile{Key: "roots", Label: "Wait roots", Value: fmt.Sprintf("%d (widest: %d behind)", len(w.Roots), w.Roots[0].Behind), Evidence: coreFirstOr(w.Roots[0].Evidence)})
@@ -606,6 +770,10 @@ func combineCoreTime(envs []*coreEnvelope) coreTime {
 				continue
 			}
 			b.Reader = e.Reader
+			if t2, ok := coreWholeSecondUpper(b, t); ok {
+				t = t2
+				b.TS = t.Format(coreTSLayout)
+			}
 			ct.Sources = append(ct.Sources, b)
 			if b.Bound == "lower" || b.Bound == "point" {
 				if lo.IsZero() || t.After(lo) {
@@ -678,6 +846,16 @@ func combineCoreTime(envs []*coreEnvelope) coreTime {
 		ct.SpanS = &d
 	}
 	return ct
+}
+
+// coreWholeSecondUpper: systemd-coredump's file name carries microseconds but is filled from the
+// kernel's whole-second %t, so as an upper bound it holds only up to the next second. Envelopes
+// read before any.process said so (its source then names the whole seconds) get the slack here.
+func coreWholeSecondUpper(b coreTimeBound, t time.Time) (time.Time, bool) {
+	if b.Bound != "upper" || t.Nanosecond() != 0 || !strings.Contains(b.Source, "systemd-coredump") || strings.Contains(b.Source, "whole seconds") {
+		return t, false
+	}
+	return t.Add(time.Second), true
 }
 
 // coreTimeEvidence is the reader whose bound the time sentence quotes: the point, else the bound

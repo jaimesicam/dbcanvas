@@ -247,6 +247,20 @@ func (a *App) corePrepTypes(ctx context.Context, cid string, st *corePrepState, 
 		return
 	}
 	if p.Types == "mongodb-thin" && !in.WithTypes {
+		// a reduced debug file built for this build id before (another core, an earlier Read
+		// with types) is used without asking again
+		if res, err := a.engCtx(ctx).Exec(ctx, cid, []string{"bash", "-c", coreMongoThinScript}, []string{
+			"BIN=" + p.Binary, "CACHE=" + corePrepCacheDir + "/mongodb-thin", "CHECK_ONLY=1"}); err == nil {
+			if t := coreParseAt(res.Stdout)["THIN"]; len(t) > 0 {
+				dir := strings.Fields(t[0])[0]
+				st.set(func() { st.ThinDebug = dir })
+				corePrepMu.Lock()
+				st.step(corePrepTypes).State = "done"
+				st.step(corePrepTypes).Detail = "reduced debug file already built for this build: " + dir
+				corePrepMu.Unlock()
+				return
+			}
+		}
 		corePrepMu.Lock()
 		st.step(corePrepTypes).State = "skipped"
 		st.step(corePrepTypes).Detail = "symbols only (the default for MongoDB); the reduced debug file is built on request, about 2.7 GB to download once per build"
@@ -276,8 +290,8 @@ func (a *App) corePrepTypes(ctx context.Context, cid string, st *corePrepState, 
 			f := strings.Fields(t[0])
 			st.set(func() { st.ThinDebug = f[0] })
 			end(corePrepTypes, "done", "reduced debug file "+strings.Join(f[1:], " ")+" in "+f[0], t0)
-			// Types are there, but the session default stays symbols-only; readers that need
-			// types are run with the thin directory (corePrepState.gdbOpts with SymbolsOnly off).
+			// Readers run with the thin directory from now on (corePrepState.gdbOpts); the Stack
+			// tab's session stays symbols-only (coreGDBOpts.sessionOpts).
 			return
 		}
 		end(corePrepTypes, "failed", strings.Join(at["FAIL"], "; "), t0)

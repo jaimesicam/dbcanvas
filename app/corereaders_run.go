@@ -568,24 +568,51 @@ type coreReaderInfo struct {
 	TimeoutS  int    `json:"timeout_s"`
 	ScriptURL string `json:"scriptUrl"`
 	Command   string `json:"command"` // the by-hand command line
+	// For one core (?core=): what the app gives this reader on that core's analysis client, so
+	// the by-hand command names the real paths: Valkey's type donor, MongoDB's reduced debug
+	// directory.
+	TypeDonor string `json:"typeDonor,omitempty"`
+	DebugDir  string `json:"debugDir,omitempty"`
 }
 
-func coreReaderInfoOf(rd *coreReader, product string) coreReaderInfo {
-	return coreReaderInfo{coreReader: rd, Applies: rd.applies(product), TimeoutS: int(coreReaderTimeout(rd.Cost).Seconds()),
-		ScriptURL: "/api/gdb/readers/" + rd.ID + "/script",
-		Command:   coreByHandCommand(rd)}
+// coreReaderInfoFor is a reader as GET /api/gdb/readers lists it; o is the core's gdb options
+// (its preparation) when the list is for one core, else empty.
+func coreReaderInfoFor(rd *coreReader, product string, o coreGDBOpts) coreReaderInfo {
+	in := coreReaderInfo{coreReader: rd, Applies: rd.applies(product), TimeoutS: int(coreReaderTimeout(rd.Cost).Seconds()),
+		ScriptURL: "/api/gdb/readers/" + rd.ID + "/script"}
+	if rd.Engine == "valkey" {
+		in.TypeDonor = o.TypeDonor
+	}
+	if rd.Engine == "mongodb" && rd.Needs == "debuginfo" && strings.Contains(o.DebugDir, "/mongodb-thin/") {
+		in.DebugDir = o.DebugDir
+	}
+	in.Command = coreByHandCommandWith(rd, in.TypeDonor, in.DebugDir)
+	return in
 }
+
+// coreByHandDonor is where the preparation builds Valkey's type donor on an analysis client
+// (coreprep_install.go), with the version and arch left to fill in when no core names them.
+const coreByHandDonor = corePrepCacheDir + "/valkey-donor/VERSION-ARCH/valkey-server"
 
 // coreByHandCommand is the command line a person runs: with Valkey's type donor in the
 // environment (V-9: without it every valkey.* reader says "no types"), and a MongoDB type reader
 // pointed at the reduced debug file's directory.
-func coreByHandCommand(rd *coreReader) string {
+func coreByHandCommand(rd *coreReader) string { return coreByHandCommandWith(rd, "", "") }
+
+// coreByHandCommandWith names the core's real donor and debug directory when they are known.
+func coreByHandCommandWith(rd *coreReader, donor, debugDir string) string {
 	cmd := "gdb -q -batch -nx "
 	switch {
 	case rd.Engine == "valkey":
-		cmd = "DBC_TYPE_DONOR=/var/tmp/valkey-donor/VERSION.ARCH/valkey-server " + cmd
+		if donor == "" {
+			donor = coreByHandDonor
+		}
+		cmd = "DBC_TYPE_DONOR=" + donor + " " + cmd
 	case rd.Engine == "mongodb" && rd.Needs == "debuginfo":
-		cmd += "-iex 'set debug-file-directory " + corePrepCacheDir + "/mongodb-thin/BUILD_ID' "
+		if debugDir == "" {
+			debugDir = corePrepCacheDir + "/mongodb-thin/BUILD_ID"
+		}
+		cmd += "-iex 'set debug-file-directory " + debugDir + "' "
 	}
 	return cmd + "-ex 'set pagination off' -x " + rd.ID + ".py BINARY CORE"
 }
@@ -599,6 +626,7 @@ func (a *App) handleCoreReaderList(w http.ResponseWriter, r *http.Request) {
 	reg, regErr := coreReaders()
 	product := r.URL.Query().Get("product")
 	engine := r.URL.Query().Get("engine")
+	var opts coreGDBOpts
 	if c := r.URL.Query().Get("core"); c != "" {
 		r.SetPathValue("core", c)
 		tgt, _, ok := a.coreContext(w, r)
@@ -606,6 +634,9 @@ func (a *App) handleCoreReaderList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		product = tgt.Product
+		if id, err := parseCoreID(c); err == nil {
+			opts = coreGDBOptsFor(tgt, id.Core)
+		}
 	}
 	out := []coreReaderInfo{}
 	for _, rd := range reg.Readers {
@@ -615,7 +646,7 @@ func (a *App) handleCoreReaderList(w http.ResponseWriter, r *http.Request) {
 		if engine != "" && !containsStr(kitEngines(engine), rd.Engine) {
 			continue
 		}
-		out = append(out, coreReaderInfoOf(rd, product))
+		out = append(out, coreReaderInfoFor(rd, product, opts))
 	}
 	resp := map[string]any{"readers": out, "engines": []string{"any", "mysql", "galera", "postgres", "mongodb", "valkey"}}
 	if product != "" {
@@ -689,6 +720,10 @@ type coreReaderStateOut struct {
 	Notes    int        `json:"notes,omitempty"`
 	Errors   int        `json:"errors,omitempty"`
 	Versions any        `json:"versions,omitempty"`
+	// By hand on this core: the client's real type donor / reduced debug directory.
+	TypeDonor string `json:"typeDonor,omitempty"`
+	DebugDir  string `json:"debugDir,omitempty"`
+	Command   string `json:"command,omitempty"`
 }
 
 // GET /api/gdb/cores/{core}/readers
@@ -699,6 +734,7 @@ func (a *App) handleCoreReaderStates(w http.ResponseWriter, r *http.Request) {
 	}
 	reg, _ := coreReaders()
 	out := []coreReaderStateOut{}
+	gopts := coreGDBOptsFor(tgt, cs.id.Core)
 	cs.mu.Lock()
 	running := ""
 	queued := []string{}
@@ -713,6 +749,8 @@ func (a *App) handleCoreReaderStates(w http.ResponseWriter, r *http.Request) {
 		o := coreReaderStateOut{ID: rd.ID, Title: rd.Title, Engine: rd.Engine, State: "idle", Cost: rd.Cost, Needs: rd.Needs,
 			View: rd.View, After: rd.After, TimeoutS: int(coreReaderTimeout(rd.Cost).Seconds()), Versions: rd.Versions,
 			Applies: rd.applies(tgt.Product)}
+		hand := coreReaderInfoFor(rd, tgt.Product, gopts)
+		o.TypeDonor, o.DebugDir, o.Command = hand.TypeDonor, hand.DebugDir, hand.Command
 		if run != nil {
 			o.State, o.TookMs, o.At, o.Error, o.Why = run.State, run.TookMs, run.At, run.Error, run.Error
 			if run.env != nil {
@@ -801,11 +839,12 @@ func (a *App) handleCoreReaderRunSet(w http.ResponseWriter, r *http.Request) {
 	reg, _ := coreReaders()
 	rids := coreSetFor(reg, tgt.Product, set)
 	if r.URL.Query().Get("rerun") == "" {
-		// Already read: not again, unless asked.
+		// Already read: not again, unless asked. One that was off (it needed types the core
+		// had not got then) or failed is run: the types may be there now.
 		cs.mu.Lock()
 		var keep []string
 		for _, id := range rids {
-			if run := cs.runs[id]; run == nil || run.env == nil {
+			if run := cs.runs[id]; run == nil || run.env == nil || run.State == "off" || run.State == "failed" {
 				keep = append(keep, id)
 			}
 		}

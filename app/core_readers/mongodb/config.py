@@ -148,7 +148,11 @@ def opt(v):
 
 def vec(v, cap=100000):
     b = v["_M_impl"]["_M_start"]; e = v["_M_impl"]["_M_finish"]
-    n = (int(e) - int(b)) // b.type.target().sizeof if int(b) else 0
+    # _M_start is a typedef (allocator_traits::pointer): its target() is the pointer, 8 bytes
+    # (re-test: bind_ips read as 4 empty strings), so the element size comes after stripping it
+    pt = b.type.strip_typedefs()
+    b = b.cast(pt)
+    n = (int(e) - int(b)) // pt.target().sizeof if int(b) else 0
     return [(b + i).dereference() for i in range(max(0, min(n, cap)))]
 
 
@@ -486,19 +490,72 @@ def leaf_fields(v, prefix="", depth=0):
 def simple(v):
     t = v.type.strip_typedefs(); c = t.code
     if c in (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_BOOL, gdb.TYPE_CODE_FLT, gdb.TYPE_CODE_ENUM, gdb.TYPE_CODE_CHAR): return str(v)
-    n = str(t)
+    n = re.sub(r"^(class|struct|union) ", "", t.name or str(t))
     try:
         if c == gdb.TYPE_CODE_STRUCT and "_M_string_length" in [f.name for f in t.fields()]: return sstr(v, 300)
     except Exception: pass
-    if "basic_string" in n or n == "std::string": return checked_str(sstr(v, 300))
+    # a vector of strings first: its type name holds "basic_string" too (re-test: bind_ips read
+    # as one string, "<str? There is no member … _M_string_length.>")
+    if n.startswith("std::vector<std::__cxx11::basic_string") or n.startswith("std::vector<std::string") or n.startswith("std::vector<std::basic_string"):
+        return ", ".join(checked_str(sstr(x, 200)) for x in vec(v)[:20])
+    if n.startswith(("std::__cxx11::basic_string", "std::basic_string")) or n == "std::string": return checked_str(sstr(v, 300))
     if n.startswith("mongo::AtomicWord") or n.startswith("std::atomic"): return simple(atom(v))
     if n in ("mongo::BSONObj", "mongo::BSONArray"): return js(bsonobj(v), 3000)
     if n.startswith("boost::optional"):
         o = opt(v); return None if o is None else simple(o)
-    if n.startswith("std::vector<std::__cxx11::basic_string") or n.startswith("std::vector<std::string"):
-        return ", ".join(checked_str(sstr(x, 200)) for x in vec(v)[:20])
     if n == "mongo::Date_t": return date(v)
     return None
+
+
+FCV_ENUMS = ("mongo::multiversion::FeatureCompatibilityVersion", "mongo::ServerGlobalParams::FeatureCompatibility::Version")
+
+
+def fcv_text(name):
+    """pure: an FCV enumerator's name in the words of getParameter featureCompatibilityVersion:
+    kVersion_8_0 -> 8.0, kUpgradingFrom_7_0_To_8_0 -> "upgrading from 7.0 to 8.0" """
+    m = re.match(r"^k?Version_(\d+)_(\d+)$", name or "")
+    if m: return "%s.%s" % m.groups()
+    m = re.match(r"^k?(Upgrading|Downgrading)From_(\d+)_(\d+)_To_(\d+)_(\d+)$", name or "")
+    if m: return "%s from %s.%s to %s.%s" % ((m.group(1).lower(),) + m.groups()[1:])
+    return name
+
+
+def enum_name(types, raw):
+    """the enumerator of the first enum type in TYPES whose value is RAW, else None"""
+    for tn in types:
+        try: t = gdb.lookup_type(tn).strip_typedefs()
+        except Exception: continue
+        for f in t.fields():
+            if getattr(f, "enumval", None) == raw: return f.name.split("::")[-1]
+    return None
+
+
+def fcv_items(sg):
+    """the FCV: serverGlobalParams.featureCompatibility (8.0: a reference to the mutable FCV, whose
+    first and only member is the atomic enum _version). Re-test: leaf_fields found nothing in it."""
+    f = None
+    for n in ("featureCompatibility", "mutableFCV"):
+        try: f = sg[n]; break
+        except Exception: pass
+    if f is None:
+        return [("version", "", "absent", "serverGlobalParams has no featureCompatibility in this build")]
+    if f.type.strip_typedefs().code in (gdb.TYPE_CODE_REF, getattr(gdb, "TYPE_CODE_RVALUE_REF", -1)):
+        f = f.referenced_value()
+    ver, et = f, None
+    for _ in range(3):
+        if "_version" in fields(ver):
+            ver = ver["_version"]
+            try: et = ver.type.strip_typedefs().template_argument(0)
+            except Exception: et = None
+            break
+    raw = mi32(int(f.address)) if ver is f else int(atom(ver))
+    name = None
+    if et is not None and et.strip_typedefs().code == gdb.TYPE_CODE_ENUM:
+        name = enum_name([str(et)], raw)
+    name = name or enum_name(FCV_ENUMS, raw)
+    if name:
+        return [("version", fcv_text(name), "read", "%s (%d)" % (name, raw))]
+    return [("version", str(raw), "inferred", "the enum's raw value: its type is not in this build's debug information")]
 
 
 def body(env):
@@ -521,11 +578,7 @@ def body(env):
         env.text("Command line", js(bsonobj(sg["argvArray"]), 2000))
     section(env, "parsedOpts", parsed)
     def fcv():
-        f = ev("mongo::serverGlobalParams")["featureCompatibility"]
-        kv = [(n, str(v).replace("\n", " ")[:200]) for n, v in leaf_fields(f)]
-        if not kv:
-            kv = [("version", "", "absent", "serverGlobalParams.featureCompatibility has no readable member in this build")]
-        env.section_kv("Feature compatibility version", kv)
+        env.section_kv("Feature compatibility version", fcv_items(ev("mongo::serverGlobalParams")))
     section(env, "featureCompatibility", fcv)
     try:
         exe = gdb.objfiles()[0].filename

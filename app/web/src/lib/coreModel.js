@@ -69,7 +69,11 @@ export function readerState(r) {
   if (s === 'running') return { key: 'running', ...READER_STATE.running, text: r.progress != null ? `reading… ${Math.round(r.progress)} %` : 'reading…' }
   if (s === 'queued') return { key: 'queued', ...READER_STATE.queued, text: 'queued' }
   // off: the reader needs types this build's symbols lack (MongoDB: Read with types)
-  if (s === 'off') return { key: 'off', ...READER_STATE.off, text: r.engine === 'mongodb' || /mongo/i.test(r.id || '') ? 'needs types: use Read with types on the Cores list' : `needs types${r.why ? `: ${r.why}` : ''}` }
+  // once the reduced debug file is there (the reader carries its directory), Analyse again runs it
+  if (s === 'off') {
+    const mongo = r.engine === 'mongodb' || /mongo/i.test(r.id || '')
+    return { key: 'off', ...READER_STATE.off, text: mongo ? (r.debugDir ? 'needs types: they are ready now, run it again' : 'needs types: use Read with types on the Cores list') : `needs types${r.why ? `: ${r.why}` : ''}` }
+  }
   if (s === 'failed') return { key: 'failed', ...READER_STATE.failed, text: r.why ? `failed: ${r.why}` : 'failed' }
   return { key: 'idle', ...READER_STATE.idle, text: r.why || (r.cost === 'minutes' ? 'not run · takes minutes' : 'not run') }
 }
@@ -247,7 +251,7 @@ export function waitTree(graph) {
     const own = edge || (outOf.get(id) || []).find((e) => TERMINAL.has(byId.get(e.to)?.kind)) || null
     const row = {
       key: path.concat(id).join('>'), id, node, edge: own,
-      kind: own?.kind || (node.kind === 'session' && !own ? 'idle holder' : 'running'),
+      kind: own?.kind || ownState(node),
       object: own ? (own.object || labelOf(graph, own.to)) : '',
       since: own?.since_s ?? null,
       evidence: own?.evidence || '',
@@ -265,6 +269,16 @@ export function waitTree(graph) {
   const roots = rootIds.map((id) => build(id, null, []))
   const kinds = [...new Set(edges.map((e) => e.kind))].filter(Boolean)
   return { roots, kinds, cycles: cycles.concat(graph.cycles || []) }
+}
+
+// ownState: what a node that waits on nothing is doing. The reader says so (state: running |
+// idle); else a session state that begins "idle" (PostgreSQL's "idle in transaction") is idle,
+// and a session with nothing said is taken as an idle holder, anything else as running.
+export function ownState(node) {
+  if (node?.state === 'running') return 'running'
+  if (node?.state === 'idle') return 'idle holder'
+  if (/^idle/i.test(node?.sub || '')) return 'idle holder'
+  return node?.kind === 'session' ? 'idle holder' : 'running'
 }
 
 // flattenTree lists the rows to draw, depth first, honouring the collapsed set and the kind
@@ -295,7 +309,8 @@ export function rootLine(row, total) {
   const who = whoOf(row.node)
   const what = row.object
     ? `${row.edge?.kind === 'disk' || row.edge?.kind === 'syscall' ? 'in ' : 'waiting on '}${row.node.doing ? `${row.node.doing} = ` : ''}${row.object}`
-    : row.kind === 'idle holder' ? 'which is idle and holds what they want' : 'which is running'
+    : row.kind === 'idle holder' ? `which is ${/^idle/i.test(row.node.sub || '') ? row.node.sub.split(' · ')[0] : 'idle'} and holds what they want`
+      : row.node.doing ? `which is running ${row.node.doing.replace(/[;\s]+$/, '')}` : 'which is running'
   const since = row.since != null ? ` for ${row.since} s` : ''
   const of = total ? `${row.behind} of ${total}` : `${row.behind}`
   return `${of} wait behind ${who}, ${what}${since}.`
@@ -382,8 +397,12 @@ export function timeStrip(t) {
   if (ok.length === 0) return { marks: [], span: null }
   const a = new Date(ok[0].ts).getTime()
   const b = new Date(ok[ok.length - 1].ts).getTime()
+  // Only the bound the range is drawn from is "the newest in the core" (or the upper one "at the
+  // latest"): several lower bounds are each what one reader saw, not each the newest.
+  const same = (x, y) => !!y && new Date(x).getTime() === new Date(y).getTime()
   return {
-    marks: ok.map((m) => ({ ...m, at: b > a ? (new Date(m.ts).getTime() - a) / (b - a) : 0 })),
+    marks: ok.map((m) => ({ ...m, at: b > a ? (new Date(m.ts).getTime() - a) / (b - a) : 0,
+      newest: m.kind === 'lower' && same(m.ts, t.now_lower), latest: m.kind === 'upper' && same(m.ts, t.now_upper) })),
     span: { from: ok[0].ts, to: ok[ok.length - 1].ts },
   }
 }
@@ -411,12 +430,14 @@ export const scriptFile = (rid) => `${String(rid).replace(/[^A-Za-z0-9]+/g, '_')
 // By hand, a reader needs what the app gives it: Valkey's type donor (DBC_TYPE_DONOR, built with
 // valkey-type-donor.sh) and, for a MongoDB reader that needs types, the reduced debug file's
 // directory as gdb's debug-file-directory.
-export function gdbCommand(rid, { binary, core, text = true, engine, needs } = {}) {
+// For a prepared core the reader carries the client's real paths (typeDonor, debugDir); else the
+// place the preparation puts them, with what is not known yet in capitals.
+export function gdbCommand(rid, { binary, core, text = true, engine, needs, typeDonor, debugDir } = {}) {
   const eng = engine || String(rid || '').split('.')[0]
   return [
-    eng === 'valkey' ? 'DBC_TYPE_DONOR=/var/tmp/valkey-donor/VERSION.ARCH/valkey-server' : null,
+    eng === 'valkey' ? `DBC_TYPE_DONOR=${typeDonor || '/var/cache/dbcanvas/valkey-donor/VERSION-ARCH/valkey-server'}` : null,
     `${eng === 'valkey' ? '  ' : ''}gdb -q -batch -nx`,
-    eng === 'mongodb' && needs === 'debuginfo' ? "  -iex 'set debug-file-directory /var/cache/dbcanvas/mongodb-thin/BUILD_ID'" : null,
+    eng === 'mongodb' && needs === 'debuginfo' ? `  -iex 'set debug-file-directory ${debugDir || '/var/cache/dbcanvas/mongodb-thin/BUILD_ID'}'` : null,
     "  -ex 'set pagination off'",
     text ? "  -ex 'py DBC_TEXT=1'" : null,
     `  -x ${scriptFile(rid)}`,

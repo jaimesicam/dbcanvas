@@ -72,6 +72,7 @@ export function ByHandView({ registry, api, engine: startEngine, reader: startRe
                     <span className={checked ? 'text-success' : read ? 'text-info' : 'text-warning'}>
                       <span aria-hidden="true">{checked ? '✓ ' : read ? '◐ ' : '◇ '}</span>
                       {checked ? `on a real core ${x.versions.verified.join(', ')}` : read ? `read on ${x.versions.read.join(', ')}` : 'from the source'}
+                      {checked && read && <span className="text-info"> · read on {x.versions.read.join(', ')}</span>}
                     </span>
                   </button>
                 </li>
@@ -81,6 +82,7 @@ export function ByHandView({ registry, api, engine: startEngine, reader: startRe
           </ul>
           <p className="mt-6 text-[11px] text-muted">
             <b className="text-fg">on a real core</b>: run in the lab against a server whose state was known, and the answer matched.{' '}
+            <b className="text-fg">read on</b>: the versions whose structures it reads, not each checked against a live server.{' '}
             <b className="text-fg">from the source</b>: written from the server’s code, not yet run.
           </p>
         </Card>

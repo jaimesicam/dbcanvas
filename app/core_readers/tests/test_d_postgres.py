@@ -108,6 +108,16 @@ class Postgres(unittest.TestCase):
         self.assertEqual(A.sockaddr_bytes(b, 0), "")
         self.assertEqual(A.state_name("STATE_IDLEINTRANSACTION"), "idle in transaction")
 
+    def test_aux_state_blank_and_node_state(self):
+        # re-test PG 17.12: checkpointer 19965 etc. have STATE_UNDEFINED, pg_stat_activity shows NULL;
+        # holder 20381 is idle in transaction (a root that is idle), alter 20451 active (waiting)
+        A = H.load_reader("postgres/activity.py")
+        self.assertEqual(A.state_name("STATE_UNDEFINED"), "")
+        self.assertEqual(A.node_state(A.state_name("STATE_IDLEINTRANSACTION")), "idle")
+        self.assertEqual(A.node_state(A.state_name("STATE_IDLE")), "idle")
+        self.assertEqual(A.node_state(A.state_name("STATE_RUNNING")), "running")
+        self.assertEqual(A.node_state(A.state_name("STATE_UNDEFINED")), "")
+
     def test_elf_object_symbols(self):
         if not shutil.which("gcc"): self.skipTest("no gcc")
         d = tempfile.mkdtemp()

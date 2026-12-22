@@ -201,7 +201,7 @@ export function ByHandDrawer({ reader, api, binary, core }) {
     api?.script(reader.id).then((s) => { if (live) setScript(s || '') }).catch((e) => { if (live) setErr(e.message) })
     return () => { live = false }
   }, [reader.id, api])
-  const cmd = gdbCommand(reader.id, { binary, core, engine: reader.engine, needs: reader.needs })
+  const cmd = gdbCommand(reader.id, { binary, core, engine: reader.engine, needs: reader.needs, typeDonor: reader.typeDonor, debugDir: reader.debugDir })
   const verified = reader.versions?.verified || []
   const readOn = reader.versions?.read || []
   return (
@@ -212,6 +212,7 @@ export function ByHandDrawer({ reader, api, binary, core }) {
         <span>{verified.length ? <>checked on a real core: <span className="text-fg">{verified.join(', ')}</span></>
           : readOn.length ? <>read on <span className="text-fg">{readOn.join(', ')}</span> (the structures of those versions; not yet checked against a live server)</>
             : 'written from the source, not yet run on a real core'}</span>
+        {verified.length > 0 && readOn.length > 0 && <span>read on <span className="text-fg">{readOn.join(', ')}</span> (the structures of those versions)</span>}
       </div>
       <div>
         <div className="mb-1 flex items-center gap-2">

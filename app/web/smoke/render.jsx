@@ -4260,6 +4260,24 @@ check('core dump: the wait tree from the merged graph — roots widest first, ho
   return 'ok'
 })
 
+check('core dump (re-test): a root says what it does: the executing client runs, an idle-in-transaction holder is idle; one newest bound', () => {
+  // Valkey 9.1.5: client 64 busyscript executes on the main thread (kind session, state running)
+  const vk = waitTree({ nodes: [{ id: 'client:64', kind: 'session', label: 'client 64 busyscript', state: 'running', doing: 'EVAL local n=0 while true do n=n+1 end 1 {bar}k1' },
+    { id: 'client:31', kind: 'client', label: 'client 31' }], edges: [{ from: 'client:31', to: 'client:64', kind: 'client' }], roots: [{ id: 'client:64', behind: 12 }] })
+  if (vk.roots[0].kind !== 'running' || !rootLine(vk.roots[0]).includes('which is running EVAL')) throw new Error(`valkey root ${vk.roots[0].kind}: ${rootLine(vk.roots[0])}`)
+  // PostgreSQL 17.12: holder 20381 idle in transaction, last statement ends in ';'
+  const pg = waitTree({ nodes: [{ id: 'backend:20381', kind: 'backend', label: 'pid 20381 holder', sub: 'idle in transaction · Client:ClientRead', state: 'idle', doing: 'SELECT 1;' },
+    { id: 'backend:20451', kind: 'backend', label: 'pid 20451 alter' }], edges: [{ from: 'backend:20451', to: 'backend:20381', kind: 'lock' }], roots: [{ id: 'backend:20381', behind: 3 }] })
+  const line = rootLine(pg.roots[0])
+  if (pg.roots[0].kind !== 'idle holder' || line.includes('running') || !line.includes('idle in transaction and holds') || line.includes(';;')) throw new Error(`pg root ${pg.roots[0].kind}: ${line}`)
+  const strip = timeStrip({ now_lower: '2026-12-22T04:52:40.100Z', now_upper: '2026-12-22T04:52:44.500Z', sources: [
+    { bound: 'lower', ts: '2026-12-22T04:52:30.000Z', source: 'walsender replyTime' }, { bound: 'lower', ts: '2026-12-22T04:52:38.000Z', source: 'checkpoint' },
+    { bound: 'lower', ts: '2026-12-22T04:52:40.100Z', source: 'newest timestamp in shared memory' }, { bound: 'upper', ts: '2026-12-22T04:52:44.500Z', source: 'core mtime' }] })
+  if (strip.marks.filter((m) => m.newest).length !== 1 || !strip.marks.find((m) => m.newest).label.startsWith('newest timestamp')) throw new Error('"newest in the core" on more than the newest bound')
+  if (strip.marks.filter((m) => m.latest).length !== 1) throw new Error('"at the latest" once')
+  return 'ok'
+})
+
 check('core dump: the kind filter keeps the path to a match, marked as context; the text filter finds a table', () => {
   const t = waitTree(FIX_WAITS)
   const rows = flattenTree(t.roots, { kind: 'row lock' })
@@ -4319,7 +4337,8 @@ check('core dump: envelopes, copy as text, time both ways, the gdb command, the 
   if (!/^non-Primary since .*, lost pxc-1 and pxc-2 \(last Primary view 3: pxc-1, pxc-2, pxc-3\)$/.test(cs.line)) throw new Error(`cluster line: ${cs.line}`)
   if (cs.peers[1].tone !== 'danger' || cs.peers[0].tone !== 'info') throw new Error('peer tones')
   // V-9 / MongoDB: by-hand commands carry the type donor and the reduced debug directory
-  if (!gdbCommand('valkey.clients', {}).startsWith('DBC_TYPE_DONOR=')) throw new Error('valkey by hand')
+  if (!gdbCommand('valkey.clients', {}).startsWith('DBC_TYPE_DONOR=/var/cache/dbcanvas/valkey-donor/')) throw new Error('valkey by hand')
+  if (!gdbCommand('valkey.clients', { typeDonor: '/var/cache/dbcanvas/valkey-donor/9.1.5-1.el9-aarch64/valkey-server' }).startsWith('DBC_TYPE_DONOR=/var/cache/dbcanvas/valkey-donor/9.1.5-1.el9-aarch64/valkey-server \\')) throw new Error('valkey by hand: the core\'s own donor')
   if (!gdbCommand('mongodb.ops', { needs: 'debuginfo' }).includes('set debug-file-directory')) throw new Error('mongodb by hand')
   if (coreKey(3, 'lc-1', 'core.1') !== '3~lc-1~core.1') throw new Error('core key: must be the server id form')
   if (Object.keys(httpCoreApi).sort().join() !== Object.keys(FIXTURE_API).sort().join()) throw new Error('the fixture API does not mirror the HTTP one')

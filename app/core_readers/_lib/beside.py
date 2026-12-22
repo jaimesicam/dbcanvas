@@ -178,6 +178,18 @@ def systemd_core_time(name):
     return int(m.group(1)), int(m.group(2)) / 1e6
 
 
+def systemd_core_upper(name):
+    """(unix seconds, whole) as an upper bound on when the core was taken, from a systemd-coredump
+    file name, else None. The name carries microseconds, but systemd fills them from the kernel's
+    %t, which is whole seconds (…636000000): the crash was then up to a second after it, so a
+    whole-second stamp bounds at the next second, never before what the core itself recorded."""
+    r = systemd_core_time(name)
+    if not r: return None
+    m = _SDC_NAME.match(os.path.basename(name or ""))
+    whole = int(m.group(2)) % 1000000 == 0
+    return r[1] + (1.0 if whole else 0.0), whole
+
+
 def parse_taken_by(text):
     """the take's record beside the core (taken-by.txt: key=value lines) -> dict with ints (pure)"""
     out = {}
@@ -187,6 +199,12 @@ def parse_taken_by(text):
         v = v.strip()
         out[k.strip()] = int(v) if v.isdigit() else v
     return out
+
+
+def taken_by_dbcanvas(tb, pid, sender):
+    """the take record (taken-by.txt) says DBCanvas sent this abort: same pid, same sender (pure)"""
+    return bool(tb) and tb.get("by") == "dbcanvas" and tb.get("kind") == "abort" and tb.get("pid") == pid and \
+        (sender is None or tb.get("sender") == sender)
 
 
 def beside_taken_by():

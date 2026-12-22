@@ -377,7 +377,7 @@ func (s *gdbSession) open(ctx context.Context, core string) error {
 	srcRoots := s.a.gdbSourceRoots(loadCtx, tgt.ContainerID)
 	// The analysis client's rules for this core (coreanalyse.go): the preparation's, or the
 	// engine's default. The memory cap applies here only when CORE_GDB_VMEM_GB is set.
-	opts := coreGDBOptsFor(tgt, core)
+	opts := coreGDBOptsFor(tgt, core).sessionOpts()
 	conn, err := s.a.engCtx(loadCtx).HijackExec(loadCtx, tgt.ContainerID,
 		[]string{"sh", "-c", gdbStartScript},
 		append([]string{

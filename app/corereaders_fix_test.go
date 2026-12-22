@@ -128,20 +128,27 @@ func TestCoreHowAndAt(t *testing.T) {
 	}
 }
 
-// V-3: Analyse again re-runs readers that failed or read nothing (no types before the donor).
+// V-3: Analyse again re-runs readers that failed or read nothing (no types before the donor);
+// re-test: also a reader that is not cheap (valkey.keyspace failed) and one that read only part
+// of the core (valkey.info: "commandstats: type struct hashtable not found").
 func TestCoreAnalyseRerun(t *testing.T) {
 	for _, c := range []struct {
-		run  *coreRun
-		want bool
+		run   *coreRun
+		cheap bool
+		want  bool
 	}{
-		{nil, true},
-		{&coreRun{State: "running"}, false},
-		{&coreRun{State: "failed", env: &coreEnvelope{OK: true}}, true},
-		{&coreRun{State: "done", env: &coreEnvelope{OK: false, Errors: []string{"no types"}}}, true},
-		{&coreRun{State: "done", env: &coreEnvelope{OK: true}}, false},
+		{nil, true, true},
+		{nil, false, false},
+		{&coreRun{State: "running"}, true, false},
+		{&coreRun{State: "failed", env: &coreEnvelope{OK: true}}, true, true},
+		{&coreRun{State: "done", env: &coreEnvelope{OK: false, Errors: []string{"no types"}}}, true, true},
+		{&coreRun{State: "done", env: &coreEnvelope{OK: true}}, true, false},
+		{&coreRun{State: "failed", env: &coreEnvelope{OK: false, Errors: []string{"type struct hashtable not found (No struct type named hashtable.)"}}}, false, true},
+		{&coreRun{State: "done", env: &coreEnvelope{OK: true, Errors: []string{"commandstats: type struct hashtable not found"}}}, true, true},
+		{&coreRun{State: "done", env: &coreEnvelope{OK: true}}, false, false},
 	} {
-		if got := coreAnalyseRerun(c.run); got != c.want {
-			t.Errorf("%+v: %v", c.run, got)
+		if got := coreAnalyseRerun(c.run, c.cheap); got != c.want {
+			t.Errorf("%+v cheap=%v: %v", c.run, c.cheap, got)
 		}
 	}
 }
@@ -209,5 +216,166 @@ func TestCoreByHandCommand(t *testing.T) {
 	}
 	if c := coreByHandCommand(&coreReader{ID: "any.threads", Engine: "any"}); c != "gdb -q -batch -nx -ex 'set pagination off' -x any.threads.py BINARY CORE" {
 		t.Errorf("any: %s", c)
+	}
+	// re-test: for a prepared core the command names the client's real donor, not a placeholder
+	donor := "/var/cache/dbcanvas/valkey-donor/9.1.5-1.el9-aarch64/valkey-server"
+	in := coreReaderInfoFor(&coreReader{ID: "valkey.keyspace", Engine: "valkey"}, "valkey", coreGDBOpts{TypeDonor: donor})
+	if in.TypeDonor != donor || !strings.HasPrefix(in.Command, "DBC_TYPE_DONOR="+donor+" gdb ") {
+		t.Errorf("valkey for a core: %+v", in)
+	}
+	if c := coreByHandCommand(&coreReader{ID: "valkey.clients", Engine: "valkey"}); !strings.HasPrefix(c, "DBC_TYPE_DONOR=/var/cache/dbcanvas/valkey-donor/") {
+		t.Errorf("valkey placeholder is not where the preparation builds it: %s", c)
+	}
+	thin := "/var/cache/dbcanvas/mongodb-thin/0123abcd"
+	if in := coreReaderInfoFor(&coreReader{ID: "mongodb.ops", Engine: "mongodb", Needs: "debuginfo"}, "psmdb", coreGDBOpts{DebugDir: thin}); in.DebugDir != thin || !strings.Contains(in.Command, "set debug-file-directory "+thin+"'") {
+		t.Errorf("mongodb for a core: %+v", in)
+	}
+}
+
+// Re-test (PG 17.12, Valkey 9.1.5): the abort DBCanvas takes is named as such, never "a watchdog";
+// an idle-in-transaction holder is idle, not "running", and its statement's ';' does not double.
+func TestCoreVerdictDBCanvasAbortPG(t *testing.T) {
+	proc := &coreEnvelope{Reader: "any.process", OK: true, Facts: rawFacts(map[string]string{
+		"kind_hint": `"crash"`, "process": `{"pid":20451}`,
+		"signal": `{"no":6,"name":"SIGABRT","code":0,"sender_pid":22056,"self":false,"sender_name":"DBCanvas, the abort take"}`})}
+	var nodes []coreNode
+	var edges []coreEdge
+	nodes = append(nodes, coreNode{ID: "backend:20381", Kind: "backend", Label: "pid 20381 holder", Sub: "idle in transaction · Client:ClientRead",
+		Doing: "SELECT * FROM qr_lab.t LIMIT 1;", State: "idle"})
+	for _, p := range []string{"20451", "20563", "20565"} {
+		nodes = append(nodes, coreNode{ID: "backend:" + p, Kind: "backend", Label: "pid " + p, State: "running"})
+		edges = append(edges, coreEdge{From: "backend:" + p, To: "backend:20381", Kind: "lock", Object: "AccessExclusiveLock on qr_lab.t", SinceS: f64(31)})
+	}
+	locks := &coreEnvelope{Reader: "postgres.locks", OK: true, Graph: &coreGraphPart{Nodes: nodes, Edges: edges}}
+	v := buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{proc, locks}, Engine: "postgres"})
+	text := v.Headline
+	for _, p := range v.Paragraph {
+		text += " " + p.Text
+	}
+	if v.Class != "hang-abort" || !strings.Contains(text, "DBCanvas took an abort core") || strings.Contains(text, "watchdog") {
+		t.Fatalf("%s %q", v.Class, text)
+	}
+	if strings.Contains(text, ";;") || strings.Contains(text, "running") || !strings.Contains(text, "is idle in transaction (last statement: SELECT * FROM qr_lab.t LIMIT 1)") {
+		t.Errorf("holder wording: %q", text)
+	}
+	// someone else's SIGABRT is not called a watchdog either
+	proc.Facts["signal"] = json.RawMessage(`{"no":6,"name":"SIGABRT","code":0,"sender_pid":4242,"self":false}`)
+	v = buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{proc, locks}, Engine: "postgres"})
+	text = ""
+	for _, p := range v.Paragraph {
+		text += " " + p.Text
+	}
+	if strings.Contains(text, "watchdog") || strings.Contains(text, "DBCanvas") || !strings.Contains(text, "process 4242") {
+		t.Errorf("other sender: %q", text)
+	}
+	// a killed-class DBCanvas abort (no hang) says so in its headline
+	v = buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{{Reader: "any.process", OK: true, Facts: rawFacts(map[string]string{
+		"kind_hint": `"crash"`, "process": `{"pid":17351}`,
+		"signal": `{"no":6,"name":"SIGABRT","code":0,"sender_pid":19906,"self":false,"sender_name":"DBCanvas, the abort take"}`})}}, Engine: "valkey"})
+	if !strings.HasPrefix(v.Headline, "DBCanvas took an abort core") {
+		t.Errorf("killed headline: %q", v.Headline)
+	}
+}
+
+// Re-test Valkey crash core: systemd-coredump's name said 1797915636000000 (whole seconds) while
+// blocked_last_cron was 05:00:36.321: no "clocks disagree", the upper bound is 05:00:37.
+func TestCoreTimeWholeSecondUpper(t *testing.T) {
+	envs := []*coreEnvelope{
+		{Reader: "any.process", Time: []coreTimeBound{{Bound: "upper", TS: "2026-12-22T05:00:36.000Z",
+			Source: "systemd-coredump's timestamp in the file name (core.valkey-server.991.0123456789abcdef0123456789abcdef.17351.1797915636000000.zst)"}}},
+		{Reader: "valkey.now", Time: []coreTimeBound{{Bound: "lower", TS: "2026-12-22T05:00:36.321Z", Source: "server.blocked_last_cron"},
+			{Bound: "lower", TS: "2026-12-22T05:00:36.262Z", Source: "server.mstime"}}},
+	}
+	ct := combineCoreTime(envs)
+	if ct.Conflict || ct.NowUpper != "2026-12-22T05:00:37.000Z" || ct.NowLower != "2026-12-22T05:00:36.321Z" {
+		t.Fatalf("%+v", ct)
+	}
+	// the reader's own slack (its source names the whole seconds) is not added twice
+	envs[0].Time[0] = coreTimeBound{Bound: "upper", TS: "2026-12-22T05:00:37.000Z", Source: "systemd-coredump's timestamp in the file name (x; whole seconds, so up to 1 s later)"}
+	if ct = combineCoreTime(envs); ct.NowUpper != "2026-12-22T05:00:37.000Z" {
+		t.Fatalf("twice: %+v", ct)
+	}
+	// the same for a MySQL abort core (any.process gives the bound whatever the engine)
+	my := []*coreEnvelope{
+		{Reader: "any.process", Time: []coreTimeBound{{Bound: "upper", TS: "2026-12-22T06:10:12.000Z",
+			Source: "systemd-coredump's timestamp in the file name (core.mysqld.27.0123456789abcdef0123456789abcdef.30211.1797919812000000.zst)"}}},
+		{Reader: "mysql.time", Time: []coreTimeBound{{Bound: "lower", TS: "2026-12-22T06:10:12.418Z", Source: "newest my_time in the core"}}},
+	}
+	if ct = combineCoreTime(my); ct.Conflict || ct.NowUpper != "2026-12-22T06:10:13.000Z" {
+		t.Fatalf("mysql: %+v", ct)
+	}
+}
+
+// MongoDB re-test: the graph has opid 289794 waiting for write concern beside the lock-manager
+// waits; the verdict says so, and a Valkey WAIT (under the busy root) is not repeated.
+func TestCoreVerdictMentionsWriteConcern(t *testing.T) {
+	nodes := []coreNode{{ID: "obj:mongodb lock manager", Kind: "object", Label: "a lock in the lock manager (types are needed to name the holder)"},
+		{ID: "peer:write concern acknowledgements", Kind: "peer", Label: "the replica set members' acknowledgements (write concern)"},
+		{ID: "op:289794", Kind: "op", Label: "opid 289794 conn248"}}
+	var edges []coreEdge
+	for _, op := range []string{"137218", "144386", "151554", "158722"} {
+		nodes = append(nodes, coreNode{ID: "op:" + op, Kind: "op", Label: "opid " + op})
+		edges = append(edges, coreEdge{From: "op:" + op, To: "obj:mongodb lock manager", Kind: "lock", Object: "waits in the lock manager"})
+	}
+	edges = append(edges, coreEdge{From: "op:289794", To: "peer:write concern acknowledgements", Kind: "write concern", Object: "waits for write concern", Evidence: "mongodb.hang"})
+	hang := &coreEnvelope{Reader: "mongodb.hang", OK: true, Graph: &coreGraphPart{Nodes: nodes, Edges: edges}}
+	proc := &coreEnvelope{Reader: "any.process", OK: true, Facts: rawFacts(map[string]string{"kind_hint": `"snapshot"`, "writer": `{}`})}
+	v := buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{proc, hang}, Engine: "mongodb"})
+	text := ""
+	for _, p := range v.Paragraph {
+		text += " " + p.Text
+	}
+	if v.Class != "hang" || !strings.Contains(text, "Also, 1 waits for write concern: op 289794 (opid 289794 conn248), on the replica set members' acknowledgements") {
+		t.Fatalf("%s %q", v.Class, text)
+	}
+	// Valkey: WAIT -> replica ACKs -> busy client: told by the root, not again
+	vk := []coreEdge{{From: "client:31", To: "obj:replica acks", Kind: "replication"}, {From: "obj:replica acks", To: "client:64", Kind: "client"},
+		{From: "client:1", To: "client:64", Kind: "client"}, {From: "client:2", To: "client:64", Kind: "client"}}
+	w := mergeCoreWaits([]*coreEnvelope{env("valkey.hang", []coreNode{{ID: "client:64", Kind: "session"}, {ID: "obj:replica acks", Kind: "object"}}, vk)})
+	if c := coreOtherWaits(w, w.Roots); len(c) != 0 {
+		t.Errorf("valkey WAIT repeated: %+v", c)
+	}
+}
+
+// MySQL re-test: an abort for a long semaphore wait, every reader done, the sync array's waits
+// known as ranges 0.0 to 146 s: a root and its widest wait are told (not "the wait graph has not
+// been read yet"), every clause names its reader, and the tile says up to 146 s, not 0.0 s.
+func TestCoreVerdictSemaphoreAbortRanges(t *testing.T) {
+	var edges []coreEdge
+	nodes := []coreNode{{ID: "thread:9001", Kind: "thread", Label: "LWP 9001"}}
+	for i, mx := range []float64{146, 120, 33, 0.4} {
+		id := "thread:" + string(rune('1'+i))
+		nodes = append(nodes, coreNode{ID: id, Kind: "thread"})
+		edges = append(edges, coreEdge{From: id, To: "thread:9001", Kind: "latch", Object: "rw-lock dict_operation_lock", SinceS: f64(0), SinceSMax: f64(mx), Evidence: "mysql.innodb.semaphores"})
+	}
+	sem := &coreEnvelope{Reader: "mysql.innodb.semaphores", OK: true, Graph: &coreGraphPart{Nodes: nodes, Edges: edges}}
+	proc := &coreEnvelope{Reader: "any.process", OK: true, Facts: rawFacts(map[string]string{"kind_hint": `"crash"`, "process": `{"pid":4242}`,
+		"signal":    `{"no":6,"name":"SIGABRT","code":-6,"sender_pid":4242,"self":true}`,
+		"assertion": `{"file":"srv0srv.cc","line":1888,"text":"[FATAL] Semaphore wait has lasted > 600 seconds"}`})}
+	v := buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{proc, sem}, Engine: "mysql"})
+	if v.Class != "hang-abort" {
+		t.Fatalf("class %s", v.Class)
+	}
+	for _, p := range v.Paragraph {
+		if strings.Contains(p.Text, "has not been read yet") {
+			t.Errorf("graph said unread: %q", p.Text)
+		}
+		if p.Evidence == "" && p.From == "" {
+			t.Errorf("clause without evidence: %q", p.Text)
+		}
+	}
+	var tile *coreTile
+	for i := range v.Tiles {
+		if v.Tiles[i].Key == "longest_wait" {
+			tile = &v.Tiles[i]
+		}
+	}
+	if tile == nil || tile.Value != "up to 146 s" {
+		t.Errorf("longest wait tile %+v", tile)
+	}
+	// no graph from any reader that ran: then, and only then, "not read yet", still with evidence
+	v = buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{proc}, Engine: "mysql"})
+	if !strings.Contains(v.Paragraph[0].Text, "not been read yet") || v.Paragraph[0].Evidence != "any.process" {
+		t.Errorf("%+v", v.Paragraph)
 	}
 }

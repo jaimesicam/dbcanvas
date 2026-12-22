@@ -264,32 +264,42 @@ func TestCoreAbortOfferAndBeside(t *testing.T) {
 	}
 }
 
-// P-9: a PostgreSQL abort without a pid takes a client backend, not the checkpointer; the
-// cluster warning for a PostgreSQL stream does not talk about Galera.
+// P-9: a PostgreSQL abort without a pid takes a client backend, never an auxiliary process
+// (re-test on PG 17.12: it took the logger, 19964); the cluster warning for a PostgreSQL stream
+// does not talk about Galera.
 func TestCorePGBackendPick(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}
 	dir := t.TempDir()
-	procs := map[string]string{"20291": "postgres: checkpointer ", "20292": "postgres: background writer ",
-		"20436": "postgres: walsender repl 10.112.3.127(54832) streaming 0/3000000", "20771": "postgres: postgres labdb [local] idle in transaction"}
+	// the re-test's children of postmaster 19963, as ps shows them
+	procs := map[string]string{"19964": "postgres: logger ", "19965": "postgres: checkpointer ", "19966": "postgres: background writer ",
+		"19968": "postgres: walwriter ", "19969": "postgres: autovacuum launcher ", "19970": "postgres: logical replication launcher ",
+		"19971": "postgres: archiver last was 000000010000000000000002", "19972": "postgres: autovacuum worker labdb",
+		"20078": "postgres: walsender repl 10.112.1.127(41888) streaming 0/3000000",
+		"20381": "postgres: postgres postgres [local] idle in transaction",
+		"20563": "postgres: main: postgres labdb 10.112.1.10(50122) SELECT"}
 	for pid, cmd := range procs {
 		_ = os.MkdirAll(dir+"/proc/"+pid, 0o755)
 		_ = os.WriteFile(dir+"/proc/"+pid+"/cmdline", []byte(strings.ReplaceAll(cmd, " ", "\x00")), 0o644)
 	}
 	_ = os.MkdirAll(dir+"/bin", 0o755)
-	_ = os.WriteFile(dir+"/bin/pgrep", []byte("#!/bin/bash\nif [ \"$2\" = \"$PID\" ] && [ $# -eq 2 ]; then printf '%s\\n' $KIDS; else echo 20291; fi\n"), 0o755)
-	run := func(kids string) string {
+	_ = os.WriteFile(dir+"/bin/pgrep", []byte("#!/bin/bash\nif [ \"$2\" = \"$PID\" ] && [ $# -eq 2 ]; then printf '%s\\n' $KIDS; else echo 19965; fi\n"), 0o755)
+	run := func(kids string) (string, bool) {
 		cmd := exec.Command("bash", "-c", "T=$PID\n"+corePGBackendPick+"\necho $T")
-		cmd.Env = []string{"PATH=" + dir + "/bin:/usr/bin:/bin", "PID=20289", "PROCFS=" + dir + "/proc", "KIDS=" + kids}
-		out, _ := cmd.CombinedOutput()
-		return strings.TrimSpace(string(out))
+		cmd.Env = []string{"PATH=" + dir + "/bin:/usr/bin:/bin", "PID=19963", "PROCFS=" + dir + "/proc", "KIDS=" + kids}
+		out, err := cmd.CombinedOutput()
+		return strings.TrimSpace(string(out)), err == nil
 	}
-	if got := run("20291 20292 20436 20771"); got != "20771" {
+	aux := "19964 19965 19966 19968 19969 19970 19971 19972 20078"
+	if got, ok := run(aux + " 20381"); !ok || got != "20381" {
 		t.Errorf("with a session: %q", got)
 	}
-	if got := run("20291 20292 20436"); got != "20291" {
-		t.Errorf("no session: %q", got)
+	if got, ok := run(aux + " 20563"); !ok || got != "20563" {
+		t.Errorf("with cluster_name in the title: %q", got)
+	}
+	if got, ok := run(aux); ok || !strings.Contains(got, "no client backend") {
+		t.Errorf("no session must stop, not take an auxiliary process: %q", got)
 	}
 	pg := strings.Join(coreTakeWarnings("abort", coreNodeFacts{Engine: "postgres", Cluster: true, Backend: true}, 0, 0), " ")
 	if strings.Contains(pg, "Galera") || !strings.Contains(pg, "standbys") {

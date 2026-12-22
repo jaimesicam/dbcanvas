@@ -67,11 +67,21 @@ def main(env):
                 sig.update({"sender_pid": kb[0], "self": False, "sender_source": "%s: %s" % (src, kb[2][-160:])})
                 if kb[1] is not None: sig["sender_uid"] = kb[1]
                 si = dict(si, sender_pid=kb[0], sender_uid=kb[1] if kb[1] is not None else si.get("sender_uid", 0))
+        if not sig.get("self") and "sender_pid" in sig and not sig.get("sender_name"):
+            # a real kill from another process (PostgreSQL's backends keep the sender): DBCanvas's own
+            # take when its record beside the core names this pid and that sender
+            try:
+                tb, _ = beside_taken_by()
+            except Exception:
+                tb = None
+            if taken_by_dbcanvas(tb, pid, sig["sender_pid"]):
+                sig["sender_name"] = "DBCanvas, the abort take"
         env.fact("signal", sig)
         items.append(("Signal", "%d %s" % (si["no"], si["name"])))
         items.append(("Signal code", "%s (%d)" % (si["code_name"], si["code"])))
         if "sender_pid" in si:
             who = "this process itself (raise/abort/tgkill)" if sig.get("self") else "another process"
+            if sig.get("sender_name") and not sig.get("self"): who = "another process: " + sig["sender_name"]
             if sig.get("sender_source"):
                 items.append(("Sent by", "pid %d uid %s: another process (the core says this process itself: its crash handler re-raised)" % (si["sender_pid"], si["sender_uid"]),
                               "read", sig["sender_source"]))
@@ -163,10 +173,11 @@ def main(env):
     # -------- time: the core file cannot be older than its contents
     try:
         cp = core_path()
-        sdc = systemd_core_time(cp)
+        sdc = systemd_core_upper(cp)
         if sdc:
             # a collected copy's mtime is when it was copied; systemd-coredump's name keeps the crash time
-            env.time("upper", sdc[1], "systemd-coredump's timestamp in the file name (%s)" % os.path.basename(cp))
+            env.time("upper", sdc[0], "systemd-coredump's timestamp in the file name (%s%s)" % (
+                os.path.basename(cp), "; whole seconds, so up to 1 s later" if sdc[1] else ""))
         else:
             st = os.stat(cp)
             env.time("upper", st.st_mtime, "the core file's modification time (%s): written at or after the moment it shows" % os.path.basename(cp))

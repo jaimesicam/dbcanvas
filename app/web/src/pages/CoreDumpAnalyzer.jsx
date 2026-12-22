@@ -1128,7 +1128,12 @@ export function NodeCores({ targets, onOpen }) {
   const api = useMemo(() => (sel ? nodeCoresApi(stackId, nodeId) : null), [sel]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The nodes a core can be taken of, every engine (the cores list's `nodes`).
-  useEffect(() => { if (open) coreApi().cores().then((r) => setNodes((r?.nodes || []).filter((x) => !String(x.nodeId).includes('#')))).catch(() => {}) }, [open])
+  // …and the cores the analysis clients already have: a node's core that was brought over is
+  // opened, not offered to be brought again.
+  const [have, setHave] = useState([])
+  useEffect(() => {
+    if (open) coreApi().cores().then((r) => { setNodes((r?.nodes || []).filter((x) => !String(x.nodeId).includes('#'))); setHave(r?.cores || []) }).catch(() => {})
+  }, [open, info?.collect?.status])
   const look = useCallback(async () => {
     if (!api) return
     try { setInfo(await api.list()); setErr('') } catch (e) { setErr(e.message); setInfo(null) }
@@ -1192,17 +1197,28 @@ export function NodeCores({ targets, onOpen }) {
           )}
           {sel && info && info.cores.length > 0 && (
             <ul className="space-y-1.5">
-              {info.cores.map((c) => (
-                <li key={c.path} className="flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs">
-                  <span className="font-mono">{c.path}</span>
-                  <span className="text-muted">{formatBytes(c.bytes)}</span>
-                  <Time at={new Date(c.at * 1000).toISOString()} className="text-muted" />
-                  <Button size="sm" variant="primary" className="ml-auto" disabled={busy || running} onClick={() => bring(c.path)}
-                    title={`Copies the core, the server binary and its libraries to ${info.mountRoot}/dbcanvas on the Docker host, where an analysis client can mount them.`}>
-                    Bring it to the analyzer
-                  </Button>
-                </li>
-              ))}
+              {info.cores.map((c) => {
+                const got = collectedAs(c.path, have)
+                const on = got && (targets || []).find((t) => String(t.stackId) === String(got.stackId) && t.nodeId === got.nodeId)
+                return (
+                  <li key={c.path} className="flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs">
+                    <span className="min-w-0 break-all font-mono">{c.path}</span>
+                    <span className="text-muted">{formatBytes(c.bytes)}</span>
+                    <Time at={new Date(c.at * 1000).toISOString()} className="text-muted" />
+                    {got ? (
+                      <span className="ml-auto flex items-center gap-2">
+                        <span className="text-muted">collected{got.node ? `, on ${got.node}` : ''}</span>
+                        {on && <Button size="sm" variant="primary" onClick={() => onOpen(on, got.name)}>Open it</Button>}
+                      </span>
+                    ) : (
+                      <Button size="sm" variant="primary" className="ml-auto" disabled={busy || running} onClick={() => bring(c.path)}
+                        title={`Copies the core, the server binary and its libraries to ${info.mountRoot}/dbcanvas on the Docker host, where an analysis client can mount them.`}>
+                        Bring it to the analyzer
+                      </Button>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           )}
           {running && (
@@ -1258,6 +1274,13 @@ export function NodeCores({ targets, onOpen }) {
       )}
     </div>
   )
+}
+
+// collectedAs: the analyzer's core that a node's core file became when it was brought over (the
+// collection keeps its name, less a .zst/.lz4/.xz/.gz suffix), or null.
+export function collectedAs(path, cores) {
+  const name = String(path || '').split('/').pop().replace(/\.(zst|lz4|xz|gz)$/, '')
+  return (name && (cores || []).find((c) => c.name === name)) || null
 }
 
 export function NoTargets() {

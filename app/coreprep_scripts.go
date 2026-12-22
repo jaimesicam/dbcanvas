@@ -132,9 +132,16 @@ BID=$(readelf -n "$BIN" 2>/dev/null | awk '/Build ID:/ { print $3; exit }')
 OUT="$CACHE/$BID"
 F="$OUT/.build-id/$(echo "$BID" | cut -c1-2)/$(echo "$BID" | cut -c3-).debug"
 [ -s "$F" ] && { echo "@@THIN $OUT cached"; exit 0; }
+[ -n "${CHECK_ONLY:-}" ] && { echo "@@NONE no reduced debug file for $BID yet"; exit 0; }
 command -v python3 >/dev/null 2>&1 || dnf -y -q install python3 >/dev/null 2>&1
 command -v rpm2archive >/dev/null 2>&1 || command -v rpm2cpio >/dev/null 2>&1 && command -v cpio >/dev/null 2>&1 || dnf -y -q install cpio rpm tar gzip >/dev/null 2>&1
-W=$(mktemp -d "$CACHE/.work.XXXXXX") || { echo "@@FAIL no room under $CACHE"; exit 0; }
+# a new client has no cache directory yet (re-test: "no room under …mongodb-thin" with 417 GB free)
+mkdir -p "$CACHE" || { echo "@@FAIL cannot create $CACHE"; exit 0; }
+# at the peak the 3 GB rpm and the 10 GB debug file it holds are both on disk
+NEED_KB=${NEED_KB:-14000000}
+FREE_KB=$(df -Pk "$CACHE" 2>/dev/null | awk 'NR==2 { print $4 }')
+[ -z "$FREE_KB" ] || [ "$FREE_KB" -ge "$NEED_KB" ] || { echo "@@FAIL $((FREE_KB / 1048576)) GB free under $CACHE, $((NEED_KB / 1048576)) GB needed: the debug rpm and the 10 GB file it holds are on disk at once"; exit 0; }
+W=$(mktemp -d "$CACHE/.work.XXXXXX") || { echo "@@FAIL cannot create a work directory under $CACHE"; exit 0; }
 trap 'rm -rf "$W"' EXIT
 cd "$W" || exit 1
 spec="$PKG"; [ -n "$VR" ] && spec="$PKG-$VR"

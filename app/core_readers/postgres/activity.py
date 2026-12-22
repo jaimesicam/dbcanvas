@@ -602,8 +602,16 @@ def sockaddr(sa):
 
 def state_name(v):
     s = str(v).replace("STATE_", "").lower()
-    return {"running": "active", "idleintransaction": "idle in transaction",
+    # STATE_UNDEFINED: auxiliary processes, which pg_stat_activity shows with a NULL state
+    return {"running": "active", "idleintransaction": "idle in transaction", "undefined": "",
             "idleintransaction_aborted": "idle in transaction (aborted)", "fastpath": "fastpath function call"}.get(s, s)
+
+
+def node_state(state):
+    """the wait graph's node state for a pg_stat_activity state: running | idle | "" (pure)"""
+    if state in ("active", "fastpath function call"): return "running"
+    if state.startswith("idle"): return "idle"
+    return ""
 
 
 def waited_lock(p, we):
@@ -681,8 +689,8 @@ def body(env):
             r["progress"] = "%s %s" % (prog.replace("PROGRESS_COMMAND_", "").lower(), [int(b["st_progress_param"][k]) for k in range(6)])
         rows.append(r)
         label = "pid %d%s" % (pid, (" " + r["application_name"]) if r["application_name"] else "")
-        env.node("backend:%d" % pid, "backend", label, sub=r["state"] + ((" · %s:%s" % (wt, we)) if wt else ""),
-                 doing=r["query"][:300] or None, pid=pid)
+        env.node("backend:%d" % pid, "backend", label, sub=" · ".join(x for x in (r["state"], ("%s:%s" % (wt, we)) if wt else "") if x) or None,
+                 doing=r["query"][:300] or None, state=node_state(r["state"]) or None, pid=pid)
         if wt == "Lock" and p is not None:
             lock_wait_edge(env, pid, p, we, now)
     rows.sort(key=lambda r: r["pid"])

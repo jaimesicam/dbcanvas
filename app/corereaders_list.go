@@ -44,6 +44,8 @@ type coreListEntry struct {
 	Warnings []string      `json:"warnings,omitempty"`
 	Verdict  *coreListVerd `json:"verdict,omitempty"`
 	Readers  coreListCount `json:"readers"`
+	// Types: the readers that need types get them (MongoDB: the reduced debug file is built).
+	Types bool `json:"types,omitempty"`
 	// What today's listing says about the core, for the old page's checks.
 	BuildIDMatch bool     `json:"buildIdMatch"`
 	Missing      []string `json:"missing"`
@@ -158,6 +160,7 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	}
 	e.Readers.Done = len(envs)
 	e.State, e.Steps, e.Progress, e.Why, e.Warnings = corePrepView(tgt, c.Name, len(envs))
+	e.Types = !coreGDBOptsFor(tgt, c.Name).SymbolsOnly
 	if len(envs) > 0 {
 		v := buildCoreVerdict(coreVerdictInput{Envs: envs, Engine: e.Engine})
 		e.Verdict = &coreListVerd{Class: v.Class, Line: v.Headline}

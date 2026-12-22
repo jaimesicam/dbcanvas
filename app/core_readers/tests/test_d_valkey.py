@@ -132,6 +132,45 @@ class Valkey(unittest.TestCase):
                                           [{"id": 1, "blocked": {"type": "list", "keys": ["q"], "timeout_s": None}}], 0)
         self.assertEqual([(f, t) for f, t, k, o, s in edges], [("client:1", "obj:keys q")])
 
+    def test_used_memory_signed(self):
+        # re-test 9.1.5: one per-thread counter below zero made the unsigned sum 2^64 + 37,113,456
+        # (truth used_memory 36,923,976, 13 s before the core)
+        I = H.load_reader("valkey/info.py")
+        words = [0] * 7 + [37500000, (1 << 64) - 386544, 0, 0] + [0] * 21
+        self.assertEqual(I.zmalloc_used_sum(words), 37113456)
+        self.assertEqual(sum(words), (1 << 64) + 37113456)
+        self.assertLess(abs(I.zmalloc_used_sum(words) - 36923976), 1 << 20)
+
+    def test_hang_graph_lists_client_answered_busy(self):
+        # re-test 9.1.5: 'behind' sent SET 5 s into the busy EVAL (started 05:00:09) and got -BUSY: not
+        # queued, nothing unprocessed, but behind the script; the executing client is running
+        G = H.load_reader("valkey/hang.py")
+        snap = 1797915609123
+        self.assertTrue(G.busy_answered(1797915614, snap))
+        self.assertFalse(G.busy_answered(1797915609, snap))
+        self.assertFalse(G.busy_answered(None, snap))
+        exe = {"id": 64, "name": "busyscript", "argv": "EVAL local n=0 while true do n=n+1 end 1 {bar}k1", "for_s": 13.0,
+               "script": "6f82ea19", "timedout": True}
+        clients = [{"id": 70, "name": "behind", "unprocessed": 0, "unsent": 0, "busy_answered": True, "lastcmd": "set"},
+                   {"id": 12, "name": "idle1", "unprocessed": 0, "unsent": 0, "busy_answered": False}]
+        nodes, edges, root = G.hang_graph({"lwp": 17351, "frames": ["luaV_execute"]}, exe, clients, 1)
+        e = dict(((f, t), (k, o)) for f, t, k, o, s in edges)
+        self.assertIn(("client:70", "client:64"), e)
+        self.assertIn("SET answered -BUSY", e[("client:70", "client:64")][1])
+        self.assertNotIn(("client:12", "client:64"), e)
+        n = dict((i, x) for i, k, l, x in nodes)
+        self.assertEqual(n["client:64"]["state"], "running")
+        # a script that has not passed its time limit answers nobody -BUSY
+        nodes, edges, root = G.hang_graph({"lwp": 17351, "frames": ["luaV_execute"]}, dict(exe, timedout=False), clients, 1)
+        self.assertNotIn(("client:70", "client:64"), [(f, t) for f, t, k, o, s in edges])
+
+    def test_type_tag_and_donor_loaded(self):
+        self.assertEqual(C.type_tag("struct hashtable"), ("struct", "hashtable"))
+        self.assertEqual(C.type_tag("bucket"), ("", "bucket"))
+        d = "/var/cache/dbcanvas/valkey-donor/9.1.5-1.el9-aarch64/valkey-server"
+        self.assertTrue(C.donor_loaded(d, ["/usr/bin/valkey-server", d]))
+        self.assertFalse(C.donor_loaded(d, ["/usr/bin/valkey-server", None]))
+
     def test_maxmemory_policy(self):
         I = H.load_reader("valkey/info.py")
         self.assertEqual(I.maxmemory_policy_name(1792), "noeviction")     # V-6: was shown as the raw 1792
