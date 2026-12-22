@@ -196,6 +196,14 @@ if [ -n "$PID" ]; then
   fi
 fi
 echo "now=$(date +%s)"
+# How the unit's last run ended: a stop or restart someone asked for leaves no core, and is no warning.
+if [ -n "${UNIT:-}" ] && command -v journalctl >/dev/null 2>&1; then
+  J=$(journalctl -u "$UNIT" --since "@$SINCE" -o cat --no-pager 2>/dev/null | grep -E 'Main process exited|Failed with result|Stopping|Deactivated successfully|Stopped' | tail -3)
+  case "$J" in
+    *code=killed*|*code=dumped*|*"Failed with result"*) echo "lastexit=abnormal" ;;
+    *Stopping*|*"Deactivated successfully"*|*Stopped*|*status=0/SUCCESS*) echo "lastexit=clean" ;;
+  esac
+fi
 case "${ENGINE:-mysql}" in
   postgres) D="$R/var/lib/pgsql/*/data $R/var/lib/postgresql/*/main $R/var/lib/pgsql/data" ;;
   mongodb) D="$R/var/lib/mongo $R/var/lib/mongodb" ;;
@@ -520,7 +528,7 @@ func (a *App) coreDisarmNode(ctx context.Context, stackID int64, nodeID string) 
 
 // coreArmPollOne looks at one armed node once, and catches what it finds.
 func (a *App) coreArmPollOne(ctx context.Context, x *coreArm) {
-	out, err := coreArmExec(a, ctx, x.StackID, x.NodeID, fmt.Sprintf("ENGINE=%s\nSINCE=%d\n", x.Engine, x.SinceS)+coreArmPollScript, false, 50*time.Second)
+	out, err := coreArmExec(a, ctx, x.StackID, x.NodeID, fmt.Sprintf("ENGINE=%s\nSINCE=%d\nUNIT=%s\n", x.Engine, x.SinceS, shQuote(x.Unit))+coreArmPollScript, false, 50*time.Second)
 	coreArms.Lock()
 	x.Checked = time.Now().UTC().Format(time.RFC3339)
 	if err != nil {
@@ -535,6 +543,10 @@ func (a *App) coreArmPollOne(ctx context.Context, x *coreArm) {
 	if pid != "" && x.PID != "" && pid != x.PID {
 		x.Restarted = fmt.Sprintf("the server restarted at %s (pid %s, then %s)", time.Now().UTC().Format(time.RFC3339), x.PID, pid)
 		x.NoCore = 1
+		if kv["lastexit"] == "clean" {
+			x.Restarted += ", stopped by its unit (a restart someone asked for)"
+			x.NoCore = 0 // no core expected, no bell
+		}
 	}
 	if pid != "" {
 		x.PID = pid

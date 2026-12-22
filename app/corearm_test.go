@@ -407,9 +407,18 @@ func TestCoreArmReadyAfterRestart(t *testing.T) {
 	if v := coreArmView(3, "pxc-2"); v == nil || v.Ready || len(v.Warnings) != 1 || len(v.Pending) != 1 {
 		t.Fatalf("before the restart: %+v", v)
 	}
-	poll = "pid=5151\nlimit=unlimited:unlimited\ncorefile=1\nnow=1797930100\n"
-	app.coreArmPollAll(context.Background())
-	if v := coreArmView(3, "pxc-2"); v == nil || !v.Ready || len(v.Warnings) != 0 || len(v.Pending) != 0 || v.Restarted == "" {
+	poll = "pid=5151\nlimit=unlimited:unlimited\ncorefile=1\nnow=1797930100\nlastexit=clean\n"
+	var bells []string
+	oldNotify := coreArmNotify
+	t.Cleanup(func() { coreArmNotify = oldNotify })
+	coreArmNotify = func(a *App, stackID int64, severity, title, body, nodeID string) { bells = append(bells, title) }
+	for i := 0; i < coreArmNoCorePolls+3; i++ {
+		app.coreArmPollAll(context.Background())
+	}
+	if v := coreArmView(3, "pxc-2"); v == nil || !v.Ready || len(v.Warnings) != 0 || len(v.Pending) != 0 || !strings.Contains(v.Restarted, "someone asked for") {
 		t.Fatalf("after the restart: %+v", v)
+	}
+	if len(bells) != 0 {
+		t.Errorf("a restart someone asked for rang the bell: %q", bells)
 	}
 }
