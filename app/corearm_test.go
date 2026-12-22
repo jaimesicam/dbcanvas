@@ -377,3 +377,39 @@ func TestCoreArmMyCnfWithoutIncludedir(t *testing.T) {
 		t.Errorf("my.cnf after disarm:\n%s", got)
 	}
 }
+
+// Armed without core-file (cdt6 pxc-2): not ready; once mysqld restarts and reads the core-file
+// line, the next poll makes it ready and drops the warning and what was pending.
+func TestCoreArmReadyAfterRestart(t *testing.T) {
+	coreArms.Lock()
+	coreArms.loaded, coreArms.m = false, map[string]*coreArm{}
+	coreArms.Unlock()
+	oldExec := coreArmExec
+	t.Cleanup(func() {
+		coreArmExec = oldExec
+		coreArms.Lock()
+		coreArms.loaded, coreArms.m = false, map[string]*coreArm{}
+		coreArms.Unlock()
+	})
+	poll := "pid=4242\nlimit=unlimited:unlimited\ncorefile=0\nnow=1797930000\n"
+	coreArmExec = func(a *App, ctx context.Context, stackID int64, nodeID, script string, tools bool, timeout time.Duration) (string, error) {
+		if strings.Contains(script, "echo \"armed=1\"") {
+			return "pid=4242\npattern=|/usr/lib/systemd/systemd-coredump %P\nlimit_before=unlimited:unlimited\nlimit=unlimited:unlimited\nunit=mysql.service\ncorefile=0\npending=a marked core-file line under [mysqld] in /etc/my.cnf turns it on when mysqld next restarts\npattern_now=|/usr/lib/systemd/systemd-coredump %P\narmed=1\n", nil
+		}
+		return poll, nil
+	}
+	app := &App{}
+	x := &coreArm{StackID: 3, NodeID: "pxc-2", Label: "pxc-2", Engine: "mysql", VM: true}
+	if err := app.coreArmNode(context.Background(), x); err != nil {
+		t.Fatal(err)
+	}
+	app.coreArmPollAll(context.Background())
+	if v := coreArmView(3, "pxc-2"); v == nil || v.Ready || len(v.Warnings) != 1 || len(v.Pending) != 1 {
+		t.Fatalf("before the restart: %+v", v)
+	}
+	poll = "pid=5151\nlimit=unlimited:unlimited\ncorefile=1\nnow=1797930100\n"
+	app.coreArmPollAll(context.Background())
+	if v := coreArmView(3, "pxc-2"); v == nil || !v.Ready || len(v.Warnings) != 0 || len(v.Pending) != 0 || v.Restarted == "" {
+		t.Fatalf("after the restart: %+v", v)
+	}
+}

@@ -185,6 +185,15 @@ if [ -n "$PID" ]; then
   L=$(lim "$PID")
   if [ "${L%%:*}" != unlimited ]; then raiseall "$PID"; echo "reraised=1"; fi
   echo "limit=$(lim "$PID")"
+  if [ "${ENGINE:-mysql}" = mysql ]; then
+    # core-file as the running mysqld read it: an option file DBCanvas wrote after it started does not count yet
+    CF=0
+    if my_print_defaults mysqld 2>/dev/null | grep -q -- '--core[-_]file'; then CF=1; fi
+    MINE=$(sed -n 's/^mycnf=//p;s/^mycnf_line=//p' "$R` + coreArmStateDir + `/state" 2>/dev/null | head -1)
+    if [ -n "$MINE" ] && [ "$MINE" -nt "$P/$PID" ]; then CF=0; fi
+    if tr '\0' '\n' < "$P/$PID/cmdline" 2>/dev/null | grep -q -- '--core[-_]file'; then CF=1; fi
+    echo "corefile=$CF"
+  fi
 fi
 echo "now=$(date +%s)"
 case "${ENGINE:-mysql}" in
@@ -532,6 +541,13 @@ func (a *App) coreArmPollOne(ctx context.Context, x *coreArm) {
 	}
 	if kv["limit"] != "" {
 		x.Limit = kv["limit"]
+		// Ready again as the server stands now: after a restart mysqld has read the core-file that
+		// arming added, and what was pending at the next start has happened.
+		ready, why := coreArmReady(x.Engine, x.VM, map[string]string{"limit": x.Limit, "pattern": x.Pattern, "corefile": kv["corefile"]})
+		if ready && !x.Ready {
+			x.Pending = nil
+		}
+		x.Ready, x.Warnings = ready, why
 	}
 	seen := map[string]bool{}
 	for _, s := range x.Seen {
