@@ -183,6 +183,25 @@ def fmt_ago(stamp_ns, now_ns):
     return "%.1f s ago" % s if s >= 0 else "in %.1f s" % -s
 
 
+def fmt_due(stamp_ns, now_ns):
+    """a time something is due (the next reconnect): "in 1.5 s", or "due 1.5 s before the core"
+    when it had passed (PXC re-test: "next 1.5 s ago")"""
+    if not stamp_ns:
+        return "never"
+    if now_ns is None:
+        return "mono %d ns" % stamp_ns
+    s = (stamp_ns - now_ns) / 1e9
+    return "in %.1f s" % s if s >= 0 else "due %.1f s before the core" % -s
+
+
+def dedupe_runs(xs):
+    """pure: a history without a state repeated back to back (Connected -> Connected)"""
+    out = []
+    for x in xs:
+        if not out or out[-1] != x: out.append(x)
+    return out
+
+
 def fc_verdict(stop_sent, stop_count, queue_len, upper, lower, paused):
     """(who, sentence): who is 'self', 'others' or None"""
     if stop_sent:

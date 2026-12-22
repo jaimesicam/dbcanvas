@@ -640,7 +640,10 @@ type gdbCore struct {
 	// From the core's own notes.
 	Executable string `json:"executable"` // what the kernel recorded as the crashed program
 	Signal     string `json:"signal"`     // e.g. "SIGSEGV (11)", when readable
-	BuildID    string `json:"buildId"`    // the executable's build-id as recorded in the core
+	// WriterAt: the DBCanvas core writer's clock when it stopped the process (writer.json beside
+	// the core), RFC 3339; "" for a core it did not write.
+	WriterAt string `json:"writerAt,omitempty"`
+	BuildID  string `json:"buildId"` // the executable's build-id as recorded in the core
 	// The verdict. Missing is what makes a backtrace fiction, so it is a list, not a count.
 	BuildIDMatch bool     `json:"buildIdMatch"`
 	Missing      []string `json:"missing"`
@@ -678,6 +681,12 @@ func (a *App) gdbListCores(ctx context.Context, id, wantBuildID string) ([]gdbCo
 			if cur != nil {
 				if sec, err := strconv.ParseInt(v, 10, 64); err == nil {
 					cur.Modified = time.Unix(sec, 0).UTC().Format(time.RFC3339)
+				}
+			}
+		case "writerat":
+			if cur != nil {
+				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f > 0 {
+					cur.WriterAt = time.UnixMilli(int64(f * 1000)).UTC().Format(time.RFC3339)
 				}
 			}
 		case "exe":
@@ -736,6 +745,9 @@ for f in *; do
   printf 'core\t%s\n' "$f"
   printf 'size\t%s\n' "$(stat -c %s "$f" 2>/dev/null)"
   printf 'mtime\t%s\n' "$(stat -c %Y "$f" 2>/dev/null)"
+  # the core writer's own clock, beside a live core DBCanvas took (B14: the list showed the time
+  # the core was collected until a reader had run)
+  [ -f "$f.beside/writer.json" ] && printf 'writerat\t%s\n' "$(sed -n 's/.*"at": *\([0-9.]*\).*/\1/p' "$f.beside/writer.json" | tail -1)"
   # file(1) is not on every image: without it, the core is listed and gdb tells.
   desc=$(file -b "$f" 2>/dev/null || true)
   case "$desc" in

@@ -124,8 +124,9 @@ function SectionTable({ section, ctx }) {
   if (rows.length === 0) return <p className="text-xs text-muted">Nothing of this kind in the core.</p>
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-xs">
-        {section.title && <caption className="sr-only">{section.title}</caption>}
+      {/* named by aria-label, not a caption: the heading above already shows the title, and a
+          caption's text is read out (and copied) a second time (PXC re-test: titles twice) */}
+      <table className="w-full border-collapse text-xs" aria-label={section.title || undefined}>
         <thead>
           <tr className="border-b text-left text-[11px] text-muted">
             {opens && <th scope="col" className="w-6 py-1.5"><span className="sr-only">Open</span></th>}

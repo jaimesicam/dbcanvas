@@ -104,27 +104,32 @@ func TestMergeCoreWaitsFallbackLockEdges(t *testing.T) {
 // systemd-coredump's, not the collected copy's mtime.
 func TestCoreHowAndAt(t *testing.T) {
 	sdc := "core.postgres.26.4c1d5e0f8a9b4c2d9e7f6a5b4c3d2e1f.20779.1797909278000000"
-	how, at := coreHowAndAt(sdc, "", "2026-12-22T03:14:55Z", nil)
+	how, at := coreHowAndAt(sdc, "", "2026-12-22T03:14:55Z", "", nil)
 	if how != "crash" || at != "2026-12-22T03:14:38Z" {
 		t.Errorf("sdc name: %s %s", how, at)
 	}
 	abrt := &coreEnvelope{Reader: "any.process", Facts: rawFacts(map[string]string{"signal": `{"no":6,"name":"SIGABRT","sender_pid":23897,"self":false}`, "kind_hint": `"crash"`})}
-	if how, _ = coreHowAndAt(sdc, "", "", []*coreEnvelope{abrt}); how != "abort" {
+	if how, _ = coreHowAndAt(sdc, "", "", "", []*coreEnvelope{abrt}); how != "abort" {
 		t.Errorf("abort: %s", how)
 	}
 	if s := coreSignalOf([]*coreEnvelope{abrt}); s != "SIGABRT" {
 		t.Errorf("signal %q", s)
 	}
 	live := &coreEnvelope{Reader: "any.process", Facts: rawFacts(map[string]string{"writer": `{"at":1797908232.052}`, "kind_hint": `"snapshot"`})}
-	how, at = coreHowAndAt("core.mysqld.23006.1797908232", "", "2026-12-22T02:57:23Z", []*coreEnvelope{live})
+	how, at = coreHowAndAt("core.mysqld.23006.1797908232", "", "2026-12-22T02:57:23Z", "", []*coreEnvelope{live})
 	if how != "live" || at != "2026-12-22T02:57:12Z" {
 		t.Errorf("live: %s %s", how, at)
 	}
-	if how, _ = coreHowAndAt("core.mysqld.1.2", "SIGSEGV", "", nil); how != "crash" {
+	if how, _ = coreHowAndAt("core.mysqld.1.2", "SIGSEGV", "", "", nil); how != "crash" {
 		t.Errorf("listing signal: %s", how)
 	}
-	if how, _ = coreHowAndAt("core.mysqld.1.2", "", "", nil); how != "live" {
+	if how, _ = coreHowAndAt("core.mysqld.1.2", "", "", "", nil); how != "live" {
 		t.Errorf("nothing known: %s", how)
+	}
+	// B14 / PXC 8 re-test: a live core no reader has touched (h3: writer 06:12:51.5, collected
+	// 06:13:18) is dated by writer.json beside it, and is live
+	if how, at = coreHowAndAt("core.mysqld.30111.1797919998", "", "2026-12-22T06:13:18Z", "2026-12-22T06:12:51Z", nil); how != "live" || at != "2026-12-22T06:12:51Z" {
+		t.Errorf("writer.json before Analyse: %s %s", how, at)
 	}
 }
 
@@ -377,5 +382,57 @@ func TestCoreVerdictSemaphoreAbortRanges(t *testing.T) {
 	v = buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{proc}, Engine: "mysql"})
 	if !strings.Contains(v.Paragraph[0].Text, "not been read yet") || v.Paragraph[0].Evidence != "any.process" {
 		t.Errorf("%+v", v.Paragraph)
+	}
+}
+
+// PXC re-test round 3: every clause carries a reader on a live core; Galera's aligned monotonic
+// stamp yields to systemd-coredump's bound instead of "clocks disagree"; one instant from two
+// readers is one source; flow control from this node is told.
+func TestCoreVerdictPXCRound3(t *testing.T) {
+	proc := &coreEnvelope{Reader: "any.process", OK: true, Facts: rawFacts(map[string]string{"kind_hint": `"snapshot"`, "writer": `{"at":1797919971.5}`})}
+	flow := &coreEnvelope{Reader: "galera.flow", OK: true, Facts: rawFacts(map[string]string{
+		"flow_control": `{"who":"self","stop_sent":1,"stop_count":1,"queue":3,"upper":2,"paused":0}`})}
+	v := buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{flow, proc}, Engine: "galera"})
+	text := ""
+	for _, p := range v.Paragraph {
+		if p.Evidence == "" && p.From == "" {
+			t.Errorf("clause without evidence: %q", p.Text)
+		}
+		text += " " + p.Text
+	}
+	if v.Class != "snapshot" || !strings.Contains(text, "this node throttles the cluster: its receive queue (3) is at or over the upper limit (2)") {
+		t.Errorf("%s %q", v.Class, text)
+	}
+	// NP abort core: aligned monotonic 06:20:02.467 (inferred), file name 06:20:01 (+1 s), error log 06:20:01.180
+	envs := []*coreEnvelope{
+		{Reader: "any.process", Time: []coreTimeBound{{Bound: "upper", TS: "2026-12-22T06:20:02.000Z",
+			Source: "systemd-coredump's timestamp in the file name (core.mysqld.27.x.4242.1797920401000000; whole seconds, so up to 1 s later)"}}},
+		{Reader: "galera.errorlog", Time: []coreTimeBound{{Bound: "lower", TS: "2026-12-22T06:20:02.467Z", Source: "galera.errorlog: newest Galera monotonic stamp, aligned on view 3"}}},
+		{Reader: "mysql.errorlog", Time: []coreTimeBound{{Bound: "lower", TS: "2026-12-22T06:20:01.180Z", Source: "newest error-log event in memory"}}},
+	}
+	ct := combineCoreTime(envs)
+	if ct.Conflict || ct.NowLower != "2026-12-22T06:20:01.180Z" || ct.NowUpper != "2026-12-22T06:20:02.000Z" {
+		t.Fatalf("set aside: %+v", ct)
+	}
+	aside := false
+	for _, s := range ct.Sources {
+		aside = aside || (s.SetAside && s.Inferred)
+	}
+	if !aside {
+		t.Errorf("the aligned stamp is not marked set aside: %+v", ct.Sources)
+	}
+	// an inferred bound that fits is used
+	envs[1].Time[0].TS = "2026-12-22T06:20:01.500Z"
+	if ct = combineCoreTime(envs); ct.NowLower != "2026-12-22T06:20:01.500Z" {
+		t.Errorf("a fitting inferred bound: %+v", ct)
+	}
+	// B6: a futex deadline from any.syscalls and mysql.time, 2 ms apart, is one source and one event
+	dup := []*coreEnvelope{
+		{Reader: "any.syscalls", Time: []coreTimeBound{{Bound: "lower", TS: "2026-12-22T05:22:30.101Z", Source: "futex deadline of LWP 77 minus its timeout"}}},
+		{Reader: "mysql.time", Time: []coreTimeBound{{Bound: "lower", TS: "2026-12-22T05:22:30.103Z", Source: "srv_monitor_thread's timed wait, set 1 s before its deadline"}}},
+	}
+	ct = combineCoreTime(dup)
+	if len(ct.Sources) != 1 || len(ct.Events) != 1 || !strings.Contains(ct.Sources[0].Source, "also: srv_monitor") || ct.NowLower != "2026-12-22T05:22:30.103Z" {
+		t.Errorf("dedupe: %+v", ct)
 	}
 }

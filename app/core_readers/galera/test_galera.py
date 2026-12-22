@@ -188,6 +188,14 @@ class Pure(unittest.TestCase):
 
 
 class Files(unittest.TestCase):
+    def test_wording_leftovers(self):
+        # PXC re-test: "reconnect: retry 7, next 1.5 s ago"; history "... -> Connected (not in a primary
+        # component) -> Connected (not in a primary component)"
+        self.assertEqual(G.fmt_due(10 * 10**9, 11500 * 10**6), "due 1.5 s before the core")
+        self.assertEqual(G.fmt_due(13 * 10**9, 11500 * 10**6), "in 1.5 s")
+        self.assertEqual(G.dedupe_runs(["Synced", "Connected", "Connected"]), ["Synced", "Connected"])
+        self.assertEqual(G.dedupe_runs(["A", "B", "A"]), ["A", "B", "A"])
+
     def test_common_block_in_sync(self):
         c = common_text()
         for r in READERS:

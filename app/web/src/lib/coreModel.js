@@ -380,7 +380,7 @@ export function timeStrip(t) {
   const marks = []
   for (const e of t.events || []) marks.push({ ts: e.ts, label: e.label, evidence: e.evidence || '', kind: 'event' })
   for (const s of t.sources || []) {
-    marks.push({ ts: s.ts, label: s.source, kind: s.bound || 'point', evidence: s.evidence || '' })
+    marks.push({ ts: s.ts, label: s.source, kind: s.bound || 'point', evidence: s.evidence || '', aside: !!s.set_aside })
   }
   if (t.now_upper && !marks.some((m) => m.ts === t.now_upper)) marks.push({ ts: t.now_upper, label: 'core written', kind: 'upper' })
   // One mark per instant and label: an event repeats its source, and several readers report the

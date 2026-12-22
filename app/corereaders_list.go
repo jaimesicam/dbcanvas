@@ -147,7 +147,7 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	}
 	cs := coreStateFor(id, tgt.BuildID)
 	envs := cs.envelopes()
-	e.How, e.At = coreHowAndAt(c.Name, c.Signal, c.Modified, envs)
+	e.How, e.At = coreHowAndAt(c.Name, c.Signal, c.Modified, c.WriterAt, envs)
 	if strings.TrimSpace(e.Signal) == "" {
 		e.Signal = coreSignalOf(envs) // the listing reads none for a collected abort core (MongoDB test)
 	}
@@ -174,8 +174,13 @@ var coreSDCName = regexp.MustCompile(`^core\.[^/]*\.\d+\.[0-9a-f]{32}\.(\d+)\.(\
 // coreHowAndAt says how a core was written (live | abort | crash) and when, from the best
 // source there is: the readers (the writer's note, the signal), the systemd-coredump name, then
 // the listing's signal and the file's mtime (on a collected copy, the time it was copied).
-func coreHowAndAt(name, signal, modified string, envs []*coreEnvelope) (how, at string) {
+// writerAt is the core writer's clock from writer.json beside the core (B14): the time and "live"
+// before any reader has run.
+func coreHowAndAt(name, signal, modified, writerAt string, envs []*coreEnvelope) (how, at string) {
 	at = modified
+	if writerAt != "" {
+		at = writerAt
+	}
 	facts := mergeCoreFacts(envs)
 	var w struct {
 		At float64 `json:"at"`
@@ -208,7 +213,7 @@ func coreHowAndAt(name, signal, modified string, envs []*coreEnvelope) (how, at 
 		sigName = coreSignalNames[sf.No]
 	}
 	switch {
-	case byWriter || facts["kind_hint"].str() == "snapshot":
+	case byWriter || facts["kind_hint"].str() == "snapshot" || (writerAt != "" && !realSig):
 		return "live", at
 	case realSig && sigName == "SIGABRT":
 		return "abort", at

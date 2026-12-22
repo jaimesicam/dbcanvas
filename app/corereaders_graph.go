@@ -73,6 +73,10 @@ type coreTimeBound struct {
 	TS     string `json:"ts"`
 	Source string `json:"source,omitempty"`
 	Reader string `json:"evidence,omitempty"` // the reader it came from, filled by the merge
+	// Inferred: worked out, not read as a wall-clock time (Galera's monotonic clock aligned to
+	// UTC). SetAside: such a bound that a read one contradicts, left out of "now".
+	Inferred bool `json:"inferred,omitempty"`
+	SetAside bool `json:"set_aside,omitempty"`
 }
 
 // coreRoot is one root of the merged graph.

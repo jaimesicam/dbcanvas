@@ -233,11 +233,15 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 	semAbort := hint == "hang-abort" || (hasAssert && coreSemaphoreAbort(as.Text, as.File)) ||
 		(sigName == "SIGABRT" && coreSemaphoreAbort(diagText))
 
+	// A clause about the signal (or its absence) cites the reader that read it; with the signal
+	// from the open session, or none at all (a live core), the reader that said how the core was
+	// written (PXC re-test: the live-core sentence had no evidence).
+	sigEv := coreFirstNonEmpty(sigReader, facts["kind_hint"].reader, facts["writer"].reader, facts["process"].reader)
 	add := func(text, ev string) { v.Paragraph = append(v.Paragraph, coreClause{Text: text, Evidence: ev}) }
 	addRoots := func(lead string, max int) {
 		for i, r := range sig {
 			if i >= max {
-				add(fmt.Sprintf("%d more root(s) with fewer threads behind them.", len(sig)-max), "")
+				add(fmt.Sprintf("%d more root(s) with fewer threads behind them.", len(sig)-max), coreFirstOr(sig[max].Evidence))
 				break
 			}
 			t := coreRootSentence(r, w)
@@ -264,7 +268,7 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 		v.Headline = "This node was out of the cluster's Primary component (" + st + ")."
 		add(v.Headline, facts["cluster"].reader)
 		if hasSig {
-			add(fmt.Sprintf("The process then stopped on %s.", sigName), sigReader)
+			add(fmt.Sprintf("The process then stopped on %s.", sigName), sigEv)
 		}
 		if len(sig) > 0 {
 			addRoots("Inside the server: ", 2)
@@ -283,7 +287,7 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 		if byDBCanvas {
 			v.Headline = fmt.Sprintf("DBCanvas took an abort core: its take, process %d, sent %s.", sf.SenderPID, orUnknown(sigName))
 		}
-		add(v.Headline, sigReader)
+		add(v.Headline, sigEv)
 		if len(sig) > 0 {
 			addRoots("Before that, the server was hung: ", 3)
 		}
@@ -309,7 +313,7 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 			add("The server was stuck underneath: "+coreLowerFirst(coreRootSentence(r, w)), coreFirstOr(r.Evidence))
 		} else {
 			v.Headline = "The server aborted itself for a hang."
-			ev := coreFirstNonEmpty(facts["assertion"].reader, coreReaderLike(in.Envs, "semaphores"), sigReader)
+			ev := coreFirstNonEmpty(facts["assertion"].reader, coreReaderLike(in.Envs, "semaphores"), sigEv)
 			if coreGraphRead(in.Envs) {
 				add("The server aborted itself for a long wait; the readers that ran found no thread waiting on another, so what it was stuck on is not in the wait graph.", ev)
 			} else {
@@ -331,21 +335,21 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 			}
 			add(t+".", facts["assertion"].reader)
 		case fromOther && byDBCanvas:
-			add(fmt.Sprintf("Then DBCanvas took an abort core: its take, process %d, sent %s.", sf.SenderPID, sigName), sigReader)
+			add(fmt.Sprintf("Then DBCanvas took an abort core: its take, process %d, sent %s.", sf.SenderPID, sigName), sigEv)
 		case fromOther:
 			who := fmt.Sprintf("process %d", sf.SenderPID)
 			if sf.Sender != "" {
 				who += " (" + sf.Sender + ")"
 			}
-			add(fmt.Sprintf("Then another process, %s, sent %s.", who, sigName), sigReader)
+			add(fmt.Sprintf("Then another process, %s, sent %s.", who, sigName), sigEv)
 		case self:
-			add("Then it aborted itself with "+orUnknown(sigName)+".", sigReader)
+			add("Then it aborted itself with "+orUnknown(sigName)+".", sigEv)
 		default:
-			add("Then it stopped on "+orUnknown(sigName)+".", sigReader)
+			add("Then it stopped on "+orUnknown(sigName)+".", sigEv)
 		}
 		if engine == "mysql" || engine == "galera" {
 			add("InnoDB's semaphore monitor sees only InnoDB latches: waits on the redo log, the binary log and the slow log are invisible to it, so the latch it reported is a symptom, not the cause.",
-				coreFirstNonEmpty(coreReaderLike(in.Envs, "semaphores"), facts["assertion"].reader, sigReader))
+				coreFirstNonEmpty(coreReaderLike(in.Envs, "semaphores"), facts["assertion"].reader, sigEv))
 		}
 
 	case live:
@@ -356,7 +360,7 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 		} else {
 			v.Class = "snapshot"
 			v.Headline = "A live core: nothing had failed."
-			add("A core of a running process: it was not stopped by a signal, and no wait has many threads behind it.", sigReader)
+			add("A core of a running process: it was not stopped by a signal, and no wait has many threads behind it.", sigEv)
 			if s := coreSessionsSentence(facts); s != nil {
 				v.Paragraph = append(v.Paragraph, *s)
 			}
@@ -373,7 +377,7 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 			v.Headline = "Hung: " + coreLowerFirst(coreRootSentence(sig[0], w))
 			addRoots("", 3)
 			if hasSig {
-				add("The core was written on "+sigName+".", sigReader)
+				add("The core was written on "+sigName+".", sigEv)
 			}
 			break
 		}
@@ -391,7 +395,7 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 		} else if hasSig {
 			v.Class = "signal"
 			v.Headline = "The process stopped on " + sigName + "."
-			add(v.Headline, sigReader)
+			add(v.Headline, sigEv)
 		} else {
 			v.Class = "unknown"
 			v.Headline = "Nothing has been read from this core yet."
@@ -400,6 +404,9 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 		if len(sig) > 0 {
 			addRoots("Meanwhile: ", 2)
 		}
+	}
+	if c := coreFlowClause(facts); c != nil && v.Class != "cluster" {
+		v.Paragraph = append(v.Paragraph, *c)
 	}
 	if v.Class != "unknown" {
 		for _, c := range coreOtherWaits(w, sig) {
@@ -442,6 +449,39 @@ func coreGraphRead(envs []*coreEnvelope) bool {
 		}
 	}
 	return false
+}
+
+// coreFlowClause: what galera.flow says about flow control, when it is on (PXC re-test: the
+// verdict said nothing while this node throttled the cluster).
+func coreFlowClause(facts map[string]coreFact) *coreClause {
+	f, ok := facts["flow_control"]
+	if !ok {
+		return nil
+	}
+	var fc struct {
+		Who       string `json:"who"`
+		StopCount int    `json:"stop_count"`
+		Queue     *int   `json:"queue"`
+		Upper     *int   `json:"upper"`
+	}
+	if !f.into(&fc) {
+		return nil
+	}
+	switch fc.Who {
+	case "self":
+		t := "Flow control: this node throttles the cluster"
+		if fc.Queue != nil && fc.Upper != nil {
+			t += fmt.Sprintf(": its receive queue (%d) is at or over the upper limit (%d)", *fc.Queue, *fc.Upper)
+		}
+		return &coreClause{Text: t + ", so every member's writes wait until it drains.", Evidence: f.reader}
+	case "others":
+		t := "Flow control: replication is paused by another member"
+		if fc.StopCount > 1 {
+			t = fmt.Sprintf("Flow control: replication is paused by %d other members", fc.StopCount)
+		}
+		return &coreClause{Text: t + "; which one is not in this core.", Evidence: f.reader}
+	}
+	return nil
 }
 
 // coreOtherWaitKinds are waits outside the process that the roots' sentences do not tell: a
@@ -752,6 +792,9 @@ func buildCoreTiles(facts map[string]coreFact, w *coreWaits) []coreTile {
 
 const coreTSLayout = "2006-01-02T15:04:05.000Z07:00"
 
+// coreSameInstantSlack: two readers' stamps this close are one instant.
+const coreSameInstantSlack = 5 * time.Millisecond
+
 // coreClockSlack is how far a lower bound may pass an upper one before the clocks "disagree".
 const coreClockSlack = 250 * time.Millisecond
 
@@ -760,6 +803,7 @@ const coreClockSlack = 250 * time.Millisecond
 func combineCoreTime(envs []*coreEnvelope) coreTime {
 	ct := coreTime{Sources: []coreTimeBound{}, Events: []coreTimeEvent{}}
 	var lo, hi, point time.Time
+	var inferredLo []int // indexes into ct.Sources of inferred lower bounds, weighed last
 	for _, e := range envs {
 		if e == nil {
 			continue
@@ -774,7 +818,14 @@ func combineCoreTime(envs []*coreEnvelope) coreTime {
 				t = t2
 				b.TS = t.Format(coreTSLayout)
 			}
+			if strings.Contains(b.Source, "monotonic") && strings.Contains(b.Source, "aligned") {
+				b.Inferred = true // envelopes read before galera.errorlog said so
+			}
 			ct.Sources = append(ct.Sources, b)
+			if b.Inferred && b.Bound == "lower" {
+				inferredLo = append(inferredLo, len(ct.Sources)-1)
+				continue
+			}
 			if b.Bound == "lower" || b.Bound == "point" {
 				if lo.IsZero() || t.After(lo) {
 					lo = t
@@ -790,36 +841,67 @@ func combineCoreTime(envs []*coreEnvelope) coreTime {
 			}
 		}
 	}
+	// An inferred lower bound yields to the read ones: past the read upper bound it is set aside,
+	// not a disagreement of the clocks (PXC re-test: Galera's monotonic clock aligned to UTC said
+	// 06:20:02.467, systemd-coredump's name 06:20:02.000 with its second of slack).
+	for _, i := range inferredLo {
+		t, _ := time.Parse(time.RFC3339Nano, ct.Sources[i].TS)
+		if !hi.IsZero() && t.After(hi.Add(coreClockSlack)) {
+			ct.Sources[i].SetAside = true
+			continue
+		}
+		if lo.IsZero() || t.After(lo) {
+			lo = t
+		}
+	}
 	sort.SliceStable(ct.Sources, func(i, j int) bool {
 		ti, _ := time.Parse(time.RFC3339Nano, ct.Sources[i].TS)
 		tj, _ := time.Parse(time.RFC3339Nano, ct.Sources[j].TS)
 		return ti.Before(tj)
 	})
 	// The same bound from several readers (each postgres/mysql reader reports the newest
-	// timestamp it saw) is one source and one event.
-	seenSrc := map[string]bool{}
+	// timestamp it saw) is one source and one event; so is the same instant within a few ms from
+	// two readers in their own words (B6: a futex deadline from any.syscalls and mysql.time), its
+	// sources merged.
 	srcs := ct.Sources[:0]
 	for _, b := range ct.Sources {
 		t, _ := time.Parse(time.RFC3339Nano, b.TS)
-		k := b.Bound + "\x00" + t.Format(coreTSLayout) + "\x00" + b.Source
-		if seenSrc[k] {
-			continue
-		}
-		seenSrc[k] = true
-		srcs = append(srcs, b)
-	}
-	ct.Sources = srcs
-	seenEv := map[string]bool{}
-	for _, b := range ct.Sources {
-		if b.Source != "" {
-			t, _ := time.Parse(time.RFC3339Nano, b.TS)
-			k := t.Format(coreTSLayout) + "\x00" + b.Source
-			if seenEv[k] {
+		merged := false
+		for i := len(srcs) - 1; i >= 0; i-- {
+			p := &srcs[i]
+			pt, _ := time.Parse(time.RFC3339Nano, p.TS)
+			if t.Sub(pt) > coreSameInstantSlack {
+				break
+			}
+			if p.Bound != b.Bound || p.SetAside != b.SetAside {
 				continue
 			}
-			seenEv[k] = true
-			ct.Events = append(ct.Events, coreTimeEvent{TS: t.Format(coreTSLayout), Label: b.Source, Evidence: b.Reader})
+			if b.Source != "" && !strings.Contains(p.Source, b.Source) {
+				p.Source += " · also: " + b.Source
+			}
+			if b.Bound == "lower" && t.After(pt) {
+				p.TS = b.TS // the merged lower bound is the newer of the two
+			}
+			merged = true
+			break
 		}
+		if !merged {
+			srcs = append(srcs, b)
+		}
+	}
+	ct.Sources = srcs
+	for _, b := range ct.Sources {
+		if b.Source == "" {
+			continue
+		}
+		t, _ := time.Parse(time.RFC3339Nano, b.TS)
+		if n := len(ct.Events); n > 0 {
+			pt, _ := time.Parse(time.RFC3339Nano, ct.Events[n-1].TS)
+			if t.Sub(pt) <= coreSameInstantSlack && (ct.Events[n-1].Label == b.Source || strings.Contains(ct.Events[n-1].Label, b.Source)) {
+				continue
+			}
+		}
+		ct.Events = append(ct.Events, coreTimeEvent{TS: t.Format(coreTSLayout), Label: b.Source, Evidence: b.Reader})
 	}
 	if !lo.IsZero() {
 		ct.NowLower = lo.Format(coreTSLayout)

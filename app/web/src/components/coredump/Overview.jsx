@@ -106,6 +106,7 @@ export function TimeStrip({ time, onEvidence }) {
               ) : <span className="text-fg">{m.label}</span>}
               {m.newest && <span className="ml-1 text-[10px] text-muted">(newest in the core)</span>}
               {m.latest && <span className="ml-1 text-[10px] text-muted">(at the latest)</span>}
+              {m.aside && <span className="ml-1 text-[10px] text-muted">(worked out, and set aside: a clock read in the core contradicts it)</span>}
             </span>
           </li>
         ))}

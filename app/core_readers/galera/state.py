@@ -184,6 +184,25 @@ def fmt_ago(stamp_ns, now_ns):
     return "%.1f s ago" % s if s >= 0 else "in %.1f s" % -s
 
 
+def fmt_due(stamp_ns, now_ns):
+    """a time something is due (the next reconnect): "in 1.5 s", or "due 1.5 s before the core"
+    when it had passed (PXC re-test: "next 1.5 s ago")"""
+    if not stamp_ns:
+        return "never"
+    if now_ns is None:
+        return "mono %d ns" % stamp_ns
+    s = (stamp_ns - now_ns) / 1e9
+    return "in %.1f s" % s if s >= 0 else "due %.1f s before the core" % -s
+
+
+def dedupe_runs(xs):
+    """pure: a history without a state repeated back to back (Connected -> Connected)"""
+    out = []
+    for x in xs:
+        if not out or out[-1] != x: out.append(x)
+    return out
+
+
 def fc_verdict(stop_sent, stop_count, queue_len, upper, lower, paused):
     """(who, sentence): who is 'self', 'others' or None"""
     if stop_sent:
@@ -661,7 +680,7 @@ def node_state(env, ss):
     cur = en(ss["state_"])
     hist = [en(b[i]) for i in range(n)] + [cur]
     items = [kv("state (wsrep-lib)", "%s (%s)" % (state_name("server", cur), cur)),
-             kv("history", " -> ".join(state_name("server", h) for h in hist)),
+             kv("history", " -> ".join(dedupe_runs([state_name("server", h) for h in hist]))),
              kv("node", "%s  %s" % (sstr(ss["name_"]), uuid(ss["id_"])),
                 why="the node uuid changes on every restart: compare cores by name or address"),
              kv("address / incoming", "%s  %s" % (sstr(ss["address_"]), sstr(ss["incoming_address_"])))]
@@ -747,7 +766,7 @@ def replicator(env, o):
     n, b = vec(fsm["state_hist_"])
     hist = [en(b[i]["first"]) for i in range(n)] + [cur]
     items = [kv("replicator state", "%s (%s)" % (state_name("repl", cur), cur)),
-             kv("history", " -> ".join(hist))]
+             kv("history", " -> ".join(dedupe_runs(hist)))]
     try:
         donor = sstr(r["sst_donor_"])
         items.append(kv("SST state", en(r["sst_state_"])))

@@ -126,10 +126,14 @@ class Env(object):
     def error(self, s):
         self.errors.append(str(s)[:500])
 
-    def time(self, bound, ts, source):
+    def time(self, bound, ts, source, inferred=False):
+        """inferred: worked out (a monotonic clock aligned to UTC), not read as a wall-clock time;
+        the verdict sets such a bound aside when a read one contradicts it"""
         if bound not in ("lower", "upper", "point"): raise ValueError(bound)
         if isinstance(ts, (int, float)): ts = iso_ms(ts)
-        self.times.append({"bound": bound, "ts": ts, "source": source})
+        t = {"bound": bound, "ts": ts, "source": source}
+        if inferred: t["inferred"] = True
+        self.times.append(t)
 
     # graph ------------------------------------------------------------------
     def node(self, id, kind, label=None, sub=None, lwp=None, doing=None, **extra):
