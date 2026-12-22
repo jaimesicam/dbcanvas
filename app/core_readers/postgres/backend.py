@@ -146,6 +146,21 @@ def off(tname, fname):
     raise KeyError(tname + "." + fname)
 
 
+def off_any(tname, *fnames):
+    """(name, byte offset) of the first of fnames that tname has: fields renamed across versions
+    (PGPROC.waitLink 18+, links up to 17). KeyError names every candidate."""
+    fs = dict((f.name, f.bitpos // 8) for f in gdb.lookup_type(tname).strip_typedefs().fields())
+    for n in fnames:
+        if n in fs: return n, fs[n]
+    raise KeyError("%s has none of %s" % (tname, ", ".join(fnames)))
+
+
+def fget(v, name, d=None):
+    """v[name], or d when this version's struct has no such field"""
+    try: return v[name]
+    except Exception: return d
+
+
 def pstr(p, maxlen=1024):
     """C string at a char* / char[] gdb.Value"""
     try:
@@ -366,6 +381,9 @@ def pg_now_lower():
     try:
         for i, p in procs(): add(ts_unix(atom(p["waitStart"])), "PGPROC.waitStart")
     except Exception: pass
+    w = writer_at()
+    if w:
+        return (w, "the DBCanvas core writer's wall clock when it stopped the process")
     try:
         w = ptr_static("WalSndCtl").dereference()
         for k in range(evi("max_wal_senders", 0)):
@@ -485,6 +503,7 @@ def pg_run(rid, body, instance=True, need_types=True):
         if need_types and not have_types():
             env.ok = False
             env.error(NO_TYPES)
+            env.fact("needs", "types")
         elif not instance or instance_gate(env):
             body(env)
     except Exception as e:
@@ -559,6 +578,25 @@ SIGNALS = {1: "SIGHUP", 2: "SIGINT", 3: "SIGQUIT", 4: "SIGILL", 5: "SIGTRAP", 6:
 RID = "postgres.backend"
 
 
+def type_near(name, funcs):
+    """a type gdb's global lookup misses (P-11: "No type named HeapScanDescData" on PG 17, the type
+    lives only in heapam.c's unit): looked up in the block of a function of that unit"""
+    for n in (name, "struct " + name):
+        try: return gdb.lookup_type(n)
+        except Exception: pass
+    for fn in funcs:
+        try:
+            sym = gdb.lookup_global_symbol(fn) or gdb.lookup_static_symbol(fn)
+            if sym is None: continue
+            blk = gdb.block_for_pc(int(sym.value().address))
+            for n in (name, "struct " + name):
+                try: return gdb.lookup_type(n, blk)
+                except Exception: pass
+        except Exception:
+            continue
+    raise gdb.error("No type named %s (also not in the blocks of %s)" % (name, ", ".join(funcs)))
+
+
 def frames():
     f = gdb.newest_frame(); i = 0
     while f is not None and i < 200:
@@ -593,7 +631,7 @@ def node_detail(ps, tag):
         if int(rel): d.append("relation %s (oid %d)" % (pstr(rel["rd_rel"]["relname"]["data"], 64), int(rel["rd_id"])))
         sd = ss["ss_currentScanDesc"]
         if int(sd) and tag == "T_SeqScanState":
-            h = sd.cast(gdb.lookup_type("HeapScanDescData").pointer()).dereference()
+            h = sd.cast(type_near("HeapScanDescData", ("heap_getnextslot", "heapgettup", "heap_beginscan")).pointer()).dereference()
             nb, cb, sb = int(h["rs_nblocks"]), int(h["rs_cblock"]), int(h["rs_startblock"])
             if cb == 0xffffffff: d.append("heap scan not started or finished (%d blocks)" % nb)
             elif nb: d.append("heap scan at block %d of %d (%.1f%%)" % (cb, nb, 100.0 * ((cb - sb) % nb) / nb))
@@ -655,6 +693,8 @@ def body(env):
 
     try:
         s = pev("$_siginfo"); no = int(s["si_signo"]); code = int(s["si_code"])
+        if no == 0:
+            raise ValueError("si_signo 0: no signal (a live core written by gcore or the DBCanvas core writer)")
         sig = {"no": no, "name": SIGNALS.get(no, "signal %d" % no), "code": code}
         if code <= 0:
             sp = int(s["_sifields"]["_kill"]["si_pid"])
@@ -666,7 +706,10 @@ def body(env):
         env.fact("signal", sig)
         ident.append(("signal", txt))
     except Exception as e:
-        ident.append(("signal", "", "absent", "$_siginfo: %s" % str(e)[:120]))
+        if isinstance(e, ValueError):
+            ident.append(("signal", "none", "read", str(e)))
+        else:
+            ident.append(("signal", "", "absent", "$_siginfo: %s" % str(e)[:120]))
     env.section_kv("This process: identity and signal", ident)
 
     q = []

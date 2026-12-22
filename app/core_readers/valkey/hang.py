@@ -41,15 +41,35 @@ def vk_setup():
         except Exception: pass
 
 
+def in_donor(a):
+    """an address in the type donor's range (add-symbol-file -o DONOR_OFFSET): never the core's"""
+    return a is not None and DONOR_OFFSET <= a < DONOR_OFFSET * 2
+
+
+def pick_addr(cands, readable):
+    """pure: the first candidate address outside the donor that reads, else the first outside the
+    donor, else None. cands in name order (NAME, NAME.lto_priv.0 …); readable(a) -> bool"""
+    ok = [a for a in cands if a and not in_donor(a)]
+    for a in ok:
+        if readable(a): return a
+    return ok[0] if ok else None
+
+
 def resolve_globals():
-    """addresses from the packaged binary (LTO renames file statics: NAME.lto_priv.N)"""
+    """addresses from the packaged binary (LTO renames file statics: NAME.lto_priv.N). In an open
+    session the donor may already be loaded: its unrenamed NAME then resolves to the donor's copy,
+    which is not in the core (used_memory 0, curr_run_ctx "NULL"); such addresses are skipped."""
     for n in GLOBALS:
         if n in ADDR: continue
+        cands = []
         for s in (n, n + ".lto_priv.0", n + ".lto_priv.1", n + ".lto_priv.2"):
             try:
-                ADDR[n] = int(gdb.parse_and_eval("(unsigned long)&'%s'" % s)); break
+                cands.append(int(gdb.parse_and_eval("(unsigned long)&'%s'" % s)))
             except Exception:
                 pass
+        a = pick_addr(cands, lambda x: mem(x, 1) is not None)
+        if a is not None:
+            ADDR[n] = a
 
 
 def T(*names):
@@ -147,8 +167,21 @@ def sds(a, maxlen=200):
 def esc(s): return "".join(c if 32 <= ord(c) < 127 else "\\x%02x" % (ord(c) & 0xff) for c in s)
 
 
+def field_names(t, depth=0):
+    """names of a struct's fields, with those of its anonymous struct/union members (9.x client:
+    `union { uint64_t raw_flag; struct ClientFlags flag; };`), which v[name] reaches directly"""
+    out = []
+    for x in t.strip_typedefs().fields():
+        if x.name:
+            out.append(x.name)
+        elif depth < 4:
+            try: out.extend(field_names(x.type, depth + 1))
+            except Exception: pass
+    return out
+
+
 def has(v, f):
-    try: return f in [x.name for x in v.type.strip_typedefs().fields()]
+    try: return f in field_names(v.type)
     except Exception: return False
 
 
@@ -469,7 +502,7 @@ def vk_run(rid, body, need_types=True):
             why = load_types() if need_types else None
             vk_facts(env)
             if why:
-                env.ok = False; env.error(why)
+                env.ok = False; env.error(why); env.fact("needs", "types")
             else:
                 if need_types or TYPES_FROM:
                     try: SRV = G("server", "struct valkeyServer", "struct redisServer")
@@ -550,7 +583,9 @@ def hang_graph(main, exe, clients, replicas):
         root = "client:%d" % exe["id"]
         what = "runs %s" % exe["argv"]
         if exe.get("script"): what += "; script %s%s" % (exe["script"], " TIMED OUT: other clients get -BUSY" if exe.get("timedout") else "")
-        nodes.append((root, "client", "client %d %s" % (exe["id"], exe.get("name") or ""), {"lwp": main["lwp"], "doing": exe["argv"],
+        # kind "session": a client node is "outside the process" to the graph (a wait on it ends a
+        # chain); the executing client is the server's own work on the main thread
+        nodes.append((root, "session", "client %d %s" % (exe["id"], exe.get("name") or ""), {"lwp": main["lwp"], "doing": exe["argv"],
                       "sub": "executing on the main thread for >= %.1f s" % exe["for_s"] if exe.get("for_s") is not None else "executing on the main thread"}))
         root_text = "client id %d (%s) %s" % (exe["id"], exe.get("name") or "", what)
         if exe.get("for_s") is not None: root_text += " for >= %.1f s" % exe["for_s"]
@@ -561,6 +596,12 @@ def hang_graph(main, exe, clients, replicas):
                       "sub": "event loop idle" if idle else "running"}))
         root_text = "main thread %s" % ("idle in the event loop (epoll)" if idle else "in " + (main["frames"][0] if main["frames"] else "?"))
     loop = "the single-threaded event loop, busy: %s" % root_text
+    # A command that holds the main thread (a busy script, a long command) is the root: nothing
+    # else is served until it returns, so every queued client, and whatever blocked clients wait
+    # for (pushes from other clients, replica ACKs), waits behind it.
+    busy = bool(exe) and (exe.get("timedout") or (exe.get("for_s") or 0) >= 1.0)
+    since = exe.get("for_s") if exe else None
+    held = []
     for c in clients:
         cid = "client:%d" % c["id"]
         lab = "client %d %s" % (c["id"], c.get("name") or "")
@@ -572,20 +613,25 @@ def hang_graph(main, exe, clients, replicas):
                 nodes.append((obj, "object", "%d replica ACKs at offset %d" % (b["numreplicas"], b["reploffset"]),
                               {"why": "%d replica(s) attached%s" % (replicas, ": never satisfied" if b["numreplicas"] > replicas else "")}))
                 edges.append((cid, obj, "replication", "WAIT %d replicas at offset %d" % (b["numreplicas"], b["reploffset"]), None))
+                if obj not in held: held.append(obj)
             else:
                 keys = ", ".join(b.get("keys") or []) or "?"
                 obj = "obj:keys %s" % keys
                 nodes.append((cid, "client", lab, {"sub": "blocked (%s)" % b["type"]}))
                 nodes.append((obj, "object", "keys %s" % keys, {"why": "data from another client wakes it"}))
                 edges.append((cid, obj, "lock", "blocked %s on %s, %s" % (b["type"], keys, "no timeout" if b.get("timeout_s") is None else "times out in %.1f s" % b["timeout_s"]), None))
+                if obj not in held: held.append(obj)
         if c.get("unprocessed") and exe:
             nodes.append((cid, "client", lab, {"sub": "%d bytes of input not processed" % c["unprocessed"]}))
-            edges.append((cid, root, "lock", loop, None))
+            edges.append((cid, root, "client", loop, since if busy else None))
         if (c.get("unsent") or 0) > 1000000:
             peer = "peer:%s" % (c.get("addr") or "client %d" % c["id"])
             nodes.append((cid, "client", lab, {"sub": "slow consumer"}))
             nodes.append((peer, "peer", c.get("addr") or "client %d" % c["id"], {}))
             edges.append((cid, peer, "network", "%.1f MB of replies not read by the client" % (c["unsent"] / 1e6), None))
+    if busy:
+        for obj in held:
+            edges.append((obj, root, "client", "served only by the main thread, which is busy: " + root_text, since))
     return nodes, edges, root_text
 
 

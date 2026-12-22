@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -284,6 +285,25 @@ func TestCoreFactsPostgresAndFilterNote(t *testing.T) {
 	}
 }
 
+// B10: the core writer's real note is type 0x44424301 with JSON (it carries the filter now).
+func TestCoreFactsWriterJSONNote(t *testing.T) {
+	notes := []testNote{
+		{"CORE", ntPRSTATUS, prstatus(0, 3070)},
+		{"DBCANVAS", ntDBCANVAS, []byte(`{"at": 1797908232.052, "coredump_filter": "00000033", "pid": 3070, "stopped": 57, "synthesized": [], "threads": 57, "v": 1, "writer": "dbcanvas-corewriter"}`)},
+	}
+	b := buildTestCore(62, notes, []testSeg{{vaddr: 0x400000, memsz: pg, filesz: pg}})
+	f, err := parseCoreFacts(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Filter.Source != "note" || f.Filter.Value != "0x33" || f.Writer["writer"] != "dbcanvas-corewriter" || f.Writer["at"] != 1797908232.052 {
+		t.Errorf("filter %+v writer %v", f.Filter, f.Writer)
+	}
+	if !strings.Contains(f.Summary(), "coredump_filter 0x33 (note)") {
+		t.Errorf("summary %q", f.Summary())
+	}
+}
+
 func TestCoreFactsSetFilterForms(t *testing.T) {
 	for _, v := range []string{"33", "0x33", "00000033\n"} {
 		f := &coreFacts{Filter: coreFilter{Bits: map[string]string{}}}
@@ -335,7 +355,7 @@ func TestCoreFactsSampleCore(t *testing.T) {
 
 func TestCoreFilterCandidates(t *testing.T) {
 	c := coreFilterCandidates("/coredumps/core.1", "/coredumps/bundle")
-	if c[0] != "/coredumps/bundle/coredump_filter" || !coreTestHas(c, "/coredumps/core.1.coredump_filter") ||
+	if c[0] != "/coredumps/bundle/proc/coredump_filter.txt" || !coreTestHas(c, "/coredumps/bundle/coredump_filter") || !coreTestHas(c, "/coredumps/core.1.coredump_filter") ||
 		!coreTestHas(c, "/coredumps/coredump_filter") {
 		t.Errorf("%v", c)
 	}
@@ -352,4 +372,35 @@ func coreTestHas(xs []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// P-14: the collector writes <core>.beside/proc/coredump_filter.txt ("00000033"), and the live
+// writer's writer.json carries "coredump_filter": "00000033"; both must be found.
+func TestCoreFilterScriptBeside(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	dir := t.TempDir()
+	core := dir + "/core.postgres.20917"
+	beside := core + ".beside"
+	_ = os.MkdirAll(beside+"/proc", 0o755)
+	run := func() (string, string) {
+		out, _ := exec.Command("sh", "-c", coreFilterScript(core, beside)).CombinedOutput()
+		p, v, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
+		return p, v
+	}
+	if p, v := run(); p != "" || v != "" {
+		t.Errorf("nothing there, got %q %q", p, v)
+	}
+	_ = os.WriteFile(beside+"/writer.json", []byte(`{"ok": true, "coredump_filter": "00000033", "mappings": 812}`+"\n"), 0o644)
+	p, v := run()
+	var f coreFacts
+	if p != beside+"/writer.json" || !f.setFilter(v, "beside") || f.Filter.Value != "0x33" {
+		t.Errorf("writer.json: %q %q %+v", p, v, f.Filter)
+	}
+	_ = os.WriteFile(beside+"/proc/coredump_filter.txt", []byte("00000033\n"), 0o644)
+	p, v = run()
+	if p != beside+"/proc/coredump_filter.txt" || !f.setFilter(v, "beside") || f.Filter.Bits["anon_shared"] != "on" {
+		t.Errorf("proc file: %q %q %+v", p, v, f.Filter)
+	}
 }

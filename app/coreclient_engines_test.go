@@ -101,6 +101,17 @@ func TestGDBVersionInCatalog(t *testing.T) {
 			t.Errorf("%q: %v, want %v", v, got, want)
 		}
 	}
+	// P-3 / PXC 3: newer than the catalogue in the same major is kept; older or another major is not
+	for v, want := range map[string]bool{
+		"17.12.1-10.3": true, "17.12.1-7.1": false, "17.11-1": false, "18.0-1": false, "": false,
+	} {
+		if got := gdbVersionNewerThanCatalog("17", []string{"17.12.1-7.1", "17.11-2"}, v); got != want {
+			t.Errorf("newer %q: %v, want %v", v, got, want)
+		}
+	}
+	if !gdbVersionNewerThanCatalog("8.4", []string{"8.4.11-12.1", "8.4.10-10.1"}, "8.4.13-13.1") {
+		t.Error("PXC 8.4.13-13.1")
+	}
 	for in, want := range map[string]string{
 		"17.5-1.el9": "17.5-1", "8.4.13-13.1.el9": "8.4.13-13.1", "1:17.5-1.bookworm": "17.5-1",
 		"9.1.5-1.noble": "9.1.5-1", "8.0.12-4.el8_10": "8.0.12-4", "8.0.40-17": "8.0.40-17", "": "",

@@ -286,7 +286,7 @@ import { visibleTabs, resizeRect, handlesOf, pxOf, sharedEdge, inScope } from '.
 import { clampFontSize, stepFontSize, TERM_FONT_DEFAULT } from '../src/lib/terminalFont.js'
 import {
   waitTree, flattenTree, collapseHolds, mergeReaders, readerState, viewsFor as coreViewsFor, readersOfView, normEnvelope,
-  sectionAsText, timeStrip, bothWays, gdbCommand, rootLine, lwpThreads, nodeRef, groupByEngine,
+  sectionAsText, timeStrip, bothWays, gdbCommand, clusterSummary, rootLine, lwpThreads, nodeRef, groupByEngine,
 } from '../src/lib/coreModel.js'
 import { FIX_CORES, FIX_REGISTRY, FIX_READERS, FIX_ENVELOPES, FIX_WAITS, FIX_VERDICT, FIXTURE_API } from '../src/lib/coreFixtures.js'
 import { coreKey, httpCoreApi } from '../src/lib/coreApi.js'
@@ -4303,6 +4303,24 @@ check('core dump: envelopes, copy as text, time both ways, the gdb command, the 
   if (bothWays('2026-12-19T10:04:49.000Z', new Date('2026-12-19T10:18:04.000Z')).split(' · ')[1] !== '795 s before the core') throw new Error('both ways')
   const cmd = gdbCommand('galera.state', { binary: '/usr/sbin/mysqld', core: 'core.mysqld.2291' })
   if (!cmd.includes("-x galera_state.py") || !cmd.includes("py DBC_TEXT=1") || !cmd.endsWith('/usr/sbin/mysqld core.mysqld.2291')) throw new Error(cmd)
+  // B6 / PXC 9: an event that repeats a source, and the same bound from two readers, are one mark
+  const dup = timeStrip({ now_lower: '2026-12-22T03:13:20.970Z', now_upper: '2026-12-22T03:13:20.970Z',
+    sources: [{ bound: 'point', ts: '2026-12-22T03:13:20.970Z', source: 'writer clock', evidence: 'any.process' },
+      { bound: 'lower', ts: '2026-12-22T03:13:14.054Z', source: 'walsender replyTime', evidence: 'postgres.wal' },
+      { bound: 'lower', ts: '2026-12-22T03:13:14.054Z', source: 'walsender replyTime', evidence: 'postgres.time' }],
+    events: [{ ts: '2026-12-22T03:13:20.970Z', label: 'writer clock' }, { ts: '2026-12-22T03:13:14.054Z', label: 'walsender replyTime' }] })
+  if (dup.marks.length !== 2 || dup.marks[1].kind !== 'point') throw new Error(`time marks not deduplicated: ${JSON.stringify(dup.marks)}`)
+  // PXC 13: the cluster line and the peers from the Galera readers' facts (spec 9.5)
+  const cs = clusterSummary({
+    'galera.view': { facts: { cluster: { status: 'non-Primary', primary: false, members: ['pxc-3'], size: 1, last_primary: { conf_id: 3, members: ['pxc-1', 'pxc-2', 'pxc-3'] } } } },
+    'galera.errorlog': { facts: { cluster_events: { non_primary_since: '2026-12-22T03:23:05.120Z' } } },
+    'galera.gcomm': { facts: { peers: [{ peer: 'pxc-3', self: true, flags: 'this node' }, { peer: 'pxc-1', link: 'no link', flags: 'partitioned' }] } },
+  })
+  if (!/^non-Primary since .*, lost pxc-1 and pxc-2 \(last Primary view 3: pxc-1, pxc-2, pxc-3\)$/.test(cs.line)) throw new Error(`cluster line: ${cs.line}`)
+  if (cs.peers[1].tone !== 'danger' || cs.peers[0].tone !== 'info') throw new Error('peer tones')
+  // V-9 / MongoDB: by-hand commands carry the type donor and the reduced debug directory
+  if (!gdbCommand('valkey.clients', {}).startsWith('DBC_TYPE_DONOR=')) throw new Error('valkey by hand')
+  if (!gdbCommand('mongodb.ops', { needs: 'debuginfo' }).includes('set debug-file-directory')) throw new Error('mongodb by hand')
   if (coreKey(3, 'lc-1', 'core.1') !== '3~lc-1~core.1') throw new Error('core key: must be the server id form')
   if (Object.keys(httpCoreApi).sort().join() !== Object.keys(FIXTURE_API).sort().join()) throw new Error('the fixture API does not mirror the HTTP one')
   if (lwpThreads([{ id: '4', target: 'Thread 0x7f (LWP 7533)' }]).get(7533) !== '4') throw new Error('LWP map')

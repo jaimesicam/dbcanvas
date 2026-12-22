@@ -54,6 +54,7 @@ export const READER_STATE = {
   queued: { tone: 'muted', glyph: '·', word: 'queued' },
   idle: { tone: 'muted', glyph: '○', word: 'not run' },
   failed: { tone: 'danger', glyph: '✕', word: 'failed' },
+  off: { tone: 'muted', glyph: '◇', word: 'needs types' },
   na: { tone: 'muted', glyph: '–', word: 'does not apply' },
 }
 
@@ -67,6 +68,8 @@ export function readerState(r) {
   if (s === 'done') return { key: 'done', ...READER_STATE.done, text: r.tookMs != null ? `read in ${secs(r.tookMs)}` : 'read' }
   if (s === 'running') return { key: 'running', ...READER_STATE.running, text: r.progress != null ? `reading… ${Math.round(r.progress)} %` : 'reading…' }
   if (s === 'queued') return { key: 'queued', ...READER_STATE.queued, text: 'queued' }
+  // off: the reader needs types this build's symbols lack (MongoDB: Read with types)
+  if (s === 'off') return { key: 'off', ...READER_STATE.off, text: r.engine === 'mongodb' || /mongo/i.test(r.id || '') ? 'needs types: use Read with types on the Cores list' : `needs types${r.why ? `: ${r.why}` : ''}` }
   if (s === 'failed') return { key: 'failed', ...READER_STATE.failed, text: r.why ? `failed: ${r.why}` : 'failed' }
   return { key: 'idle', ...READER_STATE.idle, text: r.why || (r.cost === 'minutes' ? 'not run · takes minutes' : 'not run') }
 }
@@ -365,7 +368,17 @@ export function timeStrip(t) {
     marks.push({ ts: s.ts, label: s.source, kind: s.bound || 'point', evidence: s.evidence || '' })
   }
   if (t.now_upper && !marks.some((m) => m.ts === t.now_upper)) marks.push({ ts: t.now_upper, label: 'core written', kind: 'upper' })
-  const ok = marks.filter((m) => !Number.isNaN(new Date(m.ts).getTime())).sort((a, b) => new Date(a.ts) - new Date(b.ts))
+  // One mark per instant and label: an event repeats its source, and several readers report the
+  // same bound (B6, PXC 9: every event twice, one bound once per reader). A bound wins over an event.
+  const seen = new Map()
+  for (const m of marks) {
+    const ms = new Date(m.ts).getTime()
+    if (Number.isNaN(ms)) continue
+    const k = `${ms}\u0000${m.label}`
+    const cur = seen.get(k)
+    if (!cur || (cur.kind === 'event' && m.kind !== 'event')) seen.set(k, { ...m, evidence: m.evidence || cur?.evidence || '' })
+  }
+  const ok = [...seen.values()].sort((a, b) => new Date(a.ts) - new Date(b.ts))
   if (ok.length === 0) return { marks: [], span: null }
   const a = new Date(ok[0].ts).getTime()
   const b = new Date(ok[ok.length - 1].ts).getTime()
@@ -395,9 +408,15 @@ export const classLabel = (c) => CLASS_LABEL[c] || c || 'not read yet'
 export const scriptFile = (rid) => `${String(rid).replace(/[^A-Za-z0-9]+/g, '_')}.py`
 
 // gdbCommand: the one line that runs a reader against this core, for people (text mode).
-export function gdbCommand(rid, { binary, core, text = true } = {}) {
+// By hand, a reader needs what the app gives it: Valkey's type donor (DBC_TYPE_DONOR, built with
+// valkey-type-donor.sh) and, for a MongoDB reader that needs types, the reduced debug file's
+// directory as gdb's debug-file-directory.
+export function gdbCommand(rid, { binary, core, text = true, engine, needs } = {}) {
+  const eng = engine || String(rid || '').split('.')[0]
   return [
-    'gdb -q -batch -nx',
+    eng === 'valkey' ? 'DBC_TYPE_DONOR=/var/tmp/valkey-donor/VERSION.ARCH/valkey-server' : null,
+    `${eng === 'valkey' ? '  ' : ''}gdb -q -batch -nx`,
+    eng === 'mongodb' && needs === 'debuginfo' ? "  -iex 'set debug-file-directory /var/cache/dbcanvas/mongodb-thin/BUILD_ID'" : null,
     "  -ex 'set pagination off'",
     text ? "  -ex 'py DBC_TEXT=1'" : null,
     `  -x ${scriptFile(rid)}`,
@@ -414,3 +433,47 @@ export const KIT_ENGINES = [
   { id: 'mongodb', label: 'MongoDB' },
   { id: 'valkey', label: 'Valkey' },
 ]
+
+// ---------------------------------------------------------------- cluster (spec 9.5)
+
+// CLUSTER_ORDER: the Cluster tab reads state and membership first, the error log's story last.
+export const CLUSTER_ORDER = ['galera.state', 'galera.view', 'galera.gcomm', 'galera.flow', 'galera.monitors', 'galera.sessions', 'galera.errorlog']
+
+// clusterSummary(envs) → { line, peers } from the Galera readers' facts: "non-Primary since
+// 03:23:05.120, lost pxc-1 and pxc-2 (last Primary view 3: pxc-1, pxc-2, pxc-3)", and one entry
+// per peer as this node saw it. envs: { rid: envelope }.
+export function clusterSummary(envs) {
+  const fact = (rid, k) => envs?.[rid]?.facts?.[k]
+  const cl = fact('galera.view', 'cluster') || fact('galera.state', 'cluster')
+  const ev = fact('galera.errorlog', 'cluster_events') || {}
+  const fc = fact('galera.flow', 'flow_control')
+  const peers = (fact('galera.gcomm', 'peers') || []).map((p) => {
+    const flags = typeof p.flags === 'string' ? p.flags : (p.flags || []).join('; ')
+    const bad = /partitioned|evicted|EVICTED|no link|failed|closed/i.test(`${flags} ${p.link}`)
+    const slow = /DELAYED|suspect|reconnect/i.test(`${flags} ${p.link}`)
+    return { ...p, flags, tone: p.self ? 'info' : bad ? 'danger' : slow ? 'warning' : 'success' }
+  })
+  if (!cl && !peers.length) return { line: '', peers }
+  const and = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+  let line = ''
+  if (cl) {
+    if (cl.primary === false) {
+      line = `${cl.status || 'non-Primary'}${ev.non_primary_since ? ` since ${clock(ev.non_primary_since)}` : ''}`
+      const lp = cl.last_primary
+      if (lp?.members?.length) {
+        const now = new Set(cl.members || [])
+        const lost = lp.members.filter((m) => m && !now.has(m))
+        if (lost.length) line += `, lost ${and(lost)}`
+        line += ` (last Primary view ${lp.conf_id}: ${lp.members.join(', ')})`
+      } else {
+        const gone = peers.filter((p) => !p.self && p.tone === 'danger').map((p) => p.peer)
+        if (gone.length) line += `, cut off from ${and(gone)}`
+      }
+    } else {
+      line = `${cl.status || 'Primary'}, ${cl.size ?? (cl.members || []).length} member${(cl.size ?? (cl.members || []).length) === 1 ? '' : 's'}${cl.members?.length ? ` (${cl.members.join(', ')})` : ''}${cl.conf_id != null && cl.conf_id >= 0 ? `, view ${cl.conf_id}` : ''}`
+    }
+  }
+  if (fc?.who === 'self') line += '; this node throttles the cluster (flow control)'
+  else if (fc?.who === 'others') line += '; replication is paused by flow control from another member'
+  return { line, peers }
+}

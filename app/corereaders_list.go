@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,7 +34,7 @@ type coreListEntry struct {
 	StackID  int64         `json:"stackId"`
 	NodeID   string        `json:"nodeId"`
 	NodeKind string        `json:"nodeKind"` // vm | container: the analysis client's
-	How      string        `json:"how"`      // crash | live
+	How      string        `json:"how"`      // live | abort | crash
 	At       string        `json:"at,omitempty"`
 	Binary   string        `json:"binary,omitempty"`
 	State    string        `json:"state"` // new | preparing | ready | limited | failed
@@ -141,10 +143,12 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	if isLimaID(tgt.ContainerID) {
 		e.NodeKind = "vm"
 	}
-	if strings.TrimSpace(c.Signal) == "" {
-		e.How = "live"
-	}
 	cs := coreStateFor(id, tgt.BuildID)
+	envs := cs.envelopes()
+	e.How, e.At = coreHowAndAt(c.Name, c.Signal, c.Modified, envs)
+	if strings.TrimSpace(e.Signal) == "" {
+		e.Signal = coreSignalOf(envs) // the listing reads none for a collected abort core (MongoDB test)
+	}
 	if reg != nil {
 		for _, rd := range reg.Readers {
 			if !rd.Hidden && rd.applies(tgt.Product) {
@@ -152,7 +156,6 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 			}
 		}
 	}
-	envs := cs.envelopes()
 	e.Readers.Done = len(envs)
 	e.State, e.Steps, e.Progress, e.Why, e.Warnings = corePrepView(tgt, c.Name, len(envs))
 	if len(envs) > 0 {
@@ -160,4 +163,72 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 		e.Verdict = &coreListVerd{Class: v.Class, Line: v.Headline}
 	}
 	return e
+}
+
+// coreSDCName: systemd-coredump's file name, core.<comm>.<uid>.<boot id>.<pid>.<usec>[.zst…].
+var coreSDCName = regexp.MustCompile(`^core\.[^/]*\.\d+\.[0-9a-f]{32}\.(\d+)\.(\d{13,17})(?:\.(?:zst|lz4|xz|gz))?$`)
+
+// coreHowAndAt says how a core was written (live | abort | crash) and when, from the best
+// source there is: the readers (the writer's note, the signal), the systemd-coredump name, then
+// the listing's signal and the file's mtime (on a collected copy, the time it was copied).
+func coreHowAndAt(name, signal, modified string, envs []*coreEnvelope) (how, at string) {
+	at = modified
+	facts := mergeCoreFacts(envs)
+	var w struct {
+		At float64 `json:"at"`
+	}
+	_, byWriter := facts["writer"]
+	if byWriter && facts["writer"].into(&w) && w.At > 0 {
+		at = time.UnixMilli(int64(w.At * 1000)).UTC().Format(time.RFC3339)
+	}
+	if m := coreSDCName.FindStringSubmatch(name); m != nil {
+		if us, err := strconv.ParseInt(m[2], 10, 64); err == nil {
+			for us > 1e17 {
+				us /= 10
+			}
+			for us < 1e15 {
+				us *= 10
+			}
+			at = time.UnixMicro(us).UTC().Format(time.RFC3339)
+		}
+	}
+	var sf coreSignalFact
+	realSig := false
+	for _, e := range envs {
+		if e != nil && len(e.Facts["signal"]) > 0 && json.Unmarshal(e.Facts["signal"], &sf) == nil && coreRealSignal(sf) {
+			realSig = true
+			break
+		}
+	}
+	sigName := strings.ToUpper(sf.Name)
+	if sigName == "" {
+		sigName = coreSignalNames[sf.No]
+	}
+	switch {
+	case byWriter || facts["kind_hint"].str() == "snapshot":
+		return "live", at
+	case realSig && sigName == "SIGABRT":
+		return "abort", at
+	case realSig:
+		return "crash", at
+	case strings.Contains(strings.ToUpper(signal), "ABRT") || strings.TrimSpace(signal) == "6":
+		return "abort", at
+	case strings.TrimSpace(signal) != "" || coreSDCName.MatchString(name):
+		return "crash", at
+	}
+	return "live", at
+}
+
+// coreSignalOf is the signal the readers read ("SIGABRT"), or "".
+func coreSignalOf(envs []*coreEnvelope) string {
+	for _, e := range envs {
+		var sf coreSignalFact
+		if e != nil && len(e.Facts["signal"]) > 0 && json.Unmarshal(e.Facts["signal"], &sf) == nil && coreRealSignal(sf) {
+			if n := strings.ToUpper(sf.Name); n != "" {
+				return n
+			}
+			return coreSignalNames[sf.No]
+		}
+	}
+	return ""
 }

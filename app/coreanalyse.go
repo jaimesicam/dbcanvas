@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"sort"
@@ -122,6 +124,14 @@ func (a *App) handleCoreAnalyse(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// {"withTypes": true}: build MongoDB's reduced debug file (a 3 GB download) so the readers
+	// that need types run. An empty body is the default (symbols only for MongoDB).
+	var body struct {
+		WithTypes bool `json:"withTypes"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
+	}
 	cp := coreClientPath(id.Core)
 	corePrepStart.Lock()
 	if st := corePrepSnapshot(tgt.ContainerID, cp); st != nil && st.Status == "running" {
@@ -139,7 +149,7 @@ func (a *App) handleCoreAnalyse(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(withEngine(context.Background(), a.depEngine(Stack{ID: tgt.StackID}, tgt.NodeID)), corePrepTimeout)
 		defer cancel()
 		st := a.corePrepare(ctx, tgt.ContainerID, corePrepInput{Core: cp, Product: tgt.Product, Major: tgt.Major,
-			Version: tgt.Version, OS: tgt.OS, Beside: coreBesideDir(id.Core)}, nil)
+			Version: tgt.Version, OS: tgt.OS, Beside: coreBesideDir(id.Core), WithTypes: body.WithTypes}, nil)
 		if st.Status != "ready" && st.Status != "limited" {
 			return
 		}
@@ -165,7 +175,7 @@ func (a *App) handleCoreAnalyse(w http.ResponseWriter, r *http.Request) {
 		var todo []string
 		cs.mu.Lock()
 		for _, rid := range coreSetFor(reg, tgt.Product, "cheap") {
-			if run := cs.runs[rid]; run == nil || run.env == nil {
+			if coreAnalyseRerun(cs.runs[rid]) {
 				todo = append(todo, rid)
 			}
 		}
@@ -426,4 +436,20 @@ func parseCoreBeside(out string) []coreBesideFile {
 		files = append(files, f)
 	}
 	return files
+}
+
+// coreAnalyseRerun: Analyse runs a cheap reader again unless it already read the core. One that
+// failed, or answered ok:false (no types before the type donor was built, no debug packages
+// before they were installed), is run again now that the preparation has run.
+func coreAnalyseRerun(run *coreRun) bool {
+	if run == nil {
+		return true
+	}
+	switch run.State {
+	case "queued", "running":
+		return false
+	case "failed":
+		return true
+	}
+	return run.env == nil || !run.env.OK
 }

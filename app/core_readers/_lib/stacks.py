@@ -186,3 +186,32 @@ def thread_state(names, sc):
     if k == "aio": return "aio"
     if k == "child": return "child-wait"
     return "syscall"
+
+
+# Waits that only the stacks show (B3): who waits for the InnoDB redo log writer / flusher, and
+# the binary log group-commit followers waiting for their leader. Patterns from the MySQL hang lab.
+_REDO_WRITE_WAIT = re.compile(r"^(log_write_up_to|log_wait_for_write|Log_files_.*wait|log_write_wait)")
+_REDO_FLUSH_WAIT = re.compile(r"^(log_wait_for_flush|log_flush_wait)")
+_GC_FOLLOWER = re.compile(r"(Commit_stage_manager|Stage_manager)::enroll_for")
+_GC_LEADER = re.compile(r"MYSQL_BIN_LOG::(process_flush_stage_queue|flush_cache_to_file|sync_binlog_file|process_commit_stage_queue|finish_commit|ordered_commit)")
+
+
+def frame_edges(names_by_lwp):
+    """{lwp: [frame names, innermost first]} -> [(from lwp, to lwp, kind, object)] (pure)"""
+    def find(rx):
+        return sorted(l for l, ns in names_by_lwp.items() if any(re.match(rx, n) for n in ns))
+    writer = find(r"^log_writer$")
+    flusher = find(r"^log_flusher$")
+    out = []
+    for l, ns in sorted(names_by_lwp.items()):
+        top = ns[:12]
+        if writer and l not in writer and any(_REDO_WRITE_WAIT.match(n) for n in top):
+            out.append((l, writer[0], "condvar", "the redo log write up to its LSN (log_write_up_to): the log writer"))
+        elif flusher and l not in flusher and any(_REDO_FLUSH_WAIT.match(n) for n in top):
+            out.append((l, flusher[0], "condvar", "the redo log flush (log_flusher)"))
+    followers = [l for l, ns in names_by_lwp.items() if any(_GC_FOLLOWER.search(n) for n in ns[:12])]
+    leaders = [l for l, ns in names_by_lwp.items() if l not in followers and any(_GC_LEADER.search(n) for n in ns)]
+    if followers and len(leaders) == 1:
+        for l in sorted(followers):
+            out.append((l, leaders[0], "group commit", "binary log group commit: the leader's flush/sync"))
+    return out

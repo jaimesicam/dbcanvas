@@ -180,6 +180,23 @@ func gdbVersionInCatalog(minors []string, v string) bool {
 	return false
 }
 
+// gdbVersionNewerThanCatalog says whether a pinned version-release of the major is newer than
+// every build the catalogue lists: a collected core's exact version (17.12.1-10.3) from a node that
+// installed "newest at deploy" after the catalogue was written. The repository has it, so it is
+// kept and installed by that exact version, not refused or swapped for "latest".
+func gdbVersionNewerThanCatalog(major string, minors []string, v string) bool {
+	v = strings.TrimSpace(v)
+	if v == "" || len(minors) == 0 || !(strings.HasPrefix(v, major+".") || strings.HasPrefix(v, major+"-") || v == major) {
+		return false
+	}
+	for _, m := range minors {
+		if rpmVerCmp(v, m) <= 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // gdbPackages is the package list to install for one product, on one OS family, for one series.
 //
 // The RHEL list has four entries and the third looks redundant. It is not, and getting this wrong
@@ -942,7 +959,7 @@ func (a *App) gdbNodeIssues(n designNode, st Stack) []issue {
 			name, gdbProductLabel(product), n.GDBMajor, n.OS, n.OSVersion)})
 		return out
 	}
-	if v := strings.TrimSpace(n.GDBVersion); v != "" && !gdbVersionInCatalog(minors, v) {
+	if v := strings.TrimSpace(n.GDBVersion); v != "" && !gdbVersionInCatalog(minors, v) && !gdbVersionNewerThanCatalog(strings.TrimSpace(n.GDBMajor), minors, v) {
 		out = append(out, issue{Level: "error", Message: fmt.Sprintf("%s asks for %s %s, which is not in the catalog for %s %s — pick one from the list, or run `dbcanvas versions update` for a newer catalogue",
 			name, gdbProductLabel(product), v, n.OS, n.OSVersion)})
 	}

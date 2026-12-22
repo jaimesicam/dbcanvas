@@ -144,6 +144,21 @@ def off(tname, fname):
     raise KeyError(tname + "." + fname)
 
 
+def off_any(tname, *fnames):
+    """(name, byte offset) of the first of fnames that tname has: fields renamed across versions
+    (PGPROC.waitLink 18+, links up to 17). KeyError names every candidate."""
+    fs = dict((f.name, f.bitpos // 8) for f in gdb.lookup_type(tname).strip_typedefs().fields())
+    for n in fnames:
+        if n in fs: return n, fs[n]
+    raise KeyError("%s has none of %s" % (tname, ", ".join(fnames)))
+
+
+def fget(v, name, d=None):
+    """v[name], or d when this version's struct has no such field"""
+    try: return v[name]
+    except Exception: return d
+
+
 def pstr(p, maxlen=1024):
     """C string at a char* / char[] gdb.Value"""
     try:
@@ -364,6 +379,9 @@ def pg_now_lower():
     try:
         for i, p in procs(): add(ts_unix(atom(p["waitStart"])), "PGPROC.waitStart")
     except Exception: pass
+    w = writer_at()
+    if w:
+        return (w, "the DBCanvas core writer's wall clock when it stopped the process")
     try:
         w = ptr_static("WalSndCtl").dereference()
         for k in range(evi("max_wal_senders", 0)):
@@ -483,6 +501,7 @@ def pg_run(rid, body, instance=True, need_types=True):
         if need_types and not have_types():
             env.ok = False
             env.error(NO_TYPES)
+            env.fact("needs", "types")
         elif not instance or instance_gate(env):
             body(env)
     except Exception as e:
@@ -587,6 +606,46 @@ def state_name(v):
             "idleintransaction_aborted": "idle in transaction (aborted)", "fastpath": "fastpath function call"}.get(s, s)
 
 
+def waited_lock(p, we):
+    """(object id, text) of the heavyweight lock a PGPROC waits for, from its waitLock tag"""
+    try:
+        L = p["waitLock"]
+        if int(L):
+            t = L.dereference()["tag"]
+            f = [int(t["locktag_field%d" % i]) for i in (1, 2, 3, 4)]
+            ty = int(t["locktag_type"])
+            try: name = pstr(pev("LockTagTypeNames")[ty])
+            except Exception: name = we
+            return "obj:pg lock %s %d/%d/%d/%d" % (name, f[0], f[1], f[2], f[3]), lock_text(name, f)
+    except Exception:
+        pass
+    return "obj:pg lock %s" % we, "a %s lock" % we
+
+
+def lock_text(name, f):
+    """pure: a lock tag in words"""
+    if name in ("relation", "extend"): return "%s lock on relation %d (db %d)" % (name, f[1], f[0])
+    if name == "tuple": return "tuple lock (%d,%d) of relation %d (db %d)" % (f[2], f[3], f[1], f[0])
+    if name == "transactionid": return "transaction %d to end" % f[0]
+    if name == "virtualxid": return "virtual transaction %d/%d to end" % (f[0], f[1])
+    if name == "advisory": return "advisory lock (%d,%d) (db %d)" % (f[1], f[2], f[0])
+    return "%s lock %d/%d/%d/%d" % (name, f[0], f[1], f[2], f[3])
+
+
+def lock_wait_edge(env, pid, p, we, now):
+    """P-5: a backend in a Lock wait waits for that lock even when postgres.locks has not (or could
+    not) name the holder; the merge drops this "fallback" edge where postgres.locks gave a holder"""
+    obj, text = waited_lock(p, we)
+    since = None
+    try:
+        ws = ts_unix(atom(p["waitStart"]))
+        if now and ws: since = round(now - ws, 3)
+    except Exception:
+        pass
+    env.node(obj, "object", text, why="holder not named here: postgres.locks reads the lock table")
+    env.edge("backend:%d" % pid, obj, "lock", "waits for %s (holder unknown)" % text, since, fallback=True)
+
+
 def body(env):
     qsize = evi("pgstat_track_activity_query_size", 1024)
     try: nslots = evi("BackendActivityBufferSize") // qsize
@@ -624,6 +683,8 @@ def body(env):
         label = "pid %d%s" % (pid, (" " + r["application_name"]) if r["application_name"] else "")
         env.node("backend:%d" % pid, "backend", label, sub=r["state"] + ((" · %s:%s" % (wt, we)) if wt else ""),
                  doing=r["query"][:300] or None, pid=pid)
+        if wt == "Lock" and p is not None:
+            lock_wait_edge(env, pid, p, we, now)
     rows.sort(key=lambda r: r["pid"])
     cols = [("pid", "PID"), ("backend_type", "Type"), ("datid", "DB oid"), ("usesysid", "User oid"), ("client", "Client"),
             ("application_name", "Application"), ("state", "State"), ("wait_event_type", "Wait type"), ("wait_event", "Wait event"),

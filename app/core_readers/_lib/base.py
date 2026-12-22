@@ -203,7 +203,7 @@ def emit(env, out=None):
     d = env.to_dict()
     if dbc_truthy(dbc_flag("DBC_TEXT")):
         out.write(render_text(d)); out.flush(); return
-    out.write("<<DBCANVAS %s>> %s\n" % (env.rid, json.dumps(d, separators=(",", ":"), default=str, ensure_ascii=False)))
+    out.write("<<DBCANVAS %s>> %s\n" % (env.rid, json.dumps(d, separators=(",", ":"), default=str, ensure_ascii=True)))
     out.flush()
 
 
@@ -463,6 +463,23 @@ def _raw_int(v):
     return struct.unpack("<" + fmt, rd(a, n))[0]
 
 
+def atomic_enum_text(v):
+    """an enum, possibly inside std::atomic, by its enumerator name (B7: "Shutdown state" printed
+    the raw atomic struct): SRV_SHUTDOWN_NONE, else the number"""
+    for _ in range(4):
+        t = v.type.strip_typedefs()
+        if t.code == gdb.TYPE_CODE_ENUM:
+            return str(v).split("::")[-1]
+        if t.code not in (gdb.TYPE_CODE_STRUCT, gdb.TYPE_CODE_UNION): break
+        inner = None
+        for k in _ATOMIC_INNER:
+            if field_path(t, k) is not None:
+                inner = v[k]; break
+        if inner is None: break
+        v = inner
+    return str(atomic_int(v))
+
+
 def atomic_int(v):
     """int of std::atomic<T> (libstdc++/libc++), std::atomic<T*>, plain ints, enums, bools and
     pointers; unknown wrappers are read raw from memory by the value's size."""
@@ -697,3 +714,30 @@ def static_var(name, type_name=None):
             t = None
     if t is None: raise gdb.error("%s at 0x%x: type unknown (needs debuginfo)" % (name, a))
     return gdb.Value(a).cast(t.pointer()).dereference(), "symtab 0x%x" % a
+
+
+def writer_at():
+    """the DBCanvas core writer's wall clock at the stop (epoch seconds), or None: the exact "now"
+    of a live core. From the core facts (DBC_CORE_FACTS, written by the analysis client's core
+    check from the writer's note), else from the note itself when elfcore is inlined."""
+    try:
+        p = dbc_flag("DBC_CORE_FACTS")
+        if not p and gdb is not None:
+            v = gdb.convenience_variable("dbc_core_facts")
+            p = v.string() if v is not None else None
+        if p and os.path.exists(str(p)):
+            with open(str(p)) as f:
+                w = (json.load(f) or {}).get("writer") or {}
+            if w.get("at"):
+                return float(w["at"])
+    except Exception:
+        pass
+    ci = globals().get("core_info")
+    if ci is not None:
+        try:
+            m = ci().get("dbcanvas") or {}
+            if m.get("at"):
+                return float(m["at"])
+        except Exception:
+            pass
+    return None

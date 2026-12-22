@@ -396,7 +396,7 @@ def mg_run(rid, body, need_types=True):
         mg_setup()
         env.fact("engine", "mongodb")
         if need_types and not have_types():
-            env.ok = False; env.error(NO_TYPES)
+            env.ok = False; env.error(NO_TYPES); env.fact("needs", "types")
         else:
             body(env)
     except Exception as e:
@@ -474,6 +474,39 @@ def classify(sysname, frames, a0, a1, read=None):
     if sysname in ("io_getevents", "io_uring_enter"):
         return (sysname, "disk", None)
     return (sysname, "other", None)
+
+
+_LOCK_WAIT = re.compile(r"Locker(Impl)?::_?lockComplete|LockManager::|Lock::(GlobalLock|DBLock|CollectionLock|ResourceLock)|LockerImpl::lock|Locker::lock")
+_WC_WAIT = re.compile(r"awaitReplication|waitForWriteConcern|WaitForMajorityService|_awaitReplication")
+
+
+def frame_wait(names, kind="futex"):
+    """what a blocked thread waits for, from its frames alone (symbols only): "lock" (the lock
+    manager), "write concern" (replication acknowledgement), or None. kind is classify()'s: a
+    thread that is not blocked in a wait is not waiting (pure)"""
+    top = names[:30]
+    if kind in ("futex", "condvar") and any(_LOCK_WAIT.search(n) for n in top):
+        return "lock"
+    if kind in ("futex", "condvar", "network") and any(_WC_WAIT.search(n) for n in top):
+        return "write concern"
+    return None
+
+
+def stack_bytes(read, sp, limit=262144, page=4096):
+    """the stack above sp, page by page up to the end of its mapping (a 64 KiB read that crossed the
+    end returned nothing: with types, 0 threads were joined to operations) (pure with read)"""
+    buf = b""
+    a = sp
+    first = page - (sp % page) if sp % page else page
+    n = first
+    while len(buf) < limit:
+        try:
+            buf += read(a, n)
+        except Exception:
+            break
+        a += n
+        n = page
+    return buf
 
 
 def key_frames(names, n=4):
@@ -557,14 +590,11 @@ def body(env):
         wait, kind, owner = classify(sysname, names, a0, a1, read)
         op = None
         if ops and sp:
-            buf = b""
-            for off in range(0, 262144, 65536):
-                try: buf += read(sp + off, 65536)
-                except Exception: break
+            buf = stack_bytes(read, sp)
             for (w,) in struct.iter_unpack("<Q", buf[:len(buf) // 8 * 8]):
                 if w in ops: op = ops[w]; break
         perthread.append({"num": th.num, "lwp": lwp, "wait": wait, "kind": kind, "owner": owner, "keys": key_frames(names), "op": op,
-                          "inner": names[0] if names else "??"})
+                          "inner": names[0] if names else "??", "fwait": frame_wait(names, kind)})
     groups = group_threads(perthread)
     env.section_table("Threads grouped by wait and innermost mongo/WT frames (%d threads, %d groups)" % (len(perthread), len(groups)),
                       [("count", "Threads"), ("wait", "Wait"), ("frames", "Frames"), ("lwps", "LWPs")],
@@ -589,8 +619,30 @@ def body(env):
             env.node("thread:%d" % t["lwp"], "thread", "LWP %d" % t["lwp"], lwp=t["lwp"], doing=t["inner"])
             env.node("disk:%s" % t["wait"].split(" ", 1)[-1], "disk", t["wait"])
             env.edge("thread:%d" % t["lwp"], "disk:%s" % t["wait"].split(" ", 1)[-1], "disk", t["wait"], None)
+    # Waits the frames show even without types (MongoDB test: 4 lock-manager waiters and a
+    # w:majority write read as "nothing waits"). The holder needs types (mongodb.locks), so these
+    # are fallback edges: they give way to mongodb.locks' / mongodb.ops' edges from the same node.
+    LOCK_OBJ, WC_OBJ = "obj:mongodb lock manager", "peer:write concern acknowledgements"
+    fw = {"lock": 0, "write concern": 0}
+    for t in perthread:
+        k = t.get("fwait")
+        if not k: continue
+        fw[k] += 1
+        src = ("op:%d" % t["op"]["opid"]) if t["op"] else "thread:%d" % t["lwp"]
+        if not t["op"]:
+            env.node(src, "thread", "LWP %d" % t["lwp"], lwp=t["lwp"], doing=" < ".join(t["keys"]) or t["inner"])
+        if k == "lock":
+            env.node(LOCK_OBJ, "object", "a lock in the lock manager (types are needed to name the holder)")
+            env.edge(src, LOCK_OBJ, "lock", "waits in the lock manager", None, fallback=True)
+        else:
+            env.node(WC_OBJ, "peer", "the replica set members' acknowledgements (write concern)")
+            env.edge(src, WC_OBJ, "write concern", "waits for write concern", None, fallback=True)
+    if fw["lock"] or fw["write concern"]:
+        env.text("Waits seen in the frames", "%d thread(s) wait in the lock manager; %d wait for write concern.%s" % (
+            fw["lock"], fw["write concern"], "" if have_types() else " Types are needed to name the holders (Read with types)."))
     env.section_table("Threads blocked on a pthread mutex (waiter -> owner)", [("lwp", "LWP"), ("owner", "Owner LWP"), ("wait", "Mutex"), ("frames", "Frames")], mutex)
-    env.fact("mongodb_threads", {"threads": len(perthread), "groups": len(groups), "joined": len(joined), "mutex_waits": len(mutex), "arch": arch})
+    env.fact("mongodb_threads", {"threads": len(perthread), "groups": len(groups), "joined": len(joined), "mutex_waits": len(mutex), "arch": arch,
+                                 "lock_waits": fw["lock"], "write_concern_waits": fw["write concern"]})
     env.field("fd -> file or peer", "absent", "not in a core: collect /proc/PID/fd or ss -tnp beside it")
     env.note("A stack scan can also find a stale OperationContext pointer: read a join together with the thread's frames.")
 

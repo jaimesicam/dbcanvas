@@ -396,7 +396,7 @@ def mg_run(rid, body, need_types=True):
         mg_setup()
         env.fact("engine", "mongodb")
         if need_types and not have_types():
-            env.ok = False; env.error(NO_TYPES)
+            env.ok = False; env.error(NO_TYPES); env.fact("needs", "types")
         else:
             body(env)
     except Exception as e:
@@ -537,6 +537,14 @@ def body(env):
             h = mu64(a); plh = gdb.Value(mu64(a + 8)).cast(PLT).dereference()
             d = heads.setdefault(h, {"granted": [], "pending": [], "partitioned": 0})
             g = reqlist(plh["grantedList"]); d["granted"] += g; d["partitioned"] += len(g)
+    # A collection's name, when the ResourceCatalog did not give it: the namespace of an operation
+    # holding or queued on it (MongoDB test: the resource showed as its hash, not lab.orders)
+    for h, d in heads.items():
+        if names.get(h) or (h >> 60) != RTYPE.index("COLLECTION"): continue
+        for lp in [x[0] for x in d["pending"] + d["granted"]]:
+            ns = (who.get(lp) or {}).get("ns")
+            if ns:
+                names[h] = ns + " (an operation's namespace)"; break
     rows = []
     for h, d in sorted(heads.items(), key=lambda kv: (-len(kv[1]["pending"]), kv[0])):
         res = resid_h(h) + ((" [" + names[h] + "]") if names.get(h) else "")

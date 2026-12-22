@@ -1,0 +1,44 @@
+  pid  | application_name |   locktype    | database | relation |         relation          | page | tuple | virtualxid | transactionid | virtualtransaction |        mode         | granted | fastpath |           waitstart           
+-------+------------------+---------------+----------+----------+---------------------------+------+-------+------------+---------------+--------------------+---------------------+---------+----------+-------------------------------
+ 20771 | rowholder        | relation      |        5 |    16401 | qr_lab.r_pkey             |      |       |            |               | 9/2                | RowExclusiveLock    | t       | t        | 
+ 20771 | rowholder        | relation      |        5 |    16397 | qr_lab.r                  |      |       |            |               | 9/2                | RowExclusiveLock    | t       | t        | 
+ 20771 | rowholder        | transactionid |          |          |                           |      |       |            |           743 | 9/2                | ExclusiveLock       | t       | f        | 
+ 20771 | rowholder        | virtualxid    |          |          |                           |      |       | 9/2        |               | 9/2                | ExclusiveLock       | t       | t        | 
+ 20772 | holder           | relation      |        5 |    16391 | qr_lab.t                  |      |       |            |               | 10/2               | AccessShareLock     | t       | f        | 
+ 20772 | holder           | relation      |        5 |    16395 | qr_lab.t_pkey             |      |       |            |               | 10/2               | AccessShareLock     | t       | t        | 
+ 20772 | holder           | virtualxid    |          |          |                           |      |       | 10/2       |               | 10/2               | ExclusiveLock       | t       | t        | 
+ 20779 | alter            | transactionid |          |          |                           |      |       |            |           744 | 11/2               | ExclusiveLock       | t       | f        | 
+ 20779 | alter            | virtualxid    |          |          |                           |      |       | 11/2       |               | 11/2               | ExclusiveLock       | t       | t        | 
+ 20856 | probe1           | virtualxid    |          |          |                           |      |       | 12/2       |               | 12/2               | ExclusiveLock       | t       | t        | 
+ 20858 | probe2           | virtualxid    |          |          |                           |      |       | 13/2       |               | 13/2               | ExclusiveLock       | t       | t        | 
+ 20859 | roww1            | relation      |        5 |    16397 | qr_lab.r                  |      |       |            |               | 14/2               | RowExclusiveLock    | t       | t        | 
+ 20859 | roww1            | relation      |        5 |    16401 | qr_lab.r_pkey             |      |       |            |               | 14/2               | RowExclusiveLock    | t       | t        | 
+ 20859 | roww1            | transactionid |          |          |                           |      |       |            |           745 | 14/2               | ExclusiveLock       | t       | f        | 
+ 20859 | roww1            | tuple         |        5 |    16397 | qr_lab.r                  |    0 |     1 |            |               | 14/2               | ExclusiveLock       | t       | f        | 
+ 20859 | roww1            | virtualxid    |          |          |                           |      |       | 14/2       |               | 14/2               | ExclusiveLock       | t       | t        | 
+ 20867 | roww2            | relation      |        5 |    16401 | qr_lab.r_pkey             |      |       |            |               | 15/2               | RowExclusiveLock    | t       | t        | 
+ 20867 | roww2            | relation      |        5 |    16397 | qr_lab.r                  |      |       |            |               | 15/2               | RowExclusiveLock    | t       | t        | 
+ 20867 | roww2            | transactionid |          |          |                           |      |       |            |           746 | 15/2               | ExclusiveLock       | t       | f        | 
+ 20867 | roww2            | virtualxid    |          |          |                           |      |       | 15/2       |               | 15/2               | ExclusiveLock       | t       | t        | 
+ 20917 | longq            | relation      |    16385 |    16386 | 16386                     |      |       |            |               | 17/4               | AccessShareLock     | t       | t        | 
+ 20917 | longq            | virtualxid    |          |          |                           |      |       | 17/4       |               | 17/4               | ExclusiveLock       | t       | t        | 
+ 20918 | roww3            | relation      |        5 |    16401 | qr_lab.r_pkey             |      |       |            |               | 19/2               | RowShareLock        | t       | t        | 
+ 20918 | roww3            | relation      |        5 |    16397 | qr_lab.r                  |      |       |            |               | 19/2               | RowShareLock        | t       | t        | 
+ 20918 | roww3            | virtualxid    |          |          |                           |      |       | 19/2       |               | 19/2               | ExclusiveLock       | t       | t        | 
+ 21433 | psql             | relation      |        5 |    12222 | pg_stat_activity          |      |       |            |               | 26/2               | AccessShareLock     | t       | t        | 
+ 21433 | psql             | relation      |        0 |     2677 | pg_authid_oid_index       |      |       |            |               | 26/2               | AccessShareLock     | t       | f        | 
+ 21433 | psql             | relation      |        0 |     2672 | pg_database_oid_index     |      |       |            |               | 26/2               | AccessShareLock     | t       | f        | 
+ 21433 | psql             | relation      |        5 |    12073 | pg_locks                  |      |       |            |               | 26/2               | AccessShareLock     | t       | t        | 
+ 21433 | psql             | relation      |        0 |     2671 | pg_database_datname_index |      |       |            |               | 26/2               | AccessShareLock     | t       | f        | 
+ 21433 | psql             | relation      |        0 |     1260 | pg_authid                 |      |       |            |               | 26/2               | AccessShareLock     | t       | f        | 
+ 21433 | psql             | relation      |        0 |     1262 | pg_database               |      |       |            |               | 26/2               | AccessShareLock     | t       | f        | 
+ 21433 | psql             | relation      |        0 |     2676 | pg_authid_rolname_index   |      |       |            |               | 26/2               | AccessShareLock     | t       | f        | 
+ 21433 | psql             | virtualxid    |          |          |                           |      |       | 26/2       |               | 26/2               | ExclusiveLock       | t       | t        | 
+ 20779 | alter            | relation      |        5 |    16391 | qr_lab.t                  |      |       |            |               | 11/2               | AccessExclusiveLock | f       | f        | 2026-12-22 03:12:51.470387+00
+ 20856 | probe1           | relation      |        5 |    16391 | qr_lab.t                  |      |       |            |               | 12/2               | AccessShareLock     | f       | f        | 2026-12-22 03:12:52.480789+00
+ 20858 | probe2           | relation      |        5 |    16391 | qr_lab.t                  |      |       |            |               | 13/2               | AccessShareLock     | f       | f        | 2026-12-22 03:12:52.487812+00
+ 20859 | roww1            | transactionid |          |          |                           |      |       |            |           743 | 14/2               | ShareLock           | f       | f        | 2026-12-22 03:12:52.487726+00
+ 20867 | roww2            | tuple         |        5 |    16397 | qr_lab.r                  |    0 |     1 |            |               | 15/2               | ExclusiveLock       | f       | f        | 2026-12-22 03:12:53.480482+00
+ 20918 | roww3            | tuple         |        5 |    16397 | qr_lab.r                  |    0 |     1 |            |               | 19/2               | AccessExclusiveLock | f       | f        | 2026-12-22 03:12:54.4912+00
+(40 rows)
+

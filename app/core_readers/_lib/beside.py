@@ -128,3 +128,74 @@ def fd_kind(target):
     if target.endswith(" (deleted)"): return "deleted-file"
     if target.startswith("/dev/"): return "device"
     return "file"
+
+
+# "Killed by PID: 23141, UID: 0" (Valkey / Redis crash report), after "crashed by signal: 6"
+_KILLED_BY = re.compile(r"Killed by PID:\s*(\d+)(?:,\s*UID:\s*(\d+))?")
+_JOURNAL_PID = re.compile(r"\[(\d+)\]:|^\s*(\d+):[MCSX] ")
+
+
+def journal_killed_by(text, pid=None):
+    """(sender pid, uid or None, the line) from a crash report in the journal beside the core, the
+    last one of this pid when lines carry it (`valkey-server[17377]:` or `17377:M`); else None"""
+    found = None
+    for ln in (text or "").splitlines():
+        m = _KILLED_BY.search(ln)
+        if not m: continue
+        if pid:
+            p = _JOURNAL_PID.search(ln)
+            pids = [int(x) for x in (p.groups() if p else ()) if x]
+            if pids and int(pid) not in pids and not re.search(r"\b%d:[MCSX] " % int(pid), ln):
+                continue
+        found = (int(m.group(1)), int(m.group(2)) if m.group(2) else None, ln.strip())
+    return found
+
+
+def beside_killed_by(pid=None):
+    """journal_killed_by() over journal.txt beside the core: ((sender, uid, line), file) or (None, why)"""
+    d = beside_dir()
+    if not d: return None, "no files beside the core"
+    for rel in ("journal.txt", "error.log", "valkey.log"):
+        p = os.path.join(d, rel)
+        if os.path.isfile(p):
+            try:
+                k = journal_killed_by(_read(p), pid)
+            except Exception:
+                k = None
+            if k: return k, rel
+    return None, "no crash report naming a sender beside the core"
+
+
+# systemd-coredump: core.<comm>.<uid>.<boot id>.<pid>.<usec since the epoch>[.zst|.lz4|.xz]
+_SDC_NAME = re.compile(r"^core\.[^/]*\.\d+\.[0-9a-f]{32}\.(\d+)\.(\d{13,17})(?:\.(?:zst|lz4|xz|gz))?$")
+
+
+def systemd_core_time(name):
+    """(pid, unix seconds) from a systemd-coredump file name, else None: the moment the kernel
+    called systemd-coredump, which no copy of the file changes"""
+    m = _SDC_NAME.match(os.path.basename(name or ""))
+    if not m: return None
+    return int(m.group(1)), int(m.group(2)) / 1e6
+
+
+def parse_taken_by(text):
+    """the take's record beside the core (taken-by.txt: key=value lines) -> dict with ints (pure)"""
+    out = {}
+    for ln in (text or "").splitlines():
+        k, sep, v = ln.partition("=")
+        if not sep: continue
+        v = v.strip()
+        out[k.strip()] = int(v) if v.isdigit() else v
+    return out
+
+
+def beside_taken_by():
+    """(record, file) of a core DBCanvas took (its abort), or (None, why)"""
+    d = beside_dir()
+    if not d: return None, "no files beside the core"
+    p = os.path.join(d, "taken-by.txt")
+    if not os.path.isfile(p): return None, "no taken-by.txt beside the core"
+    try:
+        return parse_taken_by(_read(p)), "taken-by.txt"
+    except Exception as ex:
+        return None, str(ex)

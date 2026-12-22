@@ -48,12 +48,35 @@ def main(env):
             sig["self"] = (si["sender_pid"] == pid)
         if "addr" in si: sig["addr"] = "0x%x" % si["addr"]
         if sig_threads: sig["lwp"] = sig_threads[0][0]
+        # a crash handler that re-raises (Valkey's) makes every signal "sent by itself"; the server's
+        # own crash report in the journal beside the core names the real sender
+        if sig.get("self") and si.get("code", 1) <= 0:
+            try:
+                kb, src = beside_killed_by(pid)
+            except Exception:
+                kb, src = None, ""
+            try:
+                tb, _ = beside_taken_by()
+            except Exception:
+                tb = None
+            if tb and tb.get("by") == "dbcanvas" and tb.get("kind") == "abort" and tb.get("pid") == pid and isinstance(tb.get("sender"), int):
+                # DBCanvas sent the abort (its take record): the server's handler re-raised it
+                kb, src = (tb["sender"], 0, "DBCanvas took this core: kill -ABRT %d" % pid), "taken-by.txt"
+                sig["sender_name"] = "DBCanvas, the abort take"
+            if kb and kb[0] != pid:
+                sig.update({"sender_pid": kb[0], "self": False, "sender_source": "%s: %s" % (src, kb[2][-160:])})
+                if kb[1] is not None: sig["sender_uid"] = kb[1]
+                si = dict(si, sender_pid=kb[0], sender_uid=kb[1] if kb[1] is not None else si.get("sender_uid", 0))
         env.fact("signal", sig)
         items.append(("Signal", "%d %s" % (si["no"], si["name"])))
         items.append(("Signal code", "%s (%d)" % (si["code_name"], si["code"])))
         if "sender_pid" in si:
             who = "this process itself (raise/abort/tgkill)" if sig.get("self") else "another process"
-            items.append(("Sent by", "pid %d uid %d: %s" % (si["sender_pid"], si["sender_uid"], who)))
+            if sig.get("sender_source"):
+                items.append(("Sent by", "pid %d uid %s: another process (the core says this process itself: its crash handler re-raised)" % (si["sender_pid"], si["sender_uid"]),
+                              "read", sig["sender_source"]))
+            else:
+                items.append(("Sent by", "pid %d uid %d: %s" % (si["sender_pid"], si["sender_uid"], who)))
         elif si["code"] == 0x80:
             items.append(("Sent by", "the kernel (SI_KERNEL)"))
         elif si["code"] > 0 and si["no"] in FAULT_SIGNALS:
@@ -123,7 +146,7 @@ def main(env):
               ("Process state at the dump", ps.get("state") or None, "read" if ps else "absent"),
               ("Threads", len(order)),
               ("Architecture", ci["arch"]),
-              ("Environment", "%d variables (shown by any.environ, masked)" % len(envp) if envp is not None else None,
+              ("Environment", "%d variables (in the core's initial stack; not listed here)" % len(envp) if envp is not None else None,
                "read" if envp is not None else "absent", None if envp is not None else "initial stack not found"),
               ("Process start", None, "absent", "not in a core")]
     env.section_kv("Process", items)
@@ -139,8 +162,14 @@ def main(env):
         env.field("assertion", "absent", dbc_errtext(ex))
     # -------- time: the core file cannot be older than its contents
     try:
-        cp = core_path(); st = os.stat(cp)
-        env.time("upper", st.st_mtime, "the core file's modification time (%s): written at or after the moment it shows" % os.path.basename(cp))
+        cp = core_path()
+        sdc = systemd_core_time(cp)
+        if sdc:
+            # a collected copy's mtime is when it was copied; systemd-coredump's name keeps the crash time
+            env.time("upper", sdc[1], "systemd-coredump's timestamp in the file name (%s)" % os.path.basename(cp))
+        else:
+            st = os.stat(cp)
+            env.time("upper", st.st_mtime, "the core file's modification time (%s): written at or after the moment it shows" % os.path.basename(cp))
     except Exception as ex:
         env.note("core file time: %s" % dbc_errtext(ex))
     # -------- mapped files summary

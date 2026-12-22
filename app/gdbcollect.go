@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -329,14 +330,57 @@ func (a *App) handleNodeCoreCollect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
 }
 
+// coreCollectQueue holds cores taken on a node while one of its cores was being collected.
+var (
+	coreCollectMu    sync.Mutex
+	coreCollectQueue = map[string][]coreCollectPending{}
+)
+
+type coreCollectPending struct {
+	eng      Engine
+	st       Stack
+	dep      Deployment
+	corePath string
+}
+
+// nextCoreCollect starts the next queued collection of the node, if any.
+func (a *App) nextCoreCollect(key, nid string) {
+	coreCollectMu.Lock()
+	q := coreCollectQueue[key]
+	if len(q) == 0 {
+		coreCollectMu.Unlock()
+		return
+	}
+	p := q[0]
+	if len(q) == 1 {
+		delete(coreCollectQueue, key)
+	} else {
+		coreCollectQueue[key] = q[1:]
+	}
+	coreCollectMu.Unlock()
+	a.startCoreCollect(p.eng, p.st, p.dep, nid, p.corePath)
+}
+
 // startCoreCollect starts the collection job for one core of a node, unless one is already
 // running for that node (then it reports false). The handler and the Query Runner's live
 // core share it, so both leave the same trail in Diagnose.
 func (a *App) startCoreCollect(eng Engine, st Stack, dep Deployment, nid, corePath string) bool {
 	key := coreCollectKey(st.ID, nid)
+	coreCollectMu.Lock()
 	if v, loaded := a.captures.Load(key); loaded && v.(*captureState).Status == captureRunning {
-		return false
+		// A core taken while another of the node's is being collected waits its turn (PXC test:
+		// the second take was never collected).
+		for _, p := range coreCollectQueue[key] {
+			if p.corePath == corePath {
+				coreCollectMu.Unlock()
+				return true
+			}
+		}
+		coreCollectQueue[key] = append(coreCollectQueue[key], coreCollectPending{eng: eng, st: st, dep: dep, corePath: corePath})
+		coreCollectMu.Unlock()
+		return true
 	}
+	coreCollectMu.Unlock()
 	doc := buildDoc(st)
 	host := hostnameOf(dep)
 	if host == "" {
@@ -350,6 +394,7 @@ func (a *App) startCoreCollect(eng Engine, st Stack, dep Deployment, nid, corePa
 	started := time.Now().UTC().Format(time.RFC3339)
 	a.captures.Store(key, &captureState{Status: captureRunning, Started: started, Name: where.Core, Message: "Packing the core on the node"})
 	go func() {
+		defer a.nextCoreCollect(key, nid)
 		ctx, cancel := context.WithTimeout(withEngine(context.Background(), eng), coreCollectTimeout)
 		defer cancel()
 		progress := func(msg string) {

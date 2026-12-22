@@ -1323,6 +1323,8 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "What is in the mounted core directory, and whether the symbols and libraries match it."},
 		{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/gdb/ws", Group: gGDB, Media: mediaWebSocket, Handler: m((*App).handleGDBWS),
 			Summary: "The live gdb session: the diagnosis, threads, backtrace, frame arguments and expressions."},
+		{Method: "DELETE", Path: "/api/stacks/{id}/nodes/{nid}/gdb/session", Group: gGDB, Handler: m((*App).handleGDBSessionClose),
+			Summary: "Close the interactive gdb session on this analysis client (the Stack tab's); readers never use it."},
 		// Core readers (corereaders*.go). {core} is <stackId>~<nodeId>~<core file name> (or with ':').
 		{Method: "GET", Path: "/api/gdb/cores", Group: gGDB, Handler: m((*App).handleCoreList),
 			Summary: "Every core on the caller's analysis clients (id, engine, build, size, signal, node, state new|preparing|ready|limited|failed with the preparation's steps and progress, the readers' verdict so far), and the nodes a core can be taken of."},

@@ -393,7 +393,7 @@ def mg_run(rid, body, need_types=True):
         mg_setup()
         env.fact("engine", "mongodb")
         if need_types and not have_types():
-            env.ok = False; env.error(NO_TYPES)
+            env.ok = False; env.error(NO_TYPES); env.fact("needs", "types")
         else:
             body(env)
     except Exception as e:

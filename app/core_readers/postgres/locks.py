@@ -3,7 +3,10 @@
 # holder is not stored anywhere in shared memory). Contributes lock and lwlock edges to the wait graph.
 # Run: gdb -q -batch -nx -ex 'set pagination off' -x locks.py /usr/pgsql-19/bin/postgres CORE
 # Verified on 19.0.1 (el9 aarch64): equal to pg_blocking_pids for every waiter, roots 3060 and 3061
-# (lab 03-pg-locks-blocking-graph.py). 16+ dlist layout; up to 15 (SHM_QUEUE) is not handled.
+# (lab 03-pg-locks-blocking-graph.py). Fields that differ by version are probed, not assumed:
+# PGPROC.waitLink (18+) / links (13-17), vxid.lxid (17+) / lxid, xid and xmin in PGPROC (14+) or
+# PGXACT (13), waitStart (14+), statusFlags (14+), fpLockBits a pointer to groups (18+) or a word.
+# The 13-15 SHM_QUEUE / PROC_QUEUE lists have the same {prev, next} layout as the 16+ dlist.
 # @@LIB@@
 # >>> postgres/_common.py
 # PostgreSQL reader helpers, shared by every postgres/*.py reader. The readers carry a copy of this
@@ -142,6 +145,21 @@ def off(tname, fname):
     for f in gdb.lookup_type(tname).strip_typedefs().fields():
         if f.name == fname: return f.bitpos // 8
     raise KeyError(tname + "." + fname)
+
+
+def off_any(tname, *fnames):
+    """(name, byte offset) of the first of fnames that tname has: fields renamed across versions
+    (PGPROC.waitLink 18+, links up to 17). KeyError names every candidate."""
+    fs = dict((f.name, f.bitpos // 8) for f in gdb.lookup_type(tname).strip_typedefs().fields())
+    for n in fnames:
+        if n in fs: return n, fs[n]
+    raise KeyError("%s has none of %s" % (tname, ", ".join(fnames)))
+
+
+def fget(v, name, d=None):
+    """v[name], or d when this version's struct has no such field"""
+    try: return v[name]
+    except Exception: return d
 
 
 def pstr(p, maxlen=1024):
@@ -364,6 +382,9 @@ def pg_now_lower():
     try:
         for i, p in procs(): add(ts_unix(atom(p["waitStart"])), "PGPROC.waitStart")
     except Exception: pass
+    w = writer_at()
+    if w:
+        return (w, "the DBCanvas core writer's wall clock when it stopped the process")
     try:
         w = ptr_static("WalSndCtl").dereference()
         for k in range(evi("max_wal_senders", 0)):
@@ -483,6 +504,7 @@ def pg_run(rid, body, instance=True, need_types=True):
         if need_types and not have_types():
             env.ok = False
             env.error(NO_TYPES)
+            env.fact("needs", "types")
         elif not instance or instance_gate(env):
             body(env)
     except Exception as e:
@@ -577,6 +599,22 @@ def locktag_text(name, f1, f2, f3, f4):
     return "%s %s" % (name, d)
 
 
+def proc_xids(i, p):
+    """(xid, xmin) of one PGPROC: in PGPROC from 14, in ProcGlobal->allPgXact[procno] in 13"""
+    if has(p, "xid"):
+        return int(p["xid"]), int(fget(p, "xmin", 0) or 0)
+    try:
+        x = ptr_static("ProcGlobal").dereference()["allPgXact"][i]
+        return int(x["xid"]), int(x["xmin"])
+    except Exception:
+        return 0, 0
+
+
+def wait_start(p):
+    w = fget(p, "waitStart")
+    return atom(w) if w is not None else 0
+
+
 def body(env):
     conf = dict(DEFAULT_CONFLICTS)
     try:
@@ -592,20 +630,22 @@ def body(env):
     for i, p in P:
         pid = int(p["pid"])
         wt, we = wait_event(p["wait_event_info"])
-        lx = int(p["vxid"]["lxid"]) if has(p, "vxid") else int(p["lxid"])
+        lx = int(p["vxid"]["lxid"]) if has(p, "vxid") else int(fget(p, "lxid", 0) or 0)
+        xid, xmin = proc_xids(i, p)
         fl = int(p["statusFlags"]) if has(p, "statusFlags") else 0
         flags = ",".join(n for b, n in ((1, "autovacuum"), (2, "in_vacuum"), (4, "in_safe_ic"), (8, "vacuum_for_wraparound"),
                                          (16, "in_logical_decoding"), (32, "affects_all_horizons")) if fl & b)
         info[pid] = (wt, we)
-        prow.append({"procno": i, "pid": pid, "datid": int(p["databaseId"]), "xid": int(p["xid"]) or None,
-                     "xmin": int(p["xmin"]) or None, "vxid": "%d/%d" % (i, lx) if lx else "",
-                     "wait": (wt + ":" + we) if wt else "", "waitStatus": str(p["waitStatus"]).replace("PROC_WAIT_STATUS_", ""),
+        prow.append({"procno": i, "pid": pid, "datid": int(p["databaseId"]), "xid": xid or None,
+                     "xmin": xmin or None, "vxid": "%d/%d" % (i, lx) if lx else "",
+                     "wait": (wt + ":" + we) if wt else "", "waitStatus": str(fget(p, "waitStatus", "")).replace("PROC_WAIT_STATUS_", ""),
                      "waitStart": ts_text(atom(p["waitStart"])) if has(p, "waitStart") else "",
-                     "lwWaiting": int(p["lwWaiting"]), "flags": flags})
+                     "lwWaiting": int(fget(p, "lwWaiting", 0) or 0), "flags": flags})
     env.section_table("Instance: processes (PGPROC)", [("procno", "Proc"), ("pid", "PID"), ("datid", "DB"), ("xid", "xid"), ("xmin", "xmin"),
                       ("vxid", "vxid"), ("wait", "Wait"), ("waitStatus", "Wait status"), ("waitStart", "Lock wait start"), ("flags", "Flags")], prow)
 
-    o_lockLink, o_waitLink = off("PROCLOCK", "lockLink"), off("PGPROC", "waitLink")
+    o_lockLink = off("PROCLOCK", "lockLink")
+    wl_name, o_waitLink = off_any("PGPROC", "waitLink", "links")
     LOCKP, PROCLOCKP, PGPROCP = [gdb.lookup_type(t).pointer() for t in ("LOCK", "PROCLOCK", "PGPROC")]
     locks = []
     for ea in htab_entries(ptr_static("LockMethodLockHash").dereference()):
@@ -619,7 +659,7 @@ def body(env):
         for n in dlist(int(L["waitProcs"].address)):
             pr = gdb.Value(n - o_waitLink).cast(PGPROCP).dereference()
             gl = int(pr["lockGroupLeader"]) or int(pr.address)
-            waiters.append((int(pr["pid"]), int(pr["waitLockMode"]), atom(pr["waitStart"]), gl))
+            waiters.append((int(pr["pid"]), int(pr["waitLockMode"]), wait_start(pr), gl))
         # groupLeader of a holder is a PGPROC pointer; compare as pointers on both sides
         locks.append({"tag": tagstr(L["tag"]), "holders": holders, "waiters": waiters})
     rows = []
@@ -687,7 +727,7 @@ def body(env):
     lw = []
     me = evi("MyProcPid")
     for i, p in P:
-        if int(p["lwWaiting"]):
+        if int(fget(p, "lwWaiting", 0) or 0):
             pid = int(p["pid"]); wt, we = info.get(pid, ("", ""))
             mode = str(p["lwWaitMode"])
             lw.append({"pid": pid, "tranche": we, "mode": mode})
@@ -713,7 +753,7 @@ def body(env):
     env.field("lwlock holders", "absent", "not stored in shared memory; known only for the cored process")
     if now:
         env.time("lower", now, "newest timestamp in shared memory: " + nowsrc)
-    env.note("%d fast-path relation locks. Lock targets are OIDs: names are catalog data." % nfp)
+    env.note("%d fast-path relation locks. Lock targets are OIDs: names are catalog data. Wait queue link: PGPROC.%s." % (nfp, wl_name))
 
 
 if __name__ == "__main__":

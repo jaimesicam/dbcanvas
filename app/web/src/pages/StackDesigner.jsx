@@ -36,7 +36,7 @@ import { investigate } from '../lib/sharedTarget.js'
 import { toolsFor, toolAddress } from '../lib/nodeTools.js'
 import { stackGoneState, stackUnavailable, markStackDeleting, useStacksGone, unavailableNotice } from '../lib/stackGone.js'
 import { parseTTL, ttlLabel, ttlMs, TTL_PRESETS } from '../lib/ttl.js'
-import { gdbApi } from '../lib/gdbApi.js'
+import { gdbApi, gdbVersionNewer } from '../lib/gdbApi.js'
 import { stackApi, templateApi, imageApi, mongoDownloadURL, k8sPods, isBuiltinTemplate, frameApi, patroniApi, k3dPGPromote, TTL_OPTIONS, DEPLOY_TONE, PRODUCT_OS_FAMILIES } from '../lib/stackApi.js'
 import { kindOf as aioKindOf, familyOf as aioFamilyOf } from '../lib/aioPorts.js'
 import { showEOL, showExperimental, visibleGroups } from '../lib/experimental.js'
@@ -10611,7 +10611,10 @@ function GDBFields({ node: n, patchNode, deployed }) {
     if (!majors.includes(n.gdbMajor)) { patch.gdbMajor = newestMajor(majors); patch.gdbVersion = '' }
     // A version-release a collected core brought (8.4.13-13.1, 17.5-1) is the catalogue minor it
     // starts with: kept, as the server's validation keeps it (gdbVersionInCatalog).
-    else if (n.gdbVersion && !minors.some((m) => n.gdbVersion === m || n.gdbVersion.startsWith(`${m}.`) || n.gdbVersion.startsWith(`${m}-`))) patch.gdbVersion = ''
+    // One newer than every catalogued build of the major (a node that installed "newest at deploy"
+    // after the catalogue was written) is kept too, as the server keeps it (gdbVersionNewerThanCatalog).
+    else if (n.gdbVersion && !minors.some((m) => n.gdbVersion === m || n.gdbVersion.startsWith(`${m}.`) || n.gdbVersion.startsWith(`${m}-`)) &&
+      !gdbVersionNewer(n.gdbMajor, minors, n.gdbVersion)) patch.gdbVersion = ''
     if (Object.keys(patch).length) patchNode(n.id, patch)
   }, [imgs, n.id, n.gdbEnabled, n.gdbMajor, n.gdbVersion, deployed]) // eslint-disable-line react-hooks/exhaustive-deps
 

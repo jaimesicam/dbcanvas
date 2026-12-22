@@ -104,7 +104,11 @@ class Valkey(unittest.TestCase):
         self.assertIn("client id 708 (busyscript)", root)
         self.assertIn("TIMED OUT", root)
         e = dict(((f, t), (k, o)) for f, t, k, o, s in edges)
-        self.assertEqual(e[("client:709", "client:708")][0], "lock")
+        self.assertEqual(e[("client:709", "client:708")][0], "client")
+        # V-4: the busy script is the root of everything that waits (blocked keys, replica ACKs, input)
+        self.assertEqual(e[("obj:keys {bar}q2, {bar}q1", "client:708")][0], "client")
+        self.assertEqual(e[("obj:replica acks at offset 701491", "client:708")][0], "client")
+        self.assertTrue(all(s == 9.1 for f, t, k, o, s in edges if t == "client:708"))
         self.assertEqual(e[("client:670", "obj:replica acks at offset 701491")][0], "replication")
         self.assertEqual(e[("client:690", "peer:10.0.0.190:1")][0], "network")
         self.assertIn(("client:664", "obj:keys {bar}q2, {bar}q1"), e)
@@ -120,6 +124,45 @@ class Valkey(unittest.TestCase):
         nodes, edges, root = G.hang_graph({"lwp": 5, "frames": ["epoll_pwait", "aeApiPoll.lto_priv.0", "aeMain"]}, None, [{"id": 1, "unprocessed": 10}], 0)
         self.assertIn("idle", root)
         self.assertEqual(edges, [])         # input waits behind a busy loop only
+
+    def test_hang_graph_short_command_is_not_a_root(self):
+        G = H.load_reader("valkey/hang.py")
+        exe = {"id": 3, "name": "", "argv": "GET k", "for_s": 0.0}
+        nodes, edges, root = G.hang_graph({"lwp": 5, "frames": ["call"]}, exe,
+                                          [{"id": 1, "blocked": {"type": "list", "keys": ["q"], "timeout_s": None}}], 0)
+        self.assertEqual([(f, t) for f, t, k, o, s in edges], [("client:1", "obj:keys q")])
+
+    def test_maxmemory_policy(self):
+        I = H.load_reader("valkey/info.py")
+        self.assertEqual(I.maxmemory_policy_name(1792), "noeviction")     # V-6: was shown as the raw 1792
+        self.assertEqual(I.maxmemory_policy_name(1029), "allkeys-lru")
+
+    def test_pick_addr_skips_donor(self):
+        # V-6/V-2: in an open session NAME resolves to the donor's copy; the .lto_priv.0 one is the core's
+        donor, core = C.DONOR_OFFSET + 0x5a0000, 0xaaaab0001000
+        self.assertEqual(C.pick_addr([donor, core], lambda a: a == core), core)
+        self.assertEqual(C.pick_addr([donor], lambda a: False), None)
+        self.assertEqual(C.pick_addr([core + 8, core], lambda a: a == core), core)
+
+    def test_has_sees_anonymous_union(self):
+        # V-2: 9.x `union { uint64_t raw_flag; struct ClientFlags flag; }` inside struct client
+        class F(object):
+            def __init__(self, name, t=None): self.name, self.type = name, t
+        class T(object):
+            def __init__(self, fs): self.fs = fs
+            def strip_typedefs(self): return self
+            def fields(self): return self.fs
+        cl = T([F("id"), F(None, T([F("raw_flag"), F("flag", T([F("blocked")]))])), F("bstate")])
+        class V(object): type = cl
+        self.assertTrue(C.has(V(), "flag"))
+        self.assertTrue(C.has(V(), "raw_flag"))
+        self.assertFalse(C.has(V(), "blocked"))
+
+    def test_script_cmd(self):
+        self.assertTrue(C.script_cmd(["EVAL", "x"]))
+        self.assertTrue(C.script_cmd(["fcall"]))
+        self.assertFalse(C.script_cmd(["BLPOP"]))
+        self.assertFalse(C.script_cmd([]))
 
     def test_top_keys(self):
         K = H.load_reader("valkey/keyspace.py")

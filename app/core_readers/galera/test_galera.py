@@ -144,6 +144,32 @@ class Pure(unittest.TestCase):
         self.assertEqual(G.classify_wsrep("WSREP", "Server status change joiner -> initializing"), "state")
         self.assertIsNone(G.classify_wsrep("InnoDB", "Buffer pool(s) load completed"))
 
+    def test_classify_config_dump(self):
+        # PXC 5: the startup options line is not a non-Primary event
+        msg = ("Passing config to GCS: base_dir = /var/lib/mysql/; base_host = 10.0.0.1; evs.inactive_timeout = PT15S; "
+               "pc.ignore_sb = false; pc.npvo = false; pc.wait_prim = true; pc.weight = 1; protonet.backend = asio")
+        self.assertIsNone(G.classify_wsrep("WSREP", msg))
+        self.assertEqual(G.classify_wsrep("WSREP", "Received NON-PRIMARY."), "non-primary")
+
+    def test_flow_headline_and_validation(self):
+        # PXC 6: stop_sent_=1 is flow control on, asked by this node
+        self.assertEqual(G.fc_state(1, 0, False), "ON (requested by this node)")
+        self.assertEqual(G.fc_state(0, 2, False), "ON (requested by 2 member(s))")
+        self.assertEqual(G.fc_state(0, 0, None), "off")
+        # PXC 12: stale quorum marked; reconnect links are not "0.0 s ago"; absurd window not shown
+        self.assertIn("stale", G.quorum_text("true", 21, 2, 5))
+        self.assertNotIn("stale", G.quorum_text("true", 21, 5, 5))
+        s, r = G.link_times("S_HANDSHAKE_WAIT", 100, 100, 100)
+        self.assertNotIn("0.0 s ago", r)
+        self.assertIn("reconnect attempt", s)
+        self.assertEqual(G.link_times("S_OK", 100, 50, 1000000100), ("1.0 s ago", "1.0 s ago"))
+        self.assertIsNone(G.plausible_count(1227612908))
+        self.assertIsNone(G.plausible_count(-1))
+        self.assertEqual(G.plausible_count(3.0), 3)
+        # PXC 11: the event scheduler's uninitialised wsrep_info
+        self.assertEqual(G.printable_or_empty("=\xc2\x89\xc3\xbc%"), "")
+        self.assertEqual(G.printable_or_empty("wsrep: committed write set (5)"), "wsrep: committed write set (5)")
+
     def test_pt_load(self):
         # ELF64 LE header + 2 PT_LOAD: one dumped, one with filesz 0 (a MAP_SHARED file mapping)
         ph = [(1, 6, 0x1000, 0x400000, 0, 0x1000, 0x1000, 0x1000), (1, 6, 0x2000, 0xffff74b2a000, 0, 0, 0x8000000, 0x1000)]

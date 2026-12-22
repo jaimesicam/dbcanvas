@@ -272,6 +272,7 @@ class Writer:
     def plan(self):
         maps = parse_smaps(read(self.proc("smaps")))
         filt = self.filter()
+        self.filt_used = filt
         out, excluded, est = [], {}, 0
         for m in maps:
             how, n, why = choose(m, filt, self.page)
@@ -465,6 +466,8 @@ class Writer:
         meta = {"writer": "dbcanvas-corewriter", "v": 1, "pid": self.pid, "at": at,
                 "threads": len(self.threads), "stopped": len(self.stopped & set(self.threads)),
                 "synthesized": [s["tid"] for s in self.summary["synthesized"]]}
+        if getattr(self, "filt_used", None) is not None:
+            meta["coredump_filter"] = "%08x" % self.filt_used
         nb = b"".join(notes) + note(b"DBCANVAS", NT_DBCANVAS, json.dumps(meta, sort_keys=True).encode())
         phnum = len(segs) + 1
         xnum = phnum >= PN_XNUM

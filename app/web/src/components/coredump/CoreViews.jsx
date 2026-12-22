@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { pageTabs, pageTab } from '../ui.jsx'
 import { usePolling } from '../../lib/usePolling.jsx'
 import {
-  mergeReaders, normEnvelope, viewsFor, readersOfView, groupByEngine, busyReaders, coreNow, VIEWS,
+  mergeReaders, normEnvelope, viewsFor, readersOfView, groupByEngine, busyReaders, coreNow, VIEWS, CLUSTER_ORDER, clusterSummary,
 } from '../../lib/coreModel.js'
 import { Overview } from './Overview.jsx'
 import { WaitTree } from './Waits.jsx'
@@ -64,13 +64,15 @@ export function useCoreData(api, coreId) {
   // this result's time yet.
   const ensure = useCallback((list) => {
     for (const r of list) {
-      if (r.state !== 'done') continue
+      // a reader that failed or is off still stored what it read before it stopped (P: the Locks
+      // tab hid postgres.locks' PGPROC table): its envelope is shown too
+      if (r.state !== 'done' && r.state !== 'failed' && r.state !== 'off') continue
       const at = r.at || 'x'
       if (asked.current.get(r.id) === at) continue
       asked.current.set(r.id, at)
       api.envelope(coreId, r.id)
         .then((raw) => setEnvs((p) => ({ ...p, [r.id]: { at, env: normEnvelope(raw) } })))
-        .catch((e) => setEnvs((p) => ({ ...p, [r.id]: { at, error: e.status === 404 ? 'no result is stored for this reader yet: run it again' : e.message } })))
+        .catch((e) => setEnvs((p) => ({ ...p, [r.id]: r.state !== 'done' && e.status === 404 ? { at } : { at, error: e.status === 404 ? 'no result is stored for this reader yet: run it again' : e.message } })))
     }
   }, [api, coreId])
 
@@ -104,7 +106,12 @@ export function CoreTabs({ views, view, onView, counts = {} }) {
 // ReaderTab: the readers of one view, grouped by engine where there is more than one (Engine:
 // InnoDB, PostgreSQL, MongoDB, Valkey).
 function ReaderTab({ view, data, ctx, focusRid, empty, before }) {
-  const list = useMemo(() => readersOfView(data.readers, view), [data.readers, view])
+  const list = useMemo(() => {
+    const l = readersOfView(data.readers, view)
+    if (view !== 'cluster') return l
+    const at = (r) => { const i = CLUSTER_ORDER.indexOf(r.id); return i < 0 ? CLUSTER_ORDER.length : i }
+    return [...l].sort((a, b) => at(a) - at(b))
+  }, [data.readers, view])
   useEffect(() => { data.ensure(list) }, [list, data.ensure]) // eslint-disable-line react-hooks/exhaustive-deps
   const groups = groupByEngine(list)
   return (
@@ -121,6 +128,35 @@ function ReaderTab({ view, data, ctx, focusRid, empty, before }) {
         </div>
       ))}
     </div>
+  )
+}
+
+// ClusterSummary: the cluster's state in one line and this node's view of each peer (spec 9.5).
+const PEER_TONE = { danger: 'border-danger/40 bg-danger/10', warning: 'border-warning/40 bg-warning/10', success: 'border-success/30', info: 'border-primary/30 bg-primary/5' }
+export function ClusterSummary({ envs, onEvidence }) {
+  const plain = Object.fromEntries(Object.entries(envs || {}).map(([k, v]) => [k, v?.env]))
+  const { line, peers } = clusterSummary(plain)
+  if (!line && !peers.length) return null
+  return (
+    <section aria-label="The cluster, as this node saw it" className="ui-card space-y-3 rounded-xl border bg-surface p-4">
+      {line && (
+        <p className="text-sm text-fg">
+          <button type="button" onClick={() => onEvidence?.('galera.view')} className="text-left underline decoration-dotted hover:text-primary">{line}</button>
+        </p>
+      )}
+      {peers.length > 0 && (
+        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" aria-label="Peers">
+          {peers.map((p) => (
+            <li key={`${p.peer}-${p.address}`} className={`rounded-lg border px-3 py-2 text-xs ${PEER_TONE[p.tone] || ''}`}>
+              <div className="font-semibold text-fg">{p.peer}{p.self ? ' (this node)' : ''}</div>
+              {p.address && <div className="font-mono text-[11px] text-muted">{p.address}</div>}
+              {!p.self && <div className="text-muted">link: <span className="text-fg">{p.link || '–'}</span>{p.last_heard ? <> · heard {p.last_heard}</> : null}</div>}
+              {p.flags && <div className="text-muted">{p.flags}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -183,8 +219,12 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
               </section>
             )} />
         )}
-        {['sessions', 'locks', 'engine', 'cluster'].includes(view) && (
+        {['sessions', 'locks', 'engine'].includes(view) && (
           <ReaderTab view={view} data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY[view]} />
+        )}
+        {view === 'cluster' && (
+          <ReaderTab view="cluster" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.cluster}
+            before={<ClusterSummary envs={data.envs} onEvidence={goEvidence} />} />
         )}
         {view === 'server' && (
           <ReaderTab view="server" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.server}

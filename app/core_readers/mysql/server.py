@@ -443,6 +443,12 @@ def mnow(env, thds, extra=()):
             best = (sec, src)
     if best[0] is not None:
         env.time("lower", miso(best[0]), best[1])
+    # A live core written by DBCanvas knows its "now" exactly: wait ages count from it (B2: the
+    # ALTER read 5.0 s against the newest statement start, 21.9 s in truth).
+    w = writer_at()
+    if w and (best[0] is None or w >= best[0]):
+        env.time("point", miso(w), "the DBCanvas core writer's wall clock when it stopped the process")
+        return w
     return best[0]
 
 def mcheck(env):
@@ -648,7 +654,9 @@ def run(env):
     if st:
         items.append(mkv("Started", miso(st), "read" if how == "read" else "inferred", None if how == "read" else how))
         if now:
-            items.append(mkv("Uptime at the core (s)", int(now - st), "inferred", "at least: newest wall-clock time found in the core minus server_start_time"))
+            exact = writer_at() is not None and abs(writer_at() - now) < 0.001
+            items.append(mkv("Uptime at the core (s)", int(now - st), "inferred",
+                             "the core writer's clock minus server_start_time" if exact else "at least: newest wall-clock time found in the core minus server_start_time"))
     else:
         items.append(mabsent("Started", how))
     items.append(mkv("Sessions", len(thds)))
@@ -707,12 +715,18 @@ def run(env):
                     O[k] = moff(ET, p)[0]
                 except Exception:
                     pass
+            # B8: both or neither (a found name with no length field left O["schema_len"] unset)
             for a, b in (("m_digest_key.m_schema_name.m_data", "m_digest_key.m_schema_name.m_length"),
-                         ("m_digest_key.m_schema_name", "m_digest_key.m_schema_name_length")):
+                         ("m_digest_key.m_schema_name", "m_digest_key.m_schema_name_length"),
+                         ("m_digest_key.m_schema_name", None)):
                 try:
-                    O["schema"] = moff(ET, a)[0]; O["schema_len"] = moff(ET, b)[0]; break
+                    so = moff(ET, a)[0]
+                    sl = moff(ET, b)[0] if b else None
                 except Exception:
-                    pass
+                    continue
+                O["schema"] = so
+                if sl is not None: O["schema_len"] = sl
+                break
             drows = []
             step = max(1, (1 << 20) // esz)
             base = int(arr)
@@ -733,8 +747,10 @@ def run(env):
                     if "hash" in O:
                         r["digest"] = bytes(blob[o + O["hash"]:o + O["hash"] + 32]).hex()
                     if "schema" in O:
-                        sl = struct.unpack_from("<I", blob, o + O["schema_len"])[0]
-                        r["schema"] = bytes(blob[o + O["schema"]:o + O["schema"] + min(sl, 64)]).decode("utf-8", "replace")
+                        raw = bytes(blob[o + O["schema"]:o + O["schema"] + 64])
+                        if "schema_len" in O:
+                            raw = raw[:min(struct.unpack_from("<I", blob, o + O["schema_len"])[0], 64)]
+                        r["schema"] = raw.split(b"\0", 1)[0].decode("utf-8", "replace")
                     if "qs" in O:
                         r["qs"] = struct.unpack_from("<Q", blob, o + O["qs"])[0]
                         r["qsl"] = struct.unpack_from("<I", blob, o + O["qsl"])[0] if "qsl" in O else 0
@@ -764,7 +780,11 @@ def run(env):
 
     # plugins
     try:
-        pa = mev("plugin_array")
+        try:
+            pa = mev("plugin_array")
+            if pa.is_optimized_out: raise gdb.error("optimized out")
+        except Exception:
+            pa = static_var("plugin_array")[0]      # B8: through its address when gdb has no location
         p = pa.dereference() if pa.type.strip_typedefs().code == gdb.TYPE_CODE_PTR else pa
         base, n = mprealloc(p, gdb.lookup_type("st_plugin_int").pointer())
         prow = []

@@ -252,6 +252,42 @@ class TestBeside(unittest.TestCase):
         self.assertEqual(L.parse_fd_listing(L._section(t, r"/proc/\S*/fd\b")), {4: "/a/binlog.index"})
 
 
+    def test_writer_at(self):
+        # B2: a live core's "now" is the writer's clock, from the core facts the analysis client wrote
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"v": 1, "writer": {"writer": "dbcanvas-corewriter", "at": 1797908232.052}}, f)
+        os.environ["DBC_CORE_FACTS"] = f.name
+        try:
+            self.assertEqual(L.writer_at(), 1797908232.052)
+        finally:
+            del os.environ["DBC_CORE_FACTS"]; os.unlink(f.name)
+        self.assertIsNone(L.writer_at())
+
+    def test_journal_killed_by(self):
+        # V-8: Valkey 9.1.5 crash core, the journal beside it (test 2026-12-22)
+        j = ("Dec 22 03:40:19 valkey-01 valkey-server[17377]: 17377:M 22 Dec 2026 03:40:19.605 # valkey 9.1.5 crashed by signal: 6, si_code: 0\n"
+             "Dec 22 03:40:19 valkey-01 valkey-server[17377]: 17377:M 22 Dec 2026 03:40:19.605 # Killed by PID: 23141, UID: 0\n"
+             "Dec 22 03:40:19 valkey-01 valkey-server[999]: 999:M 22 Dec 2026 03:40:19.605 # Killed by PID: 1, UID: 0\n")
+        self.assertEqual(L.journal_killed_by(j, 17377)[:2], (23141, 0))
+        self.assertEqual(L.journal_killed_by(j, 999)[:2], (1, 0))
+        self.assertEqual(L.journal_killed_by("17377:M 22 Dec # Killed by PID: 5", 17377)[:2], (5, None))
+        self.assertIsNone(L.journal_killed_by("nothing here", 1))
+
+    def test_parse_taken_by(self):
+        r = L.parse_taken_by("by=dbcanvas\nkind=abort\npid=18925\nsender=23897\nat=1797912512\n")
+        self.assertEqual((r["by"], r["kind"], r["pid"], r["sender"]), ("dbcanvas", "abort", 18925, 23897))
+
+    def test_systemd_core_time(self):
+        # P-13: the collected copy's mtime was 17 s late; the name carries the crash time
+        n = "core.postgres.26.4c1d5e0f8a9b4c2d9e7f6a5b4c3d2e1f.20779.1797909278000000"
+        pid, t = L.systemd_core_time("/srv/x/" + n)
+        self.assertEqual(pid, 20779)
+        self.assertEqual(L.iso_ms(t), "2026-12-22T03:14:38.000Z")
+        self.assertEqual(L.systemd_core_time(n + ".zst")[0], 20779)
+        self.assertIsNone(L.systemd_core_time("core.valkey-server.17377.1797910727"))
+
+
 class TestStacks(unittest.TestCase):
     def test_strip_args(self):
         ns = {}; exec(L._UNWIND_SRC.replace("import gdb, os", "import os"), ns)
@@ -285,6 +321,22 @@ class TestStacks(unittest.TestCase):
         self.assertTrue(L.rw_has_writer(0)); self.assertFalse(L.rw_has_writer(0x20000000 - 1))
 
 
+class TestFrameEdges(unittest.TestCase):
+    def test_redo_and_group_commit(self):
+        # B3: the redo log writer stuck in pwrite64 is the root of log_write_up_to waiters and of
+        # the group-commit leader, whose followers wait in enroll_for
+        st = {34006: ["pwrite64", "os_file_io", "log_writer_write_buffer", "log_writer", "std::thread"],
+              34141: ["__futex_abstimed_wait", "os_event::wait_time_low", "log_write_up_to", "innobase_flush_logs",
+                      "MYSQL_BIN_LOG::process_flush_stage_queue", "MYSQL_BIN_LOG::ordered_commit"],
+              34150: ["pthread_cond_wait", "Commit_stage_manager::enroll_for", "MYSQL_BIN_LOG::change_stage", "MYSQL_BIN_LOG::ordered_commit"],
+              34151: ["pthread_cond_wait", "Commit_stage_manager::enroll_for", "MYSQL_BIN_LOG::change_stage", "MYSQL_BIN_LOG::ordered_commit"],
+              34200: ["epoll_wait", "Mysqld_socket_listener::listen_for_connection_event"]}
+        e = L.frame_edges(st)
+        self.assertIn((34141, 34006, "condvar", "the redo log write up to its LSN (log_write_up_to): the log writer"), e)
+        self.assertEqual(sorted((f, t) for f, t, k, o in e if k == "group commit"), [(34150, 34141), (34151, 34141)])
+        self.assertFalse(any(f == 34200 for f, t, k, o in e))
+
+
 class TestBase(unittest.TestCase):
     def test_iso_ms(self):
         self.assertEqual(L.iso_ms(1797676438.2890), "2026-12-19T10:33:58.289Z")
@@ -309,6 +361,14 @@ class TestBase(unittest.TestCase):
         line = out.getvalue()
         self.assertTrue(line.startswith("<<DBCANVAS any.test>> ")); self.assertEqual(line.count("\n"), 1)
         json.loads(line.split(">> ", 1)[1])
+        # P-6/P-12: gdb's console turned the UTF-8 of "·" and "→" into octal (302267, 342206222);
+        # the line is pure ASCII, non-ASCII text travels as \u escapes
+        e2 = L.Env("any.test"); e2.node("backend:1", "backend", "pid 1", sub="idle in transaction \u00b7 Client:ClientRead")
+        e2.text("fd 3 \u2192 file", "x"); out = io.StringIO(); L.emit(e2, out)
+        self.assertTrue(all(ord(ch) < 128 for ch in out.getvalue()))
+        d2 = json.loads(out.getvalue().split(">> ", 1)[1])
+        self.assertEqual(d2["graph"]["nodes"][0]["sub"], "idle in transaction \u00b7 Client:ClientRead")
+        self.assertEqual(d2["sections"][0]["title"], "fd 3 \u2192 file")
         sys.path.insert(0, HERE); import check_envelope
         self.assertEqual(check_envelope.validate(d), [])
         txt = L.render_text(d)

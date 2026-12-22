@@ -37,6 +37,8 @@ def main(env):
         env.node("thread:%d" % l, "thread", "LWP %d" % l, sub=own, lwp=l, doing=doing, state=stc,
                  regs="inferred" if t.get("synth") else None)
         if t.get("synth"): env.field("registers:%d" % l, "inferred", "thread did not stop: registers synthesized from /proc/PID/task/TID/syscall")
+    for f, t, k, o in frame_edges(dict((l, frame_names(stacks.get(l, []))) for l in order)):
+        env.edge("thread:%d" % f, "thread:%d" % t, k, o, None)
     env.section_table("Threads", [("lwp", "LWP"), ("state", "State"), ("top", "Top frame"), ("own", "Top frame in the program"),
                                   ("syscall", "System call"), ("signal", "Signal"), ("frames", "Frames"),
                                   ("regs", "Registers")], rows)

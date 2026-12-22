@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -58,6 +59,9 @@ type coreEdge struct {
 	Evidence  string   `json:"evidence,omitempty"`
 	// Via is the object node a waiter's edge pointed at before it was collapsed onto the holder.
 	Via string `json:"via,omitempty"`
+	// Fallback marks a wait whose holder the reader could not name (postgres.activity's Lock waits):
+	// it is dropped where another reader gave the same waiter an edge of the same kind.
+	Fallback bool `json:"fallback,omitempty"`
 }
 
 type coreTimeBound struct {
@@ -194,6 +198,15 @@ func mergeCoreWaits(envs []*coreEnvelope) *coreWaits {
 			cur.Evidence = append(cur.Evidence, ev)
 		}
 	}
+	// One server thread is one node: mysql.threadmap's lwp_session says thread:<lwp> and
+	// session:<id> are the same (B1: the binlog leader was two roots, conn 19 and LWP 34141).
+	alias := coreThreadAliases(envs)
+	ren := func(id string) string {
+		if a, ok := alias[id]; ok {
+			return a
+		}
+		return id
+	}
 	type ekey struct{ from, to, kind string }
 	edges := map[ekey]*coreEdge{}
 	var eorder []ekey
@@ -204,11 +217,25 @@ func mergeCoreWaits(envs []*coreEnvelope) *coreWaits {
 		}
 		w.Sources = append(w.Sources, env.Reader)
 		for _, n := range env.Graph.Nodes {
+			if a, ok := alias[n.ID]; ok {
+				if n.LWP == 0 {
+					if l, err := strconv.ParseInt(strings.TrimPrefix(n.ID, "thread:"), 10, 64); err == nil {
+						n.LWP = l
+					}
+				}
+				n.ID, n.Kind, n.Label = a, "session", ""
+			}
 			addNode(n, env.Reader)
 		}
 		for _, e := range env.Graph.Edges {
 			if e.From == "" || e.To == "" {
 				continue
+			}
+			if f, t := ren(e.From), ren(e.To); f != e.From || t != e.To {
+				if f == t {
+					continue // a thread waiting on its own session: one node now
+				}
+				e.From, e.To = f, t
 			}
 			if e.Evidence == "" {
 				e.Evidence = env.Reader
@@ -238,6 +265,24 @@ func mergeCoreWaits(envs []*coreEnvelope) *coreWaits {
 			eorder = append(eorder, k)
 		}
 	}
+	// Fallback edges give way to a precise edge of the same kind from the same waiter.
+	precise := map[[2]string]bool{}
+	for _, k := range eorder {
+		if !edges[k].Fallback {
+			precise[[2]string{k.from, k.kind}] = true
+		}
+	}
+	kept := eorder[:0]
+	dropped := map[string]bool{}
+	for _, k := range eorder {
+		if edges[k].Fallback && precise[[2]string{k.from, k.kind}] {
+			dropped[k.to] = true
+			delete(edges, k)
+			continue
+		}
+		kept = append(kept, k)
+	}
+	eorder = kept
 	// Collapse object -> holder: a waiter on an object somebody holds waits on the holder.
 	holders := map[string][]string{}
 	for _, h := range holds {
@@ -285,7 +330,7 @@ func mergeCoreWaits(envs []*coreEnvelope) *coreWaits {
 	}
 	for _, id := range order {
 		n := w.byID[id]
-		if n.Kind == "object" && len(holders[id]) > 0 && !used[id] {
+		if n.Kind == "object" && (len(holders[id]) > 0 || dropped[id]) && !used[id] {
 			delete(w.byID, id)
 			continue
 		}
@@ -519,4 +564,26 @@ func coreSCCs(nodes []coreNode, out map[string][]coreEdge) [][]string {
 		}
 	}
 	return res
+}
+
+// coreThreadAliases maps thread:<lwp> to session:<id> from the readers' lwp_session facts.
+func coreThreadAliases(envs []*coreEnvelope) map[string]string {
+	out := map[string]string{}
+	for _, e := range envs {
+		if e == nil || len(e.Facts["threadmap"]) == 0 {
+			continue
+		}
+		var tm struct {
+			LWPSession map[string]json.Number `json:"lwp_session"`
+		}
+		if json.Unmarshal(e.Facts["threadmap"], &tm) != nil {
+			continue
+		}
+		for l, id := range tm.LWPSession {
+			if id.String() != "" {
+				out["thread:"+l] = "session:" + id.String()
+			}
+		}
+	}
+	return out
 }

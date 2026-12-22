@@ -10,8 +10,9 @@
 # (add-symbol-file DONOR -o 0x100000000000): only types are borrowed.
 #
 # Usage: valkey-type-donor.sh [-v VERSION] [-o OUTDIR] [-j JOBS]
-#   -v VERSION  source package version to build (default: the installed percona-valkey's version-release)
-#   -o OUTDIR   work and output directory (default /var/tmp/valkey-donor); the donor is
+#   -v VERSION  version-release of the binary that crashed, e.g. 9.1.5-1.el9 or 9.1.5-1 (default: $VERSION,
+#               else the installed percona-valkey's version-release)
+#   -o OUTDIR   work and output directory (default $OUT, else /var/tmp/valkey-donor); the donor is
 #               OUTDIR/<version-release>.<arch>/valkey-server, reused when present
 #   -j JOBS     make jobs (default: nproc)
 # Prints the donor's path on the last line. Run as root on an EL node with the percona-valkey repos
@@ -24,16 +25,16 @@
 # the donor's types matched the live server.
 set -euo pipefail
 
-OUT=/var/tmp/valkey-donor
-VER=""
+OUT="${OUT:-/var/tmp/valkey-donor}"
+VER="${VERSION:-}"
 JOBS="$(nproc 2>/dev/null || echo 2)"
 while getopts "v:o:j:h" opt; do
   case "$opt" in
     v) VER="$OPTARG" ;;
     o) OUT="$OPTARG" ;;
     j) JOBS="$OPTARG" ;;
-    h) sed -n '2,25p' "$0"; exit 0 ;;
-    *) sed -n '12,17p' "$0" >&2; exit 1 ;;
+    h) sed -n '2,26p' "$0"; exit 0 ;;
+    *) sed -n '12,18p' "$0" >&2; exit 1 ;;
   esac
 done
 
@@ -53,12 +54,28 @@ fi
 
 dnf -y -q install gcc gcc-c++ make openssl-devel systemd-devel cpio >/dev/null
 mkdir -p "$DEST/src" && cd "$DEST/src"
-URL="$(dnf -q repoquery --enablerepo='valkey-*-release-sources' --location "percona-valkey-$VER.src" 2>/dev/null | tail -1 || true)"
+# The source rpm's release is not the binary's: Percona builds one "generic" SRPM per version
+# (percona-valkey-9.1.5-1.generic.src for percona-valkey-9.1.5-1.el9.aarch64). Try the exact name,
+# then the release with its dist tag replaced by "generic", then any source rpm of the same
+# version-release prefix.
+BASE="$VER"
+case "$BASE" in *.el[0-9]*|*.amzn[0-9]*|*.fc[0-9]*|*.generic) BASE="${BASE%.*}" ;; esac
+UPV="${BASE%%-*}"
+findsrc() {
+  local repos name u
+  for repos in 'valkey-*-release-sources' '*-sources'; do
+    for name in "percona-valkey-$VER.src" "percona-valkey-$BASE.generic.src" "percona-valkey-$BASE.src"; do
+      u="$(dnf -q repoquery --enablerepo="$repos" --location "$name" 2>/dev/null | tail -1 || true)"
+      [ -n "$u" ] && { echo "$u"; return 0; }
+    done
+    u="$(dnf -q repoquery --enablerepo="$repos" --arch src --location "percona-valkey-$UPV" 2>/dev/null | grep -F "percona-valkey-$BASE." | tail -1 || true)"
+    [ -n "$u" ] && { echo "$u"; return 0; }
+  done
+  return 1
+}
+URL="$(findsrc || true)"
 if [ -z "$URL" ]; then
-  URL="$(dnf -q repoquery --enablerepo='*-sources' --location "percona-valkey-$VER.src" 2>/dev/null | tail -1 || true)"
-fi
-if [ -z "$URL" ]; then
-  echo "source package percona-valkey-$VER.src not found in the enabled or *-sources repositories" >&2; exit 2
+  echo "source package percona-valkey-$VER.src (or percona-valkey-$BASE.generic.src) not found in the enabled or *-sources repositories" >&2; exit 2
 fi
 curl -sSfL -o pv.src.rpm "$URL"
 rpm2cpio pv.src.rpm | cpio -idm --quiet

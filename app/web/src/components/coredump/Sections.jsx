@@ -201,14 +201,17 @@ export function ByHandDrawer({ reader, api, binary, core }) {
     api?.script(reader.id).then((s) => { if (live) setScript(s || '') }).catch((e) => { if (live) setErr(e.message) })
     return () => { live = false }
   }, [reader.id, api])
-  const cmd = gdbCommand(reader.id, { binary, core })
+  const cmd = gdbCommand(reader.id, { binary, core, engine: reader.engine, needs: reader.needs })
   const verified = reader.versions?.verified || []
+  const readOn = reader.versions?.read || []
   return (
     <div className="space-y-2 rounded-lg border bg-surface2/40 p-3 text-xs">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">
         <span>needs: <span className="text-fg">{NEEDS_TEXT[reader.needs] || reader.needs}</span></span>
         {reader.cost && <span>cost: <span className="text-fg">{COST_TEXT[reader.cost] || reader.cost}</span></span>}
-        <span>{verified.length ? <>checked on a real core: <span className="text-fg">{verified.join(', ')}</span></> : 'written from the source, not yet run on a real core'}</span>
+        <span>{verified.length ? <>checked on a real core: <span className="text-fg">{verified.join(', ')}</span></>
+          : readOn.length ? <>read on <span className="text-fg">{readOn.join(', ')}</span> (the structures of those versions; not yet checked against a live server)</>
+            : 'written from the source, not yet run on a real core'}</span>
       </div>
       <div>
         <div className="mb-1 flex items-center gap-2">
@@ -279,7 +282,10 @@ export function ReaderBlock({ reader, env, error, ctx, onRun, focus }) {
         {error && <p className="text-xs text-danger">The result could not be read: {error}</p>}
         {!env && !error && (reader.state === 'done'
           ? <p className="text-xs text-muted" role="status">Fetching the result…</p>
-          : <p className="text-xs text-muted">{reader.applies ? `Not read yet: ${st.text}.` : st.text}</p>)}
+          : <p className="text-xs text-muted">{!reader.applies ? st.text : reader.state === 'failed' || reader.state === 'off' ? `${st.text[0].toUpperCase()}${st.text.slice(1)}.` : `Not read yet: ${st.text}.`}</p>)}
+        {env && (reader.state === 'failed' || reader.state === 'off') && sections.length > 0 && (
+          <p className="text-xs text-muted">What it read before it stopped:</p>
+        )}
         {sections.map((s, i) => (
           <div key={i} className="space-y-1.5">
             {sections.length > 1 && s.title && <h4 className="text-xs font-semibold text-fg">{s.title}</h4>}

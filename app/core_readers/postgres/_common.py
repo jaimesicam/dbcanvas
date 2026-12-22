@@ -136,6 +136,21 @@ def off(tname, fname):
     raise KeyError(tname + "." + fname)
 
 
+def off_any(tname, *fnames):
+    """(name, byte offset) of the first of fnames that tname has: fields renamed across versions
+    (PGPROC.waitLink 18+, links up to 17). KeyError names every candidate."""
+    fs = dict((f.name, f.bitpos // 8) for f in gdb.lookup_type(tname).strip_typedefs().fields())
+    for n in fnames:
+        if n in fs: return n, fs[n]
+    raise KeyError("%s has none of %s" % (tname, ", ".join(fnames)))
+
+
+def fget(v, name, d=None):
+    """v[name], or d when this version's struct has no such field"""
+    try: return v[name]
+    except Exception: return d
+
+
 def pstr(p, maxlen=1024):
     """C string at a char* / char[] gdb.Value"""
     try:
@@ -356,6 +371,9 @@ def pg_now_lower():
     try:
         for i, p in procs(): add(ts_unix(atom(p["waitStart"])), "PGPROC.waitStart")
     except Exception: pass
+    w = writer_at()
+    if w:
+        return (w, "the DBCanvas core writer's wall clock when it stopped the process")
     try:
         w = ptr_static("WalSndCtl").dereference()
         for k in range(evi("max_wal_senders", 0)):
@@ -475,6 +493,7 @@ def pg_run(rid, body, instance=True, need_types=True):
         if need_types and not have_types():
             env.ok = False
             env.error(NO_TYPES)
+            env.fact("needs", "types")
         elif not instance or instance_gate(env):
             body(env)
     except Exception as e:

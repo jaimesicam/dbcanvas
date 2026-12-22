@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -259,5 +261,49 @@ func TestCoreAbortOfferAndBeside(t *testing.T) {
 	}
 	if !strings.Contains(coreStageScript, `$CORE.beside`) {
 		t.Fatal("collecting a core carries its beside directory")
+	}
+}
+
+// P-9: a PostgreSQL abort without a pid takes a client backend, not the checkpointer; the
+// cluster warning for a PostgreSQL stream does not talk about Galera.
+func TestCorePGBackendPick(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	dir := t.TempDir()
+	procs := map[string]string{"20291": "postgres: checkpointer ", "20292": "postgres: background writer ",
+		"20436": "postgres: walsender repl 10.112.3.127(54832) streaming 0/3000000", "20771": "postgres: postgres labdb [local] idle in transaction"}
+	for pid, cmd := range procs {
+		_ = os.MkdirAll(dir+"/proc/"+pid, 0o755)
+		_ = os.WriteFile(dir+"/proc/"+pid+"/cmdline", []byte(strings.ReplaceAll(cmd, " ", "\x00")), 0o644)
+	}
+	_ = os.MkdirAll(dir+"/bin", 0o755)
+	_ = os.WriteFile(dir+"/bin/pgrep", []byte("#!/bin/bash\nif [ \"$2\" = \"$PID\" ] && [ $# -eq 2 ]; then printf '%s\\n' $KIDS; else echo 20291; fi\n"), 0o755)
+	run := func(kids string) string {
+		cmd := exec.Command("bash", "-c", "T=$PID\n"+corePGBackendPick+"\necho $T")
+		cmd.Env = []string{"PATH=" + dir + "/bin:/usr/bin:/bin", "PID=20289", "PROCFS=" + dir + "/proc", "KIDS=" + kids}
+		out, _ := cmd.CombinedOutput()
+		return strings.TrimSpace(string(out))
+	}
+	if got := run("20291 20292 20436 20771"); got != "20771" {
+		t.Errorf("with a session: %q", got)
+	}
+	if got := run("20291 20292 20436"); got != "20291" {
+		t.Errorf("no session: %q", got)
+	}
+	pg := strings.Join(coreTakeWarnings("abort", coreNodeFacts{Engine: "postgres", Cluster: true, Backend: true}, 0, 0), " ")
+	if strings.Contains(pg, "Galera") || !strings.Contains(pg, "standbys") {
+		t.Errorf("pg-stream warning: %q", pg)
+	}
+}
+
+// B12: the dry run warns about threads in D state.
+func TestCoreTakeWarnsDState(t *testing.T) {
+	w := strings.Join(coreTakeWarnings("live", coreNodeFacts{Engine: "mysql", DState: 13}, 1<<30, 1.1), " ")
+	if !strings.Contains(w, "13 thread(s) are in uninterruptible sleep") {
+		t.Errorf("%q", w)
+	}
+	if strings.Contains(strings.Join(coreTakeWarnings("live", coreNodeFacts{Engine: "mysql"}, 1<<30, 1.1), " "), "uninterruptible") {
+		t.Error("no D threads, no warning")
 	}
 }

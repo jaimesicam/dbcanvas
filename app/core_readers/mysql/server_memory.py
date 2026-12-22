@@ -442,6 +442,12 @@ def mnow(env, thds, extra=()):
             best = (sec, src)
     if best[0] is not None:
         env.time("lower", miso(best[0]), best[1])
+    # A live core written by DBCanvas knows its "now" exactly: wait ages count from it (B2: the
+    # ALTER read 5.0 s against the newest statement start, 21.9 s in truth).
+    w = writer_at()
+    if w and (best[0] is None or w >= best[0]):
+        env.time("point", miso(w), "the DBCanvas core writer's wall clock when it stopped the process")
+        return w
     return best[0]
 
 def mcheck(env):

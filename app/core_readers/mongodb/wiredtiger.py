@@ -395,7 +395,7 @@ def mg_run(rid, body, need_types=True):
         mg_setup()
         env.fact("engine", "mongodb")
         if need_types and not have_types():
-            env.ok = False; env.error(NO_TYPES)
+            env.ok = False; env.error(NO_TYPES); env.fact("needs", "types")
         else:
             body(env)
     except Exception as e:
@@ -461,6 +461,17 @@ def sum_slots(slot_bytes, nf):
     return tot
 
 
+def wt_ts_text(name, v):
+    """a WiredTiger timestamp (MongoDB packs (secs << 32) | inc) as "(secs,inc) <UTC>"; other
+    values as they are (pure)"""
+    if not isinstance(v, int) or "timestamp" not in name or v <= 0 or v >> 32 == 0:
+        return v
+    secs, inc = v >> 32, v & 0xffffffff
+    if not 946684800 <= secs < 4102444800:
+        return v
+    return "(%d,%d) %s" % (secs, inc, datetime.datetime.fromtimestamp(secs, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
 def body(env):
     now_time(env)
     conn = ev("__wt_process")["connqh"]["tqh_first"]
@@ -485,7 +496,7 @@ def body(env):
             except Exception: pass
     env.section_kv("WiredTiger: cache, eviction, checkpoint", kv)
     tg = cv["txn_global"]; tf = fields(tg)
-    tkv = [(n, g(tg, n)) for n in tf if n != "txn_shared_list" and g(tg, n) is not None]
+    tkv = [(n, wt_ts_text(n, g(tg, n))) for n in tf if n != "txn_shared_list" and g(tg, n) is not None]
     env.section_kv("WiredTiger: global transaction state", tkv)
     oldest = g(tg, "oldest_id")
 

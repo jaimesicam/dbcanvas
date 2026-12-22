@@ -16,13 +16,13 @@ import (
 	"time"
 )
 
-// corereaders_run.go — running readers inside a core's gdb session, and keeping what they said.
+// corereaders_run.go — running readers on a core, and keeping what they said.
 //
-// A reader runs the way the server-state extractor does (gdbserver.go): its script is written onto
-// the analysis node and `source`d through the session's MI client, and its one tagged line is
-// picked out of the console output. One reader runs at a time per core; the rest wait in a queue
-// (state "queued"). Each has a budget from its declared cost, and can be cancelled; on either, gdb
-// is interrupted (SIGINT stops the Python in flight) so the session is free for the next.
+// A reader's script is written onto the analysis node and run in a batch gdb on exactly that core
+// (corereaders_batch.go), never in the interactive session; its one tagged line is picked out of
+// gdb's output. One gdb runs at a time per core (and per client); the rest wait in a queue (state
+// "queued"). Each has a budget from its declared cost, counted from its own start, and can be
+// cancelled.
 //
 // Results are kept twice: on the node beside the core (`<core>.readers/<rid>.json`, falling back
 // to /var/tmp when the core directory is read-only), and on the host under the data directory,
@@ -63,7 +63,7 @@ func parseCoreID(s string) (coreID, error) {
 
 // coreRun is one reader's state on one core.
 type coreRun struct {
-	State  string          `json:"state"` // idle | queued | running | done | failed
+	State  string          `json:"state"` // idle | queued | running | done | failed | off (needs types it lacks)
 	Error  string          `json:"error,omitempty"`
 	TookMs int64           `json:"took_ms,omitempty"`
 	At     *time.Time      `json:"at,omitempty"` // when the result was produced
@@ -88,6 +88,8 @@ type coreRunState struct {
 	working bool
 	loaded  bool // the node's stored results have been looked for
 	run     coreRunner
+	many    coreManyRunner                        // when set, readers run in batch gdbs (corereaders_batch.go)
+	solo    map[string]bool                       // readers to run alone next time (their batch ended before them)
 	store   func(rid string, raw json.RawMessage) // writes the node copy; nil in tests
 	idle    func()                                // called when the queue drains
 }
@@ -173,6 +175,12 @@ func (cs *coreRunState) adopt(rid string, raw json.RawMessage, at time.Time, loc
 		r.Error = strings.Join(env.Errors, "; ")
 		if r.Error == "" {
 			r.Error = "the reader could read nothing from this core"
+		}
+		// A reader that needs types this build's symbols lack is off, not failed (it says what
+		// would turn it on: the type donor, the debug package, MongoDB's reduced debug file).
+		var needs string
+		if json.Unmarshal(env.Facts["needs"], &needs) == nil && needs != "" {
+			r.State = "off"
 		}
 	}
 	if !locked {
@@ -282,6 +290,13 @@ func (cs *coreRunState) work() {
 				idle()
 			}
 			return
+		}
+		if many := cs.many; many != nil {
+			reg, _ := coreReaders()
+			rids, vars := cs.takeBatch(reg)
+			cs.mu.Unlock()
+			cs.runMany(rids, vars, many)
+			continue
 		}
 		rid := cs.queue[0]
 		cs.queue = cs.queue[1:]
@@ -424,64 +439,6 @@ func pyAssignments(vars map[string]string) string {
 	return "python " + strings.Join(parts, "; ")
 }
 
-// coreRunInGDB is the real coreRunner: stage the script, set the variables, `source` it.
-func (a *App) coreRunInGDB(tgt gdbTarget, core string) coreRunner {
-	return func(ctx context.Context, rd *coreReader, vars map[string]string) (string, error) {
-		ctx = withEngine(ctx, a.depEngine(Stack{ID: tgt.StackID}, tgt.NodeID))
-		sess := a.gdbSessionFor(tgt)
-		sess.mu.Lock()
-		cur, cli, status := sess.core, sess.cli, sess.status
-		sess.mu.Unlock()
-		switch {
-		case cli != nil && cur != core:
-			return "", fmt.Errorf("another core (%s) is open on this analysis node; open %s on the page first", cur, core)
-		case cli == nil && status == "loading":
-			return "", fmt.Errorf("a core is being loaded on this analysis node; try again when it is open")
-		case cli == nil:
-			if err := sess.open(ctx, core); err != nil {
-				return "", fmt.Errorf("open the core: %w", err)
-			}
-		}
-		if err := a.engCtx(ctx).CopyFile(ctx, tgt.ContainerID, coreReaderStage, coreStagedName(rd.ID), 0o644, []byte(rd.body)); err != nil {
-			return "", fmt.Errorf("stage the reader on the node: %w", err)
-		}
-		vars = a.coreReaderVars(ctx, tgt, core, vars)
-		// One reader gdb at a time per analysis client (coreprep_gdb.go): a reader in the session
-		// waits for a batch gdb, a preparation's or another core's, to finish.
-		release, err := coreGDBAcquire(ctx, tgt.ContainerID)
-		if err != nil {
-			return "", fmt.Errorf("wait for the analysis client's gdb: %w", err)
-		}
-		defer release()
-		var out string
-		err = sess.withClient(ctx, func(ctx context.Context, cli *miClient) error {
-			if _, err := cli.console(ctx, pyAssignments(vars)); err != nil {
-				return fmt.Errorf("set the reader's variables: %w", err)
-			}
-			var err error
-			out, err = cli.console(ctx, "source "+coreReaderStage+"/"+coreStagedName(rd.ID))
-			return err
-		})
-		if ctx.Err() != nil {
-			// The Python is still running in gdb: interrupt it so the session is free again.
-			ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-			_, _ = a.engCtx(ictx).Exec(ictx, tgt.ContainerID, []string{"sh", "-c",
-				`pkill -INT -f 'gdb --interpreter=[m]i3' 2>/dev/null; exit 0`}, nil)
-			cancel()
-			return out, ctx.Err()
-		}
-		if err != nil {
-			// A Python exception is an ^error from `source`: the output still says what happened,
-			// and a reader that printed its line before failing is still read.
-			if strings.Contains(out, "<<DBCANVAS "+rd.ID+">>") {
-				return out, nil
-			}
-			return out + "\n" + err.Error(), nil
-		}
-		return out, nil
-	}
-}
-
 // coreStoreOnNode writes an envelope beside the core (or in /var/tmp when that is read-only).
 func (a *App) coreStoreOnNode(tgt gdbTarget, core string) func(rid string, raw json.RawMessage) {
 	return func(rid string, raw json.RawMessage) {
@@ -576,43 +533,32 @@ func (a *App) coreContext(w http.ResponseWriter, r *http.Request) (gdbTarget, *c
 	return tgt, cs, true
 }
 
+// coreOnClient answers 404 for a core that is not on the analysis client (not collected yet, or
+// deleted), instead of queueing readers that can only fail.
+func (a *App) coreOnClient(w http.ResponseWriter, r *http.Request, tgt gdbTarget, core string) bool {
+	if gdbSafeCoreName(core) != nil {
+		writeErr(w, http.StatusBadRequest, "bad core name")
+		return false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	res, err := a.engCtx(withEngine(ctx, a.depEngine(Stack{ID: tgt.StackID}, tgt.NodeID))).Exec(ctx, tgt.ContainerID,
+		[]string{"sh", "-c", `[ -r "$1" ]`, "sh", coreClientPath(core)}, nil)
+	if err == nil && res.Code != 0 {
+		writeErr(w, http.StatusNotFound, "the core "+core+" is not on the analysis client (not collected yet, or deleted)")
+		return false
+	}
+	return true
+}
+
 // coreWire returns a core's state with the runner, the node store and the idle hook set.
 func (a *App) coreWire(tgt gdbTarget, id coreID) *coreRunState {
 	cs := coreStateFor(id, tgt.BuildID)
 	cs.mu.Lock()
-	cs.run = a.coreRunInGDB(tgt, id.Core)
+	cs.many = a.coreRunBatch(tgt, id.Core)
 	cs.store = a.coreStoreOnNode(tgt, id.Core)
-	cs.idle = func() { a.coreIdleSession(tgt) }
 	cs.mu.Unlock()
 	return cs
-}
-
-// coreIdleSession: a session the readers opened with nobody watching is closed after the usual
-// grace, the same as one a page walked away from.
-func (a *App) coreIdleSession(tgt gdbTarget) {
-	v, ok := a.gdbSessions.Load(tgt.key())
-	if !ok {
-		return
-	}
-	sess := v.(*gdbSession)
-	time.AfterFunc(gdbGrace, func() {
-		sess.submu.Lock()
-		none := len(sess.subs) == 0
-		sess.submu.Unlock()
-		busy := false
-		coreRunStates.Range(func(_, v any) bool {
-			cs := v.(*coreRunState)
-			cs.mu.Lock()
-			if cs.id.StackID == tgt.StackID && cs.id.NodeID == tgt.NodeID && cs.working {
-				busy = true
-			}
-			cs.mu.Unlock()
-			return !busy
-		})
-		if none && !busy {
-			sess.teardown("the readers finished and nobody is watching")
-		}
-	})
 }
 
 // coreReaderInfo is one registry entry in the API.
@@ -627,7 +573,21 @@ type coreReaderInfo struct {
 func coreReaderInfoOf(rd *coreReader, product string) coreReaderInfo {
 	return coreReaderInfo{coreReader: rd, Applies: rd.applies(product), TimeoutS: int(coreReaderTimeout(rd.Cost).Seconds()),
 		ScriptURL: "/api/gdb/readers/" + rd.ID + "/script",
-		Command:   "gdb -q -batch -nx -ex 'set pagination off' -x " + rd.ID + ".py BINARY CORE"}
+		Command:   coreByHandCommand(rd)}
+}
+
+// coreByHandCommand is the command line a person runs: with Valkey's type donor in the
+// environment (V-9: without it every valkey.* reader says "no types"), and a MongoDB type reader
+// pointed at the reduced debug file's directory.
+func coreByHandCommand(rd *coreReader) string {
+	cmd := "gdb -q -batch -nx "
+	switch {
+	case rd.Engine == "valkey":
+		cmd = "DBC_TYPE_DONOR=/var/tmp/valkey-donor/VERSION.ARCH/valkey-server " + cmd
+	case rd.Engine == "mongodb" && rd.Needs == "debuginfo":
+		cmd += "-iex 'set debug-file-directory " + corePrepCacheDir + "/mongodb-thin/BUILD_ID' "
+	}
+	return cmd + "-ex 'set pagination off' -x " + rd.ID + ".py BINARY CORE"
 }
 
 // GET /api/gdb/readers[?product=|?engine=|?core=]
@@ -810,8 +770,8 @@ func readCoreRunBody(r *http.Request) map[string]string {
 
 // POST /api/gdb/cores/{core}/readers/{rid}
 func (a *App) handleCoreReaderRun(w http.ResponseWriter, r *http.Request) {
-	_, cs, ok := a.coreContext(w, r)
-	if !ok {
+	tgt, cs, ok := a.coreContext(w, r)
+	if !ok || !a.coreOnClient(w, r, tgt, cs.id.Core) {
 		return
 	}
 	reg, _ := coreReaders()
@@ -827,7 +787,7 @@ func (a *App) handleCoreReaderRun(w http.ResponseWriter, r *http.Request) {
 // POST /api/gdb/cores/{core}/readers?set=cheap|all
 func (a *App) handleCoreReaderRunSet(w http.ResponseWriter, r *http.Request) {
 	tgt, cs, ok := a.coreContext(w, r)
-	if !ok {
+	if !ok || !a.coreOnClient(w, r, tgt, cs.id.Core) {
 		return
 	}
 	set := r.URL.Query().Get("set")

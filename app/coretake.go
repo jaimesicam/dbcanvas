@@ -155,13 +155,27 @@ if [ -n "${REQPID:-}" ] && [ "$REQPID" != "$PID" ]; then
 fi
 `
 
+// corePGBackendPick sets T to a client backend of the postmaster PID (P-9: it was the
+// checkpointer): the first child whose title is not an auxiliary process's, the checkpointer only
+// when no session is connected.
+const corePGBackendPick = `B=""
+  for c in $(pgrep -P "$PID"); do
+    a=$(tr '\0' ' ' <"${PROCFS:-/proc}/$c/cmdline" 2>/dev/null)
+    case "$a" in
+      *checkpointer*|*"background writer"*|*walwriter*|*autovacuum*|*"logical replication"*|*walsender*|*walreceiver*|*archiver*|*startup*|*"io worker"*|*"stats collector"*|*walsummarizer*|*slotsync*|*"parallel worker"*|"") ;;
+      *) B=$c; break ;;
+    esac
+  done
+  [ -n "$B" ] || B=$(pgrep -P "$PID" -f 'checkpointer' | head -1)
+  [ -n "$B" ] && T=$B`
+
 // coreProbeScript prints what the take decides on, as key=value lines, and the writer's size
 // estimate as the last line.
 const coreProbeScript = coreToolsUnpack + coreServerPID + `
 if [ "$KIND" = abort ] && [ "$ENGINE" = postgres ] && [ -z "${REQPID:-}" ]; then
   # a backend, not the postmaster: its core holds the shared memory of the whole instance, and the
   # postmaster restarts the instance instead of the server going away
-  B=$(pgrep -P "$PID" -f 'checkpointer' | head -1); [ -n "$B" ] && T=$B
+  ` + corePGBackendPick + `
 fi
 echo "pid=$PID"
 echo "target=$T"
@@ -173,6 +187,7 @@ echo "arch=$(uname -m)"
 echo "python=$(command -v python3 >/dev/null && echo 1 || echo 0)"
 echo "gcore=$(command -v gcore >/dev/null && echo 1 || echo 0)"
 echo "threads=$(ls /proc/$T/task | wc -l)"
+echo "dstate=$(cat /proc/$T/task/*/stat 2>/dev/null | sed 's/^.*) //' | awk '$1=="D"' | wc -l)"
 echo "free=$(df -Pk ` + coreTakeDir + ` 2>/dev/null | awk 'NR==2{print $4}' || df -Pk /var | awk 'NR==2{print $4}')"
 if [ "$ENGINE" = mysql ]; then echo "corefile=$(my_print_defaults mysqld 2>/dev/null | grep -c -- '--core[-_]file')"; fi
 U=$(sed -n 's/.*\/\([^/]*\.service\).*/\1/p' /proc/$PID/cgroup 2>/dev/null | head -1)
@@ -187,13 +202,18 @@ bash "$TD/dbcanvas-core-collect.sh" --take --yes --engine "$ENGINE" --pid "$T" -
 
 // coreAbortScript collects the beside files, then sends SIGABRT.
 const coreAbortScript = coreToolsUnpack + coreServerPID + qrCoredumpSizeScript + `
-if [ "$ENGINE" = postgres ] && [ -z "${REQPID:-}" ]; then B=$(pgrep -P "$PID" -f 'checkpointer' | head -1); [ -n "$B" ] && T=$B; fi
+if [ "$ENGINE" = postgres ] && [ -z "${REQPID:-}" ]; then
+  ` + corePGBackendPick + `
+fi
 mkdir -p ` + coreTakeDir + `
 NAME=core-abort-$ENGINE-$T-$(date +%s)
 bash "$TD/dbcanvas-core-collect.sh" --beside-only "$NAME" --engine "$ENGINE" --pid "$T" --out ` + coreTakeDir + ` >/dev/null 2>&1
 echo "beside=` + coreTakeDir + `/$NAME.beside"
 echo "cwd=$(readlink -f /proc/$T/cwd)"
 echo "at=$(date +%s)"
+# the take's own record: the readers name DBCanvas as the sender even when the server's crash
+# handler re-raises the signal (mongod, valkey-server: the core then says "sent by itself")
+printf 'by=dbcanvas\nkind=abort\npid=%s\nsender=%s\nat=%s\n' "$T" "$$" "$(date +%s)" > ` + coreTakeDir + `/$NAME.beside/taken-by.txt 2>/dev/null
 kill -ABRT "$T" && echo "aborted=$T"`
 
 // coreFindScript lists cores newer than AT where a fatal core can land: the process's working
@@ -245,6 +265,7 @@ type coreNodeFacts struct {
 	Restart  string // its Restart= setting
 	Backend  bool   // the target is a PostgreSQL backend, not the postmaster
 	Cluster  bool   // the node is a member of a cluster frame
+	DState   int    // threads in uninterruptible sleep (D): they do not stop for the writer
 }
 
 // coreAbortEligible decides D11: a fatal core is offered only when the core will land where it
@@ -281,6 +302,10 @@ func coreTakeWarnings(kind string, f coreNodeFacts, estBytes int64, pauseS float
 	var w []string
 	if kind == "live" {
 		w = append(w, fmt.Sprintf("the core will be about %s; the server is stopped while it is written, about %.1f s", humanBytes(float64(estBytes)), pauseS))
+		if f.DState > 0 {
+			// B12: promised 1.1 s, paused 4.0 s with 12 threads synthesized on frozen storage
+			w = append(w, fmt.Sprintf("%d thread(s) are in uninterruptible sleep (D, usually waiting on storage): they do not stop, so the pause runs to the writer's stop limit and their registers are synthesized from /proc", f.DState))
+		}
 		if f.Cluster {
 			switch f.Engine {
 			case "mysql":
@@ -312,7 +337,7 @@ func coreTakeWarnings(kind string, f coreNodeFacts, estBytes int64, pauseS float
 		w = append(w, "systemd-coredump keeps the core compressed under /var/lib/systemd/coredump; its size limit is raised for it")
 	}
 	if f.Cluster {
-		w = append(w, "a cluster member that dies leaves the cluster and rejoins when it is back (IST or SST for Galera, initial sync for a replica set)")
+		w = append(w, coreClusterRejoinWarning(f.Engine))
 	}
 	return w
 }
@@ -453,6 +478,7 @@ func (a *App) handleCoreTake(w http.ResponseWriter, r *http.Request) {
 	facts := coreNodeFacts{VM: isLimaID(dep.ContainerID), Engine: engine, Pattern: kv["pattern"], Limit: kv["limit"],
 		CoreFile: engine != "mysql" || kv["corefile"] != "0", Unit: kv["unit"], Restart: kv["restart"],
 		Backend: kv["target"] != kv["pid"], Cluster: node.FrameID != ""}
+	facts.DState, _ = strconv.Atoi(strings.TrimSpace(kv["dstate"]))
 	coreRememberFacts(req.StackID, req.NodeID, facts)
 	plan := coreTakePlan{Kind: req.Kind, Node: label, Engine: engine, VM: facts.VM, Exe: kv["exe"], Arch: kv["arch"],
 		CoreDir: coreTakeDir, CorePattern: facts.Pattern, CoreLimit: facts.Limit, Writer: "corewriter"}
@@ -632,4 +658,19 @@ func (a *App) coreWaitAfterAbort(stackID int64, nodeID string, state *captureSta
 	state.Status = "error"
 	state.Message = "no core appeared within 5 minutes of the abort (core_pattern, the core limit, or the server's own handler)"
 	state.Finished = time.Now().UTC().Format(time.RFC3339)
+}
+
+// coreClusterRejoinWarning: what happens to a cluster member that dies, in its engine's words.
+func coreClusterRejoinWarning(engine string) string {
+	switch engine {
+	case "mysql", "galera":
+		return "a cluster member that dies leaves the cluster and rejoins when it is back (by IST, or SST when gcache no longer covers the gap)"
+	case "mongodb":
+		return "a replica set member that dies leaves the set and catches up from the oplog when it is back (initial sync if it fell off the oplog)"
+	case "postgres":
+		return "a primary that dies stops its standbys' streaming until it is back (they wait and reconnect); a standby that dies catches up from the primary's WAL"
+	case "valkey":
+		return "a node that dies is failed over in a cluster, and a replica resynchronises (partial or full) when it is back"
+	}
+	return "a cluster member that dies leaves the cluster and rejoins when it is back"
 }

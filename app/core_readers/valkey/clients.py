@@ -41,15 +41,35 @@ def vk_setup():
         except Exception: pass
 
 
+def in_donor(a):
+    """an address in the type donor's range (add-symbol-file -o DONOR_OFFSET): never the core's"""
+    return a is not None and DONOR_OFFSET <= a < DONOR_OFFSET * 2
+
+
+def pick_addr(cands, readable):
+    """pure: the first candidate address outside the donor that reads, else the first outside the
+    donor, else None. cands in name order (NAME, NAME.lto_priv.0 …); readable(a) -> bool"""
+    ok = [a for a in cands if a and not in_donor(a)]
+    for a in ok:
+        if readable(a): return a
+    return ok[0] if ok else None
+
+
 def resolve_globals():
-    """addresses from the packaged binary (LTO renames file statics: NAME.lto_priv.N)"""
+    """addresses from the packaged binary (LTO renames file statics: NAME.lto_priv.N). In an open
+    session the donor may already be loaded: its unrenamed NAME then resolves to the donor's copy,
+    which is not in the core (used_memory 0, curr_run_ctx "NULL"); such addresses are skipped."""
     for n in GLOBALS:
         if n in ADDR: continue
+        cands = []
         for s in (n, n + ".lto_priv.0", n + ".lto_priv.1", n + ".lto_priv.2"):
             try:
-                ADDR[n] = int(gdb.parse_and_eval("(unsigned long)&'%s'" % s)); break
+                cands.append(int(gdb.parse_and_eval("(unsigned long)&'%s'" % s)))
             except Exception:
                 pass
+        a = pick_addr(cands, lambda x: mem(x, 1) is not None)
+        if a is not None:
+            ADDR[n] = a
 
 
 def T(*names):
@@ -147,8 +167,21 @@ def sds(a, maxlen=200):
 def esc(s): return "".join(c if 32 <= ord(c) < 127 else "\\x%02x" % (ord(c) & 0xff) for c in s)
 
 
+def field_names(t, depth=0):
+    """names of a struct's fields, with those of its anonymous struct/union members (9.x client:
+    `union { uint64_t raw_flag; struct ClientFlags flag; };`), which v[name] reaches directly"""
+    out = []
+    for x in t.strip_typedefs().fields():
+        if x.name:
+            out.append(x.name)
+        elif depth < 4:
+            try: out.extend(field_names(x.type, depth + 1))
+            except Exception: pass
+    return out
+
+
 def has(v, f):
-    try: return f in [x.name for x in v.type.strip_typedefs().fields()]
+    try: return f in field_names(v.type)
     except Exception: return False
 
 
@@ -469,7 +502,7 @@ def vk_run(rid, body, need_types=True):
             why = load_types() if need_types else None
             vk_facts(env)
             if why:
-                env.ok = False; env.error(why)
+                env.ok = False; env.error(why); env.fact("needs", "types")
             else:
                 if need_types or TYPES_FROM:
                     try: SRV = G("server", "struct valkeyServer", "struct redisServer")
@@ -530,6 +563,11 @@ def gf(fn, d=None):
 # <<< valkey/_common.py
 
 RID = "valkey.clients"
+
+
+def script_cmd(argv):
+    """the command runs a script or function (pure)"""
+    return bool(argv) and argv[0].upper() in ("EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO", "FCALL", "FCALL_RO")
 
 
 def body(env):
@@ -598,8 +636,10 @@ def body(env):
     env.section_table("Clients: what CLIENT LIST does not show", [("id", "Id"), ("name", "Name"), ("what", "What"), ("detail", "Detail")], detail)
 
     now_kv = []
+    exe_argv = []
     if exe:
         c = gdb.Value(exe).cast(ct).dereference()
+        exe_argv = gf(lambda: argv_list(c["argv"], I(c["argc"]), 1, 40), []) or []
         now_kv.append(("executing client", "id %d %s" % (I(c["id"]), client_name(c))))
         now_kv.append(("command", gf(lambda: " ".join(argv_list(c["argv"], I(c["argc"]), 30, 400)), "?")))
         if snap: now_kv.append(("running for at least", "%.1f s (cmd_time_snapshot against mstime)" % ((now_ms - snap) / 1000.0)))
@@ -612,6 +652,11 @@ def body(env):
             now_kv.append(("script", "%s from client id %d, flags 0x%x%s%s%s" % (
                 cs(r["funcname"], 80), I(r["original_client"].dereference()["id"]), f,
                 ", TIMED OUT (others get -BUSY)" if f & 8 else "", ", KILLED" if f & 16 else "", ", EVAL" if f & 128 else ", FUNCTION")))
+        elif rc is None:
+            now_kv.append(("script", "", "absent", "curr_run_ctx%s is not readable in this core" % (
+                (" at 0x%x" % ADDR["curr_run_ctx"]) if "curr_run_ctx" in ADDR else " not found")))
+        elif exe and script_cmd(exe_argv):
+            now_kv.append(("script", "%s runs, but curr_run_ctx is NULL" % exe_argv[0], "inferred", "the executing client's command is a script"))
         else:
             now_kv.append(("script", "none (curr_run_ctx is NULL)"))
     except Exception as e:
@@ -622,7 +667,12 @@ def body(env):
         now_kv.append(("blocked clients", "%d %s" % (I(SRV["blocked_clients"]), dict((btype_name(i), I(bct[i])) for i in range(n) if I(bct[i])))))
     except Exception: pass
     env.section_kv("Clients: what runs right now", now_kv)
-    env.fact("valkey_clients", {"count": len(rows), "executing": exe != 0, "blocked": sum(1 for r in rows if "b" in r["flags"])})
+    nb = sum(1 for r in rows if "b" in r["flags"])
+    srv_b = gf(lambda: I(SRV["blocked_clients"]))
+    if srv_b is not None and srv_b != nb:
+        env.note("server.blocked_clients=%d, %d clients carry the blocked flag" % (srv_b, nb))
+    env.fact("valkey_clients", {"count": len(rows), "executing": exe != 0, "blocked": max(nb, srv_b or 0),
+                                "multi": sum(1 for r in rows if r["multi"] >= 0), "pubsub": sum(1 for r in rows if "P" in r["flags"])})
     if now_ms: env.time("lower", now_ms / 1000.0, "server.mstime (cached clock; a stuck main thread stops it)")
 
 

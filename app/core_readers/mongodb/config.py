@@ -393,7 +393,7 @@ def mg_run(rid, body, need_types=True):
         mg_setup()
         env.fact("engine", "mongodb")
         if need_types and not have_types():
-            env.ok = False; env.error(NO_TYPES)
+            env.ok = False; env.error(NO_TYPES); env.fact("needs", "types")
         else:
             body(env)
     except Exception as e:
@@ -452,6 +452,37 @@ def rodata_versions(path, chunk=8 << 20):
     return sorted(found, key=lambda v: [int(x) for x in re.split(r"[.-]", v)], reverse=True)
 
 
+def checked_str(s):
+    """a string read from the core, or gdb.error when the read failed (MongoDB test: bind_ips held
+    "<str? There is no member … _M_string_length.>" with state read)"""
+    if isinstance(s, str) and s.startswith("<str?"):
+        raise gdb.error(s.strip("<>"))
+    return s
+
+
+def leaf_fields(v, prefix="", depth=0):
+    """[(name, text)] of a struct's scalar members, through base classes and nested structs"""
+    out = []
+    t = v.type.strip_typedefs()
+    if t.code != gdb.TYPE_CODE_STRUCT or depth > 3:
+        return out
+    for f in t.fields():
+        if getattr(f, "artificial", False) or (f.name or "").startswith("_vptr"): continue
+        try:
+            x = v[f] if f.is_base_class else v[f.name]
+        except Exception:
+            continue
+        nm = (prefix + "." if prefix and not f.is_base_class else prefix) + ("" if f.is_base_class else (f.name or ""))
+        s = None
+        try: s = simple(x)
+        except Exception: s = None
+        if s is not None and s != "":
+            out.append((nm, s))
+        else:
+            out.extend(leaf_fields(x, nm, depth + 1))
+    return out
+
+
 def simple(v):
     t = v.type.strip_typedefs(); c = t.code
     if c in (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_BOOL, gdb.TYPE_CODE_FLT, gdb.TYPE_CODE_ENUM, gdb.TYPE_CODE_CHAR): return str(v)
@@ -459,12 +490,13 @@ def simple(v):
     try:
         if c == gdb.TYPE_CODE_STRUCT and "_M_string_length" in [f.name for f in t.fields()]: return sstr(v, 300)
     except Exception: pass
-    if "basic_string" in n or n == "std::string": return sstr(v, 300)
+    if "basic_string" in n or n == "std::string": return checked_str(sstr(v, 300))
     if n.startswith("mongo::AtomicWord") or n.startswith("std::atomic"): return simple(atom(v))
     if n in ("mongo::BSONObj", "mongo::BSONArray"): return js(bsonobj(v), 3000)
     if n.startswith("boost::optional"):
         o = opt(v); return None if o is None else simple(o)
-    if n.startswith("std::vector<std::__cxx11::basic_string"): return ", ".join(sstr(x, 200) for x in vec(v)[:20])
+    if n.startswith("std::vector<std::__cxx11::basic_string") or n.startswith("std::vector<std::string"):
+        return ", ".join(checked_str(sstr(x, 200)) for x in vec(v)[:20])
     if n == "mongo::Date_t": return date(v)
     return None
 
@@ -490,7 +522,10 @@ def body(env):
     section(env, "parsedOpts", parsed)
     def fcv():
         f = ev("mongo::serverGlobalParams")["featureCompatibility"]
-        env.section_kv("Feature compatibility version", [(x.name, str(atom(f[x])).replace("\n", " ")[:200]) for x in f.type.strip_typedefs().fields()])
+        kv = [(n, str(v).replace("\n", " ")[:200]) for n, v in leaf_fields(f)]
+        if not kv:
+            kv = [("version", "", "absent", "serverGlobalParams.featureCompatibility has no readable member in this build")]
+        env.section_kv("Feature compatibility version", kv)
     section(env, "featureCompatibility", fcv)
     try:
         exe = gdb.objfiles()[0].filename

@@ -221,7 +221,7 @@ debug packages.
 | Percona Server 8.x | `percona-server-server-debuginfo`, `percona-server-debuginfo` (+ `-debugsource`) | Both packages are required: the second holds the DWZ file the first refers to |
 | PXC 8.x | `percona-xtradb-cluster-server-debuginfo`, `percona-xtradb-cluster-debuginfo` (+ `-debugsource`) | Includes Galera's `libgalera_smm.so` debug file |
 | PostgreSQL | `percona-postgresqlNN-server-debuginfo` (+ `-debugsource`) | About 64 MB |
-| MongoDB | `percona-server-mongodb-server-debuginfo`, unpacked rather than installed | Symbols only by default. When types are requested, a reduced debug file is built once per build id |
+| MongoDB | `percona-server-mongodb-server-debuginfo`, unpacked with `rpm2archive` rather than installed (mongod's debug file is about 10 GB, over cpio's 4 GB limit) | Symbols only by default; **Read with types** on the Cores list builds a reduced debug file once per build id: a 2.9 GB download (7 to 9 minutes in the test), and the file takes about 2 GB on the client's disk (10 GB apparent, sparse). Without it the frames still show lock-manager and write-concern waiters |
 | Valkey | `percona-valkey-debuginfo`, `percona-valkey-debugsource` | The server's own types come from a donor build, made once per version and architecture |
 
 On Debian and Ubuntu, Percona Server and PXC use their `-dbg` package. The other products are
@@ -275,14 +275,14 @@ what it could not read as absent, with the reason.
 | MySQL, Percona Server | `mysql.mdl`, `mysql.rowlocks`, `mysql.sessions`, `mysql.server`, `mysql.binlog`, `mysql.replication` | 8.4.13 | |
 | | `mysql.threadmap`, `mysql.time`, `mysql.innodb`, `mysql.innodb.semaphores`, `mysql.files`, `mysql.errorlog`, `mysql.server.memory` | | 8.4.13 |
 | Galera, PXC | `galera.state`, `galera.view`, `galera.gcomm`, `galera.flow`, `galera.monitors`, `galera.sessions`, `galera.errorlog` (and every MySQL reader) | | 8.4.13 |
-| PostgreSQL | `postgres.activity`, `postgres.backend`, `postgres.locks`, `postgres.time`, `postgres.settings`, `postgres.shmem`, `postgres.wal` | 19.0.1 | 13 to 18 (`postgres.locks` 16 to 18, `postgres.wal` 15 to 18) |
+| PostgreSQL | `postgres.activity`, `postgres.backend`, `postgres.locks`, `postgres.time`, `postgres.settings`, `postgres.shmem`, `postgres.wal` | 19.0.1 | 13 to 18 (`postgres.wal` 15 to 18) |
 | MongoDB | `mongodb.hang`, `mongodb.ops`, `mongodb.locks`, `mongodb.repl`, `mongodb.wiredtiger`, `mongodb.config`, `mongodb.log` | 8.0.40-17 | `mongodb.hang` on 6.0 and 7.0 |
 | Valkey | `valkey.clients`, `valkey.hang`, `valkey.info`, `valkey.keyspace`, `valkey.replication`, `valkey.persistence`, `valkey.cluster`, `valkey.time`, `valkey.slowlog` | 9.1.5 | 8.0 to 9.0 (varies per reader; the By hand tab lists each) |
 
 Most readers need the build's debug symbols (`needs: debuginfo`). `any.threads`, `any.mutexes`,
 `mongodb.hang` and `postgres.backend` work from symbols alone; `any.process`, `any.syscalls` and
 `any.fds` need neither. MongoDB is read symbols-only by default, so its type readers run only when
-the reduced debug file was built.
+the reduced debug file was built; until then they are **off** ("needs types"), not failed.
 
 ## Readers and the API
 
@@ -312,23 +312,28 @@ client's, and the file is the core's name in that client's `/coredumps`, for exa
 | --- | --- |
 | `GET /api/gdb/cores` | every core on your analysis clients (`id`, engine, build, size, signal, node, `state` new, preparing, ready, limited or failed, with `steps` and `progress` while preparing, the verdict so far and how many readers have run), and `nodes`: the nodes a core can be taken of, with `can.live` and `can.abort` (`{ok, why}`) |
 | `POST /api/gdb/cores/take` | take a core: `{stackId, nodeId, kind: live\|abort, confirm, pid, dryRun}`. `dryRun` answers with the size, the pause, the warnings and whether an abort is offered |
-| `POST /api/gdb/cores/{core}/analyse` | prepare the analysis client for this core, then run the quick readers (202) |
+| `POST /api/gdb/cores/{core}/analyse` | prepare the analysis client for this core, then run the quick readers (202). Body `{"withTypes": true}` builds MongoDB's reduced debug file first (a download of about 3 GB; the Cores list's **Read with types** does this). Analyse again runs once more the readers that failed or read nothing |
 | `GET /api/gdb/readers` | the registry; `?core=` or `?product=` marks which readers apply |
 | `GET /api/gdb/readers/{rid}/script` | the stand-alone script, as text (`?download=1` to save it) |
 | `GET /api/gdb/kit?engine=` | a `.tar.gz` with every reader for that engine and the kit's own files |
-| `GET /api/gdb/cores/{core}/readers` | each reader's state for this core: idle, queued, running, done or failed |
+| `GET /api/gdb/cores/{core}/readers` | each reader's state for this core: idle, queued, running, done, failed, or off (it needs types this build's symbols lack: Valkey's type donor, MongoDB's reduced debug file). Asking to run readers on a core that is not on the analysis client answers 404 |
 | `POST /api/gdb/cores/{core}/readers?set=cheap` | run the quick readers (cost `seconds`); `set=all` runs them all; `&rerun=1` runs again the readers that already have a result |
 | `POST /api/gdb/cores/{core}/readers/{rid}` | run or re-run one reader |
 | `DELETE /api/gdb/cores/{core}/readers/{rid}` | cancel a queued or running reader |
 | `GET /api/gdb/cores/{core}/readers/{rid}` | the reader's result: its JSON with `state` and `at` added |
 | `GET /api/gdb/cores/{core}/waits` | one wait-for graph, joined from every result, with its roots |
+| `DELETE /api/stacks/{id}/nodes/{nid}/gdb/session` | close the interactive gdb session (the Stack tab's) on that analysis client |
 | `GET /api/gdb/cores/{core}/verdict` | what happened: a class, a paragraph whose sentences name their reader, when the core was taken, tiles, and `beside` (the files collected beside the core) |
 
-Readers run in the same gdb session the Stack tab uses, one at a time per core, and one reader
-gdb at a time per analysis client. If nothing is open on the analysis client, running a reader
-opens the core first. If another core is open there, the run fails and says so. Each reader has a
-time limit set by its cost: 60 s (`seconds`), 3 minutes (`tens`) or 10 minutes (`minutes`). When
-a reader is stopped, gdb is interrupted so that the session is free for the next one.
+Readers run in their own batch gdb (`gdb -batch`) on exactly the core asked for, never in the
+Stack tab's interactive session: in that session the same scripts ran 3 to 17 times slower, and it
+holds one core at a time. Cheap readers (cost `seconds`) share one gdb, up to 8, so the load is
+paid once; each still prints its own line. One reader gdb runs at a time per analysis client, with
+the memory cap and the index cache. Each reader has a time limit set by its cost: 60 s
+(`seconds`), 3 minutes (`tens`) or 10 minutes (`minutes`), counted from that reader's own start
+(gdb's load of the core is not counted). A reader that overruns ends its gdb; the readers that
+had not started yet then run again on their own. The interactive session is only the Stack tab's;
+the page's Close core, or the `DELETE …/gdb/session` endpoint, closes it.
 
 Before a script runs, DBCanvas sets `DBC_TEXT = 0`, `DBC_BESIDE` (`/coredumps/<core>.beside`),
 `DBC_CORE_FACTS`, `DBC_TYPE_DONOR` (Valkey's donor, also as `VALKEY_TYPES` in the environment),

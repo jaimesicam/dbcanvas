@@ -131,3 +131,84 @@ class Postgres(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
+
+
+def pg17_truth_locks():
+    """pg_locks of the PG 17.12.1 test (2026-12-22): the shared (not fast-path) rows -> blocking_graph input,
+    waiters queued in waitstart order"""
+    by, order = {}, []
+    for line in H.readf(os.path.join(TESTDATA, "pg17-truth-locks.txt")).splitlines()[2:]:
+        c = [x.strip() for x in line.split("|")]
+        if len(c) < 15 or not c[0].isdigit() or c[13] == "t":
+            continue
+        pid, lt, mode, granted, ws = int(c[0]), c[2], c[11].replace("Lock", ""), c[12] == "t", c[14]
+        tag = "%s %s/%s/%s/%s/%s" % (lt, c[3], c[4], c[6], c[7], c[9])
+        if tag not in by:
+            by[tag] = {"tag": tag, "holders": [], "waiters": []}; order.append(tag)
+        m = H_PG.LOCKMODES.index(mode)
+        if granted:
+            by[tag]["holders"].append((pid, 1 << m, pid))
+        else:
+            by[tag]["waiters"].append((ws, (pid, m, 0, pid)))
+    out = []
+    for t in order:
+        L = by[t]; L["waiters"] = [w for ws, w in sorted(L["waiters"])]
+        out.append(L)
+    return out
+
+
+class FakeField(object):
+    def __init__(self, name, off): self.name, self.bitpos = name, off * 8
+
+
+class FakeType(object):
+    def __init__(self, fields): self.fs = [FakeField(n, o) for n, o in fields]
+    def strip_typedefs(self): return self
+    def fields(self): return self.fs
+
+
+class FakeGdb(object):
+    """gdb.lookup_type for the PGPROC of one version"""
+    def __init__(self, types): self.types = types
+    def lookup_type(self, n): return self.types[n]
+
+
+class PostgresVersions(unittest.TestCase):
+    """P-1: postgres.locks on PG 17 failed with KeyError 'PGPROC.waitLink' (18+ name)"""
+    def setUp(self):
+        self.saved = H_PG.gdb
+
+    def tearDown(self):
+        H_PG.gdb = self.saved
+
+    def test_wait_link_by_version(self):
+        H_PG.gdb = FakeGdb({"PGPROC": FakeType([("links", 0), ("procgloballist", 16), ("xid", 60)])})       # 13-17
+        self.assertEqual(H_PG.off_any("PGPROC", "waitLink", "links"), ("links", 0))
+        H_PG.gdb = FakeGdb({"PGPROC": FakeType([("freeProcsLink", 0), ("waitLink", 16), ("xid", 60)])})   # 18+
+        self.assertEqual(H_PG.off_any("PGPROC", "waitLink", "links"), ("waitLink", 16))
+        H_PG.gdb = FakeGdb({"PGPROC": FakeType([("other", 0)])})
+        with self.assertRaises(KeyError):
+            H_PG.off_any("PGPROC", "waitLink", "links")
+
+    def test_reader_probes_version_fields(self):
+        src = H.readf(os.path.join(H.ROOT, "postgres", "locks.py"))
+        self.assertNotIn('off("PGPROC", "waitLink")', src)
+        self.assertIn('off_any("PGPROC", "waitLink", "links")', src)
+        body = src.split("def body(env):", 1)[1]
+        for unguarded in ('p["xid"]', 'pr["waitStart"]', 'p["lwWaiting"]', 'p["lxid"]'):
+            self.assertNotIn(unguarded, body, unguarded)
+
+    def test_fget(self):
+        self.assertEqual(H_PG.fget({"a": 1}, "a"), 1)
+        self.assertEqual(H_PG.fget({"a": 1}, "b", 7), 7)
+
+    def test_pg17_blocking_graph_equals_truth(self):
+        blocked, why, roots, cycle = H_PG.blocking_graph(pg17_truth_locks())
+        got = dict((p, sorted(set(b for b, r in v))) for p, v in blocked.items())
+        self.assertEqual(got, {20779: [20772], 20856: [20779], 20858: [20779], 20859: [20771], 20867: [20859], 20918: [20859, 20867]})
+        self.assertEqual(roots, [20771, 20772])
+        self.assertEqual(H_PG.behind_count(blocked, 20772), 3)
+        self.assertEqual(H_PG.behind_count(blocked, 20771), 3)

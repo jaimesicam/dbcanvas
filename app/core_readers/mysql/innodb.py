@@ -33,13 +33,35 @@ def val(env, items, label, expr, conv=None, field=None):
         return None
 
 
+def list_len_walk(bp, name, limit=10000000):
+    """length of an InnoDB UT_LIST by following its nodes (start, then <node>.next), or None"""
+    try:
+        lst = fld(bp, name)
+        cur = fld(lst, "start", "first")
+        node = None
+        n = 0
+        while int(cur) and n < limit:
+            n += 1
+            if node is None:
+                for k in ("list", "m_list", name):
+                    try:
+                        fld(cur, k); node = k; break
+                    except Exception:
+                        pass
+                if node is None: return None
+            cur = fld(fld(cur, node), "next")
+        return n
+    except Exception:
+        return None
+
+
 def main(env):
     env.fact("engine", "mysql")
     srv = []
     ver = val(env, srv, "Server version", "server_version", lambda v: cstr(v, 100), "version")
     if ver: env.fact("version", ver)
     val(env, srv, "Master thread", "srv_main_thread_op_info", lambda v: cstr(int(v), 100))
-    val(env, srv, "Shutdown state", "srv_shutdown_state", lambda v: str(v))
+    val(env, srv, "Shutdown state", "srv_shutdown_state", atomic_enum_text)
     val(env, srv, "Fatal semaphore wait threshold (s)", "srv_fatal_semaphore_wait_threshold")
     val(env, srv, "Buffer pool instances", "srv_buf_pool_instances")
     val(env, srv, "Page cleaners", "srv_n_page_cleaners")
@@ -124,6 +146,12 @@ def main(env):
                            "free": fld_int(fld(bp, "free"), "count", default=""), "lru": fld_int(fld(bp, "LRU"), "count", default=""),
                            "dirty": fld_int(fld(bp, "flush_list"), "count", default=""),
                            "pend_reads": fld_int(bp, "n_pend_reads", default="")})
+        for r in bprows:
+            # B7: a dirty count equal to the LRU length is a mis-read (truth 3940 against 8191):
+            # walk the flush list instead of trusting it
+            if r["dirty"] != "" and r["dirty"] == r["lru"] and r["lru"]:
+                n = list_len_walk(gdb.Value(base + r["instance"] * BP.sizeof).cast(BP.pointer()), "flush_list")
+                r["dirty"] = n if n is not None else "? (read equal to the LRU length: not trusted)"
         env.section_table("Buffer pool instances (pages)", [("instance", "#"), ("size", "Size"), ("free", "Free"), ("lru", "LRU"),
                                                             ("dirty", "Dirty (flush list)"), ("pend_reads", "Pending reads")], bprows)
         env.field("buffer_pool", "read", how)
@@ -139,11 +167,17 @@ def main(env):
             [fld_int(pc, f, default="?") for f in ("requested", "n_slots", "n_slots_requested", "n_slots_flushing", "n_slots_finished", "is_running")] + [how])))
     hl = val(env, tx, "History list length", "trx_sys->rseg_history_len", None, "history_list")
     if hl is not None: env.fact("history_list", hl)
-    val(env, tx, "Purge state", "purge_sys->state", lambda v: str(v))
+    val(env, tx, "Purge state", "purge_sys->state", atomic_enum_text)
     val(env, tx, "Purge running", "purge_sys->running")
     val(env, tx, "innodb_thread_concurrency", "srv_thread_concurrency")
-    val(env, tx, "Threads inside InnoDB (srv_conc.n_active)", "srv_conc.n_active")
-    val(env, tx, "Threads queued (srv_conc.n_waiting)", "srv_conc.n_waiting")
+    # srv_conc is a file static: by name it can be optimized out (B7: a TypeError); through its
+    # address (static_var) and the fields by offset
+    try:
+        sc, how = static_var("srv_conc")
+        tx.append(("Threads inside InnoDB (srv_conc.n_active)", fld_int(sc, "n_active")))
+        tx.append(("Threads queued (srv_conc.n_waiting)", fld_int(sc, "n_waiting")))
+    except Exception as ex:
+        tx.append(("Threads inside InnoDB (srv_conc)", None, "absent", "srv_conc: %s" % dbc_errtext(ex)))
     env.section_kv("Transactions, purge, concurrency", tx)
     if not rf and not [k for k in pend if k != "aio_reserved"] and not bprows:
         env.ok = False; env.error("no InnoDB state could be read (needs debuginfo for this build)")

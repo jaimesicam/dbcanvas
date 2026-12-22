@@ -493,3 +493,59 @@ echo "curl: (22) 404" >&2; exit 22
 		}
 	}
 }
+
+// V-1: the Valkey donor for a 9.1.5-1.el9 core. Percona's source rpm is
+// percona-valkey-9.1.5-1.generic.src (not …-1.el9.src), the wrapper must hand the version to the
+// tool with -v, and must find the binary where the tool leaves it (OUTDIR/<ver>.<arch>/).
+func TestCoreValkeyDonorGenericSRPM(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	tool, err := os.ReadFile("core_readers/_tools/valkey-type-donor.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	bin, state, cache := dir+"/bin", dir+"/state", dir+"/cache"
+	_ = os.MkdirAll(bin, 0o755)
+	_ = os.MkdirAll(state, 0o755)
+	fakes := map[string]string{
+		// only the generic source rpm exists in the repositories
+		"dnf": `#!/bin/bash
+echo "$*" >> "$STATE/dnf"
+[ "$1" = -y ] && exit 0
+for a in "$@"; do [ "$a" = percona-valkey-9.1.5-1.generic.src ] && { echo https://repo/percona-valkey-9.1.5-1.generic.src.rpm; exit 0; }; done
+exit 0
+`,
+		"curl":     "#!/bin/bash\nout=\"\"; while [ $# -gt 1 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\necho \"$1\" > \"$STATE/url\"; : > \"$out\"\n",
+		"rpm2cpio": "#!/bin/bash\nexit 0\n",
+		"cpio":     "#!/bin/bash\nmkdir -p t/valkey-9.1.5/src && tar czf valkey-9.1.5.tar.gz -C t valkey-9.1.5\n",
+		"make":     "#!/bin/bash\nmkdir -p src && printf '#!/bin/true\\n' > src/valkey-server && chmod +x src/valkey-server\n",
+		"rpm":      "#!/bin/bash\necho 'package percona-valkey is not installed'; exit 1\n",
+	}
+	for n, body := range fakes {
+		if err := os.WriteFile(bin+"/"+n, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(dir+"/tool.sh", tool, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func() string {
+		cmd := exec.Command("bash", "-c", coreValkeyDonorScript)
+		cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "STATE=" + state, "CACHE=" + cache, "TOOL=" + dir + "/tool.sh", "VERSION=9.1.5-1.el9"}
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+	out := run()
+	if !strings.Contains(out, "@@DONOR "+cache+"/valkey-server built") {
+		log, _ := os.ReadFile(cache + "/build.log")
+		t.Fatalf("no donor: %s\n%s", out, log)
+	}
+	if u, _ := os.ReadFile(state + "/url"); !strings.Contains(string(u), "9.1.5-1.generic.src.rpm") {
+		t.Errorf("downloaded %q", u)
+	}
+	if out := run(); !strings.Contains(out, "cached") {
+		t.Errorf("second run: %s", out)
+	}
+}

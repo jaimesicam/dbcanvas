@@ -133,7 +133,7 @@ OUT="$CACHE/$BID"
 F="$OUT/.build-id/$(echo "$BID" | cut -c1-2)/$(echo "$BID" | cut -c3-).debug"
 [ -s "$F" ] && { echo "@@THIN $OUT cached"; exit 0; }
 command -v python3 >/dev/null 2>&1 || dnf -y -q install python3 >/dev/null 2>&1
-command -v rpm2cpio >/dev/null 2>&1 && command -v cpio >/dev/null 2>&1 || dnf -y -q install cpio rpm >/dev/null 2>&1
+command -v rpm2archive >/dev/null 2>&1 || command -v rpm2cpio >/dev/null 2>&1 && command -v cpio >/dev/null 2>&1 || dnf -y -q install cpio rpm tar gzip >/dev/null 2>&1
 W=$(mktemp -d "$CACHE/.work.XXXXXX") || { echo "@@FAIL no room under $CACHE"; exit 0; }
 trap 'rm -rf "$W"' EXIT
 cd "$W" || exit 1
@@ -144,10 +144,15 @@ dnf -q download "$spec" >/dev/null 2>&1 || {
 } || { [ -n "$URL" ] && curl -fsSL --retry 3 -O "$URL"; } || { echo "@@FAIL $spec could not be downloaded"; exit 0; }
 R=$(ls "$W"/*.rpm 2>/dev/null | head -1)
 [ -n "$R" ] || { echo "@@FAIL $spec could not be downloaded"; exit 0; }
-rpm2cpio "$R" | cpio -idm --quiet './usr/lib/debug/usr/bin/mongod*.debug' 2>/dev/null
+# mongod's debug file is ~10 GB: cpio cannot hold a file over 4 GB ("use rpm2archive instead")
+if command -v rpm2archive >/dev/null 2>&1; then
+  rpm2archive - < "$R" 2>"$W/x.err" | tar xzf - --wildcards './usr/lib/debug/usr/bin/mongod*.debug' 2>>"$W/x.err"
+else
+  rpm2cpio "$R" 2>"$W/x.err" | cpio -idm --quiet './usr/lib/debug/usr/bin/mongod*.debug' 2>>"$W/x.err"
+fi
 rm -f "$R"
 D=$(ls "$W"/usr/lib/debug/usr/bin/mongod*.debug 2>/dev/null | head -1)
-[ -n "$D" ] || { echo "@@FAIL the package has no mongod debug file"; exit 0; }
+[ -n "$D" ] || { E=$(grep -v '^$' "$W/x.err" 2>/dev/null | tail -2 | tr '\n' ' '); echo "@@FAIL mongod's debug file was not unpacked from $(basename "$R")${E:+: $E}"; exit 0; }
 mkdir -p "$OUT"
 python3 -I "$TOOL" build "$D" "$OUT" >"$W/log" 2>&1 || { echo "@@FAIL $(tail -1 "$W/log")"; exit 0; }
 [ -s "$F" ] || F=$(find "$OUT" -name '*.debug' -size +0 | head -1)
@@ -157,8 +162,10 @@ echo "@@THIN $OUT built"
 
 // coreValkeyDonorScript builds (or finds) the Valkey type donor for one version and arch (lab
 // 17.3): an unstripped valkey-server of the same source rpm, whose types the readers borrow
-// (VALKEY_TYPES). It runs the readers' tool in the cache directory with OUT set to it, and
-// accepts the binary wherever the tool leaves it (OUT, or the lab's /tmp/src/tree/src).
+// (VALKEY_TYPES). It runs the readers' tool with -v VERSION -o CACHE/build; the tool prints the
+// donor's path on its last line (OUTDIR/<version>.<arch>/valkey-server), which is copied to
+// CACHE/valkey-server. The tool finds the "generic" source rpm (percona-valkey-9.1.5-1.generic.src
+// for 9.1.5-1.el9).
 //
 // Environment: CACHE (…/valkey-donor/<version>-<arch>), TOOL, VERSION. Prints "@@DONOR <path>"
 // or "@@FAIL <reason>".
@@ -166,9 +173,11 @@ const coreValkeyDonorScript = `set -u
 mkdir -p "$CACHE" || { echo "@@FAIL cannot create $CACHE"; exit 0; }
 [ -x "$CACHE/valkey-server" ] && { echo "@@DONOR $CACHE/valkey-server cached"; exit 0; }
 cd "$CACHE" || exit 1
-OUT="$CACHE" bash "$TOOL" >"$CACHE/build.log" 2>&1 || { echo "@@FAIL $(tail -1 "$CACHE/build.log")"; exit 0; }
-for c in "$CACHE/valkey-server" "$CACHE/src/valkey-server" "$CACHE/tree/src/valkey-server" /tmp/src/tree/src/valkey-server; do
-  if [ -x "$c" ]; then
+V=""; [ -n "${VERSION:-}" ] && V="-v $VERSION"
+OUT="$CACHE" VERSION="${VERSION:-}" bash "$TOOL" $V -o "$CACHE/build" >"$CACHE/build.log" 2>&1 || { echo "@@FAIL $(tail -1 "$CACHE/build.log")"; exit 0; }
+P="$(tail -1 "$CACHE/build.log")"
+for c in "$P" "$CACHE"/build/*/valkey-server "$CACHE/valkey-server" "$CACHE/src/valkey-server" "$CACHE/tree/src/valkey-server"; do
+  if [ -n "$c" ] && [ -f "$c" ] && [ -x "$c" ]; then
     [ "$c" = "$CACHE/valkey-server" ] || cp -f "$c" "$CACHE/valkey-server"
     echo "@@DONOR $CACHE/valkey-server built"; exit 0
   fi

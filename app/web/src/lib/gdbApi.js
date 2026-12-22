@@ -76,6 +76,28 @@ export function analysisClientProps(where) {
   }
 }
 
+// rpmVerCmp compares version-release strings segment by segment (digits numerically, as rpm).
+export function rpmVerCmp(a, b) {
+  const seg = (s) => String(s || '').match(/\d+|[a-zA-Z]+/g) || []
+  const x = seg(a), y = seg(b)
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if (x[i] === undefined) return -1
+    if (y[i] === undefined) return 1
+    const dx = /^\d/.test(x[i]), dy = /^\d/.test(y[i])
+    if (dx && dy) { const d = Number(x[i]) - Number(y[i]); if (d) return d > 0 ? 1 : -1 }
+    else if (dx !== dy) return dx ? 1 : -1
+    else if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1
+  }
+  return 0
+}
+
+// gdbVersionNewer: a version-release of the major newer than every catalogued build (a collected
+// core from a node newer than the catalogue): kept, as the server keeps it.
+export function gdbVersionNewer(major, minors, v) {
+  if (!v || !minors?.length || !(v === major || v.startsWith(`${major}.`) || v.startsWith(`${major}-`))) return false
+  return minors.every((m) => rpmVerCmp(v, m) > 0)
+}
+
 // GDB_PRODUCT_LABEL names an analysis client's product, as the designer's picker does.
 export const GDB_PRODUCT_LABEL = {
   ps: 'Percona Server', pxc: 'PXC', ppg: 'Percona Distribution for PostgreSQL',

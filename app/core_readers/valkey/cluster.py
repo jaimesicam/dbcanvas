@@ -42,15 +42,35 @@ def vk_setup():
         except Exception: pass
 
 
+def in_donor(a):
+    """an address in the type donor's range (add-symbol-file -o DONOR_OFFSET): never the core's"""
+    return a is not None and DONOR_OFFSET <= a < DONOR_OFFSET * 2
+
+
+def pick_addr(cands, readable):
+    """pure: the first candidate address outside the donor that reads, else the first outside the
+    donor, else None. cands in name order (NAME, NAME.lto_priv.0 …); readable(a) -> bool"""
+    ok = [a for a in cands if a and not in_donor(a)]
+    for a in ok:
+        if readable(a): return a
+    return ok[0] if ok else None
+
+
 def resolve_globals():
-    """addresses from the packaged binary (LTO renames file statics: NAME.lto_priv.N)"""
+    """addresses from the packaged binary (LTO renames file statics: NAME.lto_priv.N). In an open
+    session the donor may already be loaded: its unrenamed NAME then resolves to the donor's copy,
+    which is not in the core (used_memory 0, curr_run_ctx "NULL"); such addresses are skipped."""
     for n in GLOBALS:
         if n in ADDR: continue
+        cands = []
         for s in (n, n + ".lto_priv.0", n + ".lto_priv.1", n + ".lto_priv.2"):
             try:
-                ADDR[n] = int(gdb.parse_and_eval("(unsigned long)&'%s'" % s)); break
+                cands.append(int(gdb.parse_and_eval("(unsigned long)&'%s'" % s)))
             except Exception:
                 pass
+        a = pick_addr(cands, lambda x: mem(x, 1) is not None)
+        if a is not None:
+            ADDR[n] = a
 
 
 def T(*names):
@@ -148,8 +168,21 @@ def sds(a, maxlen=200):
 def esc(s): return "".join(c if 32 <= ord(c) < 127 else "\\x%02x" % (ord(c) & 0xff) for c in s)
 
 
+def field_names(t, depth=0):
+    """names of a struct's fields, with those of its anonymous struct/union members (9.x client:
+    `union { uint64_t raw_flag; struct ClientFlags flag; };`), which v[name] reaches directly"""
+    out = []
+    for x in t.strip_typedefs().fields():
+        if x.name:
+            out.append(x.name)
+        elif depth < 4:
+            try: out.extend(field_names(x.type, depth + 1))
+            except Exception: pass
+    return out
+
+
 def has(v, f):
-    try: return f in [x.name for x in v.type.strip_typedefs().fields()]
+    try: return f in field_names(v.type)
     except Exception: return False
 
 
@@ -470,7 +503,7 @@ def vk_run(rid, body, need_types=True):
             why = load_types() if need_types else None
             vk_facts(env)
             if why:
-                env.ok = False; env.error(why)
+                env.ok = False; env.error(why); env.fact("needs", "types")
             else:
                 if need_types or TYPES_FROM:
                     try: SRV = G("server", "struct valkeyServer", "struct redisServer")

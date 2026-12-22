@@ -60,6 +60,7 @@ export function ByHandView({ registry, api, engine: startEngine, reader: startRe
           <ul className="-m-4 divide-y">
             {readers.map((x) => {
               const checked = (x.versions?.verified || []).length > 0
+              const read = (x.versions?.read || []).length > 0
               return (
                 <li key={x.id}>
                   <button type="button" aria-pressed={x.id === r?.id} onClick={() => setRid(x.id)}
@@ -68,8 +69,9 @@ export function ByHandView({ registry, api, engine: startEngine, reader: startRe
                     <span className="font-mono text-fg">{x.id}</span>
                     <span className="text-fg">{x.title}</span>
                     <span className="text-muted">needs {NEEDS_TEXT[x.needs] || x.needs}</span>
-                    <span className={checked ? 'text-success' : 'text-warning'}>
-                      <span aria-hidden="true">{checked ? '✓ ' : '◇ '}</span>{checked ? 'on a real core' : 'from the source'}
+                    <span className={checked ? 'text-success' : read ? 'text-info' : 'text-warning'}>
+                      <span aria-hidden="true">{checked ? '✓ ' : read ? '◐ ' : '◇ '}</span>
+                      {checked ? `on a real core ${x.versions.verified.join(', ')}` : read ? `read on ${x.versions.read.join(', ')}` : 'from the source'}
                     </span>
                   </button>
                 </li>

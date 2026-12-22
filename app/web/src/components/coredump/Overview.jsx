@@ -82,7 +82,7 @@ export function TimeStrip({ time, onEvidence }) {
         <span className="text-xs text-muted">
           A core has no clock.
           {time.now_lower && <> Its contents are from about <b className="text-fg">{clock(time.now_lower)}</b>.</>}
-          {time.now_upper && time.now_upper !== time.now_lower && <> The file was written at <b className="text-fg">{clock(time.now_upper)}</b>.</>}
+          {time.now_upper && time.now_upper !== time.now_lower && <> It was taken by <b className="text-fg">{clock(time.now_upper)}</b> at the latest.</>}
         </span>
       </div>
       <div className="relative mx-2 my-3 h-1.5 rounded-full bg-surface2" role="img"
@@ -96,15 +96,17 @@ export function TimeStrip({ time, onEvidence }) {
             style={{ left: `${m.at * 100}%` }} />
         ))}
       </div>
-      <ol className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-3">
+      <ol className="grid gap-x-6 gap-y-1.5 text-xs lg:grid-cols-2">
         {marks.map((m, i) => (
-          <li key={i} className="flex gap-2">
-            <span className="shrink-0 font-mono text-muted">{bothWays(m.ts, now)}</span>
-            {m.evidence && onEvidence ? (
-              <button type="button" onClick={() => onEvidence(m.evidence)} className="text-left text-fg underline decoration-dotted hover:text-primary">{m.label}</button>
-            ) : <span className="text-fg">{m.label}</span>}
-            {m.kind === 'lower' && <span className="text-[10px] text-muted">(newest in the core)</span>}
-            {m.kind === 'upper' && <span className="text-[10px] text-muted">(at the latest)</span>}
+          <li key={i} className="grid min-w-0 grid-cols-[minmax(5.5rem,max-content)_minmax(0,1fr)] gap-x-2">
+            <span className="font-mono text-muted">{bothWays(m.ts, now)}</span>
+            <span className="min-w-0 break-words">
+              {m.evidence && onEvidence ? (
+                <button type="button" onClick={() => onEvidence(m.evidence)} className="text-left text-fg underline decoration-dotted hover:text-primary">{m.label}</button>
+              ) : <span className="text-fg">{m.label}</span>}
+              {m.kind === 'lower' && <span className="ml-1 text-[10px] text-muted">(newest in the core)</span>}
+              {m.kind === 'upper' && <span className="ml-1 text-[10px] text-muted">(at the latest)</span>}
+            </span>
           </li>
         ))}
       </ol>

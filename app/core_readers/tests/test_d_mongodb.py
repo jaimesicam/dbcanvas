@@ -107,6 +107,23 @@ class Mongo(unittest.TestCase):
         self.assertEqual(O.secs_from_ticks(96233893630346, 96233893630346 - 963 * 10 ** 9), 963.0)
         self.assertIsNone(O.secs_from_ticks(5, 0))
 
+    def test_repl_self_row(self):
+        # bug 7: the node's own row read UNKNOWN / health -1 (truth PRIMARY / 1)
+        R = H.load_reader("mongodb/repl.py")
+        self.assertEqual(R.member_state(True, True, 6, "PRIMARY", -1), ("PRIMARY (self)", 1))
+        self.assertEqual(R.member_state(False, True, 2, "PRIMARY", 1), ("SECONDARY", 1))
+
+    def test_config_checked_str(self):
+        C2 = H.load_reader("mongodb/config.py")
+        with self.assertRaises(Exception):
+            C2.checked_str("<str? There is no member or method named _M_string_length.>")
+        self.assertEqual(C2.checked_str("127.0.0.1"), "127.0.0.1")
+
+    def test_wt_timestamp(self):
+        W = H.load_reader("mongodb/wiredtiger.py")
+        self.assertEqual(W.wt_ts_text("stable_timestamp", 7721966880239386625), "(1797910519,1) 2026-12-22T03:35:19Z")
+        self.assertEqual(W.wt_ts_text("oldest_id", 398), 398)
+
     def test_repl_behind(self):
         R = H.load_reader("mongodb/repl.py")
         txt = lab("03-repl.txt")
@@ -159,6 +176,28 @@ class Mongo(unittest.TestCase):
         self.assertEqual(groups[0][0], 135)                      # idle connections reading their next command (lab: 135)
         self.assertIn("CommonAsioSession", groups[0][2])     # symbols only: no inlined frames, so not readFromStream
         self.assertLess(len(groups), 60)
+
+
+    def test_hang_frame_waits_symbols_only(self):
+        # MongoDB test 2026-12-22 bug 2: lock-manager and write-concern waiters seen in the frames
+        G = H.load_reader("mongodb/hang.py")
+        threads = frames_from_bt(lab("symbols-only-bt-all.txt"))
+        got = {}
+        for lwp, names in threads:
+            k = G.frame_wait(names, "futex")
+            if k: got[k] = got.get(k, 0) + 1
+        self.assertEqual(got, {"lock": 4, "write concern": 2})
+        self.assertIsNone(G.frame_wait(["mongo::Locker::_lockComplete"], "other"))   # running, not waiting
+
+    def test_stack_bytes_stops_at_the_mapping_end(self):
+        # bug 9: a read crossing the end of the stack mapping must not lose the stack
+        G = H.load_reader("mongodb/hang.py")
+        top = 0x10000 + 3 * 4096
+        def read(a, n):
+            if a + n > top: raise IOError("past the end")
+            return b"\x01" * n
+        b = G.stack_bytes(read, 0x10000 + 100)
+        self.assertEqual(len(b), top - (0x10000 + 100))
 
 
 if __name__ == "__main__":

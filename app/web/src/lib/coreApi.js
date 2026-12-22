@@ -53,8 +53,9 @@ export const httpCoreApi = {
   // POST /api/gdb/cores/take {stackId, nodeId, kind: live|abort, confirm} → 202 { id?, job? };
   // a refusal is a 4xx whose `error` says why (a container whose core would land outside it).
   take: (body) => request('POST', '/api/gdb/cores/take', body),
-  // POST /api/gdb/cores/{id}/analyse → 202; progress comes back on the core's `steps`.
-  analyse: (core) => request('POST', `/api/gdb/cores/${enc(core)}/analyse`),
+  // POST /api/gdb/cores/{id}/analyse [{withTypes}] → 202; progress comes back on the core's
+  // `steps`. withTypes: build MongoDB's reduced debug file (a large download) so type readers run.
+  analyse: (core, opts) => request('POST', `/api/gdb/cores/${enc(core)}/analyse`, opts?.withTypes ? { withTypes: true } : undefined),
 
   // GET /api/gdb/readers → { readers: [{ id, title, engine, products, needs, cost, versions:
   //   { verified, read }, after, view, question?, how?, absent?, sample? }] }

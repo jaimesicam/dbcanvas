@@ -29,7 +29,7 @@ export function WaitTree({ graph, now, onOpen, onEvidence, compact = false, maxR
   if (tree.roots.length === 0) {
     return (
       <p className="text-xs text-muted">
-        Nothing waits on anything else in this core{graph.idle ? `. ${graph.idle}` : '.'} The graph grows as readers finish: run the
+        Nothing waits on anything else that the readers so far could see{typeof graph.idle === 'number' ? ` (${graph.idle} ${graph.idle === 1 ? 'thread or session, none' : 'threads and sessions, none'} waiting on another)` : graph.idle ? `. ${graph.idle}` : ''}. The graph grows as readers finish: run the
         sessions, locks and system-call readers to add to it.
       </p>
     )
@@ -139,7 +139,7 @@ export function WaitTree({ graph, now, onOpen, onEvidence, compact = false, maxR
         </table>
       </div>
       {maxRows && rows.length > maxRows && <p className="text-[11px] text-muted">{rows.length - maxRows} more rows on the Waits tab.</p>}
-      {graph.idle && !compact && <p className="text-[11px] text-muted">{graph.idle}</p>}
+      {graph.idle > 0 && !compact && <p className="text-[11px] text-muted">{graph.idle} more with no wait in or out are not listed.</p>}
     </div>
   )
 }

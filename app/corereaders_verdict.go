@@ -173,10 +173,25 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 		engine = in.Engine
 	}
 
+	// The signal: the first reader that read a real one. si_signo 0 is no signal at all (a live
+	// core has none), whatever name a reader gave it ("signal 0").
 	var sf coreSignalFact
-	hasSig := facts["signal"].into(&sf) && (sf.No != 0 || sf.Name != "")
-	sigReader := facts["signal"].reader
-	if !hasSig && in.SessionSignal != "" {
+	hasSig, sigReader := false, ""
+	for _, e := range in.Envs {
+		var x coreSignalFact
+		if e == nil || len(e.Facts["signal"]) == 0 || json.Unmarshal(e.Facts["signal"], &x) != nil || !coreRealSignal(x) {
+			continue
+		}
+		sf, hasSig, sigReader = x, true, e.Reader
+		break
+	}
+	// A live snapshot written by DBCanvas's core writer (its note, read by any.process) had no
+	// signal: nothing a reader says about one overrides that.
+	_, byWriter := facts["writer"]
+	if byWriter {
+		sf, hasSig, sigReader = coreSignalFact{}, false, ""
+	}
+	if !hasSig && in.SessionSignal != "" && !byWriter {
 		sf.Name, hasSig = in.SessionSignal, true
 		sigReader = ""
 	}
@@ -193,11 +208,12 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 	if sf.Self == nil && sf.SenderPID > 0 && proc.PID > 0 && sf.SenderPID == proc.PID {
 		self = true
 	}
-	fromOther := (sf.Self != nil && !*sf.Self) || (sf.SenderPID > 0 && proc.PID > 0 && sf.SenderPID != proc.PID && sf.Self == nil)
+	// sent by another process: only with a sender's pid (si_pid 0 is the kernel, or no signal)
+	fromOther := hasSig && sf.SenderPID > 0 && ((sf.Self != nil && !*sf.Self) || (proc.PID > 0 && sf.SenderPID != proc.PID && sf.Self == nil))
 	var as coreAssertFact
 	hasAssert := facts["assertion"].into(&as) && (as.Text != "" || as.File != "")
 	hint := facts["kind_hint"].str()
-	live := facts["live"].str() == "true" || string(facts["live"].raw) == "true" || hint == "snapshot" ||
+	live := byWriter || facts["live"].str() == "true" || string(facts["live"].raw) == "true" || hint == "snapshot" ||
 		(!hasSig && (in.SessionOpen || len(in.Envs) > 0) && hint == "")
 	if hasSig && (sf.No != 0 || sigName != "") {
 		live = hint == "snapshot"
@@ -231,11 +247,7 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 	}
 	addTime := func() {
 		if t := coreTimeSentence(v.Time); t != "" {
-			ev := ""
-			if len(v.Time.Sources) > 0 {
-				ev = v.Time.Sources[0].Reader
-			}
-			add(t, ev)
+			add(t, coreTimeEvidence(v.Time))
 		}
 	}
 
@@ -256,7 +268,7 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 			addRoots("Inside the server: ", 2)
 		}
 
-	case hint == "killed" || sigName == "SIGKILL" || (fromOther && !(sigName == "SIGABRT" && len(sig) > 0)):
+	case !live && hasSig && (hint == "killed" || sigName == "SIGKILL" || (fromOther && !(sigName == "SIGABRT" && len(sig) > 0))):
 		v.Class = "killed"
 		who := "another process"
 		if sf.SenderPID > 0 {
@@ -373,6 +385,15 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 		v.Previous = in.Diagnosis.Class
 	}
 	return v
+}
+
+// coreRealSignal: a signal fact that names a signal the process received (si_signo != 0).
+func coreRealSignal(x coreSignalFact) bool {
+	if x.No != 0 {
+		return true
+	}
+	n := strings.ToLower(strings.TrimSpace(x.Name))
+	return n != "" && n != "0" && n != "signal 0" && n != "none"
 }
 
 var coreSignalNames = map[int]string{1: "SIGHUP", 2: "SIGINT", 3: "SIGQUIT", 4: "SIGILL", 5: "SIGTRAP", 6: "SIGABRT",
@@ -567,11 +588,14 @@ func buildCoreTiles(facts map[string]coreFact, w *coreWaits) []coreTile {
 
 const coreTSLayout = "2006-01-02T15:04:05.000Z07:00"
 
+// coreClockSlack is how far a lower bound may pass an upper one before the clocks "disagree".
+const coreClockSlack = 250 * time.Millisecond
+
 // combineCoreTime: "now" lies between the newest lower bound and the oldest upper bound. A point
 // (the core file's own timestamp, coredumpctl's) counts as both.
 func combineCoreTime(envs []*coreEnvelope) coreTime {
 	ct := coreTime{Sources: []coreTimeBound{}, Events: []coreTimeEvent{}}
-	var lo, hi time.Time
+	var lo, hi, point time.Time
 	for _, e := range envs {
 		if e == nil {
 			continue
@@ -593,6 +617,9 @@ func combineCoreTime(envs []*coreEnvelope) coreTime {
 					hi = t
 				}
 			}
+			if b.Bound == "point" && point.IsZero() {
+				point = t
+			}
 		}
 	}
 	sort.SliceStable(ct.Sources, func(i, j int) bool {
@@ -600,9 +627,29 @@ func combineCoreTime(envs []*coreEnvelope) coreTime {
 		tj, _ := time.Parse(time.RFC3339Nano, ct.Sources[j].TS)
 		return ti.Before(tj)
 	})
+	// The same bound from several readers (each postgres/mysql reader reports the newest
+	// timestamp it saw) is one source and one event.
+	seenSrc := map[string]bool{}
+	srcs := ct.Sources[:0]
+	for _, b := range ct.Sources {
+		t, _ := time.Parse(time.RFC3339Nano, b.TS)
+		k := b.Bound + "\x00" + t.Format(coreTSLayout) + "\x00" + b.Source
+		if seenSrc[k] {
+			continue
+		}
+		seenSrc[k] = true
+		srcs = append(srcs, b)
+	}
+	ct.Sources = srcs
+	seenEv := map[string]bool{}
 	for _, b := range ct.Sources {
 		if b.Source != "" {
 			t, _ := time.Parse(time.RFC3339Nano, b.TS)
+			k := t.Format(coreTSLayout) + "\x00" + b.Source
+			if seenEv[k] {
+				continue
+			}
+			seenEv[k] = true
 			ct.Events = append(ct.Events, coreTimeEvent{TS: t.Format(coreTSLayout), Label: b.Source, Evidence: b.Reader})
 		}
 	}
@@ -611,6 +658,16 @@ func combineCoreTime(envs []*coreEnvelope) coreTime {
 	}
 	if !hi.IsZero() {
 		ct.NowUpper = hi.Format(coreTSLayout)
+	}
+	if !lo.IsZero() && !hi.IsZero() && hi.Before(lo) && lo.Sub(hi) <= coreClockSlack {
+		// A few ms either way is clock granularity (Valkey's cached clocks are refreshed by its
+		// cron, up to 100 ms apart from the writer's clock), not a disagreement: the point wins.
+		p := hi
+		if !point.IsZero() {
+			p = point
+		}
+		lo, hi = p, p
+		ct.NowLower, ct.NowUpper = p.Format(coreTSLayout), p.Format(coreTSLayout)
 	}
 	if !lo.IsZero() && !hi.IsZero() {
 		d := hi.Sub(lo).Seconds()
@@ -621,6 +678,19 @@ func combineCoreTime(envs []*coreEnvelope) coreTime {
 		ct.SpanS = &d
 	}
 	return ct
+}
+
+// coreTimeEvidence is the reader whose bound the time sentence quotes: the point, else the bound
+// equal to the newest lower (or the oldest upper) one.
+func coreTimeEvidence(t coreTime) string {
+	for _, want := range []struct{ bound, ts string }{{"point", t.NowLower}, {"lower", t.NowLower}, {"upper", t.NowUpper}, {"point", t.NowUpper}} {
+		for _, s := range t.Sources {
+			if s.Bound == want.bound && want.ts != "" && coreSameInstant(s.TS, want.ts) {
+				return s.Reader
+			}
+		}
+	}
+	return ""
 }
 
 func coreTimeSentence(t coreTime) string {

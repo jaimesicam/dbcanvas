@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -152,6 +153,7 @@ const (
 	ntPRPSINFO = 3
 	ntSIGINFO  = 0x53494749
 	ntFILE     = 0x46494c45
+	ntDBCANVAS = 0x44424301 // the DBCanvas core writer's note (JSON)
 	ptLOAD     = 1
 	ptNOTE     = 4
 	pfW        = 2
@@ -293,6 +295,21 @@ func parseCoreFacts(r io.ReaderAt, size int64) (*coreFacts, error) {
 			case name == "CORE" && typ == ntFILE && len(desc) >= 16:
 				gotFile = true
 				f.files = parseNTFile(desc)
+			case name == "DBCANVAS" && typ == ntDBCANVAS:
+				// the DBCanvas core writer's note: JSON {writer, v, pid, at, threads, stopped, synthesized, coredump_filter}
+				var m map[string]any
+				if json.Unmarshal(bytes.TrimRight(desc, "\x00"), &m) == nil {
+					f.Writer = map[string]any{}
+					for k, v := range m {
+						if k == "coredump_filter" {
+							if s, ok := v.(string); ok {
+								f.setFilter(s, "note")
+							}
+							continue
+						}
+						f.Writer[k] = v
+					}
+				}
 			case name == "DBCANVAS" && typ == 1:
 				f.Writer = map[string]any{}
 				for _, ln := range strings.Split(string(desc), "\n") {
@@ -673,10 +690,29 @@ func coreFilterCandidates(core, beside string) []string {
 	dir := path.Dir(core)
 	var c []string
 	if beside != "" {
-		c = append(c, path.Join(beside, "coredump_filter"), path.Join(beside, "proc", "coredump_filter"))
+		// the collector writes proc/coredump_filter.txt (dbcanvas-core-collect.sh)
+		c = append(c, path.Join(beside, "proc", "coredump_filter.txt"), path.Join(beside, "coredump_filter.txt"),
+			path.Join(beside, "coredump_filter"), path.Join(beside, "proc", "coredump_filter"))
 	}
 	return append(c, core+".coredump_filter", core+".proc/coredump_filter",
 		path.Join(dir, "coredump_filter"), path.Join(dir, "proc", "coredump_filter"))
+}
+
+// coreFilterScript prints "<file> <value>" for the first candidate file that holds the core's
+// coredump_filter, or, failing those, the value the live core writer recorded in writer.json.
+func coreFilterScript(core, beside string) string {
+	var sb strings.Builder
+	for _, c := range coreFilterCandidates(core, beside) {
+		fmt.Fprintf(&sb, "[ -r %s ] && { printf '%%s ' %s; head -c 32 %s; echo; exit 0; }\n",
+			gdbShellArg(c), gdbShellArg(c), gdbShellArg(c))
+	}
+	if beside != "" {
+		w := gdbShellArg(path.Join(beside, "writer.json"))
+		sb.WriteString("W=" + w + "\n")
+		sb.WriteString(`[ -r "$W" ] && v=$(sed -n 's/.*"coredump_filter": *"\([0-9a-fA-Fx]*\)".*/\1/p' "$W" | head -1) && [ -n "$v" ] && { printf '%s %s\n' "$W" "$v"; exit 0; }
+`)
+	}
+	return sb.String() + "exit 0"
 }
 
 // coreFactsRemote runs the core check against a core on the analysis client.
@@ -695,12 +731,7 @@ func (a *App) coreFactsRemote(ctx context.Context, cid, core, beside string) (*c
 	}
 	f.Core = core
 	if f.Filter.Source != "note" {
-		var sb strings.Builder
-		for _, c := range coreFilterCandidates(core, beside) {
-			fmt.Fprintf(&sb, "[ -r %s ] && { printf '%%s ' %s; head -c 32 %s; echo; exit 0; }\n",
-				gdbShellArg(c), gdbShellArg(c), gdbShellArg(c))
-		}
-		if r, err := a.engCtx(ctx).Exec(ctx, cid, []string{"sh", "-c", sb.String() + "exit 0"}, nil); err == nil {
+		if r, err := a.engCtx(ctx).Exec(ctx, cid, []string{"sh", "-c", coreFilterScript(core, beside)}, nil); err == nil {
 			if p, v, ok := strings.Cut(strings.TrimSpace(r.Stdout), " "); ok && f.setFilter(v, "beside") {
 				f.Notes = append(f.Notes, "coredump_filter read from "+p)
 			}

@@ -196,6 +196,46 @@ def fc_verdict(stop_sent, stop_count, queue_len, upper, lower, paused):
     return None, "flow control is off"
 
 
+def fc_state(stop_sent, stop_count, paused):
+    """the flow-control headline: on when this node asks (stop_sent_) even before stop_count or the
+    send monitor show it (PXC test: "off" beside stop_sent_=1)"""
+    if stop_sent:
+        return "ON (requested by this node)"
+    if stop_count > 0:
+        return "ON (requested by %d member(s))" % stop_count
+    if paused:
+        return "ON (send monitor paused)"
+    return "off"
+
+
+def link_times(state, send_ns, recv_ns, now_ns):
+    """(last send, last recv) of a gmcast link: a link that is not up is a reconnect attempt whose
+    timestamps are its creation, not traffic (they read "0.0 s ago" for a frozen peer)"""
+    if state not in ("S_OK", "up"):
+        made = fmt_ago(send_ns or recv_ns, now_ns)
+        return ("none: reconnect attempt (link made %s)" % made, "none: reconnect attempt")
+    return fmt_ago(send_ns, now_ns), fmt_ago(recv_ns, now_ns)
+
+
+def quorum_text(primary, act_id, conf_id, cur_conf):
+    """the quorum record; marked stale when it is from an earlier configuration than the current one"""
+    t = "primary=%s act_id=%d conf_id=%d" % (primary, act_id, conf_id)
+    if cur_conf is not None and conf_id != cur_conf and conf_id >= 0:
+        t += " (stale: from the formation at conf id %d; the configuration now is %d)" % (conf_id, cur_conf)
+    return t
+
+
+def plausible_count(v, limit=10000000):
+    """a monitor statistic that can be shown, or None (uninitialised or mis-read: 1227612908 windows)"""
+    try:
+        v = float(v)
+    except Exception:
+        return None
+    if v != v or v < 0 or v >= limit:
+        return None
+    return int(v) if v == int(v) else round(v, 3)
+
+
 def member_lag(act_id, nodes):
     """nodes: [{'name','last_applied',...}] -> same dicts with 'lag' = group act_id - last_applied (None if unknown)"""
     out = []
@@ -231,10 +271,18 @@ def classify_wsrep(subsys, msg):
     if not ("Galera" in (subsys or "") or "WSREP" in (subsys or "") or "WSREP" in msg or "Galera" in msg
             or "wsrep" in msg.lower() or "gcomm" in msg or "evs::" in msg):
         return None
+    if _CONFIG_DUMP.search(msg):
+        return None
     for k, rx in _WSREP_KINDS:
         if rx.search(msg):
             return k
     return None
+
+
+# the provider options printed at startup ("Passing config to GCS: base_dir = …; pc.wait_prim = …;
+# evs.inactive_timeout = …") name every option, not an event (PXC test: a healthy node read as
+# "non-Primary since <startup>")
+_CONFIG_DUMP = _re.compile(r"Passing config to GCS|Provider options|wsrep_provider_options|^\s*[\w.]+ = [^;]*;\s*[\w.]+ = ", _re.I)
 
 
 _VIEW_RX = _re.compile(r"view_id\((\w+),([0-9a-f]{8}-[0-9a-f]{4}),(\d+)\)")
@@ -336,6 +384,14 @@ def carr(v, n=None):
     """char array member -> str"""
     n = n or v.type.strip_typedefs().sizeof
     return bytes(_inf().read_memory(int(v.address), n)).split(b"\0")[0].decode("latin1")
+
+
+def printable_or_empty(s):
+    """a text buffer the server filled, or "" for one it never wrote (the event scheduler's
+    wsrep_info read "=\\302\\211\\303\\274%": uninitialised bytes)"""
+    if not s or any(not (32 <= ord(c) < 127) for c in s):
+        return ""
+    return s
 
 
 def vec(v):

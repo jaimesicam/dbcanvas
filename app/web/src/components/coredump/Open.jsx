@@ -183,6 +183,7 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh }
                               <span className="text-muted" title={c.warnings?.join('\n') || undefined}>
                                 Read{c.readers?.done != null ? ` · ${c.readers.done} reader${c.readers.done === 1 ? '' : 's'}` : ''}
                                 {c.state === 'limited' && <> · <span className="text-warning">limited</span></>}
+                                {c.engine === 'mongodb' && onAnalyse && <TypesButton core={c} onAnalyse={onAnalyse} />}
                               </span>
                             )}
                     </td>
@@ -194,6 +195,25 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh }
         </div>
       )}
     </Card>
+  )
+}
+
+// TypesButton: MongoDB cores read symbols-only by default; the readers that need types run once
+// the reduced debug file is built, which costs a large download first (MongoDB test 2026-12-22:
+// 2.9 GB debug rpm, 7-9 min; the reduced file is about 2 GB on disk).
+function TypesButton({ core, onAnalyse }) {
+  const [ask, setAsk] = useState(false)
+  if (!ask) {
+    return <button type="button" onClick={() => setAsk(true)} className="mt-1 block text-primary underline decoration-dotted hover:text-primary/80">Read with types…</button>
+  }
+  return (
+    <span role="group" aria-label="Read with types" className="mt-1 block max-w-[16rem] whitespace-normal text-muted">
+      Downloads the server’s debug package (about 3 GB, several minutes) to build a reduced debug file (about 2 GB on the analysis client’s disk), then runs the readers that need types.
+      <span className="mt-1 flex gap-1.5">
+        <Button size="sm" variant="outline" onClick={() => { setAsk(false); onAnalyse(core, { withTypes: true }) }}>Download and build</Button>
+        <Button size="sm" variant="ghost" onClick={() => setAsk(false)}>Cancel</Button>
+      </span>
+    </span>
   )
 }
 
@@ -248,7 +268,7 @@ export function WhatACoreTells() {
 // CoresHome: the Open view, put together.
 export function CoresHome({ data, error, api, openId, onOpen, onRefresh, onByHand }) {
   const preparing = useMemo(() => (data?.cores || []).filter((c) => c.state === 'preparing' && c.steps?.length), [data])
-  const analyse = async (c) => { try { await api.analyse(c.id); onRefresh?.() } catch { /* the list says the state */ } }
+  const analyse = async (c, opts) => { try { await api.analyse(c.id, opts); onRefresh?.() } catch { /* the list says the state */ } }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-start gap-3">

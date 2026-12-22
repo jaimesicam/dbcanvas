@@ -395,7 +395,7 @@ def mg_run(rid, body, need_types=True):
         mg_setup()
         env.fact("engine", "mongodb")
         if need_types and not have_types():
-            env.ok = False; env.error(NO_TYPES)
+            env.ok = False; env.error(NO_TYPES); env.fact("needs", "types")
         else:
             body(env)
     except Exception as e:
@@ -432,6 +432,14 @@ def lsid_from_debuginfo(s):
 
 RID = "mongodb.repl"
 MS = {0: "STARTUP", 1: "PRIMARY", 2: "SECONDARY", 3: "RECOVERING", 5: "STARTUP2", 6: "UNKNOWN", 7: "ARBITER", 8: "DOWN", 9: "ROLLBACK", 10: "REMOVED"}
+
+
+def member_state(is_self, state_set, hb_state, my_state, health):
+    """(state, health) of a member row as rs.status shows it: this node's own row is its own state
+    with health 1 (it sends itself no heartbeat: its heartbeat data reads UNKNOWN / -1) (pure)"""
+    if is_self:
+        return my_state + " (self)", 1
+    return (MS.get(hb_state, "?") if state_set else "?"), health
 
 
 def behind(members, self_wall_ms, threshold_ms=10000):
@@ -487,15 +495,15 @@ def body(env):
         if B(m["_isSelf"]): selfwall = I(m["_lastAppliedWallTime"]["millis"])
     rows = []
     for m in mds:
-        lr = m["_lastResponse"]; st = "?"
+        lr = m["_lastResponse"]; hb = None; ss = False
         try:
-            if B(lr["_stateSet"]): st = MS.get(I(lr["_state"]["s"]), "?")
-            elif B(m["_isSelf"]): st = state + " (self)"
+            ss = B(lr["_stateSet"]); hb = I(lr["_state"]["s"]) if ss else None
         except Exception: pass
+        st, health = member_state(B(m["_isSelf"]), ss, hb, state, I(m["_health"]))
         aw = I(m["_lastAppliedWallTime"]["millis"])
         host = hostport(m["_hostAndPort"])
         members.append({"host": host, "self": B(m["_isSelf"]), "applied_wall_ms": aw})
-        rows.append({"member": host, "state": st, "health": I(m["_health"]), "last_heartbeat": date(m["_lastHeartbeat"]),
+        rows.append({"member": host, "state": st, "health": health, "last_heartbeat": date(m["_lastHeartbeat"]),
                      "last_heartbeat_recv": date(m["_lastHeartbeatRecv"]), "applied": optime(m["_lastAppliedOpTime"]),
                      "durable": optime(m["_lastDurableOpTime"]), "applied_wall": ms_iso(aw),
                      "lag_s": round((selfwall - aw) / 1000.0, 1) if aw and selfwall else None, "message": sstr(m["_lastHeartbeatMessage"])})

@@ -198,6 +198,9 @@ export default function CoreDumpAnalyzer() {
     .catch((e) => { setHome((p) => p || { cores: [] }); setHomeErr(e.status === 404 ? '' : `The cores could not be listed: ${e.message}`) }), [capi])
   useEffect(() => { loadHome() }, [loadHome])
   usePolling(loadHome, 3000, { enabled: !!home?.cores?.some((c) => c.state === 'preparing') })
+  // A core collected, or an analysis client deployed, while the page is open appears without
+  // "Look again" (B9, PXC 13): the list and the clients are read again every 15 s.
+  usePolling(() => Promise.all([loadHome(), gdbApi.targets().then(setTargets).catch(() => {})]), 15000, { enabled: true })
 
   // Refresh re-reads the nodes and the core directory — a server that crashed
   // again since the page opened has left a new core there. The open core and the
@@ -413,13 +416,16 @@ export default function CoreDumpAnalyzer() {
   const sessionCore = state?.status === 'ready' && state?.core ? state.core : ''
   const listed = sessionCore ? (home?.cores || []).find((c) => c.name === sessionCore &&
     (c.stackId == null || (String(c.stackId) === String(target?.stackId) && c.nodeId === target?.nodeId))) : null
-  const openCore = sessionCore
-    ? { id: listed?.id || coreKey(target?.stackId, target?.nodeId, sessionCore), name: sessionCore, binary: listed?.binary || state?.target?.binary || target?.binary }
-    : picked
+  // The core a person clicked wins over whatever the gdb session has open (P-8, B9: clicking a
+  // core showed the session's other core); the Stack tab's own core list clears the pick.
+  const openCore = picked
+    ? picked
+    : sessionCore ? { id: listed?.id || coreKey(target?.stackId, target?.nodeId, sessionCore), name: sessionCore, binary: listed?.binary || state?.target?.binary || target?.binary } : null
+  const sessionOnOpen = !!openCore && sessionCore === openCore.name
   const onCore = !!openCore && !showHome
   const lwps = lwpThreads(state?.threads)
   const threadByLwp = (lwp) => {
-    const id = lwps.get(Number(lwp))
+    const id = sessionOnOpen ? lwps.get(Number(lwp)) : null
     if (id) { openThread(id); return }
     setView('stack')
     setErr(`LWP ${lwp} is not a thread of the core open in the gdb session${sessionCore ? '' : ': open the core on its analysis client first'}.`)
@@ -443,7 +449,7 @@ export default function CoreDumpAnalyzer() {
         <div className="relative grid h-[calc(100vh-17rem)] min-h-[560px] grid-cols-12 gap-3 overflow-hidden">
           <div className="col-span-3 flex min-h-0 flex-col gap-3 overflow-y-auto">
             <CoreList cores={cores} open={state?.core} busy={busy} target={target}
-              onOpen={(name) => call({ cmd: 'open', core: name }, 'open')} />
+              onOpen={(name) => { setPicked(null); call({ cmd: 'open', core: name }, 'open') }} />
             <ThreadList threads={state?.threads || []} selected={thread} signal={state?.signal}
               signalThread={state?.signalThread}
               onSelect={(id) => call({ cmd: 'backtrace', thread: id, offset: 0 }, 'backtrace')
@@ -497,17 +503,17 @@ export default function CoreDumpAnalyzer() {
         <CoreWorkspace
           key={openCore.id}
           api={capi} coreId={openCore.id} view={view} onView={setView}
-          ctx={{ api: capi, binary: openCore.binary, coreName: openCore.name, threads: state?.threads, onThread: threadByLwp }}
+          ctx={{ api: capi, binary: openCore.binary, coreName: openCore.name, threads: sessionOnOpen ? state?.threads : undefined, onThread: threadByLwp }}
           head={(
             <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs text-muted">
               <button type="button" onClick={() => setShowHome(true)} className="text-primary hover:underline">Cores</button>
               <span aria-hidden="true">/</span>
               <span className="font-mono text-fg">{openCore.name}</span>
-              {!sessionCore && <span>· not open in a gdb session: the Stack tab opens one from the mounted directory</span>}
+              {!sessionOnOpen && <span>· not open in a gdb session: the Stack tab opens one from the mounted directory</span>}
             </nav>
           )}
           stack={stackView}
-          server={sessionCore ? <ServerStateView state={state} busy={serverBusy} data={serverState} error={serverErr} onThread={openThread} /> : null}
+          server={sessionOnOpen ? <ServerStateView state={state} busy={serverBusy} data={serverState} error={serverErr} onThread={openThread} /> : null}
         />
       ) : homeByHand ? (
         <div className="space-y-3">
@@ -532,7 +538,13 @@ export default function CoreDumpAnalyzer() {
               setPicked({ id: c.id, name: c.name, binary: c.binary }); setShowHome(false); setView('overview')
             }}
             onRefresh={loadHome} onByHand={() => setHomeByHand(true)} />
-          <NodeCores targets={targets} onOpen={(t) => { setKey(gdbTargetKey(t)); loadTargets() }} />
+          <NodeCores targets={targets} onOpen={(t, coreName) => {
+            setKey(gdbTargetKey(t)); loadTargets()
+            // open the core the card is about, not the client's newest or last analysed one (P-8)
+            const c = coreName && (home?.cores || []).find((x) => x.name === coreName && String(x.stackId) === String(t.stackId) && x.nodeId === t.nodeId)
+            if (c) { setPicked({ id: c.id, name: c.name, binary: c.binary }); setShowHome(false); setView('overview') }
+            else if (coreName) { setPicked({ id: coreKey(t.stackId, t.nodeId, coreName), name: coreName, binary: t.binary }); setShowHome(false); setView('overview') }
+          }} />
           {targets.length > 0 && <p className="text-xs text-muted">Or open a core from an analysis client’s mounted directory:</p>}
           {stackView}
         </>
@@ -1226,7 +1238,7 @@ export function NodeCores({ targets, onOpen }) {
               {client ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-muted">{client.label} already mounts that directory.</span>
-                  <Button size="sm" variant="primary" onClick={() => onOpen(client)}>Open it on {client.label}</Button>
+                  <Button size="sm" variant="primary" onClick={() => onOpen(client, where.core)}>Open it on {client.label}</Button>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
