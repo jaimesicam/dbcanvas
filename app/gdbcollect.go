@@ -26,7 +26,9 @@ import (
 // made outside the app. This file is those steps as one job:
 //
 //  1. find the cores on the node (handleNodeCores),
-//  2. on the node, compress the core and pack mysqld with its shared libraries,
+//  2. on the node, compress the core and pack mysqld with its shared libraries, and the files
+//     DBCanvas collected beside the core when it took it (<core>.beside/, which lands beside the
+//     core again: /coredumps/<core>.beside on the analysis client, where the readers look),
 //  3. write both under GDB_MOUNT_ROOT/dbcanvas/<stack>-<host>/{cores,libs} through a helper
 //     container that has the root mounted — the app itself never touches a host path,
 //  4. say which product, version and OS the analysis client has to be built for, taken from
@@ -103,7 +105,13 @@ BIN=$(readlink -f "$(command -v mysqld 2>/dev/null || echo /usr/sbin/mysqld)")
     r=$(readlink -f "$p" 2>/dev/null) && echo "$r" && echo "${p%/*}/${r##*/}"
   done; } | sort -u > "$T/files"
 tar -czhf "$T/libs.tgz" -T "$T/files" 2>/dev/null
-printf 'core=%s\nlibs=%s\nbin=%s\n' "$(stat -c %s "$T/core.gz")" "$(stat -c %s "$T/libs.tgz")" "$BIN"`
+# What DBCanvas collected beside the core when it took it: <core>.beside/, or for a fatal core the
+# .beside directory whose core.txt names this core (the files are taken before the signal).
+B="$CORE.beside"
+[ -d "$B" ] || B=$(grep -lxF -- "$CORE" /var/crash/*.beside/core.txt 2>/dev/null | head -1)
+B=${B%/core.txt}
+if [ -n "$B" ] && [ -d "$B" ]; then tar -czf "$T/beside.tgz" -C "$B" . 2>/dev/null || rm -f "$T/beside.tgz"; fi
+printf 'core=%s\nlibs=%s\nbin=%s\nbeside=%s\n' "$(stat -c %s "$T/core.gz")" "$(stat -c %s "$T/libs.tgz")" "$BIN" "$(stat -c %s "$T/beside.tgz" 2>/dev/null || echo 0)"`
 
 var coreSafePath = regexp.MustCompile(`^/[A-Za-z0-9._/@:+-]+$`)
 
@@ -273,9 +281,13 @@ func (a *App) collectNodeCore(ctx context.Context, src, host Engine, nodeID, cor
 	if _, err := engScript(ctx, host, cid, `rm -rf "$IN" && mkdir -p "$IN" "$DEST/cores" "$DEST/libs"`, []string{"IN=" + in, "DEST=" + dest}); err != nil {
 		return fmt.Errorf("prepare %s: %w", where.CoreDir, err)
 	}
-	total := sizes["core"] + sizes["libs"]
+	total := sizes["core"] + sizes["libs"] + sizes["beside"]
 	var done int64
-	for _, f := range []string{"libs.tgz", "core.gz"} {
+	carry := []string{"libs.tgz", "core.gz"}
+	if sizes["beside"] > 0 {
+		carry = append(carry, "beside.tgz")
+	}
+	for _, f := range carry {
 		size := sizes[strings.SplitN(f, ".", 2)[0]]
 		if err := carryFile(ctx, src, nodeID, path.Join(coreStageDir, f), host, cid, in, f, size, func(n int64) {
 			done += n
@@ -288,6 +300,7 @@ func (a *App) collectNodeCore(ctx context.Context, src, host Engine, nodeID, cor
 	got, err := engScript(ctx, host, cid, `set -e
 gunzip -c "$IN/core.gz" > "$DEST/cores/$NAME"
 tar -xzf "$IN/libs.tgz" -C "$DEST/libs"
+if [ -f "$IN/beside.tgz" ]; then rm -rf "$DEST/cores/$NAME.beside"; mkdir -p "$DEST/cores/$NAME.beside" && tar -xzf "$IN/beside.tgz" -C "$DEST/cores/$NAME.beside"; fi
 rm -rf "$IN"
 chmod -R a+rX "$DEST"
 printf 'core=%s\nlibs=%s\nmysqld=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(find "$DEST/libs" -name '*.so*' -type f -exec cksum {} + | awk '{print $1, $2}' | sort -u | wc -l)" "$(find "$DEST/libs" -name mysqld -type f | wc -l)"`,

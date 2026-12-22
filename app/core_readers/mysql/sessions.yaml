@@ -1,0 +1,10 @@
+id: mysql.sessions
+title: Sessions in depth (account, peer, statement, history, variables, plan)
+engine: mysql
+products: [ps, mysql, pxc]
+needs: debuginfo
+cost: tens
+versions: {verified: ["8.4.13"], read: []}
+after: []
+view: sessions
+script: sessions.py

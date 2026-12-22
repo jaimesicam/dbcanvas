@@ -1,0 +1,12 @@
+
+gcs conn state=GCS_CONN_SYNCED my_idx=2 memb_num=3 conf_id=9 global_seqno=439052 local_act_id=415179
+FLOW CONTROL: recv queue_len=13 fc limits upper=2 lower=2 | stop_sent_=1 (this node asked the cluster to pause) stop_count=1 (members currently asking) | fc_offset=0
+   totals: stop_sent=16751 cont_sent=16750 received=20088  max_fc_state=GCS_CONN_JOINED
+recv_q (gu_fifo): col_shift=10 col_mask=1023 rows_num=16384 head=415164 tail=415177 row_size=98304 length=16777216 length_mask=16777215 alloc=229648 get_wait=0 put_wait=0 q_len=165178761 q_len_samples=415177 item_size=96 used=13 used_max=13997 used_min=0 get_err=0 closed=false
+send monitor (gcs_sm): cond_wait=0 wait_q_len=65536 wait_q_mask=65535 wait_q_head=3188 wait_q_tail=3187 users=0 users_min=0 users_max=2 entered=0 ret=0 pause=true fc_auto_evict=false
+core state=CORE_PRIMARY proto=6 | group state=GCS_GROUP_PRIMARY num=3 my_idx=2 act_id=439052 last_applied=438926 (group-wide)
+prim: uuid=3d59d642-fb96-11f1-a4c7-eed87b0c6098 seqno=9 num=3 state=GCS_NODE_STATE_NON_PRIM | quorum: primary=true act_id=31563 conf_id=8
+  [0]  pxc-1  pxc-1.example.net:3306   2ede0821-fb91-11f1-b5d5-7b26dac075a3 status=SYNCED last_applied=439011 desync=0 seg=0 donor=- joiner=-
+  [1]  pxc-2  pxc-2.example.net:3306   32464974-fb91-11f1-930f-1f5b534edb13 status=SYNCED last_applied=438926 desync=0 seg=0 donor=- joiner=41467f1f
+  [2]* pxc-3  pxc-3.example.net:3306   41467f1f-fb91-11f1-b875-b7dba10a9a4c status=SYNCED last_applied=439011 desync=0 seg=0 donor=32464974 joiner=-
+# script time 3.95s

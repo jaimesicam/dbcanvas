@@ -1,0 +1,9 @@
+id: mongodb.ops
+title: "Operations: currentOp with write-concern waits"
+engine: mongodb
+products: [psmdb, mongodb]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["8.0.40-17"], read: []}
+view: sessions
+script: ops.py

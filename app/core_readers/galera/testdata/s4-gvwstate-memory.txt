@@ -1,0 +1,6 @@
+my_uuid: 41467f1f-fb91-11f1-b876-b7dba10a9a4c
+#vwbeg
+view_id: 2 41467f1f-fb91-11f1-b876-b7dba10a9a4c 12
+bootstrap: 0
+member: 41467f1f-fb91-11f1-b876-b7dba10a9a4c 0
+#vwend

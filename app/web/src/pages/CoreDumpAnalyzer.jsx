@@ -16,6 +16,11 @@ import { usePolling } from '../lib/usePolling.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { Time } from '../lib/time.js'
+import { coreApi, coreKey } from '../lib/coreApi.js'
+import { lwpThreads } from '../lib/coreModel.js'
+import { CoresHome } from '../components/coredump/Open.jsx'
+import { CoreWorkspace } from '../components/coredump/CoreViews.jsx'
+import { ByHandStandalone } from '../components/coredump/ByHand.jsx'
 
 // Core Dump Analyzer — read a mysqld core dump from another server, here.
 //
@@ -82,7 +87,18 @@ export default function CoreDumpAnalyzer() {
   const [output, setOutput] = useState('')
   const [busy, setBusy] = useState('')
   const [maxPanel, setMaxPanel] = useState(null)
-  const [view, setView] = useState('stack')          // 'stack' | 'server'
+  // The open core's tab: overview | waits | sessions | locks | engine | cluster | server | stack | byhand.
+  // The readers' views come from the readers API (components/coredump); Stack is the gdb session
+  // below, unchanged; Server also keeps today's one-pass server state.
+  const [view, setView] = useState('overview')
+  // The cores list (GET /api/gdb/cores), a core picked from it, and whether the cores are shown
+  // rather than the open core ("Back to cores"), or the By hand registry before any core.
+  const capi = useMemo(() => coreApi(), [])
+  const [home, setHome] = useState(null)
+  const [homeErr, setHomeErr] = useState('')
+  const [picked, setPicked] = useState(null)
+  const [showHome, setShowHome] = useState(true)
+  const [homeByHand, setHomeByHand] = useState(false)
   const [serverState, setServerState] = useState(null) // the server's own view, read from the core
   const [serverErr, setServerErr] = useState('')
   const [serverBusy, setServerBusy] = useState(false) // the one-pass read is in flight (its own flag,
@@ -178,10 +194,16 @@ export default function CoreDumpAnalyzer() {
     loadCores()
   }, [api]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const loadHome = useCallback(() => capi.cores()
+    .then((r) => { setHome(r || { cores: [] }); setHomeErr('') })
+    .catch((e) => { setHome((p) => p || { cores: [] }); setHomeErr(e.status === 404 ? '' : `The cores could not be listed: ${e.message}`) }), [capi])
+  useEffect(() => { loadHome() }, [loadHome])
+  usePolling(loadHome, 3000, { enabled: !!home?.cores?.some((c) => c.state === 'preparing') })
+
   // Refresh re-reads the nodes and the core directory — a server that crashed
   // again since the page opened has left a new core there. The open core and the
   // session on it are left alone: a core file does not change.
-  useLiveRefresh(() => Promise.all([loadTargets(), loadCores()]))
+  useLiveRefresh(() => Promise.all([loadTargets(), loadCores(), loadHome()]))
 
   const call = useCallback(async (c, label) => {
     const s = sessionRef.current
@@ -239,6 +261,7 @@ export default function CoreDumpAnalyzer() {
   // server, so it is fetched when the view is opened rather than kept up to date — a core file
   // does not change, so once is enough.
   useEffect(() => { setStacks(null) }, [state?.core])
+  useEffect(() => { if (state?.core) { setShowHome(false); setPicked(null); setHomeByHand(false) } }, [state?.core])
 
   // The server's own state, read from the core by one gdb pass — fetched the first time the Server
   // tab is opened on a given core, then cached (a core file does not change). Reset per core.
@@ -386,76 +409,133 @@ export default function CoreDumpAnalyzer() {
 
   if (targets === null) return <div className="p-6 text-sm text-muted">Loading…</div>
 
+  // The core the tabs are about: the one open in the gdb session, or one picked from the cores
+  // list (whose readers can be read before, or without, a gdb session on it).
+  const sessionCore = state?.status === 'ready' && state?.core ? state.core : ''
+  const listed = sessionCore ? (home?.cores || []).find((c) => c.name === sessionCore &&
+    (c.stackId == null || (String(c.stackId) === String(target?.stackId) && c.nodeId === target?.nodeId))) : null
+  const openCore = sessionCore
+    ? { id: listed?.id || coreKey(target?.stackId, target?.nodeId, sessionCore), name: sessionCore, binary: listed?.binary || state?.target?.binary || target?.binary }
+    : picked
+  const onCore = !!openCore && !showHome
+  const lwps = lwpThreads(state?.threads)
+  const threadByLwp = (lwp) => {
+    const id = lwps.get(Number(lwp))
+    if (id) { openThread(id); return }
+    setView('stack')
+    setErr(`LWP ${lwp} is not a thread of the core open in the gdb session${sessionCore ? '' : ': open the core on its analysis client first'}.`)
+  }
+
+  const errBanner = err && (
+    <div className="flex items-start justify-between gap-3 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger" role="alert">
+      <span>{err}</span>
+      <button aria-label="Dismiss" onClick={() => setErr('')} className="shrink-0 opacity-70 hover:opacity-100"><Icon.Close size={14} /></button>
+    </div>
+  )
+
+  // The Stack tab: today's debugger, unchanged — the core list of the mounted directory, the
+  // threads, the stack, the source, frame variables, Evaluate and the gdb console.
+  const stackView = targets.length === 0 ? <NoTargets /> : (
+    <div className="flex flex-col gap-3">
+      <CrashSummary state={state} frames={frames} core={cores.find((c) => c.name === state?.core)}
+        onExpand={expand} onWatch={addWatchExpr} />
+      <GdbRecipe recipe={state?.recipe} />
+      <PanelMaximize value={maxPanel} onChange={setMaxPanel}>
+        <div className="relative grid h-[calc(100vh-17rem)] min-h-[560px] grid-cols-12 gap-3 overflow-hidden">
+          <div className="col-span-3 flex min-h-0 flex-col gap-3 overflow-y-auto">
+            <CoreList cores={cores} open={state?.core} busy={busy} target={target}
+              onOpen={(name) => call({ cmd: 'open', core: name }, 'open')} />
+            <ThreadList threads={state?.threads || []} selected={thread} signal={state?.signal}
+              signalThread={state?.signalThread}
+              onSelect={(id) => call({ cmd: 'backtrace', thread: id, offset: 0 }, 'backtrace')
+                .then((r) => { if (r) { setFrames(r.frames || []); setMore(!!r.more); setFrameIdx(0) } })} />
+          </div>
+
+          <div className="col-span-6 flex min-h-0 flex-col gap-3">
+            <Backtrace
+              frames={frames} selected={frameIdx} onSelect={setFrameIdx}
+              more={more} busy={busy} state={state}
+              onMore={() => loadFrames(thread, frames.length)}
+              mode={stackMode} onMode={setStackMode}
+              waitInfo={threadWaitInfo(serverState, thread)}
+              stacks={stacks} locals={locals} onLocals={setLocals} frameVars={frameVars}
+              onThread={(id) => {
+                setStackMode('thread')
+                call({ cmd: 'backtrace', thread: id, offset: 0 }, 'backtrace')
+                  .then((r) => { if (r) { setFrames(r.frames || []); setMore(!!r.more); setFrameIdx(0) } })
+              }} />
+            <SourceView source={source} frame={selected} />
+          </div>
+
+          <div className="col-span-3 flex min-h-0 flex-col gap-3 overflow-y-auto">
+            <FrameVars vars={vars} frame={selected} onExpand={expand} onWatch={addWatchExpr} />
+            <EvaluateBox
+              value={watch} onChange={setWatch} onAdd={addWatch}
+              watches={watches} onRemove={(expr) => setWatches((p) => p.filter((wv) => wv.expr !== expr))} />
+            <ConsoleBox
+              value={cmd} onChange={setCmd} onRun={runConsole} output={output} busy={busy}
+              allowShell={!!state?.allowShell}
+              onAllowShell={(on) => sessionRef.current?.send({ cmd: 'allowShell', on })} />
+            <EventLog lines={log} />
+          </div>
+        </div>
+      </PanelMaximize>
+    </div>
+  )
+
   return (
     <div className="flex flex-col gap-3">
       <Header
         targets={targets} value={key} onChange={setKey}
         state={state} busy={busy}
         onClose={() => call({ cmd: 'close' }, 'close')}
-        onRefresh={() => api?.cores().then((r) => setCores(r.cores || [])).catch((e) => setErr(e.message))}
+        onRefresh={() => { loadHome(); api?.cores().then((r) => setCores(r.cores || [])).catch((e) => setErr(e.message)) }}
       />
 
-      {err && (
-        <div className="flex items-start justify-between gap-3 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
-          <span>{err}</span>
-          <button aria-label="Dismiss" onClick={() => setErr('')} className="shrink-0 opacity-70 hover:opacity-100"><Icon.Close size={14} /></button>
+      {errBanner}
+
+      {onCore ? (
+        <CoreWorkspace
+          key={openCore.id}
+          api={capi} coreId={openCore.id} view={view} onView={setView}
+          ctx={{ api: capi, binary: openCore.binary, coreName: openCore.name, threads: state?.threads, onThread: threadByLwp }}
+          head={(
+            <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <button type="button" onClick={() => setShowHome(true)} className="text-primary hover:underline">Cores</button>
+              <span aria-hidden="true">/</span>
+              <span className="font-mono text-fg">{openCore.name}</span>
+              {!sessionCore && <span>· not open in a gdb session: the Stack tab opens one from the mounted directory</span>}
+            </nav>
+          )}
+          stack={stackView}
+          server={sessionCore ? <ServerStateView state={state} busy={serverBusy} data={serverState} error={serverErr} onThread={openThread} /> : null}
+        />
+      ) : homeByHand ? (
+        <div className="space-y-3">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-muted">
+            <button type="button" onClick={() => setHomeByHand(false)} className="text-primary hover:underline">Cores</button>
+            <span aria-hidden="true">/</span><span className="text-fg">By hand</span>
+          </nav>
+          <ByHandStandalone api={capi} />
         </div>
-      )}
-
-      <NodeCores targets={targets} onOpen={(t) => { setKey(gdbTargetKey(t)); loadTargets() }} />
-
-      {targets.length === 0 ? <NoTargets /> : (
+      ) : (
         <>
-          <CrashSummary state={state} frames={frames} core={cores.find((c) => c.name === state?.core)}
-            onExpand={expand} onWatch={addWatchExpr} />
-          <GdbRecipe recipe={state?.recipe} />
-          {state?.status === 'ready' && (
-            <ViewTabs view={view} onView={setView} hasServer={!!serverState || !!serverErr} />
-          )}
-          {view === 'server' ? (
-            <ServerStateView state={state} busy={serverBusy} data={serverState} error={serverErr} onThread={openThread} />
-          ) : (
-          <PanelMaximize value={maxPanel} onChange={setMaxPanel}>
-            <div className="relative grid h-[calc(100vh-17rem)] min-h-[560px] grid-cols-12 gap-3 overflow-hidden">
-              <div className="col-span-3 flex min-h-0 flex-col gap-3 overflow-y-auto">
-                <CoreList cores={cores} open={state?.core} busy={busy} target={target}
-                  onOpen={(name) => call({ cmd: 'open', core: name }, 'open')} />
-                <ThreadList threads={state?.threads || []} selected={thread} signal={state?.signal}
-                  signalThread={state?.signalThread}
-                  onSelect={(id) => call({ cmd: 'backtrace', thread: id, offset: 0 }, 'backtrace')
-                    .then((r) => { if (r) { setFrames(r.frames || []); setMore(!!r.more); setFrameIdx(0) } })} />
-              </div>
-
-              <div className="col-span-6 flex min-h-0 flex-col gap-3">
-                <Backtrace
-                  frames={frames} selected={frameIdx} onSelect={setFrameIdx}
-                  more={more} busy={busy} state={state}
-                  onMore={() => loadFrames(thread, frames.length)}
-                  mode={stackMode} onMode={setStackMode}
-                  waitInfo={threadWaitInfo(serverState, thread)}
-                  stacks={stacks} locals={locals} onLocals={setLocals} frameVars={frameVars}
-                  onThread={(id) => {
-                    setStackMode('thread')
-                    call({ cmd: 'backtrace', thread: id, offset: 0 }, 'backtrace')
-                      .then((r) => { if (r) { setFrames(r.frames || []); setMore(!!r.more); setFrameIdx(0) } })
-                  }} />
-                <SourceView source={source} frame={selected} />
-              </div>
-
-              <div className="col-span-3 flex min-h-0 flex-col gap-3 overflow-y-auto">
-                <FrameVars vars={vars} frame={selected} onExpand={expand} onWatch={addWatchExpr} />
-                <EvaluateBox
-                  value={watch} onChange={setWatch} onAdd={addWatch}
-                  watches={watches} onRemove={(expr) => setWatches((p) => p.filter((wv) => wv.expr !== expr))} />
-                <ConsoleBox
-                  value={cmd} onChange={setCmd} onRun={runConsole} output={output} busy={busy}
-                  allowShell={!!state?.allowShell}
-                  onAllowShell={(on) => sessionRef.current?.send({ cmd: 'allowShell', on })} />
-                <EventLog lines={log} />
-              </div>
+          {openCore && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-surface px-3 py-2 text-xs">
+              <span className="text-muted">Open:</span><span className="font-mono text-fg">{openCore.name}</span>
+              <Button size="sm" variant="primary" className="ml-auto" onClick={() => setShowHome(false)}>Back to the core</Button>
             </div>
-          </PanelMaximize>
           )}
+          <CoresHome data={home} error={homeErr} api={capi} openId={openCore?.id}
+            onOpen={(c) => {
+              // The Stack tab is the gdb session on the core's own analysis client.
+              if (c.stackId != null && c.nodeId && `${c.stackId}/${c.nodeId}` !== key) setKey(`${c.stackId}/${c.nodeId}`)
+              setPicked({ id: c.id, name: c.name, binary: c.binary }); setShowHome(false); setView('overview')
+            }}
+            onRefresh={loadHome} onByHand={() => setHomeByHand(true)} />
+          <NodeCores targets={targets} onOpen={(t) => { setKey(gdbTargetKey(t)); loadTargets() }} />
+          {targets.length > 0 && <p className="text-xs text-muted">Or open a core from an analysis client’s mounted directory:</p>}
+          {stackView}
         </>
       )}
     </div>

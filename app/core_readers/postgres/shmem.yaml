@@ -1,0 +1,9 @@
+id: postgres.shmem
+title: "Instance: is the shared memory segment in this core"
+engine: postgres
+products: [ppg, postgresql]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["19.0.1"], read: ["13", "14", "15", "16", "17", "18"]}
+view: overview
+script: shmem.py

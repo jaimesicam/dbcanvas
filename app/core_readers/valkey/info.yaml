@@ -1,0 +1,9 @@
+id: valkey.info
+title: "INFO: counters, memory, commandstats, errorstats, non-default config"
+engine: valkey
+products: [percona-valkey, valkey]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["9.1.5"], read: ["8.0", "8.1", "9.0"]}
+view: server
+script: info.py

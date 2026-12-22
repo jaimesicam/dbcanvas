@@ -1,0 +1,9 @@
+id: mongodb.hang
+title: "Threads grouped by wait, system calls, mutex owners, joined to operations"
+engine: mongodb
+products: [psmdb, mongodb]
+needs: symbols
+cost: seconds
+versions: {verified: ["8.0.40-17"], read: ["6.0", "7.0"]}
+view: waits
+script: hang.py

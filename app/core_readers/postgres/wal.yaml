@@ -1,0 +1,10 @@
+id: postgres.wal
+title: "Instance: WAL, checkpoint, xmin horizon, walsenders, slots"
+engine: postgres
+products: [ppg, postgresql]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["19.0.1"], read: ["15", "16", "17", "18"]}
+after: [postgres.shmem]
+view: engine
+script: wal.py

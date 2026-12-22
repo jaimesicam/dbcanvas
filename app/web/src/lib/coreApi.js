@@ -1,0 +1,89 @@
+// coreApi.js — every request the Core dump page makes about readers, waits, the verdict and
+// taking a core (spec section 14; corebuild CONTRACT.md). The live gdb session (the Stack tab)
+// stays in gdbApi.js: it is a WebSocket and its frames are unchanged.
+//
+// One module so that a change to a path or a shape is one edit. The shapes the page relies
+// on are written beside each call; normalise* in coreModel.js absorbs the small differences
+// between the contract and the spec (took_ms vs tookMs, an envelope wrapped in {data}).
+//
+// Fixtures: with localStorage['dbcanvas.coreFixtures'] = '1' the page reads coreFixtures.js
+// instead of the server, so the views can be worked on without a core or a running API.
+
+import { FIXTURE_API } from './coreFixtures.js'
+
+async function request(method, path, body) {
+  const opts = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' }
+  if (body !== undefined) opts.body = JSON.stringify(body)
+  const res = await fetch(path, opts)
+  let data = null
+  const text = await res.text()
+  if (text) {
+    try { data = JSON.parse(text) } catch { data = text }
+  }
+  if (!res.ok) {
+    const err = new Error((data && data.error) || `Request failed (${res.status})`)
+    err.status = res.status
+    err.data = data
+    throw err
+  }
+  return data
+}
+
+const enc = encodeURIComponent
+
+// coreKey is the {core} of /api/gdb/cores/{core}/… for a core opened in a gdb session on an
+// analysis client: the client's stack and node and the core's file name. A core listed by
+// GET /api/gdb/cores carries its own `id`, which is used as it is.
+// Same form as the server's ids (<stackId>~<nodeId>~<core file>), so a core opened in a session
+// and the same core picked from the list are one core to the page.
+export const coreKey = (stackId, nodeId, name) => (name ? `${stackId}~${nodeId}~${name}` : '')
+
+export const kitUrl = (engine) => `/api/gdb/kit?engine=${enc(engine || 'any')}`
+export const scriptUrl = (rid) => `/api/gdb/readers/${enc(rid)}/script`
+
+export const httpCoreApi = {
+  // GET /api/gdb/cores → { cores: [{ id, name, engine, product, version, build, size, signal,
+  //   node, stackId, nodeId, nodeKind: vm|container, how: crash|live, at, binary,
+  //   state: new|preparing|ready|limited|failed, progress?, why?, warnings?,
+  //   steps?: [{ id, title, text, state: done|running|todo|failed|warn }],
+  //   verdict?: { class, line }, readers: { done, total } }],
+  //   nodes: [{ stackId, nodeId, label, stackName, engine, nodeKind, cluster?, can: { live, abort: { ok, why } } }],
+  //   errors? }
+  cores: () => request('GET', '/api/gdb/cores'),
+  // POST /api/gdb/cores/take {stackId, nodeId, kind: live|abort, confirm} → 202 { id?, job? };
+  // a refusal is a 4xx whose `error` says why (a container whose core would land outside it).
+  take: (body) => request('POST', '/api/gdb/cores/take', body),
+  // POST /api/gdb/cores/{id}/analyse → 202; progress comes back on the core's `steps`.
+  analyse: (core) => request('POST', `/api/gdb/cores/${enc(core)}/analyse`),
+
+  // GET /api/gdb/readers → { readers: [{ id, title, engine, products, needs, cost, versions:
+  //   { verified, read }, after, view, question?, how?, absent?, sample? }] }
+  registry: () => request('GET', '/api/gdb/readers'),
+  // GET /api/gdb/readers/{rid}/script → the stand-alone script (text/x-python, or {script}).
+  script: (rid) => request('GET', scriptUrl(rid)).then((r) => (typeof r === 'string' ? r : r?.script || '')),
+
+  // GET /api/gdb/cores/{core}/readers → { engine?, readers: [{ id, state: idle|queued|running|done|failed,
+  //   cost, needs, took_ms, at, applies?, why?, summary?, progress? }] }
+  readers: (core) => request('GET', `/api/gdb/cores/${enc(core)}/readers`),
+  // POST …/readers/{rid} → 202; POST …/readers?set=cheap|all → 202
+  run: (core, rid) => request('POST', `/api/gdb/cores/${enc(core)}/readers/${enc(rid)}`),
+  runSet: (core, set) => request('POST', `/api/gdb/cores/${enc(core)}/readers?set=${enc(set)}`),
+  // GET …/readers/{rid} → the stored envelope { reader, v, ok, took_ms, sections, fields, graph,
+  //   time, facts, notes, errors }
+  envelope: (core, rid) => request('GET', `/api/gdb/cores/${enc(core)}/readers/${enc(rid)}`),
+
+  // GET …/waits → { nodes, edges, roots: [{ id, behind }], filters?: { kinds, tables, sessions }, cycles? }
+  waits: (core) => request('GET', `/api/gdb/cores/${enc(core)}/waits`),
+  // GET …/verdict → { class, paragraph: [{ text, evidence? }], time: { now_lower, now_upper,
+  //   sources: [{ bound, ts, source }], events?: [{ ts, label, evidence? }] }, tiles: [{ label, value, sub?, tone?, evidence? }],
+  //   previous?: string }
+  verdict: (core) => request('GET', `/api/gdb/cores/${enc(core)}/verdict`),
+}
+
+// coreApi is what the page uses: the server, or the fixtures while developing.
+export function coreApi() {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('dbcanvas.coreFixtures') === '1') return FIXTURE_API
+  } catch { /* storage refused: the server it is */ }
+  return httpCoreApi
+}

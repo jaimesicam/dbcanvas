@@ -1,0 +1,264 @@
+// Open.jsx — getting a core (spec section 3; mockup board "Get a core"): Take a core of a node,
+// the cores of my nodes and the mounted ones with the verdict each reached, and the steps of a
+// core still being prepared.
+
+import { useEffect, useMemo, useState } from 'react'
+import { Icon } from '../Icons.jsx'
+import { Button, Card, inputCls } from '../ui.jsx'
+import { StatusPill } from '../StatusPill.jsx'
+import { useDialog } from '../Dialog.jsx'
+import { formatBytes } from '../../lib/gdbApi.js'
+import { classLabel, CLASS_TONE, clock } from '../../lib/coreModel.js'
+
+const HOWS = [
+  { id: 'live', title: 'Live core, server keeps running', text: 'The process stops for a few seconds while memory is copied. DBCanvas uses its own core writer: gcore fails on arm64 containers and hangs on a frozen server.' },
+  { id: 'abort', title: 'Abort the server now', text: 'SIGABRT: the kernel writes the core and the server dies. VM nodes; containers only where the core lands inside.' },
+]
+
+const nodeKey = (n) => `${n.stackId}:${n.nodeId}`
+
+// TakeCore: pick a node and how. A container's abort is refused by the server when its core
+// would land outside it; the refusal is shown as the server words it. Abort, and a live core of
+// a cluster member, ask for the node's name typed back (spec D4).
+export function TakeCore({ nodes, api, onTaken, onByHand }) {
+  const [sel, setSel] = useState('')
+  const [how, setHow] = useState('live')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null) // { tone, text }
+  const [dialog, ask] = useDialog()
+  const list = nodes || []
+  useEffect(() => { if (!sel && list.length) setSel(nodeKey(list[0])) }, [list.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const node = list.find((n) => nodeKey(n) === sel) || null
+  const container = node?.nodeKind === 'container'
+  const refusal = (id) => (id === 'abort' ? node?.can?.abort : id === 'live' ? node?.can?.live : null)
+  useEffect(() => { if (refusal(how)?.ok === false) setHow('live') }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
+  const name = node?.label || node?.nodeId || ''
+
+  const take = async () => {
+    if (!node) return
+    setMsg(null)
+    let confirm = ''
+    if (how === 'abort' || node.cluster) {
+      confirm = await ask.prompt({
+        title: how === 'abort' ? `Abort ${name}?` : `Take a live core of ${name}?`,
+        body: how === 'abort'
+          ? `The server on ${name} is killed with SIGABRT and the kernel writes its core. Its sessions are dropped. Type the node's name to go ahead.`
+          : `${name} is a cluster member. While its memory is copied it does not answer its peers and may be evicted. Type the node's name to go ahead.`,
+        label: 'Node name', placeholder: name, confirmLabel: how === 'abort' ? 'Abort and keep the core' : 'Take the core', danger: how === 'abort',
+      })
+      if (!confirm) return
+    }
+    setBusy(true)
+    try {
+      const r = await api.take({ stackId: node.stackId, nodeId: node.nodeId, kind: how, confirm })
+      setMsg({ tone: 'success', text: r?.message ? `${name}: ${r.message}.` : `Taking ${how === 'live' ? 'a live core' : 'the core'} of ${name}. It appears in the list once it is collected to an analysis client.` })
+      onTaken?.(r)
+    } catch (e) {
+      setMsg({ tone: 'danger', text: e.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const label = how === 'live' ? `Take a live core of ${name || 'the node'}` : `Abort ${name || 'the node'} and keep the core`
+  return (
+    <Card title="Take a core" className="min-w-0 flex-1">
+      <div className="space-y-3 text-sm">
+        {list.length === 0 ? (
+          <p className="text-xs text-muted">No running database node in your stacks. Deploy one, or open a core from a mounted directory below.</p>
+        ) : (
+          <>
+            <label className="block text-xs">
+              <span className="mb-1 block text-muted">Node</span>
+              <select className={`${inputCls} w-full`} value={sel} onChange={(e) => setSel(e.target.value)}>
+                {list.map((n) => (
+                  <option key={nodeKey(n)} value={nodeKey(n)}>
+                    {[n.stackName, n.label || n.nodeId].filter(Boolean).join(' › ')}{n.nodeKind ? ` · ${n.nodeKind === 'vm' ? 'VM' : 'container'}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div role="radiogroup" aria-label="How to take the core" className="space-y-2">
+              {HOWS.map((h) => {
+                const no = refusal(h.id)
+                const off = no?.ok === false
+                return (
+                  <button key={h.id} type="button" role="radio" aria-checked={how === h.id} aria-disabled={off}
+                    onClick={() => { if (!off) setHow(h.id) }}
+                    className={`block w-full rounded-lg border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                      how === h.id ? 'border-primary bg-primary/10' : 'hover:bg-surface2'} ${off ? 'cursor-not-allowed opacity-60' : ''}`}>
+                    <span className="flex items-center gap-2 font-medium text-fg">
+                      <span aria-hidden="true" className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border ${how === h.id ? 'border-primary' : ''}`}>
+                        {how === h.id && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                      </span>
+                      {h.title}
+                      {off && <span className="text-[11px] font-normal text-muted">not offered here</span>}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-muted">{off && no.why ? no.why : h.text}</span>
+                  </button>
+                )
+              })}
+            </div>
+            {container && (
+              <div role="note" className="rounded-lg border bg-surface2/60 px-3 py-2 text-xs text-muted">
+                <b className="text-fg">{name} is a container.</b> A live core works. A crash core is not promised: the host’s{' '}
+                <code className="font-mono">core_pattern</code> decides where the kernel writes it. The server checks before an abort and says why when it refuses.
+              </div>
+            )}
+            <p className="text-xs text-muted">
+              Also kept: the error log tail, option files, <code className="font-mono">/proc/PID</code> maps, fds and limits, and the journal lines about the core.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant={how === 'abort' ? 'danger' : 'primary'} onClick={take} disabled={!node || busy} why={busy ? 'Working' : 'Pick a node'}>
+                {busy ? 'Asking…' : label}
+              </Button>
+              {onByHand && <button type="button" onClick={onByHand} className="text-xs text-primary hover:underline">How to do this by hand</button>}
+            </div>
+            {msg && (
+              <p role={msg.tone === 'danger' ? 'alert' : 'status'} className={`text-xs ${msg.tone === 'danger' ? 'text-danger' : 'text-fg'}`}>
+                {msg.tone === 'danger' ? <><b>Refused:</b> {msg.text}</> : msg.text}
+              </p>
+            )}
+          </>
+        )}
+        <p className="border-t pt-2 text-xs text-muted">
+          The Query Runner can take one at the right moment: add <code className="font-mono">gcore</code> or <code className="font-mono">abort</code> to a run’s evidence and the core lands here.
+        </p>
+      </div>
+      {dialog}
+    </Card>
+  )
+}
+
+const HOW_WORD = { crash: 'crash', live: 'live', abort: 'abort', upload: 'upload' }
+
+// CoresList: every core, with the verdict line its readers reached.
+export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh }) {
+  const list = cores || []
+  return (
+    <Card title="Cores" subtitle={`${list.length} · the summary line is the verdict each core’s readers reached`} className="min-w-0 flex-[1.4]"
+      action={onRefresh && <Button size="sm" variant="ghost" onClick={onRefresh}><Icon.Refresh size={13} /> Look again</Button>}>
+      {error && <p className="mb-2 text-xs text-danger">{error}</p>}
+      {list.length === 0 ? (
+        <p className="text-xs text-muted">No core yet. Take one, or bring one from a node below.</p>
+      ) : (
+        <div className="-m-4 overflow-x-auto">
+          <table className="w-full border-collapse text-xs">
+            <caption className="sr-only">Cores</caption>
+            <thead>
+              <tr className="border-b text-left text-[11px] text-muted">
+                <th scope="col" className="px-4 py-2 font-medium">Core</th>
+                <th scope="col" className="px-2 py-2 font-medium">What it shows</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">Size</th>
+                <th scope="col" className="px-2 py-2 font-medium">Taken</th>
+                <th scope="col" className="px-4 py-2 font-medium">State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((c) => {
+                // A core can be opened whatever its state: an unprepared one reads with what the
+                // analysis client already has, and the Stack tab is today's debugger.
+                const ready = c.state === 'ready' || c.state === 'limited' || !c.state
+                const openable = c.state !== 'preparing'
+                return (
+                  <tr key={c.id || c.name} className={`border-b align-top last:border-0 ${openId && openId === c.id ? 'bg-primary/10' : ''}`}>
+                    <td className="px-4 py-2">
+                      {openable && onOpen ? (
+                        <button type="button" onClick={() => onOpen(c)} className="font-mono text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">{c.name}</button>
+                      ) : <span className="font-mono text-fg">{c.name}</span>}
+                      <div className="text-muted">{[c.product, c.version].filter(Boolean).join(' ')}</div>
+                      <div className="text-muted">{[c.node, c.nodeKind === 'vm' ? 'VM' : c.nodeKind].filter(Boolean).join(' · ')}{c.how ? <> · <span className="text-fg">{HOW_WORD[c.how] || c.how}</span></> : null}</div>
+                    </td>
+                    <td className="px-2 py-2">
+                      {c.verdict?.class && ready && <StatusPill tone={CLASS_TONE[c.verdict.class] || 'muted'} label={classLabel(c.verdict.class)} />}
+                      {c.verdict?.line && <div className="mt-0.5 text-fg">{c.verdict.line}</div>}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right font-mono">{c.size ? formatBytes(c.size) : ''}</td>
+                    <td className="whitespace-nowrap px-2 py-2 font-mono">{c.at ? clock(c.at).slice(0, 5) : ''}</td>
+                    <td className="px-4 py-2">
+                      {c.state === 'preparing' ? <StatusPill tone="progress" label={`Preparing…${c.progress != null ? ` ${Math.round(c.progress)} %` : ''}`} />
+                        : c.state === 'failed' ? <StatusPill tone="danger" label="Failed" title={c.why} />
+                          : c.state === 'new' ? <Button size="sm" variant="outline" onClick={() => onAnalyse?.(c)}>Analyse</Button>
+                            : (
+                              <span className="text-muted" title={c.warnings?.join('\n') || undefined}>
+                                Read{c.readers?.done != null ? ` · ${c.readers.done} reader${c.readers.done === 1 ? '' : 's'}` : ''}
+                                {c.state === 'limited' && <> · <span className="text-warning">limited</span></>}
+                              </span>
+                            )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+const STEP = {
+  done: { glyph: '✓', word: 'done', cls: 'text-success' },
+  running: { glyph: '…', word: 'in progress', cls: 'text-info' },
+  todo: { glyph: '·', word: 'to do', cls: 'text-muted' },
+  failed: { glyph: '✕', word: 'failed', cls: 'text-danger' },
+  warn: { glyph: '!', word: 'done, with a warning', cls: 'text-warning' },
+}
+
+// Preparing: the analysis client built from the core (spec G12), step by step.
+export function Preparing({ core }) {
+  if (!core?.steps?.length) return null
+  return (
+    <Card title={<>Preparing <span className="font-mono">{core.name}</span></>} subtitle="No stack to deploy: the analysis client is built from the core." className="min-w-0 flex-1">
+      <ol className="space-y-2 text-xs">
+        {core.steps.map((s, i) => {
+          const k = STEP[s.state] || STEP.todo
+          return (
+            <li key={i} className="flex gap-2">
+              <span aria-hidden="true" className={`w-3 shrink-0 text-center font-mono ${k.cls}`}>{k.glyph}</span>
+              <span>
+                <span className="font-medium text-fg">{s.title}</span> <span className="sr-only">({k.word})</span>
+                {s.text && <span className="block text-muted">{s.text}</span>}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+    </Card>
+  )
+}
+
+export function WhatACoreTells() {
+  const rows = [
+    ['With debug symbols', 'everything: sessions, statements, locks, engine and cluster state.'],
+    ['Without them', 'still: threads, stacks by function name, system calls and their files and peers, mutex owners, the wait graph between threads. Readers that need types say so and stay off.'],
+    ['Buffer pool left out', 'the default. Row contents and page data are absent; lock and transaction structures are present.'],
+    ['Truncated core', 'readers run on what is there and report which addresses were missing.'],
+    ['Never in a core', 'the wall clock, the kernel’s view (why a system call is slow), other processes, data on disk.'],
+  ]
+  return (
+    <Card title="What you get depends on what is in the core" className="min-w-0 flex-1">
+      <dl className="grid grid-cols-[minmax(8rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-xs">
+        {rows.map(([a, b]) => <div key={a} className="contents"><dt className="font-medium text-fg">{a}</dt><dd className="text-muted">{b}</dd></div>)}
+      </dl>
+    </Card>
+  )
+}
+
+// CoresHome: the Open view, put together.
+export function CoresHome({ data, error, api, openId, onOpen, onRefresh, onByHand }) {
+  const preparing = useMemo(() => (data?.cores || []).filter((c) => c.state === 'preparing' && c.steps?.length), [data])
+  const analyse = async (c) => { try { await api.analyse(c.id); onRefresh?.() } catch { /* the list says the state */ } }
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-start gap-3">
+        <TakeCore nodes={data?.nodes} api={api} onTaken={onRefresh} onByHand={onByHand} />
+        <CoresList cores={data?.cores} error={error} openId={openId} onOpen={onOpen} onAnalyse={analyse} onRefresh={onRefresh} />
+      </div>
+      <div className="flex flex-wrap items-start gap-3">
+        {preparing.map((c) => <Preparing key={c.id} core={c} />)}
+        <WhatACoreTells />
+      </div>
+    </div>
+  )
+}

@@ -94,3 +94,4 @@ app/catalog/*.yaml
 # What the dbcanvas binary embeds besides its code, built by `make bundle` (app/bundle/README.md).
 app/bundle/*
 !app/bundle/README.md
+__pycache__/

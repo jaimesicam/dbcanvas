@@ -1,0 +1,10 @@
+id: mysql.time
+title: When the core was taken, and the clocks
+engine: mysql
+products: [ps, pxc, mysql]
+needs: debuginfo
+cost: seconds
+versions: {verified: [], read: ["8.4.13"]}
+after: [mysql.threadmap]
+view: time
+script: time.py

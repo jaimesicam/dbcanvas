@@ -1,0 +1,11 @@
+id: mysql.binlog
+title: Binary log position and group commit stages
+engine: mysql
+products: [ps, mysql, pxc]
+needs: debuginfo
+cost: seconds
+# file and position verified; the group-commit queues are best effort and not verified
+versions: {verified: ["8.4.13"], read: []}
+after: []
+view: server
+script: binlog.py

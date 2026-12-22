@@ -1,0 +1,9 @@
+id: valkey.time
+title: "When: the server's cached clocks and the newest stamp"
+engine: valkey
+products: [percona-valkey, valkey]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["9.1.5"], read: ["7.2", "8.0", "8.1", "9.0"]}
+view: time
+script: now.py

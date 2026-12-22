@@ -1,0 +1,9 @@
+id: mongodb.config
+title: "Configuration in effect (secrets masked) and build version"
+engine: mongodb
+products: [psmdb, mongodb]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["8.0.40-17"], read: []}
+view: server
+script: config.py

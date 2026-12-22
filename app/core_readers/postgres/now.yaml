@@ -1,0 +1,9 @@
+id: postgres.time
+title: "When: the newest timestamp in the core (a lower bound for now)"
+engine: postgres
+products: [ppg, postgresql]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["19.0.1"], read: ["13", "14", "15", "16", "17", "18"]}
+view: time
+script: now.py

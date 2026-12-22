@@ -1,0 +1,11 @@
+id: galera.errorlog
+title: "Cluster events from the error-log ring, in UTC, with the last episode"
+engine: galera
+products: [pxc]
+needs: debuginfo
+cost: tens
+# the lab scripts this ports were run and matched on PXC 8.4.13-13.1 / Galera 4.29; the port itself not yet
+versions: {verified: [], read: ["8.4.13"]}
+after: []
+view: cluster
+script: errorlog.py

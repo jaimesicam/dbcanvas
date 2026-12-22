@@ -658,19 +658,30 @@ func qrFoldStacks(out string) (stacks []qrFoldStack, samples int) {
 	return stacks, samples
 }
 
-// qrGcoreScript writes a core of the running server outside its data directory.
+// qrGcoreScript writes a live core of the running server outside its data directory with
+// DBCanvas's core writer (coretake.go; the tools arrive on stdin, so it runs through
+// coreNodeScript). gcore hangs on a frozen server and can leave mysqld stopped; the writer stops
+// what it can within 2 s, synthesizes the registers of the threads that will not stop, and
+// always lets the server go, except a server the run itself stopped (the sigstop fault). gdb's
+// gcore is used only where python3 is missing: bounded, and the server let go after it.
 func qrGcoreScript(engine string, install bool) string {
 	inst := "0"
 	if install {
 		inst = "1"
 	}
-	return "ENGINE=" + engine + "\nINSTALL=" + inst + "\n" + qrServerPreamble + qrGDBInstall + `[ -n "$PID" ] || { echo "the server process is not running"; exit 1; }
+	return "ENGINE=" + engine + "\nINSTALL=" + inst + "\n" + coreToolsUnpack + qrServerPreamble + `[ -n "$PID" ] || { echo "the server process is not running"; exit 1; }
 mkdir -p ` + qrCoreDir + `
-RSS=$(ps -o rss= -p "$PID" | tr -d ' ')
+if command -v python3 >/dev/null 2>&1; then
+  python3 "$TD/dbcanvas-corewriter.py" "$PID" ` + qrCoreDir + ` --no-cont-if-stopped | tail -1
+  exit 0
+fi
+` + qrGDBInstall + `RSS=$(ps -o rss= -p "$PID" | tr -d ' ')
 AV=$(df -Pk ` + qrCoreDir + ` | awk 'NR==2{print $4}')
 [ "$AV" -gt $((RSS + 262144)) ] || { echo "not enough space in ` + qrCoreDir + `: the core needs about $((RSS/1024)) MiB, $((AV/1024)) MiB is free"; exit 1; }
-gcore -o ` + qrCoreDir + `/core "$PID" >/dev/null 2>&1 || { echo "gcore failed (ptrace not allowed?)"; exit 1; }
-echo "core=` + qrCoreDir + `/core.$PID"`
+WAS=$(awk '{print $3}' /proc/$PID/stat)
+case "$WAS" in T|t) ;; *) trap 'kill -CONT "$PID" 2>/dev/null' EXIT ;; esac
+timeout -s KILL 300 gcore -o ` + qrCoreDir + `/core "$PID" >/dev/null 2>&1 || { echo "gcore failed or took more than 5 minutes (ptrace not allowed? a thread in uninterruptible sleep?)"; exit 1; }
+echo '{"ok": true, "writer": "gcore", "core": "` + qrCoreDir + `/core.'"$PID"'"}'`
 }
 
 // qrCoredumpSizeScript lets systemd-coredump keep a whole mysqld core: on Oracle Linux 9
@@ -753,16 +764,16 @@ func (run *qrRun) take(ref string, req qrTakeRequest) (qrTakeResult, error) {
 		res.Stacks, res.Samples = qrFoldStacks(out)
 		res.Message = fmt.Sprintf("%d sample(s), %d distinct stack(s)", res.Samples, len(res.Stacks))
 	case "gcore":
-		out, err := run.app.qrNodeScript(ctx, t.stackID, t.nodeID, qrGcoreScript(t.engine, req.Install), 9*time.Minute)
+		out, err := run.app.coreNodeScript(ctx, t.stackID, t.nodeID, qrGcoreScript(t.engine, req.Install), 9*time.Minute)
 		if err != nil {
 			return res, err
 		}
-		for _, ln := range strings.Split(out, "\n") {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(ln), "core="); ok {
-				res.Core = v
-			}
+		w := coreLastJSON(out)
+		if w["ok"] != true {
+			return res, fmt.Errorf("live core: %v", w["error"])
 		}
-		res.Message = "live core written to " + res.Core + " (the server kept running)"
+		res.Core, _ = w["core"].(string)
+		res.Message = coreLiveMessage(res.Core, w)
 		go run.evidenceMark(t.key, "live core taken")
 		if t.engine == "mysql" && res.Core != "" {
 			res.Collect = run.app.qrCollectCore(t, res.Core)

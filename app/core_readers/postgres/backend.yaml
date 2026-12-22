@@ -1,0 +1,9 @@
+id: postgres.backend
+title: "This process: signal, statement, plan with progress, memory, session settings"
+engine: postgres
+products: [ppg, postgresql]
+needs: symbols
+cost: seconds
+versions: {verified: ["19.0.1"], read: ["13", "14", "15", "16", "17", "18"]}
+view: stack
+script: backend.py

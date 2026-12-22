@@ -1,0 +1,10 @@
+id: any.threads
+title: Threads and their stacks, grouped
+engine: any
+products: [any]
+needs: symbols
+cost: seconds
+versions: {verified: [], read: []}
+after: []
+view: stack
+script: threads.py

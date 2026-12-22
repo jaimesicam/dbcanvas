@@ -1,0 +1,10 @@
+id: mysql.rowlocks
+title: InnoDB transactions, row locks and read views
+engine: mysql
+products: [ps, mysql, pxc]
+needs: debuginfo
+cost: tens
+versions: {verified: ["8.4.13"], read: []}
+after: []
+view: locks
+script: rowlocks.py

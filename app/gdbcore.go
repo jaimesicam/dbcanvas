@@ -233,10 +233,16 @@ func gdbToolPackages(os string) []string {
 // The server package is installed with its service left alone — dnf does not start anything, and
 // nothing here enables it. On a node whose whole purpose is reading a core file, a running mysqld
 // would only compete for memory.
+//
+// Both end by asking the package database whether every required debug package ($DEBUG) is
+// there. On the MySQL lab node an install printed done while dnf had said "No match for
+// argument" and installed nothing; a missing package now fails the step with its name.
 const gdbInstallRHEL = pinInstallRHEL + `set -e
 dnf -y -q module disable mysql >/dev/null 2>&1 || true
 dnf -y -q install $TOOLS
 ` + psRepoRHEL + `pin_install $PKGS $(pin_present $OPT)
+missing=""; for p in $DEBUG; do rpm -q "$p" >/dev/null 2>&1 || missing="$missing $p"; done
+[ -z "$missing" ] || { echo "debug packages not installed:$missing" >&2; exit 78; }
 `
 
 const gdbInstallDebian = pinInstallDebian + `set -e
@@ -245,6 +251,8 @@ apt-get update -qq >/dev/null
 apt-get install -y -qq $TOOLS
 ` + psRepoDebian + `apt-get update -qq >/dev/null
 pin_install $PKGS $(pin_present $OPT)
+missing=""; for p in $DEBUG; do dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"; done
+[ -z "$missing" ] || { echo "debug packages not installed:$missing" >&2; exit 78; }
 `
 
 // gdbInstallEnv is the environment the install script reads: which repository to enable, which
@@ -264,7 +272,19 @@ func gdbInstallEnv(product, os, major, version string) []string {
 		"PKGS=" + strings.Join(gdbPackages(product, os, major), " "),
 		"OPT=" + strings.Join(opt, " "),
 		"TOOLS=" + strings.Join(gdbToolPackages(os), " "),
+		"DEBUG=" + strings.Join(gdbRequiredDebug(product, os, major), " "),
 	}
+}
+
+// gdbRequiredDebug are the debug packages without which the Linux Client has no types — the
+// same list the analysis client's preparation verifies (coreDebugPlanFor), so the two cannot
+// drift. debugsource is not among them: without it frames still have files and lines.
+func gdbRequiredDebug(product, os, major string) []string {
+	p, err := coreDebugPlanFor(product, os, major)
+	if err != nil {
+		return nil
+	}
+	return p.Debug
 }
 
 // gdbServerBinary is where the installed package puts the daemon. It is the *fallback*: the

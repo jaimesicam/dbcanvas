@@ -1,0 +1,654 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+)
+
+// corereaders_verdict.go — the verdict, extended (spec sections 7 and 8).
+//
+// The banner is a short paragraph built from whatever readers have run, and it grows as more
+// finish. Every clause names the reader it rests on. The class comes from the readers' facts
+// (signal, sender, assertion, cluster status, kind hints) and the merged wait graph; where they say
+// nothing new, today's stack diagnosis (gdbdiag.go) stands.
+
+type coreClause struct {
+	Text     string `json:"text"`
+	Evidence string `json:"evidence,omitempty"` // a reader id
+	From     string `json:"from,omitempty"`     // "diagnosis" when the clause is today's stack verdict
+}
+
+type coreTile struct {
+	Key      string `json:"key"`
+	Label    string `json:"label"`
+	Value    string `json:"value"`
+	Sub      string `json:"sub,omitempty"`
+	Tone     string `json:"tone,omitempty"` // bad | warn | ok, when the value says so
+	Evidence string `json:"evidence,omitempty"`
+}
+
+type coreTime struct {
+	NowLower string          `json:"now_lower,omitempty"`
+	NowUpper string          `json:"now_upper,omitempty"`
+	SpanS    *float64        `json:"span_s,omitempty"` // upper - lower, seconds
+	Conflict bool            `json:"conflict,omitempty"`
+	Sources  []coreTimeBound `json:"sources"`
+	Events   []coreTimeEvent `json:"events"`
+}
+
+type coreTimeEvent struct {
+	TS       string `json:"ts"`
+	Label    string `json:"label"`
+	Evidence string `json:"evidence,omitempty"`
+}
+
+type coreVerdict struct {
+	Class     string       `json:"class"`
+	Previous  string       `json:"previous,omitempty"` // today's stack verdict's class, when it differs
+	Headline  string       `json:"headline"`
+	Paragraph []coreClause `json:"paragraph"`
+	Time      coreTime     `json:"time"`
+	Tiles     []coreTile   `json:"tiles"`
+	Roots     []coreRoot   `json:"roots"`
+	Readers   []string     `json:"readers"` // the readers whose results this was built from
+	// Beside is what was collected beside the core (its .beside directory), one line per file.
+	Beside []coreBesideFile `json:"beside,omitempty"`
+}
+
+// coreVerdictInput is everything the verdict is built from.
+type coreVerdictInput struct {
+	Envs   []*coreEnvelope // sorted by reader id
+	Waits  *coreWaits
+	Engine string // the core's engine, from the analysis target
+	// What the open gdb session knows, when one is open on this core.
+	SessionOpen   bool
+	SessionSignal string      // "SIGABRT", "" when the core has none (a live core)
+	Diagnosis     *gdbVerdict // today's stack verdict
+}
+
+type coreFact struct {
+	raw    json.RawMessage
+	reader string
+}
+
+type coreSignalFact struct {
+	No        int    `json:"no"`
+	Name      string `json:"name"`
+	SenderPID int64  `json:"sender_pid"`
+	Self      *bool  `json:"self"`
+	Code      *int   `json:"code"`
+	Sender    string `json:"sender_name"`
+}
+
+type coreAssertFact struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+func mergeCoreFacts(envs []*coreEnvelope) map[string]coreFact {
+	out := map[string]coreFact{}
+	for _, e := range envs {
+		if e == nil {
+			continue
+		}
+		for k, v := range e.Facts {
+			if _, ok := out[k]; ok || len(v) == 0 || string(v) == "null" {
+				continue
+			}
+			out[k] = coreFact{raw: v, reader: e.Reader}
+		}
+	}
+	return out
+}
+
+func (f coreFact) into(v any) bool { return f.raw != nil && json.Unmarshal(f.raw, v) == nil }
+
+func (f coreFact) str() string {
+	var s string
+	if f.into(&s) {
+		return s
+	}
+	return ""
+}
+
+func (f coreFact) num() (float64, bool) {
+	var x float64
+	if f.into(&x) {
+		return x, true
+	}
+	return 0, false
+}
+
+// coreSemaphoreAbort reports whether an assertion is InnoDB's (or any) fatal long-wait monitor.
+func coreSemaphoreAbort(texts ...string) bool {
+	for _, t := range texts {
+		t = strings.ToLower(t)
+		for _, k := range []string{"semaphore", "srv_error_monitor", "sync0arr", "my-012872", "long wait", "watchdog"} {
+			if strings.Contains(t, k) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// coreSignificant: a root with enough behind it to call the server hung.
+func coreSignificant(r coreRoot) bool {
+	if len(r.Cycle) > 0 {
+		return true
+	}
+	if r.Behind >= 3 {
+		return r.LongestS == nil || *r.LongestS >= 5
+	}
+	return r.Behind >= 2 && r.LongestS != nil && *r.LongestS >= 30
+}
+
+func buildCoreVerdict(in coreVerdictInput) coreVerdict {
+	v := coreVerdict{Paragraph: []coreClause{}, Tiles: []coreTile{}, Roots: []coreRoot{}, Readers: []string{}}
+	for _, e := range in.Envs {
+		if e != nil {
+			v.Readers = append(v.Readers, e.Reader)
+		}
+	}
+	facts := mergeCoreFacts(in.Envs)
+	w := in.Waits
+	if w == nil {
+		w = mergeCoreWaits(in.Envs)
+	}
+	var sig []coreRoot
+	for _, r := range w.Roots {
+		if coreSignificant(r) {
+			sig = append(sig, r)
+		}
+	}
+	v.Roots = w.Roots
+	v.Time = combineCoreTime(in.Envs)
+	engine := facts["engine"].str()
+	if engine == "" {
+		engine = in.Engine
+	}
+
+	var sf coreSignalFact
+	hasSig := facts["signal"].into(&sf) && (sf.No != 0 || sf.Name != "")
+	sigReader := facts["signal"].reader
+	if !hasSig && in.SessionSignal != "" {
+		sf.Name, hasSig = in.SessionSignal, true
+		sigReader = ""
+	}
+	sigName := strings.ToUpper(sf.Name)
+	if sigName == "" && sf.No != 0 {
+		sigName = coreSignalNames[sf.No]
+	}
+	var proc struct {
+		PID int64  `json:"pid"`
+		Exe string `json:"exe"`
+	}
+	facts["process"].into(&proc)
+	self := sf.Self != nil && *sf.Self
+	if sf.Self == nil && sf.SenderPID > 0 && proc.PID > 0 && sf.SenderPID == proc.PID {
+		self = true
+	}
+	fromOther := (sf.Self != nil && !*sf.Self) || (sf.SenderPID > 0 && proc.PID > 0 && sf.SenderPID != proc.PID && sf.Self == nil)
+	var as coreAssertFact
+	hasAssert := facts["assertion"].into(&as) && (as.Text != "" || as.File != "")
+	hint := facts["kind_hint"].str()
+	live := facts["live"].str() == "true" || string(facts["live"].raw) == "true" || hint == "snapshot" ||
+		(!hasSig && (in.SessionOpen || len(in.Envs) > 0) && hint == "")
+	if hasSig && (sf.No != 0 || sigName != "") {
+		live = hint == "snapshot"
+	}
+	var cl struct {
+		Status string `json:"status"`
+		View   any    `json:"view"`
+		Size   any    `json:"size"`
+	}
+	facts["cluster"].into(&cl)
+	diagText := ""
+	if in.Diagnosis != nil {
+		diagText = in.Diagnosis.Headline + " " + in.Diagnosis.Why
+	}
+	semAbort := hint == "hang-abort" || (hasAssert && coreSemaphoreAbort(as.Text, as.File)) ||
+		(sigName == "SIGABRT" && coreSemaphoreAbort(diagText))
+
+	add := func(text, ev string) { v.Paragraph = append(v.Paragraph, coreClause{Text: text, Evidence: ev}) }
+	addRoots := func(lead string, max int) {
+		for i, r := range sig {
+			if i >= max {
+				add(fmt.Sprintf("%d more root(s) with fewer threads behind them.", len(sig)-max), "")
+				break
+			}
+			t := coreRootSentence(r, w)
+			if i == 0 && lead != "" {
+				t = lead + coreLowerFirst(t)
+			}
+			add(t, coreFirstOr(r.Evidence))
+		}
+	}
+	addTime := func() {
+		if t := coreTimeSentence(v.Time); t != "" {
+			ev := ""
+			if len(v.Time.Sources) > 0 {
+				ev = v.Time.Sources[0].Reader
+			}
+			add(t, ev)
+		}
+	}
+
+	nonPrimary := cl.Status != "" && !strings.EqualFold(cl.Status, "primary")
+	switch {
+	case hint == "cluster" || nonPrimary:
+		v.Class = "cluster"
+		st := cl.Status
+		if st == "" {
+			st = "not Primary"
+		}
+		v.Headline = "This node was out of the cluster's Primary component (" + st + ")."
+		add(v.Headline, facts["cluster"].reader)
+		if hasSig {
+			add(fmt.Sprintf("The process then stopped on %s.", sigName), sigReader)
+		}
+		if len(sig) > 0 {
+			addRoots("Inside the server: ", 2)
+		}
+
+	case hint == "killed" || sigName == "SIGKILL" || (fromOther && !(sigName == "SIGABRT" && len(sig) > 0)):
+		v.Class = "killed"
+		who := "another process"
+		if sf.SenderPID > 0 {
+			who = fmt.Sprintf("process %d", sf.SenderPID)
+			if sf.Sender != "" {
+				who += " (" + sf.Sender + ")"
+			}
+		}
+		v.Headline = fmt.Sprintf("Killed: %s was sent by %s.", orUnknown(sigName), who)
+		add(v.Headline, sigReader)
+		if len(sig) > 0 {
+			addRoots("Before that, the server was hung: ", 3)
+		}
+
+	case hint == "oom" || (in.Diagnosis != nil && strings.Contains(diagText, "bad_alloc")):
+		v.Class = "out-of-memory"
+		v.Headline = "An allocation failed: the server ran out of memory."
+		add(v.Headline, facts["memory"].reader)
+		if in.Diagnosis != nil && in.Diagnosis.Headline != "" {
+			v.Paragraph = append(v.Paragraph, coreClause{Text: in.Diagnosis.Headline, From: "diagnosis"})
+		}
+
+	case semAbort || (sigName == "SIGABRT" && fromOther && len(sig) > 0):
+		v.Class = "hang-abort"
+		if len(sig) > 0 {
+			r := sig[0]
+			v.Headline = "Hung, then aborted: " + coreLowerFirst(coreRootSentence(r, w))
+			addRoots("The server was hung underneath: ", 3)
+		} else {
+			v.Headline = "The server aborted itself for a hang."
+			add("The server aborted itself for a long wait; the wait graph has not been read yet, so what it was stuck on is not known.", "")
+		}
+		switch {
+		case hasAssert:
+			t := "Then it aborted itself"
+			if as.Text != "" {
+				t += ": " + strings.TrimSuffix(as.Text, ".")
+			}
+			if as.File != "" {
+				t += fmt.Sprintf(" (%s", as.File)
+				if as.Line > 0 {
+					t += fmt.Sprintf(":%d", as.Line)
+				}
+				t += ")"
+			}
+			add(t+".", facts["assertion"].reader)
+		case fromOther:
+			add(fmt.Sprintf("Then a watchdog, process %d, sent %s.", sf.SenderPID, sigName), sigReader)
+		case self:
+			add("Then it aborted itself with "+orUnknown(sigName)+".", sigReader)
+		default:
+			add("Then it stopped on "+orUnknown(sigName)+".", sigReader)
+		}
+		if engine == "mysql" || engine == "galera" {
+			add("InnoDB's semaphore monitor sees only InnoDB latches: waits on the redo log, the binary log and the slow log are invisible to it, so the latch it reported is a symptom, not the cause.", "")
+		}
+
+	case live:
+		if len(sig) > 0 {
+			v.Class = "hang"
+			v.Headline = "Hung: " + coreLowerFirst(coreRootSentence(sig[0], w))
+			addRoots("", 3)
+		} else {
+			v.Class = "snapshot"
+			v.Headline = "A live core: nothing had failed."
+			add("A core of a running process: it was not stopped by a signal, and no wait has many threads behind it.", sigReader)
+			if s := coreSessionsSentence(facts); s != nil {
+				v.Paragraph = append(v.Paragraph, *s)
+			}
+		}
+
+	default:
+		dominant := false
+		if len(sig) > 0 {
+			thr, _ := facts["threads"].num()
+			dominant = thr > 0 && float64(sig[0].Behind) >= thr/2
+		}
+		if dominant {
+			v.Class = "hang"
+			v.Headline = "Hung: " + coreLowerFirst(coreRootSentence(sig[0], w))
+			addRoots("", 3)
+			if hasSig {
+				add("The core was written on "+sigName+".", sigReader)
+			}
+			break
+		}
+		if in.Diagnosis != nil && in.Diagnosis.Class != "" && in.Diagnosis.Class != "unknown" {
+			v.Class = in.Diagnosis.Class
+			v.Headline = in.Diagnosis.Headline
+			v.Paragraph = append(v.Paragraph, coreClause{Text: in.Diagnosis.Headline, From: "diagnosis"})
+			if in.Diagnosis.Why != "" {
+				v.Paragraph = append(v.Paragraph, coreClause{Text: in.Diagnosis.Why, From: "diagnosis"})
+			}
+		} else if hasAssert {
+			v.Class = "assertion"
+			v.Headline = "An assertion failed: " + orUnknown(as.Text)
+			add(v.Headline, facts["assertion"].reader)
+		} else if hasSig {
+			v.Class = "signal"
+			v.Headline = "The process stopped on " + sigName + "."
+			add(v.Headline, sigReader)
+		} else {
+			v.Class = "unknown"
+			v.Headline = "Nothing has been read from this core yet."
+			add("No reader has run yet: run the cheap readers to see what was happening.", "")
+		}
+		if len(sig) > 0 {
+			addRoots("Meanwhile: ", 2)
+		}
+	}
+	addTime()
+	v.Tiles = buildCoreTiles(facts, w)
+	if in.Diagnosis != nil && in.Diagnosis.Class != "" && in.Diagnosis.Class != v.Class {
+		v.Previous = in.Diagnosis.Class
+	}
+	return v
+}
+
+var coreSignalNames = map[int]string{1: "SIGHUP", 2: "SIGINT", 3: "SIGQUIT", 4: "SIGILL", 5: "SIGTRAP", 6: "SIGABRT",
+	7: "SIGBUS", 8: "SIGFPE", 9: "SIGKILL", 11: "SIGSEGV", 13: "SIGPIPE", 14: "SIGALRM", 15: "SIGTERM", 31: "SIGSYS"}
+
+// coreRootSentence: "12 threads wait behind thread 25839 (log writer), which waits on disk:
+// pwrite64 on ./#innodb_redo/#ib_redo182 for 947 s."
+func coreRootSentence(r coreRoot, w *coreWaits) string {
+	name := coreNodeName(r.ID, w)
+	if len(r.Cycle) > 0 {
+		var names []string
+		for _, id := range r.Cycle {
+			names = append(names, coreNodeName(id, w))
+		}
+		return fmt.Sprintf("Deadlock between %s; %d wait behind them.", strings.Join(names, ", "), r.Behind)
+	}
+	s := fmt.Sprintf("%d %s behind %s", r.Behind, plural(r.Behind, "waits", "wait"), name)
+	if len(r.Holds) > 0 {
+		s += ", which holds " + strings.Join(r.Holds, ", ")
+		if len(r.WaitsOn) > 0 {
+			s += " and"
+		}
+	} else if len(r.WaitsOn) > 0 {
+		s += ", which"
+	}
+	if len(r.WaitsOn) > 0 {
+		e := r.WaitsOn[0]
+		what := e.Object
+		if what == "" {
+			what = coreNodeName(e.To, w)
+		} else if n := w.byID[e.To]; n != nil && n.Label != "" && !strings.Contains(what, n.Label) {
+			what += " on " + n.Label
+		}
+		s += fmt.Sprintf(" waits on %s: %s", orUnknown(e.Kind), what)
+		if e.SinceS != nil {
+			s += " for " + coreSeconds(*e.SinceS)
+		}
+	} else if n := w.byID[r.ID]; n != nil && n.Doing != "" {
+		s += ", which is in " + n.Doing
+	}
+	if len(r.WaitsOn) == 0 && r.LongestS != nil {
+		s += fmt.Sprintf("; the longest has waited %s", coreSeconds(*r.LongestS))
+	}
+	return s + "."
+}
+
+func coreNodeName(id string, w *coreWaits) string {
+	n := w.byID[id]
+	if n == nil {
+		return id
+	}
+	kind, num, _ := strings.Cut(id, ":")
+	base := kind + " " + num
+	if kind == "obj" || kind == "file" || kind == "disk" || kind == "peer" {
+		base = num
+	}
+	if n.Label != "" && n.Label != num && n.Label != base {
+		if kind == "obj" || kind == "file" || kind == "disk" || kind == "peer" {
+			return n.Label
+		}
+		return base + " (" + n.Label + ")"
+	}
+	return base
+}
+
+func coreSeconds(s float64) string {
+	if s < 10 {
+		return fmt.Sprintf("%.1f s", s)
+	}
+	return fmt.Sprintf("%.0f s", s)
+}
+
+func coreLowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}
+
+func coreFirstOr(xs []string) string {
+	if len(xs) > 0 {
+		return xs[0]
+	}
+	return ""
+}
+
+func coreSessionsSentence(facts map[string]coreFact) *coreClause {
+	f, ok := facts["sessions"]
+	if !ok {
+		return nil
+	}
+	if t := coreSessionsValue(f); t != "" {
+		return &coreClause{Text: "Sessions: " + t + ".", Evidence: f.reader}
+	}
+	return nil
+}
+
+func coreSessionsValue(f coreFact) string {
+	if n, ok := f.num(); ok {
+		return fmt.Sprintf("%.0f", n)
+	}
+	var s struct {
+		Total   *float64 `json:"total"`
+		Running *float64 `json:"running"`
+		Waiting *float64 `json:"waiting"`
+		Idle    *float64 `json:"idle"`
+	}
+	if !f.into(&s) {
+		return ""
+	}
+	var parts []string
+	for _, p := range []struct {
+		v *float64
+		n string
+	}{{s.Running, "running"}, {s.Waiting, "waiting"}, {s.Idle, "idle"}} {
+		if p.v != nil {
+			parts = append(parts, fmt.Sprintf("%.0f %s", *p.v, p.n))
+		}
+	}
+	out := strings.Join(parts, ", ")
+	if s.Total != nil {
+		if out != "" {
+			return fmt.Sprintf("%.0f (%s)", *s.Total, out)
+		}
+		return fmt.Sprintf("%.0f", *s.Total)
+	}
+	return out
+}
+
+func buildCoreTiles(facts map[string]coreFact, w *coreWaits) []coreTile {
+	tiles := []coreTile{}
+	if n, ok := facts["threads"].num(); ok {
+		tiles = append(tiles, coreTile{Key: "threads", Label: "Threads", Value: fmt.Sprintf("%.0f", n), Evidence: facts["threads"].reader})
+	}
+	if f, ok := facts["sessions"]; ok {
+		if t := coreSessionsValue(f); t != "" {
+			tiles = append(tiles, coreTile{Key: "sessions", Label: "Sessions", Value: t, Evidence: f.reader})
+		}
+	}
+	var longest *coreEdge
+	for i := range w.Edges {
+		e := &w.Edges[i]
+		if e.SinceS != nil && (longest == nil || *e.SinceS > *longest.SinceS) {
+			longest = e
+		}
+	}
+	if longest != nil {
+		tone := ""
+		if *longest.SinceS >= 60 {
+			tone = "bad"
+		} else if *longest.SinceS >= 5 {
+			tone = "warn"
+		}
+		tiles = append(tiles, coreTile{Key: "longest_wait", Label: "Longest wait", Value: coreSeconds(*longest.SinceS), Sub: longest.Kind + ": " + longest.Object, Tone: tone, Evidence: longest.Evidence})
+	}
+	if len(w.Roots) > 0 {
+		tiles = append(tiles, coreTile{Key: "roots", Label: "Wait roots", Value: fmt.Sprintf("%d (widest: %d behind)", len(w.Roots), w.Roots[0].Behind), Evidence: coreFirstOr(w.Roots[0].Evidence)})
+	}
+	for _, t := range []struct{ key, label, unit string }{
+		{"history_list_length", "History list", ""},
+		{"checkpoint_age", "Checkpoint age", " bytes"},
+		{"replication_lag_s", "Replication lag", " s"},
+	} {
+		if n, ok := facts[t.key].num(); ok {
+			tiles = append(tiles, coreTile{Key: t.key, Label: t.label, Value: fmt.Sprintf("%.0f%s", n, t.unit), Evidence: facts[t.key].reader})
+		}
+	}
+	var cl struct {
+		Status string `json:"status"`
+	}
+	if facts["cluster"].into(&cl) && cl.Status != "" {
+		tone := "ok"
+		if !strings.EqualFold(cl.Status, "primary") {
+			tone = "bad"
+		}
+		tiles = append(tiles, coreTile{Key: "cluster", Label: "Cluster", Value: cl.Status, Tone: tone, Evidence: facts["cluster"].reader})
+	}
+	// Readers may add their own tiles: facts.tiles = [{key, label, value}].
+	var extra []coreTile
+	if facts["tiles"].into(&extra) {
+		for _, t := range extra {
+			if t.Evidence == "" {
+				t.Evidence = facts["tiles"].reader
+			}
+			if t.Label != "" {
+				tiles = append(tiles, t)
+			}
+		}
+	}
+	return tiles
+}
+
+const coreTSLayout = "2006-01-02T15:04:05.000Z07:00"
+
+// combineCoreTime: "now" lies between the newest lower bound and the oldest upper bound. A point
+// (the core file's own timestamp, coredumpctl's) counts as both.
+func combineCoreTime(envs []*coreEnvelope) coreTime {
+	ct := coreTime{Sources: []coreTimeBound{}, Events: []coreTimeEvent{}}
+	var lo, hi time.Time
+	for _, e := range envs {
+		if e == nil {
+			continue
+		}
+		for _, b := range e.Time {
+			t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(b.TS))
+			if err != nil {
+				continue
+			}
+			b.Reader = e.Reader
+			ct.Sources = append(ct.Sources, b)
+			if b.Bound == "lower" || b.Bound == "point" {
+				if lo.IsZero() || t.After(lo) {
+					lo = t
+				}
+			}
+			if b.Bound == "upper" || b.Bound == "point" {
+				if hi.IsZero() || t.Before(hi) {
+					hi = t
+				}
+			}
+		}
+	}
+	sort.SliceStable(ct.Sources, func(i, j int) bool {
+		ti, _ := time.Parse(time.RFC3339Nano, ct.Sources[i].TS)
+		tj, _ := time.Parse(time.RFC3339Nano, ct.Sources[j].TS)
+		return ti.Before(tj)
+	})
+	for _, b := range ct.Sources {
+		if b.Source != "" {
+			t, _ := time.Parse(time.RFC3339Nano, b.TS)
+			ct.Events = append(ct.Events, coreTimeEvent{TS: t.Format(coreTSLayout), Label: b.Source, Evidence: b.Reader})
+		}
+	}
+	if !lo.IsZero() {
+		ct.NowLower = lo.Format(coreTSLayout)
+	}
+	if !hi.IsZero() {
+		ct.NowUpper = hi.Format(coreTSLayout)
+	}
+	if !lo.IsZero() && !hi.IsZero() {
+		d := hi.Sub(lo).Seconds()
+		if d < 0 {
+			ct.Conflict = true
+		}
+		d = math.Round(d*1000) / 1000
+		ct.SpanS = &d
+	}
+	return ct
+}
+
+func coreTimeSentence(t coreTime) string {
+	src := func(ts, bound string) string {
+		for _, s := range t.Sources {
+			if (s.Bound == bound || s.Bound == "point") && coreSameInstant(s.TS, ts) && s.Source != "" {
+				return " (" + s.Source + ")"
+			}
+		}
+		return ""
+	}
+	switch {
+	case t.Conflict:
+		return fmt.Sprintf("The clocks in this core disagree: the newest thing recorded (%s) is after the earliest deadline (%s); times are shown as read.", t.NowLower, t.NowUpper)
+	case t.NowLower != "" && t.NowUpper != "" && t.SpanS != nil && *t.SpanS == 0:
+		return "The core was taken at " + t.NowLower + src(t.NowLower, "point") + "."
+	case t.NowLower != "" && t.NowUpper != "":
+		return fmt.Sprintf("The core was taken between %s%s and %s%s.", t.NowLower, src(t.NowLower, "lower"), t.NowUpper, src(t.NowUpper, "upper"))
+	case t.NowLower != "":
+		return "The core was taken after " + t.NowLower + src(t.NowLower, "lower") + "."
+	case t.NowUpper != "":
+		return "The core was taken before " + t.NowUpper + src(t.NowUpper, "upper") + "."
+	}
+	return ""
+}
+
+func coreSameInstant(a, b string) bool {
+	ta, e1 := time.Parse(time.RFC3339Nano, a)
+	tb, e2 := time.Parse(time.RFC3339Nano, b)
+	return e1 == nil && e2 == nil && ta.Equal(tb)
+}

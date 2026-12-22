@@ -1,0 +1,10 @@
+id: postgres.locks
+title: "Instance: locks, who blocks whom, LWLock waiters"
+engine: postgres
+products: [ppg, postgresql]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["19.0.1"], read: ["16", "17", "18"]}
+after: [postgres.shmem]
+view: locks
+script: locks.py

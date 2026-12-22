@@ -1,0 +1,10 @@
+id: mysql.threadmap
+title: "Thread map: LWP, session, pthread_t"
+engine: mysql
+products: [ps, pxc, mysql]
+needs: debuginfo
+cost: seconds
+versions: {verified: [], read: ["8.4.13"]}
+after: []
+view: sessions
+script: threadmap.py

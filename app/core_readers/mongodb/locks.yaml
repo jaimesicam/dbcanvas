@@ -1,0 +1,9 @@
+id: mongodb.locks
+title: "Lock manager: requests, waits-for graph, idle-transaction roots"
+engine: mongodb
+products: [psmdb, mongodb]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["8.0.40-17"], read: []}
+view: locks
+script: locks.py

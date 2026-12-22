@@ -1,0 +1,10 @@
+id: any.process
+title: "The process: signal, sender, executable, command line"
+engine: any
+products: [any]
+needs: none
+cost: seconds
+versions: {verified: [], read: []}
+after: []
+view: overview
+script: process.py

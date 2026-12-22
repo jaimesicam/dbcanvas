@@ -1,0 +1,9 @@
+id: mongodb.log
+title: "Log tail kept in memory (RamLog)"
+engine: mongodb
+products: [psmdb, mongodb]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["8.0.40-17"], read: []}
+view: server
+script: log.py

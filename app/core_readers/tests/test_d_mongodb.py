@@ -1,0 +1,165 @@
+# Unit tests of the mongodb readers' pure functions, with fixtures from the lab's out/ files
+# (coredump-lab-2026-12-19/mongodb).
+import json, os, re, struct, sys, unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import d_harness as H
+
+OUT = os.path.join(H.LABS, "mongodb", "out")
+L = H.load_reader("mongodb/locks.py")
+
+
+def lab(name):
+    p = os.path.join(OUT, name)
+    if not os.path.exists(p):
+        raise unittest.SkipTest("lab output %s not present" % p)
+    return H.readf(p)
+
+
+# a tiny BSON encoder for the fixtures
+def e_str(s):
+    b = s.encode() + b"\0"
+    return struct.pack("<i", len(b)) + b
+
+
+def e_doc(items, arr=False):
+    body = b""
+    for k, v in items:
+        kb = str(k).encode() + b"\0"
+        if isinstance(v, bool): body += b"\x08" + kb + (b"\x01" if v else b"\x00")
+        elif isinstance(v, int) and -2 ** 31 <= v < 2 ** 31: body += b"\x10" + kb + struct.pack("<i", v)
+        elif isinstance(v, int): body += b"\x12" + kb + struct.pack("<q", v)
+        elif isinstance(v, float): body += b"\x01" + kb + struct.pack("<d", v)
+        elif isinstance(v, str): body += b"\x02" + kb + e_str(v)
+        elif v is None: body += b"\x0a" + kb
+        elif isinstance(v, list): body += b"\x04" + kb + e_doc(list(enumerate(v)), True)
+        elif isinstance(v, tuple) and v[0] == "uuid": body += b"\x05" + kb + struct.pack("<i", 16) + b"\x04" + v[1]
+        else: body += b"\x03" + kb + e_doc(list(v.items()))
+    return struct.pack("<i", len(body) + 5) + body + b"\0"
+
+
+def frames_from_bt(txt):
+    """'thread apply all bt' text -> [(lwp, [function names])]"""
+    out = []
+    for blk in re.split(r"\n(?=Thread \d+ \(Thread )", txt):
+        m = re.match(r"Thread \d+ \(Thread 0x[0-9a-f]+ \(LWP (\d+)\)\):", blk)
+        if not m: continue
+        names = []
+        for line in blk.splitlines()[1:]:
+            fm = re.match(r"#\d+\s+(?:0x[0-9a-f]+ in )?(.*?) \(\)(?: from .*)?$", line)
+            if fm: names.append(fm.group(1))
+        out.append((int(m.group(1)), names))
+    return out
+
+
+class Mongo(unittest.TestCase):
+    def test_bson_roundtrip_and_mask(self):
+        doc = e_doc([("insert", "orders"), ("documents", [{"_id": 101, "w": 1}]), ("ordered", True),
+                     ("lsid", {"id": ("uuid", bytes(range(16)))}), ("txnNumber", 2 ** 40), ("x", 1.5), ("n", None),
+                     ("security", {"keyFile": "/etc/mongo.keyFile", "password": "s3cret"})])
+        d = L.bson_doc(doc)
+        self.assertEqual(d["insert"], "orders")
+        self.assertEqual(d["documents"], [{"_id": 101, "w": 1}])
+        self.assertEqual(d["lsid"]["id"], {"$uuid": bytes(range(16)).hex()})
+        self.assertEqual(d["txnNumber"], 2 ** 40)
+        m = L.mask_bson(d)
+        self.assertEqual(m["security"], {"keyFile": "<masked>", "password": "<masked>"})
+        self.assertEqual(m["insert"], "orders")
+        self.assertIn("(", L.js({"a": "x" * 2000}, 50))
+
+    def test_mask_log_line(self):
+        s = '{"attr":{"user":"bob","pwd":"x","keyFile":"/etc/k"}}'
+        self.assertEqual(L.mask_log_line(s), '{"attr":{"user":"bob","pwd":"<masked>","keyFile":"<masked>"}}')
+
+    def test_nss(self):
+        raw = bytearray(24); b = bytes([3]) + b"lab.orders"; raw[:len(b)] = b; raw[23] = (len(b) << 2) | 2
+        self.assertEqual(L.nss_bytes(bytes(raw)), "lab.orders")
+        heap = {0x5000: bytes([3]) + b"lab.$cmd"}
+        raw2 = struct.pack("<QQ", 0x5000, 9) + b"\0" * 8
+        self.assertEqual(L.nss_bytes(raw2, lambda a, n: heap[a][:n]), "lab.$cmd")
+        tenant = bytes([3 | 0x80]) + b"T" * 12 + b"lab.x"
+        raw3 = bytearray(24); raw3[:len(tenant)] = tenant; raw3[23] = (len(tenant) << 2) | 2
+        self.assertEqual(L.nss_bytes(bytes(raw3)), "lab.x")
+
+    def test_lock_graph_from_lab(self):
+        txt = lab("02-locks.txt")
+        heads = {}; cur = None
+        for line in txt.splitlines():
+            m = re.match(r"RESOURCE (\S+)", line)
+            if m: cur = m.group(1); heads[cur] = {"granted": [], "pending": []}; continue
+            m = re.match(r"\s+(GRANTED|PENDING) (\S+)\s+\S+\s+(?:\S+\s+)?locker#(\d+)", line)
+            if m and cur:
+                heads[cur]["granted" if m.group(1) == "GRANTED" else "pending"].append((int(m.group(3)), L.LOCKMODE.index(m.group(2))))
+        coll = [h for h, d in heads.items() if d["pending"]]
+        self.assertEqual(len(coll), 1)
+        edges = L.lock_edges(heads)
+        # collMod (10363) wants X behind the idle transaction's IX (10275); each insert waits on the pending X ahead
+        self.assertIn((10363, coll[0], 10275, "X", "IX"), edges)
+        for ins in (10459, 10468, 10477):
+            self.assertIn((ins, coll[0], 10363, "IX", "X (pending ahead)"), edges)
+            self.assertNotIn((ins, coll[0], 10275, "IX", "IX"), edges)       # IX is compatible with IX
+        self.assertEqual(L.lock_roots(edges), [10275])
+        self.assertEqual(L.lsid_from_debuginfo("lsid: 442253d2-cf18-432c-bef8-9f19c73928db, u4nTF1+w=, (None)"), "442253d2-cf18-432c-bef8-9f19c73928db")
+        self.assertEqual(L.resid_h((4 << 60) | 891678894050290732), "COLLECTION:891678894050290732")
+
+    def test_ops_ticks(self):
+        O = H.load_reader("mongodb/ops.py")
+        self.assertEqual(O.secs_from_ticks(96233893630346, 96233893630346 - 963 * 10 ** 9), 963.0)
+        self.assertIsNone(O.secs_from_ticks(5, 0))
+
+    def test_repl_behind(self):
+        R = H.load_reader("mongodb/repl.py")
+        txt = lab("03-repl.txt")
+        mem = []
+        for m in re.finditer(r"^(\S+:\d+)\s+\d+\s+\S+.*appliedWall=(\S+)", txt, re.M):
+            import datetime
+            t = datetime.datetime.strptime(m.group(2), "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.timezone.utc).timestamp()
+            mem.append({"host": m.group(1), "self": m.group(1).startswith("psmrs-1"), "applied_wall_ms": int(round(t * 1000))})
+        selfwall = [m["applied_wall_ms"] for m in mem if m["self"]][0]
+        self.assertEqual(R.behind(mem, selfwall), [("psmrs-2.example.net:27017", 970.8), ("psmrs-3.example.net:27017", 970.8)])
+
+    def test_ramlog_and_version(self):
+        G = H.load_reader("mongodb/log.py")
+        self.assertEqual(G.ring_order(1, 4, 1024), [1, 2, 3])
+        self.assertEqual(len(G.ring_order(5, 4, 1024)), 1023)        # full ring, as in the lab (1023 kept of 1024)
+        line = '{"t":{"$date":"2026-12-19T09:40:00.000+00:00"},"s":"I","c":"CONTROL","id":23403,"ctx":"initandlisten","msg":"Build Info","attr":{"buildInfo":{"version":"8.0.40-17","gitVersion":"abc"}}}'
+        self.assertEqual(G.version_from_log(["x", line]), "8.0.40-17")
+        self.assertIsNone(G.version_from_log(lab("05-ramlog.txt").splitlines()))   # rotated out in the lab's ring
+
+    def test_wt_sum_slots(self):
+        W = H.load_reader("mongodb/wiredtiger.py")
+        self.assertEqual(W.sum_slots([struct.pack("<3q", 1, 2, 3), struct.pack("<3q", 10, -2, 0)], 3), [11, 0, 3])
+
+    def test_absl_full_slots(self):
+        self.assertEqual(L.absl_full_slots(bytes([0x80, 0x12, 0xfe, 0x00, 0xff])), [1, 3])
+
+    def test_hang_classify(self):
+        G = H.load_reader("mongodb/hang.py")
+        mutex = {0x1008: struct.pack("<i", 1805)}
+        w, k, o = G.classify("futex", ["__lll_lock_wait", "pthread_mutex_lock"], 0x1000, 128, lambda a, n: mutex[a])
+        self.assertEqual((k, o), ("mutex", 1805))
+        self.assertEqual(G.classify("futex", ["__futex_abstimed_wait_cancelable64", "pthread_cond_wait@@GLIBC_2.17"], 0x10, 0)[1], "condvar")
+        self.assertEqual(G.classify("fdatasync", [], 12, 0)[:2], ("fdatasync fd=12", "disk"))
+        self.assertEqual(G.classify("recvmsg", [], 7, 0)[1], "network")
+        self.assertEqual(G.classify("ppoll", [], 0x2000, 1, lambda a, n: struct.pack("<ihh", 33, 1, 0))[0], "ppoll fds=[33]")
+
+    def test_hang_groups_symbols_only(self):
+        G = H.load_reader("mongodb/hang.py")
+        threads = frames_from_bt(lab("symbols-only-bt-all.txt"))
+        self.assertEqual(len(threads), 287)
+        top = {"__futex_abstimed_wait_cancelable64": "futex", "recvmsg": "recvmsg", "poll": "ppoll", "epoll_pwait": "epoll_pwait",
+               "sigtimedwait": "rt_sigtimedwait", "clock_nanosleep@@GLIBC_2.17": "clock_nanosleep"}
+        per = []
+        for lwp, names in threads:
+            sysname = top.get(names[0] if names else "", "?")
+            w, k, o = G.classify(sysname, names, 0, 0)
+            per.append({"lwp": lwp, "wait": w, "keys": G.key_frames(names)})
+        groups = G.group_threads(per)
+        self.assertEqual(sum(c for c, w, k, l in groups), 287)
+        self.assertEqual(groups[0][0], 135)                      # idle connections reading their next command (lab: 135)
+        self.assertIn("CommonAsioSession", groups[0][2])     # symbols only: no inlined frames, so not readFromStream
+        self.assertLess(len(groups), 60)
+
+
+if __name__ == "__main__":
+    unittest.main()

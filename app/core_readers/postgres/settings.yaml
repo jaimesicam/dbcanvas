@@ -1,0 +1,9 @@
+id: postgres.settings
+title: "Settings not at their default, and this session's own"
+engine: postgres
+products: [ppg, postgresql]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["19.0.1"], read: ["13", "14", "15", "16", "17", "18"]}
+view: server
+script: settings.py

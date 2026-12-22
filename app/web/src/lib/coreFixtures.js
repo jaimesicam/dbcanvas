@@ -1,0 +1,423 @@
+// coreFixtures.js — the mockup's data (Core dump mockup, boards Open, Main, Session, Cluster,
+// By hand) in the contract's shapes. Used by the render checks, and by the page itself while
+// developing: localStorage['dbcanvas.coreFixtures'] = '1' (see coreApi.js). Numbers are
+// illustrative, as on the mockup.
+
+const T = (hms) => `2026-12-19T${hms}.000Z`
+
+// ---------------------------------------------------------------- cores (Open)
+
+export const FIX_CORES = {
+  cores: [
+    { id: 'fx:7412', name: 'core.mysqld.7412', engine: 'mysql', product: 'Percona Server', version: '8.4.13', node: 'ps-01', nodeKind: 'vm', how: 'crash', size: 2.1e9, at: T('10:20:00'), state: 'ready', binary: '/usr/sbin/mysqld',
+      verdict: { class: 'hang-abort', line: '41 of 58 threads behind the log flusher, in fsync for 947 s' }, readers: { done: 14, total: 16 } },
+    { id: 'fx:2291', name: 'core.mysqld.2291', engine: 'mysql', product: 'PXC', version: '8.0.42', node: 'pxc-02', nodeKind: 'container', how: 'live', size: 1.4e9, at: T('09:58:00'), state: 'ready', binary: '/usr/sbin/mysqld',
+      verdict: { class: 'cluster', line: 'lost 2 of 3 peers 41 s before the core; 9 sessions wait for a Primary view' }, readers: { done: 19, total: 19 } },
+    { id: 'fx:118', name: 'core.postgres.118', engine: 'postgres', product: 'PostgreSQL', version: '17.5', node: 'pg-01', nodeKind: 'container', how: 'live', size: 212e6, at: T('09:41:00'), state: 'ready', binary: '/usr/pgsql-17/bin/postgres',
+      verdict: { class: 'snapshot', line: 'one backend of 34: idle in transaction for 312 s, holds 3 locks, 6 backends queue behind it' }, readers: { done: 9, total: 9 } },
+    { id: 'fx:mongod', name: 'core.mongod.1', engine: 'mongodb', product: 'Percona Server for MongoDB', version: '8.0', node: 'rs0-01', nodeKind: 'container', how: 'live', size: 3.8e9, at: T('09:33:00'), state: 'ready', binary: '/usr/bin/mongod',
+      verdict: { class: 'snapshot', line: 'PRIMARY · 2 operations wait for a collection lock held by an index build' }, readers: { done: 7, total: 7 } },
+    { id: 'fx:valkey', name: 'core.valkey-server.1', engine: 'valkey', product: 'Valkey', version: '8.1', node: 'vk-01', nodeKind: 'container', how: 'live', size: 96e6, at: T('09:27:00'), state: 'ready', binary: '/usr/bin/valkey-server',
+      verdict: { class: 'snapshot', line: 'main thread inside a Lua script for 28 s; 112 clients queued; 1 replica 4 MB behind' }, readers: { done: 6, total: 6 } },
+    { id: 'fx:5530', name: 'core.mysqld.5530', engine: 'mysql', product: 'Percona Server', version: '8.0.43', node: 'customer upload', nodeKind: '', how: 'crash', size: 6.2e9, at: T('09:12:00'), state: 'preparing', progress: 60,
+      verdict: { class: 'signal', line: 'building the analysis client: debug packages 3 of 5' },
+      steps: [
+        { id: 'identify', title: 'Identify the build', text: 'mysqld of Percona Server, 8.0.43-34, x86_64', state: 'done' },
+        { id: 'needs', title: 'Find what the core needs', text: '41 shared objects mapped, 58 threads', state: 'done' },
+        { id: 'install', title: 'Install the same build and its debug packages', text: 'percona-server-server-debuginfo · 3 of 5', state: 'running' },
+        { id: 'types', title: 'Prepare the types', state: 'todo' },
+        { id: 'check', title: 'Check the core', state: 'todo' },
+      ] },
+  ],
+  nodes: [
+    { stackId: 1, nodeId: 'ps-01', label: 'ps-01', stackName: 'lab', engine: 'mysql', nodeKind: 'vm',
+      can: { live: { ok: true }, abort: { ok: true, why: 'checked when you take: the core size limit, core_pattern and, for MySQL, core_file' } } },
+    { stackId: 1, nodeId: 'pxc-01', label: 'pxc-01', stackName: 'lab', engine: 'mysql', nodeKind: 'container', cluster: 'pxc',
+      can: { live: { ok: true }, abort: { ok: false, why: 'kernel.core_pattern is "|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h": the Docker host\'s kernel pipes a crash core to a program on the host, not into this container. Use a VM node for a fatal core; a live core works here' } } },
+    { stackId: 1, nodeId: 'pg-01', label: 'pg-01', stackName: 'lab', engine: 'postgres', nodeKind: 'container',
+      can: { live: { ok: true }, abort: { ok: true, why: "checked when you take: a container keeps a fatal core only where the Docker host's core_pattern is a plain file name" } } },
+    { stackId: 1, nodeId: 'vk-01', label: 'vk-01', stackName: 'lab', engine: 'valkey', nodeKind: 'container',
+      can: { live: { ok: true }, abort: { ok: true, why: "checked when you take: a container keeps a fatal core only where the Docker host's core_pattern is a plain file name" } } },
+  ],
+}
+
+// ---------------------------------------------------------------- the registry (By hand)
+
+// [id, title, engine, needs, cost, view, verified, question, sample output, how it finds it, not in a core]
+const R = [
+  ['any.process', 'What killed it, when it started, command line, environment (masked)', 'any', 'none', 'seconds', 'overview', ['ps 8.4.13', 'pxc 8.0.42'], 'The signal, who sent it, the process start time and its command line.', 'signal   6 SIGABRT  from the process itself\nstarted  09:12:04\nexe      /usr/sbin/mysqld', 'Reads the core notes: NT_SIGINFO, NT_PRPSINFO, the auxiliary vector.', 'the environment of other processes.'],
+  ['any.threads', 'Every thread: name, state, top frames, grouped by identical stack', 'any', 'none', 'seconds', 'stack', ['ps 8.4.13'], 'Every thread with its name and top frames, identical stacks folded.', ' 30 threads  poll ← vio_io_wait ← do_command\n  8 threads  os_event::wait ← log_write_up_to', 'Walks gdb\'s thread list and unwinds each.', '—'],
+  ['any.mutexes', 'Who holds each mutex a thread waits for', 'any', 'none', 'seconds', 'waits', ['ps 8.4.13'], 'For every thread in pthread_mutex_lock, the owner LWP.', 'thread 114 → mutex 0x55d0… owner LWP 7533', 'Reads __data.__owner of the mutex in the first argument.', '—'],
+  ['any.syscalls', 'Which thread is in which system call, with arguments', 'any', 'none', 'seconds', 'waits', ['ps 8.4.13'], 'For every thread stopped in the kernel: the call and its arguments.', 'thread 37  pwrite64(11, …, 1536, 385536)\nthread 122 write(21, …)', 'The call number and arguments are in each thread\'s saved registers.', 'how long the kernel has been in the call, and why.'],
+  ['mysql.threadmap', 'Session ↔ LWP ↔ gdb thread, for every thread', 'mysql', 'debuginfo', 'seconds', 'overview', ['ps 8.4.13'], 'Which session runs on which thread.', '58 of 58 by thread pointer (arm64)', 'current_thd from each thread\'s TLS block.', '—'],
+  ['mysql.sessions', 'The processlist: who, what statement, since when, in which state', 'mysql', 'debuginfo', 'seconds', 'sessions', ['ps 8.0.43', 'ps 8.4.13'], 'The processlist the server can no longer give: every session with its user, host, schema, command, state, statement text and start time.', ' id  user  host        db      cmd    time  state\n 97  root  localhost   qr_lab  Sleep  1204  -\n113  app   10.112.4.7  qr_lab  Query   947  waiting for handler commit', 'Walks the session manager\'s list and reads each field by name. "time" is counted back from the newest timestamp in the core.', 'what the client was about to send; rows already sent.'],
+  ['mysql.mdl', 'Metadata lock queues: granted, waiting, in order', 'mysql', 'debuginfo', 'seconds', 'locks', ['ps 8.4.13'], 'Every metadata lock with its granted and waiting requests in queue order. Works when performance_schema is off.', 'TABLE qr_lab.t\n  granted  SHARED_READ  session 97\n  waiting  EXCLUSIVE    session 123  600 s', 'Walks the lock map and each lock\'s ticket lists.', 'when each granted lock was taken (inferred from the transaction start).'],
+  ['mysql.rowlocks', 'InnoDB transactions, the locks they hold, who waits for whom', 'mysql', 'debuginfo', 'tens', 'locks', ['ps 8.4.13'], 'Transactions with their record and table locks, and for each waiter the transaction that blocks it.', 'trx 48217  session 121  LOCK WAIT 946 s\n  blocked by trx 48211  session 116', 'Walks the transaction list and the waiting lock\'s page.', 'the row itself, unless buffer pool pages are in the core.'],
+  ['mysql.innodb.semaphores', 'Which threads wait for which latch, since when, and who holds it', 'mysql', 'debuginfo', 'seconds', 'engine', ['ps 8.4.13'], 'The SEMAPHORES section of SHOW ENGINE INNODB STATUS, from a server that could not print it.', 'session 132  64 s  X-latch srv0tmp.h:293\n  held by session 131', 'Reads the wait array\'s cells.', 'readers of a latch held in shared mode: InnoDB only counts them.'],
+  ['mysql.innodb.files', 'InnoDB files by descriptor: redo, tablespaces, temp', 'mysql', 'debuginfo', 'seconds', 'engine', ['ps 8.4.13'], 'Each open InnoDB file with its descriptor.', 'fd 11  #innodb_redo/#ib_redo182\nfd 9   ibdata1', 'Reads fil_system\'s file list.', '—'],
+  ['mysql.files', 'The server\'s own files by descriptor', 'mysql', 'symbols', 'seconds', 'server', [], 'The slow log, the general log, the binlog, by descriptor.', 'fd 21  /var/lib/mysql/slow.log', 'Reads my_file_info.', '—'],
+  ['mysql.binlog', 'Group commit stages, who leads, who follows; binlog position', 'mysql', 'debuginfo', 'seconds', 'server', [], 'The three commit stages with their leader and queue, plus the binlog file and position.', 'flush stage  leader session 113  followers 114 … 120', 'Reads the stage manager\'s queues.', '—'],
+  ['mysql.errorlog', 'The error log\'s last lines, from memory', 'mysql', 'debuginfo', 'seconds', 'server', ['ps 8.4.13'], 'The error log as the server kept it in memory.', '10:18:00 [ERROR] MY-012872 Semaphore wait has lasted > 60 seconds.', 'Reads the ring buffer behind performance_schema.error_log.', 'lines older than the buffer holds.'],
+  ['mysql.digests', 'Statement digests: the top statements by time', 'mysql', 'debuginfo', 'minutes', 'server', [], 'performance_schema digests, from memory.', '', '', ''],
+  ['mysql.status', 'Status counters', 'mysql', 'debuginfo', 'tens', 'server', [], 'SHOW GLOBAL STATUS, from memory.', '', '', ''],
+  ['mysql.rowlocks.record', 'The locked record\'s bytes', 'mysql', 'debuginfo', 'seconds', 'locks', [], 'The row a lock is on, read from its page.', '', '', 'buffer pool pages, by default.'],
+  ['galera.state', 'Cluster UUID, position, safe_to_bootstrap: what grastate.dat would say now', 'galera', 'debuginfo', 'seconds', 'cluster', ['pxc 8.0.42', 'pxc 8.4'], 'The node\'s position as it knew it, when the file on disk says -1.', 'cluster_uuid       7d3e9a52-…-c41a\nseqno              48211        (grastate.dat on disk: -1)\nsafe_to_bootstrap  0\nnode_state         SYNCED\nview               id=14 status=non-primary members=1', 'Reads the replicator\'s own copy of the state.', '—'],
+  ['galera.view', 'The current view and the one before it', 'galera', 'debuginfo', 'seconds', 'cluster', ['pxc 8.0.42'], 'Views with members and weights.', 'view 14  non-Primary  members pxc-02', 'Reads the group communication\'s current view.', '—'],
+  ['galera.gcomm', 'Each peer: link, membership state, last heard, resends', 'galera', 'debuginfo', 'seconds', 'cluster', [], 'Each peer as the group communication layer saw it.', 'pxc-01  inactive  last heard 09:57:19', 'Walks evs::Proto\'s known map.', '—'],
+  ['galera.monitors', 'Apply and commit order positions; flow control; receive queue', 'galera', 'debuginfo', 'seconds', 'cluster', [], 'Monitors, flow control and the receive queue.', 'local 48211/48211  apply 48211/48211', 'Reads the replicator\'s monitors.', '—'],
+  ['postgres.activity', 'pg_stat_activity for every backend, from one backend\'s core', 'postgres', 'debuginfo', 'seconds', 'sessions', [], 'Every backend from shared memory.', '', 'Reads the PGPROC array and backend status.', ''],
+  ['postgres.locks', 'pg_locks: the lock table and its wait queues', 'postgres', 'debuginfo', 'seconds', 'locks', [], '', '', '', ''],
+  ['postgres.wal', 'WAL insert, write and flush positions', 'postgres', 'debuginfo', 'seconds', 'engine', [], '', '', '', ''],
+  ['mongodb.ops', 'currentOp: every operation with its namespace, command and time', 'mongodb', 'debuginfo', 'seconds', 'sessions', [], '', '', '', ''],
+  ['mongodb.wiredtiger', 'WiredTiger cache and checkpoint', 'mongodb', 'debuginfo', 'seconds', 'engine', [], '', '', '', ''],
+  ['valkey.clients', 'CLIENT LIST: every client, its command, buffers, blocked or not', 'valkey', 'debuginfo', 'seconds', 'sessions', [], '', '', '', ''],
+  ['valkey.persistence', 'RDB and AOF state', 'valkey', 'debuginfo', 'seconds', 'engine', [], '', '', '', ''],
+]
+
+export const FIX_REGISTRY = {
+  readers: R.map(([id, title, engine, needs, cost, view, verified, question, sample, how, absent]) => ({
+    id, title, engine, needs, cost, view, products: [], after: [],
+    versions: { verified, read: [] }, question, sample, how, absent,
+  })),
+}
+
+// ---------------------------------------------------------------- reader states
+
+const ST = (id, state, tookMs, summary, extra = {}) => ({ id, state, took_ms: tookMs, summary, at: T('10:21:00'), ...extra })
+
+export const FIX_READERS = {
+  'fx:7412': {
+    engine: 'mysql',
+    readers: [
+      ST('any.process', 'done', 100, 'signal 6 from the process itself'),
+      ST('any.threads', 'done', 800, '58 threads, 3 in a system call'),
+      ST('any.syscalls', 'done', 400, '3 threads in a system call'),
+      ST('any.mutexes', 'done', 300, '9 mutex waits, 2 owners'),
+      ST('mysql.threadmap', 'done', 400, '58 of 58 by thread pointer (arm64)'),
+      ST('mysql.sessions', 'done', 2100, '14 sessions'),
+      ST('mysql.mdl', 'done', 1300, '7 locks, 5 waiting'),
+      ST('mysql.rowlocks', 'done', 3800, '3 transactions, 1 waiting'),
+      ST('mysql.innodb.semaphores', 'done', 900, '3 waiting cells: TEMP_POOL_MANAGER'),
+      ST('mysql.innodb.files', 'done', 1200, 'redo, slow log, temp tablespaces named'),
+      ST('mysql.binlog', 'done', 600, 'stages read; position not found in this build', { partial: true, why: 'binlog position not found in this build (spec 17.5)' }),
+      ST('mysql.errorlog', 'done', 4000, '20,812 lines in the buffer'),
+      ST('mysql.rowlocks.record', 'idle', null, '', { applies: false, why: 'not in this core: buffer pool pages are excluded' }),
+      ST('mysql.digests', 'running', null, '', { progress: 40 }),
+      ST('mysql.status', 'queued', null, ''),
+      ST('galera.state', 'idle', null, '', { applies: false, why: 'not a Galera node' }),
+    ],
+  },
+  'fx:2291': {
+    engine: 'mysql',
+    readers: [
+      ST('any.process', 'done', 100, 'no signal: a live core'),
+      ST('mysql.sessions', 'done', 1900, '11 sessions'),
+      ST('galera.state', 'done', 300, 'seqno 48,211 in memory; -1 on disk'),
+      ST('galera.view', 'done', 200, 'non-Primary · 1 of 3'),
+      ST('galera.gcomm', 'done', 900, '2 peers inactive'),
+      ST('galera.monitors', 'done', 300, 'nothing in flight'),
+    ],
+  },
+}
+
+// ---------------------------------------------------------------- envelopes
+
+const kv = (label, value, state = 'read', why = '') => ({ label, value, state, ...(why ? { why } : {}) })
+
+export const FIX_ENVELOPES = {
+  'any.process': {
+    reader: 'any.process', v: 1, ok: true, took_ms: 100,
+    sections: [{ title: 'The process', kind: 'kv', items: [
+      kv('Signal', '6 SIGABRT, sent by the process itself'),
+      kv('Assertion', 'srv0srv.cc: semaphore wait has lasted > 60 seconds'),
+      kv('Started', '2026-12-19 09:12:04', 'inferred', 'from the process start in jiffies and the boot time in the core notes'),
+      kv('Command line', '/usr/sbin/mysqld --defaults-file=/etc/my.cnf --user=mysql'),
+      kv('Environment', '(12 variables, 2 masked)'),
+    ] }],
+    facts: { signal: { no: 6, name: 'SIGABRT', self: true } },
+  },
+  'mysql.sessions': {
+    reader: 'mysql.sessions', v: 1, ok: true, took_ms: 2100,
+    sections: [
+      { title: 'Sessions', kind: 'table', columns: [
+        { key: 'id', label: 'Id' }, { key: 'who', label: 'Who' }, { key: 'state', label: 'State' },
+        { key: 'wait', label: 'Waits on' }, { key: 'statement', label: 'Statement' }, { key: 'time', label: 'For' }],
+      rows: [
+        { id: 97, who: 'root@localhost', state: 'idle in transaction', wait: 'idle holder', statement: 'SELECT * FROM qr_lab.t LIMIT 1', time: '1,204 s', lwp: 7501,
+          trx: '47102 · started 10:00:39 · REPEATABLE READ · read-only so far', holds: 'MDL SHARED_READ on qr_lab.t; oldest read view', connection: 'unix socket · mysql client 8.4.13 · os_user jaime' },
+        { id: 113, who: 'app@10.112.4.7', state: 'waiting for handler commit', wait: 'group commit', statement: 'INSERT INTO qr_lab.w (t, pad) VALUES (812, …)', time: '947 s', lwp: 7533,
+          trx: '48204 · prepared in engine', holds: 'binlog flush stage (leader) · LOCK_log', connection: 'TCP 10.112.4.7:51822 · TLS 1.3' },
+        { id: 121, who: 'app@10.112.4.7', state: 'updating · waiting for a row lock', wait: 'row lock', statement: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412', time: '946 s', lwp: 7541,
+          trx: '48217 · LOCK WAIT', holds: 'MDL SHARED_WRITE on qr_lab.w', connection: { value: 'TCP 10.112.4.7:51840', state: 'read' } },
+        { id: 122, who: 'root@localhost', state: 'executing', wait: 'disk', statement: 'SELECT COUNT(*) FROM qr_lab.big', time: '788 s', lwp: 7552 },
+        { id: 123, who: 'root@localhost', state: 'waiting for table metadata lock', wait: 'metadata lock', statement: 'ALTER TABLE qr_lab.t ADD COLUMN x INT', time: '600 s', lwp: 7560 },
+        { id: 130, who: 'probe@10.112.4.9', state: 'idle', wait: '', statement: { value: 'SELECT 1', state: 'inferred', why: 'the statement buffer was reused; the digest text matches' }, time: '1 s' },
+        { id: 131, who: 'dbcanvas_monitor@10.112.4.2', state: 'creating a temporary tablespace', wait: 'disk', statement: { value: null, state: 'absent', why: 'the statement buffer was freed when the query moved to its temporary table' }, time: '65 s', lwp: 7570 },
+      ] },
+    ],
+    notes: ['Passwords in statements and connection attributes are masked.'],
+  },
+  'mysql.mdl': {
+    reader: 'mysql.mdl', v: 1, ok: true, took_ms: 1300,
+    sections: [
+      { title: 'Metadata locks', kind: 'table', columns: [
+        { key: 'object', label: 'Object' }, { key: 'status', label: 'Status' }, { key: 'type', label: 'Type' },
+        { key: 'session', label: 'Session' }, { key: 'duration', label: 'Duration' }, { key: 'since', label: 'Since' }],
+      rows: [
+        { object: 'TABLE qr_lab.t', status: 'granted', type: 'SHARED_READ', session: 97, duration: 'transaction', since: { value: '10:00:39', state: 'inferred', why: 'from the transaction start: a ticket keeps no time of its own' } },
+        { object: 'TABLE qr_lab.t', status: 'waiting', type: 'EXCLUSIVE', session: 123, duration: 'statement', since: '600 s' },
+        { object: 'TABLE qr_lab.t', status: 'waiting', type: 'SHARED_READ', session: '124–127', duration: 'transaction', since: '598 s' },
+      ] },
+      { title: 'Why the SELECTs wait', kind: 'text', text: 'SHARED_READ is compatible with session 97\'s lock, but the EXCLUSIVE request of session 123 is ahead of them in the queue.' },
+    ],
+  },
+  'mysql.rowlocks': {
+    reader: 'mysql.rowlocks', v: 1, ok: true, took_ms: 3800,
+    sections: [
+      { title: 'Row locks', kind: 'table', columns: [
+        { key: 'record', label: 'Record' }, { key: 'status', label: 'Status' }, { key: 'mode', label: 'Mode' },
+        { key: 'session', label: 'Session' }, { key: 'trx', label: 'Trx' }, { key: 'row', label: 'Row' }],
+      rows: [
+        { record: 'qr_lab.w · PRIMARY · page 5, heap 87', status: 'granted', mode: 'X, REC_NOT_GAP', session: 116, trx: 48211, row: { value: 'id = 412', state: 'inferred', why: 'from the statement: the record bytes are not in the core' } },
+        { record: 'qr_lab.w · PRIMARY · page 5, heap 87', status: 'waiting', mode: 'X, REC_NOT_GAP', session: 121, trx: 48217, row: { value: null, state: 'absent', why: 'buffer pool pages are not in this core (innodb_buffer_pool_in_core_file=OFF)' } },
+      ] },
+    ],
+  },
+  'mysql.innodb.semaphores': {
+    reader: 'mysql.innodb.semaphores', v: 1, ok: true, took_ms: 900,
+    sections: [
+      { title: 'Waiting cells', kind: 'table', columns: [
+        { key: 'thread', label: 'Waiter' }, { key: 'latch', label: 'Latch' }, { key: 'where', label: 'Asked at' }, { key: 'holder', label: 'Held by' }, { key: 'since', label: 'Since' }],
+      rows: [
+        { thread: 'session 132', latch: 'TEMP_POOL_MANAGER (X)', where: 'srv0tmp.h:293', holder: 'session 131', since: '64 s', lwp: 7571 },
+        { thread: 'session 133', latch: 'TEMP_POOL_MANAGER (X)', where: 'srv0tmp.h:293', holder: 'session 131', since: '63 s' },
+        { thread: 'session 134', latch: 'TEMP_POOL_MANAGER (X)', where: 'srv0tmp.h:293', holder: 'session 131', since: '61 s' },
+      ] },
+    ],
+  },
+  'mysql.innodb.files': {
+    reader: 'mysql.innodb.files', v: 1, ok: true, took_ms: 1200,
+    sections: [{ title: 'Files', kind: 'kv', items: [
+      kv('fd 11', '#innodb_redo/#ib_redo182'), kv('fd 9', 'ibdata1'), kv('Temporary tablespaces', '20 of 20 in use'),
+      kv('Flushed LSN', '596,396,686', 'read'), kv('Pending writes', '1'),
+    ] }],
+  },
+  'mysql.binlog': {
+    reader: 'mysql.binlog', v: 1, ok: true, took_ms: 600,
+    sections: [{ title: 'Group commit', kind: 'kv', items: [
+      kv('Flush stage', 'leader session 113 · followers 114 … 120'), kv('Sync stage', 'empty'), kv('Commit stage', 'empty'),
+      kv('Position', null, 'absent', 'not found in this build (spec 17.5)'),
+    ] }],
+    errors: ['binlog position: no symbol "mysql_bin_log.m_binlog_file" in this build'],
+  },
+  'mysql.errorlog': {
+    reader: 'mysql.errorlog', v: 1, ok: true, took_ms: 4000,
+    sections: [{ title: 'Error log (from memory)', kind: 'text', text: '10:05:49 [Warning] MY-012985 A long semaphore wait: …\n10:16:55 [Note] the 20th temporary tablespace was taken\n10:18:00 [ERROR] MY-012872 Semaphore wait has lasted > 60 seconds.' }],
+  },
+  'galera.state': {
+    reader: 'galera.state', v: 1, ok: true, took_ms: 300,
+    sections: [
+      { title: 'State: memory against the files', kind: 'table', columns: [
+        { key: 'what', label: '' }, { key: 'core', label: 'In the core' }, { key: 'grastate', label: 'grastate.dat' }, { key: 'gvwstate', label: 'gvwstate.dat' }, { key: 'reading', label: 'Reading' }],
+      rows: [
+        { what: 'Cluster UUID', core: '7d3e9a52-…-c41a', grastate: '7d3e9a52-…-c41a', gvwstate: { value: null, state: 'absent', why: 'not kept there' }, reading: 'same' },
+        { what: 'Position (seqno)', core: '48,211', grastate: '-1', gvwstate: { value: null, state: 'absent', why: 'not kept there' }, reading: 'file says "running"; memory has the number' },
+        { what: 'safe_to_bootstrap', core: '0', grastate: '0', gvwstate: { value: null, state: 'absent', why: 'not kept there' }, reading: 'same' },
+        { what: 'View', core: 'non-Primary · id 14 · 1 member', grastate: { value: null, state: 'absent', why: 'not kept there' }, gvwstate: 'Primary · id 13 · 3 members', reading: 'file is one view behind: it is only written for Primary views' },
+      ] },
+      { title: 'If you must pick a node to bootstrap from', kind: 'text', text: 'This core gives 48,211 without starting the server. Compare with the other nodes\' cores or --wsrep-recover; the highest number wins.' },
+    ],
+  },
+  'galera.view': {
+    reader: 'galera.view', v: 1, ok: true, took_ms: 200,
+    sections: [{ title: 'Views', kind: 'table', columns: [{ key: 'id', label: 'View' }, { key: 'status', label: 'Status' }, { key: 'since', label: 'Since' }, { key: 'members', label: 'Members' }],
+      rows: [
+        { id: 14, status: 'non-Primary', since: '09:57:34', members: 'pxc-02 · left without saying goodbye: pxc-01, pxc-03' },
+        { id: 13, status: 'Primary', since: '09:12:40 – 09:57:34', members: 'pxc-01, pxc-02, pxc-03 · weights 1 + 1 + 1' },
+      ] }],
+  },
+  'galera.gcomm': {
+    reader: 'galera.gcomm', v: 1, ok: true, took_ms: 900,
+    sections: [{ title: 'Peers, as the group communication layer saw them', kind: 'table', columns: [
+      { key: 'peer', label: 'Peer' }, { key: 'addr', label: 'Address' }, { key: 'link', label: 'Link' }, { key: 'state', label: 'Membership' }, { key: 'heard', label: 'Last heard' }, { key: 'what', label: 'What happened' }],
+    rows: [
+      { peer: 'pxc-02', addr: 'this node', link: '—', state: 'operational', heard: '—', what: 'member of view 14' },
+      { peer: 'pxc-01', addr: '10.112.4.11:4567', link: 'connected, silent', state: 'inactive', heard: { value: '09:57:19 · 41 s before the core', state: 'inferred', why: 'evs::Node::tstamp is a monotonic clock: converted with the pair of clocks the provider keeps' }, what: 'suspected at 09:57:24, inactive at 09:57:34' },
+      { peer: 'pxc-03', addr: '10.112.4.13:4567', link: 'reconnecting', state: 'inactive', heard: '09:57:19 · 41 s before the core', what: 'socket closed by the peer at 09:57:36; 4 reconnect attempts' },
+    ] }],
+  },
+  'galera.monitors': {
+    reader: 'galera.monitors', v: 1, ok: true, took_ms: 300,
+    sections: [{ title: 'This node', kind: 'kv', items: [
+      kv('State', 'Synced, not ready for queries (wsrep_ready=OFF)'), kv('Last committed', '48,211'), kv('Receive queue', '0'),
+      kv('Flow control', 'not paused · sent 0 · received 2 in the last view'),
+      kv('Monitors', 'local 48,211 / 48,211 · apply 48,211 / 48,211 · commit 48,211 / 48,211'),
+    ] }],
+  },
+}
+
+// ---------------------------------------------------------------- the wait graph (Main)
+
+const n = (id, kind, label, sub, extra = {}) => ({ id, kind, label, sub, ...extra })
+const e = (from, to, kind, object, since, evidence, extra = {}) => ({ from, to, kind, object, since_s: since, evidence, ...extra })
+
+export const FIX_WAITS = {
+  nodes: [
+    n('thread:7449', 'thread', 'thread 37', 'log writer', { lwp: 7449, doing: 'pwrite64(11, …, 1536, 385536)' }),
+    n('thread:7450', 'thread', 'thread 38', 'log flusher', { lwp: 7450, doing: 'log_flusher → waits for the writer' }),
+    n('session:113', 'session', 'session 113', 'app@10.112.4.7', { lwp: 7533, doing: 'INSERT INTO qr_lab.w (t, pad) VALUES (812, …)' }),
+    n('session:114', 'session', 'session 114', 'app@10.112.4.7', { doing: 'INSERT …' }),
+    n('session:116', 'session', 'session 116', 'app@10.112.4.7', { doing: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412' }),
+    n('session:121', 'session', 'session 121', 'app@10.112.4.7', { lwp: 7541, doing: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412' }),
+    n('obj:rec', 'object', 'record in PRIMARY of qr_lab.w', 'page 5, heap 87'),
+    n('file:redo', 'file', '#innodb_redo/#ib_redo182', 'fd 11'),
+    n('session:122', 'session', 'session 122', 'root@localhost · slow query', { lwp: 7552, doing: 'write(21, …)' }),
+    n('session:135', 'session', 'session 135', 'app@10.112.4.7', { doing: 'SELECT … (logging to the slow log)' }),
+    n('session:136', 'session', 'session 136', 'app@10.112.4.7', { doing: 'SELECT … (logging to the slow log)' }),
+    n('file:slow', 'file', '/var/lib/mysql/slow.log', 'fd 21'),
+    n('session:131', 'session', 'session 131', 'dbcanvas_monitor@10.112.4.2', { lwp: 7570, doing: 'openat("./#innodb_temp/temp_21.ibt")' }),
+    n('session:132', 'session', 'session 132', 'dbcanvas_monitor', { lwp: 7571, doing: 'SELECT … (needs a temporary table)' }),
+    n('session:133', 'session', 'session 133', 'app', { doing: 'SELECT … (needs a temporary table)' }),
+    n('session:134', 'session', 'session 134', 'app', { doing: 'SELECT … (needs a temporary table)' }),
+    n('file:temp', 'file', './#innodb_temp/temp_21.ibt', 'creating a 21st temporary tablespace'),
+    n('session:97', 'session', 'session 97', 'root@localhost · idle in transaction', { lwp: 7501, doing: 'SELECT * FROM qr_lab.t LIMIT 1 (finished)' }),
+    n('session:123', 'session', 'session 123', 'root@localhost', { lwp: 7560, doing: 'ALTER TABLE qr_lab.t ADD COLUMN x INT' }),
+    n('session:124', 'session', 'session 124', 'app@10.112.4.7', { doing: 'SELECT COUNT(*) FROM qr_lab.t' }),
+    n('session:125', 'session', 'session 125', 'app@10.112.4.7', { doing: 'SELECT COUNT(*) FROM qr_lab.t' }),
+  ],
+  edges: [
+    e('thread:7449', 'file:redo', 'disk', '#innodb_redo/#ib_redo182 · fd 11', 791, 'any.syscalls'),
+    e('thread:7450', 'thread:7449', 'latch', 'redo written up to LSN 596,396,686', 791, 'mysql.innodb.semaphores'),
+    e('session:113', 'thread:7449', 'group commit', 'leader of the flush stage, holds binlog LOCK_log, waits for redo', 790, 'mysql.binlog'),
+    e('session:114', 'session:113', 'mutex', 'binlog LOCK_log, owner session 113', 790, 'any.mutexes'),
+    e('session:116', 'session:113', 'mutex', 'binlog LOCK_log, owner session 113', 790, 'any.mutexes'),
+    e('session:121', 'obj:rec', 'row lock', 'record in PRIMARY of qr_lab.w, held by session 116', 789, 'mysql.rowlocks'),
+    e('session:116', 'obj:rec', 'holds', 'X, REC_NOT_GAP', null, 'mysql.rowlocks'),
+    e('session:122', 'file:slow', 'disk', '/var/lib/mysql/slow.log · fd 21 · holds the slow log\'s LOCK_log', 788, 'any.syscalls'),
+    e('session:135', 'session:122', 'mutex', 'slow log LOCK_log, owner session 122', 786, 'any.mutexes'),
+    e('session:136', 'session:122', 'mutex', 'slow log LOCK_log, owner session 122', 786, 'any.mutexes'),
+    e('session:131', 'file:temp', 'disk', 'creating a 21st temporary tablespace · holds TEMP_POOL_MANAGER', 65, 'any.syscalls'),
+    e('session:132', 'session:131', 'latch', 'TEMP_POOL_MANAGER, srv0tmp.h:293 · locked by session 131', 64, 'mysql.innodb.semaphores'),
+    e('session:133', 'session:131', 'latch', 'TEMP_POOL_MANAGER, srv0tmp.h:293 · locked by session 131', 63, 'mysql.innodb.semaphores'),
+    e('session:134', 'session:131', 'latch', 'TEMP_POOL_MANAGER, srv0tmp.h:293 · locked by session 131', 61, 'mysql.innodb.semaphores'),
+    e('session:123', 'session:97', 'metadata lock', 'EXCLUSIVE on qr_lab.t; session 97 holds SHARED_READ', 600, 'mysql.mdl'),
+    e('session:124', 'session:123', 'metadata lock', 'SHARED_READ on qr_lab.t, queued behind the EXCLUSIVE request', 598, 'mysql.mdl'),
+    e('session:125', 'session:123', 'metadata lock', 'SHARED_READ on qr_lab.t, queued behind the EXCLUSIVE request', 598, 'mysql.mdl'),
+  ],
+  roots: [{ id: 'thread:7449', behind: 5 }, { id: 'session:131', behind: 3 }, { id: 'session:97', behind: 3 }, { id: 'session:122', behind: 2 }],
+  filters: { kinds: ['disk', 'latch', 'group commit', 'mutex', 'row lock', 'metadata lock'] },
+  total: 58,
+  idle: 'Not waiting: thread 52 (error monitor, in abort()). Idle: 30 connections waiting for a command, the signal thread, timers.',
+}
+
+// ---------------------------------------------------------------- the verdict (Main, Cluster)
+
+export const FIX_VERDICT = {
+  'fx:7412': {
+    class: 'hang-abort',
+    previous: 'assertion',
+    paragraph: [
+      { text: 'The server was hung on its disk, and it aborted only by accident.' },
+      { text: 'Thread 37, the log writer, had been in pwrite64 on #innodb_redo/#ib_redo182 for 791 s with 12 threads behind it,', evidence: 'any.syscalls' },
+      { text: 'among them the group-commit leader holding the binlog lock.', evidence: 'mysql.binlog' },
+      { text: 'A second writer was stuck in write on slow.log.', evidence: 'mysql.files' },
+      { text: 'InnoDB’s semaphore monitor sees neither: on its own the server would have stayed hung.', evidence: 'mysql.innodb.semaphores' },
+      { text: 'It aborted (srv0srv.cc, signal 6) because new connections used up the 20 temporary tablespaces;', evidence: 'any.process' },
+      { text: 'session 131 blocked creating the 21st while holding the temp-pool latch, and three sessions waited on it past the 60 s threshold.', evidence: 'mysql.innodb.semaphores' },
+    ],
+    time: {
+      now_lower: T('10:18:04'), now_upper: T('10:18:24'),
+      sources: [
+        { bound: 'lower', ts: T('10:18:04'), source: 'sleep deadlines and the error-log buffer (±0.5 s)', evidence: 'mysql.errorlog' },
+        { bound: 'upper', ts: T('10:18:24'), source: 'core written: the abort waited for the frozen disk' },
+      ],
+      events: [
+        { ts: T('09:12:04'), label: 'server started', evidence: 'any.process' },
+        { ts: T('10:04:49'), label: 'disk frozen', evidence: 'any.syscalls' },
+        { ts: T('10:05:49'), label: 'redo flush stalled 60 s', evidence: 'mysql.errorlog' },
+        { ts: T('10:16:55'), label: '20th temporary tablespace taken', evidence: 'mysql.errorlog' },
+        { ts: T('10:18:00'), label: 'fatal: wait > 60 s', evidence: 'mysql.errorlog' },
+      ],
+    },
+    tiles: [
+      { label: 'Threads', value: '58', sub: '0 running · 22 waiting · 36 idle', evidence: 'any.threads' },
+      { label: 'Longest wait', value: '791 s', sub: 'log writer, pwrite64 on the redo log', tone: 'danger', evidence: 'any.syscalls' },
+      { label: 'Sessions', value: '14', sub: '9 in commit · 4 on temp pool · 1 idle', evidence: 'mysql.sessions' },
+      { label: 'Redo', value: 'flushed LSN still', sub: '596,396,686 for 791 s · 1 write pending', tone: 'warning', evidence: 'mysql.innodb.files' },
+      { label: 'History list', value: '1,204', sub: 'oldest read view: session 121', evidence: 'mysql.rowlocks' },
+      { label: 'Replication', value: '1 replica', sub: 'sent to binlog.000004:8,812,334', evidence: 'mysql.binlog' },
+    ],
+    beside: [
+      { label: 'Error log', text: 'last 2,000 lines; agrees with the buffer in the core' },
+      { label: 'Option files', text: 'my.cnf and 2 includes' },
+      { label: 'Journal', text: 'systemd-coredump kept 2.1 GB, not truncated; no OOM kill' },
+      { label: '/proc', text: 'none: the process was gone when the core was collected' },
+    ],
+  },
+  'fx:2291': {
+    class: 'cluster',
+    paragraph: [
+      { text: 'This node stopped hearing from pxc-01 and pxc-03 41 s before the core, declared them inactive, and fell to a non-Primary view of 1 of 3.', evidence: 'galera.gcomm' },
+      { text: 'It had applied everything it received: position …c41a:48,211, nothing in the receive queue.', evidence: 'galera.monitors' },
+      { text: 'Nine sessions wait for a Primary view; none can commit.', evidence: 'mysql.sessions' },
+      { text: 'The node is healthy; it is alone. Look at the network between it and the other two, not at this server.' },
+    ],
+    time: { now_lower: T('09:57:59'), now_upper: T('09:58:00'), sources: [{ bound: 'point', ts: T('09:57:59'), source: 'the provider\'s cached clock' }],
+      events: [{ ts: T('09:57:19'), label: 'peers last heard', evidence: 'galera.gcomm' }, { ts: T('09:57:34'), label: 'non-Primary view 14', evidence: 'galera.view' }] },
+    tiles: [
+      { label: 'View', value: 'non-Primary', sub: 'id 14 · 1 of 3', tone: 'danger', evidence: 'galera.view' },
+      { label: 'Position', value: '48,211', sub: 'grastate.dat says -1', evidence: 'galera.state' },
+      { label: 'Sessions', value: '11', sub: '6 in commit · 3 waiting to be ready · 2 idle', evidence: 'mysql.sessions' },
+    ],
+  },
+}
+
+// ---------------------------------------------------------------- scripts
+
+export const FIX_SCRIPT = `# Reads the replicator's own copy of the state: what grastate.dat
+# would say if it were written now.
+# gdb -q -batch -nx -ex 'set pagination off' -x galera_state.py /usr/sbin/mysqld core
+import gdb
+# @@LIB@@ (helpers inlined by the loader)
+def repl():
+    ctx = gdb.parse_and_eval('wsrep_provider_handle')
+    return ctx['ctx'].cast(gdb.lookup_type('galera::ReplicatorSMM').pointer())
+r = repl()
+print('cluster_uuid      ', uuid_str(r['state_uuid_']))
+print('seqno             ', int(r['commit_monitor_']['last_left_']))
+`
+
+// ---------------------------------------------------------------- the fake API
+
+const clone = (x) => JSON.parse(JSON.stringify(x))
+const later = (v) => new Promise((res) => setTimeout(() => res(clone(v)), 60))
+const known = (core) => (FIX_READERS[core] ? core : 'fx:7412')
+
+export const FIXTURE_API = {
+  cores: () => later(FIX_CORES),
+  take: (body) => {
+    const node = FIX_CORES.nodes.find((x) => x.nodeId === body.nodeId)
+    if (body.kind === 'abort' && node?.can?.abort?.ok === false) {
+      const err = new Error(node.can?.abort?.why || 'refused: a container')
+      err.status = 409
+      return Promise.reject(err)
+    }
+    return later({ message: 'live core written to /var/crash/core.mysqld.4242.1797903322; the server kept running (stopped 1.20 s)' })
+  },
+  analyse: (core) => later({ core, state: 'preparing' }),
+  registry: () => later(FIX_REGISTRY),
+  script: () => later(FIX_SCRIPT),
+  readers: (core) => later(FIX_READERS[known(core)]),
+  run: (core, rid) => {
+    const r = FIX_READERS[known(core)].readers.find((x) => x.id === rid)
+    if (r) Object.assign(r, { state: 'done', took_ms: 500 })
+    return later({ ok: true })
+  },
+  runSet: (core) => {
+    for (const r of FIX_READERS[known(core)].readers) if (r.applies !== false && r.state !== 'done') Object.assign(r, { state: 'done', took_ms: 700, progress: undefined })
+    return later({ ok: true })
+  },
+  envelope: (core, rid) => (FIX_ENVELOPES[rid] ? later(FIX_ENVELOPES[rid]) : Promise.reject(Object.assign(new Error('no result stored'), { status: 404 }))),
+  waits: (core) => (known(core) === 'fx:7412' ? later(FIX_WAITS) : later({ nodes: [], edges: [], roots: [] })),
+  verdict: (core) => later(FIX_VERDICT[known(core)]),
+}

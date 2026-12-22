@@ -1,0 +1,13 @@
+# Test fixture for the reader registry and runner: not a real reader (hidden from the list,
+# the sets and the kit). Counts the core's threads.
+id: any.example
+title: Example reader (fixture) - thread count
+engine: any
+products: []
+needs: none
+cost: seconds
+versions: {verified: [], read: []}
+after: []
+view: overview
+script: example.py
+hidden: true

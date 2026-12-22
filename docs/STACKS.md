@@ -1057,7 +1057,7 @@ whatever you need, or tick tools to have them installed at deploy:
 | mongosh | From Percona Server for MongoDB |
 | psql | Percona Distribution for PostgreSQL client, 13–19 |
 | ClusterSync | Percona ClusterSync for MongoDB (`pcsm`), installed but not started |
-| Use this client for core-dump analysis | See [Core Dump Analyzer](CORE_DUMP_ANALYZER.md). Host directories must be under `GDB_MOUNT_ROOT`. The client runs in a container (it reads the core through bind mounts from the Docker host); the server that crashed can run as a VM |
+| Use this client for core-dump analysis | See [Core dump](CORE_DUMP.md#setting-up-an-analysis-client). Host directories must be under `GDB_MOUNT_ROOT`. The client runs in a container (it reads the core through bind mounts from the Docker host); the server that crashed can run as a VM |
 
 After deploy, the panel also has:
 

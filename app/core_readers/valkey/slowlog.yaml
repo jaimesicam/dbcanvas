@@ -1,0 +1,9 @@
+id: valkey.slowlog
+title: "Slow log (command log) and latency monitor"
+engine: valkey
+products: [percona-valkey, valkey]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["9.1.5"], read: ["9.0"]}
+view: engine
+script: slowlog.py

@@ -1,0 +1,263 @@
+
+ring_buffer_start=0xffff7cd13030
+ring events=694, with Galera/WSREP text=97
+2026-12-19T09:47:50.911123Z Galera Passing config to GCS: allocator.disk_pages_encryption = no; allocator.encryption_cache_page_size = 32K; allocator.encryption_cache_size = 16777216; base_dir = /var/lib/mysql/; base_host = pxc-3.examp
+2026-12-19T09:47:50.916455Z Galera Restoring primary-component from disk failed. Either node is booting for first time or re-booting after a graceful shutdown
+2026-12-19T09:47:50.918642Z Galera (41467f1f-b874, 'tcp://0.0.0.0:4567') connection established to 32464974-930f tcp://10.112.3.5:4567
+2026-12-19T09:47:50.918777Z Galera (41467f1f-b874, 'tcp://0.0.0.0:4567') connection established to 2ede0821-b5d5 tcp://10.112.3.4:4567
+2026-12-19T09:47:51.418737Z Galera declaring 2ede0821-b5d5 at tcp://10.112.3.4:4567 stable
+2026-12-19T09:47:51.418742Z Galera declaring 32464974-930f at tcp://10.112.3.5:4567 stable
+2026-12-19T09:47:51.418980Z Galera Node 2ede0821-b5d5 state primary
+2026-12-19T09:47:51.419138Z Galera Save the discovered primary-component to disk
+2026-12-19T09:47:51.918363Z Galera Shifting CLOSED -> OPEN (TO: 0)
+2026-12-19T09:47:51.918475Z Galera New COMPONENT: primary = yes, bootstrap = no, my_idx = 2, memb_num = 3
+2026-12-19T09:47:51.919085Z Galera Quorum results:
+2026-12-19T09:47:51.919145Z Galera Flow-control interval: [173, 173]
+2026-12-19T09:47:51.919155Z Galera Shifting OPEN -> PRIMARY (TO: 22)
+2026-12-19T09:47:51.919333Z Galera Cert index reset to 00000000-0000-0000-0000-000000000000:-1 (proto: 11), state transfer needed: yes
+2026-12-19T09:47:51.919511Z Galera State transfer required: 
+2026-12-19T09:47:51.919521Z WSREP  Server status change connected -> joiner
+2026-12-19T09:47:51.919679Z WSREP  Initiating SST/IST transfer on JOINER side (wsrep_sst_xtrabackup-v2 --role 'joiner' --address 'pxc-3.example.net' --datadir '/var/lib/mysql/' --basedir '/usr/' --plugindir '/usr/lib64/mysql/plugin/' -
+2026-12-19T09:47:52.448330Z WSREP  Prepared SST request: xtrabackup-v2|pxc-3.example.net:4444/xtrabackup_sst//1
+2026-12-19T09:47:52.448397Z Galera ####### IST uuid:00000000-0000-0000-0000-000000000000 f: 0, l: 22, STRv: 3
+2026-12-19T09:47:52.448480Z Galera IST receiver addr using tcp://pxc-3.example.net:4568
+2026-12-19T09:47:52.448935Z Galera Prepared IST receiver for 0-22, listening at: tcp://10.112.3.3:4568, waiting for connection to: tcp://pxc-3.example.net:4568
+2026-12-19T09:47:52.449248Z Galera Member 2.0 (pxc-3) requested state transfer from '*any*'. Selected 0.0 (pxc-1)(SYNCED) as donor.
+2026-12-19T09:47:52.449276Z Galera Shifting PRIMARY -> JOINER (TO: 22)
+2026-12-19T09:47:52.449315Z Galera Requesting state transfer: success, donor: 0
+2026-12-19T09:48:06.335810Z Galera 0.0 (pxc-1): State transfer to 2.0 (pxc-3) complete.
+2026-12-19T09:48:06.337269Z Galera Member 0.0 (pxc-1) synced with group.
+2026-12-19T09:48:11.015851Z Galera Processing SST received
+2026-12-19T09:48:11.015888Z WSREP  Server status change joiner -> initializing
+2026-12-19T09:48:11.281588Z Galera Recovered view from SST:
+2026-12-19T09:48:11.282266Z Galera SST received: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:22
+2026-12-19T09:48:11.282280Z WSREP  SST completed
+2026-12-19T09:48:11.282363Z Galera  str_proto_ver_: 3 sst_seqno_: 22 cc_seqno: 22 req->ist_len(): 72
+2026-12-19T09:48:11.282445Z Galera Installed new state from SST: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:22
+2026-12-19T09:48:11.283193Z Galera ####### IST applying starts with 23
+2026-12-19T09:48:11.283280Z Galera ####### IST current seqno initialized to 2
+2026-12-19T09:48:11.283331Z Galera IST preload starting at 2
+2026-12-19T09:48:11.283527Z Galera ####### Passing IST CC 21, must_apply: 0, preload: true
+2026-12-19T09:48:11.283687Z Galera ####### Passing IST CC 22, must_apply: 0, preload: true
+2026-12-19T09:48:11.284813Z Galera IST received: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:22
+2026-12-19T09:48:11.284839Z Galera Recording CC from sst: 22
+2026-12-19T09:48:11.284842Z Galera Lowest cert index boundary for CC from sst: 2
+2026-12-19T09:48:11.284843Z Galera Min available from gcache for CC from sst: 2
+2026-12-19T09:48:11.285112Z Galera 2.0 (pxc-3): State transfer from 0.0 (pxc-1) complete.
+2026-12-19T09:48:11.285124Z Galera SST leaving flow control
+2026-12-19T09:48:11.285127Z Galera Shifting JOINER -> JOINED (TO: 22)
+2026-12-19T09:48:11.285489Z Galera Member 2.0 (pxc-3) synced with group.
+2026-12-19T09:48:11.285568Z Galera Shifting JOINED -> SYNCED (TO: 22)
+2026-12-19T09:48:11.285596Z Galera Server pxc-3 synced with group
+2026-12-19T10:09:23.908169Z Galera (41467f1f-b874, 'tcp://0.0.0.0:4567') connection to peer 2ede0821-b5d5 with addr tcp://10.112.3.4:4567 timed out, no messages seen in PT3S, socket stats: rtt: 3578 rttvar: 5731 rto: 204000 lost: 0 las
+2026-12-19T10:09:24.974187Z Galera (41467f1f-b874, 'tcp://0.0.0.0:4567') reconnecting to 2ede0821-b5d5 (tcp://10.112.3.4:4567), attempt 0
+2026-12-19T10:09:25.543726Z Galera declaring node with index 0 suspected, timeout PT5S (evs.suspect_timeout)
+2026-12-19T10:09:25.543805Z Galera evs::proto(41467f1f-b874, OPERATIONAL, view_id(REG,2ede0821-b5d5,3)) suspecting node: 2ede0821-b5d5
+2026-12-19T10:09:25.543815Z Galera evs::proto(41467f1f-b874, OPERATIONAL, view_id(REG,2ede0821-b5d5,3)) suspected node without join message, declaring inactive
+2026-12-19T10:09:26.047824Z Galera declaring node with index 0 inactive (evs.inactive_timeout) 
+2026-12-19T10:09:26.568292Z Galera declaring 32464974-930f at tcp://10.112.3.5:4567 stable
+2026-12-19T10:09:26.569144Z Galera Node 32464974-930f state primary
+2026-12-19T10:09:26.616323Z Galera Save the discovered primary-component to disk
+2026-12-19T10:09:26.754509Z Galera forgetting 2ede0821-b5d5 (tcp://10.112.3.4:4567)
+2026-12-19T10:09:26.755673Z Galera New COMPONENT: primary = yes, bootstrap = no, my_idx = 1, memb_num = 2
+2026-12-19T10:09:26.839653Z Galera Quorum results:
+2026-12-19T10:09:27.303732Z Galera Flow-control interval: [141, 141]
+2026-12-19T10:09:36.147887Z Galera (41467f1f-b874, 'tcp://0.0.0.0:4567') connection established to 2ede0821-b5d5 tcp://10.112.3.4:4567
+2026-12-19T10:09:43.515198Z Galera declaring 2ede0821-b5d5 at tcp://10.112.3.4:4567 stable
+2026-12-19T10:09:43.543576Z Galera declaring 32464974-930f at tcp://10.112.3.5:4567 stable
+2026-12-19T10:09:44.368619Z Galera Node 32464974-930f state primary
+2026-12-19T10:09:44.369352Z Galera Save the discovered primary-component to disk
+2026-12-19T10:09:44.679689Z Galera New COMPONENT: primary = yes, bootstrap = no, my_idx = 2, memb_num = 3
+2026-12-19T10:09:44.740293Z Galera Action message in non-primary configuration from member 1
+2026-12-19T10:09:44.769737Z Galera Quorum results:
+2026-12-19T10:09:44.770044Z Galera Flow-control interval: [173, 173]
+2026-12-19T10:09:44.859847Z Galera Member 0.0 (pxc-1) requested state transfer from '*any*'. Selected 2.0 (pxc-3)(SYNCED) as donor.
+2026-12-19T10:09:44.859935Z Galera Shifting SYNCED -> DONOR/DESYNCED (TO: 28)
+2026-12-19T10:09:45.357403Z Galera IST request: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:22-27|tcp://pxc-1.example.net:4568
+2026-12-19T10:09:45.357447Z Galera IST seqno 2 found and locked in gcache
+2026-12-19T10:09:45.379566Z Galera 2.0 (pxc-3): State transfer to 0.0 (pxc-1) complete.
+2026-12-19T10:09:45.387651Z Galera Shifting DONOR/DESYNCED -> JOINED (TO: 32)
+2026-12-19T10:09:45.388931Z Galera async IST sender starting to serve tcp://pxc-1.example.net:4568 sending 2-27, preload starts from 2
+2026-12-19T10:09:45.389399Z Galera Member 2.0 (pxc-3) synced with group.
+2026-12-19T10:09:45.389449Z Galera Shifting JOINED -> SYNCED (TO: 32)
+2026-12-19T10:09:45.389462Z Galera IST sender 2 -> 27
+2026-12-19T10:09:45.390727Z Galera IST sender served all writesets. Unlocking GCache.
+2026-12-19T10:09:45.390768Z Galera IST sender sent EOF. Waiting for joiner to close the connection
+2026-12-19T10:09:45.570379Z Galera Server pxc-3 synced with group
+2026-12-19T10:09:50.408105Z Galera IST sender finished waiting for connection close
+2026-12-19T10:09:50.417245Z Galera async IST sender served
+2026-12-19T10:09:51.103766Z Galera 0.0 (pxc-1): State transfer from 2.0 (pxc-3) complete.
+2026-12-19T10:09:51.125884Z Galera Member 0.0 (pxc-1) synced with group.
+2026-12-19T10:12:27.390842Z Galera (41467f1f-b874, 'tcp://0.0.0.0:4567') connection to peer 2ede0821-b5d5 with addr tcp://10.112.3.4:4567 timed out, no messages seen in PT3S, socket stats: rtt: 4215 rttvar: 7805 rto: 205000 lost: 0 las
+2026-12-19T10:12:28.525049Z Galera (41467f1f-b874, 'tcp://0.0.0.0:4567') reconnecting to 2ede0821-b5d5 (tcp://10.112.3.4:4567), attempt 0
+2026-12-19T10:12:29.838186Z Galera declaring node with index 0 suspected, timeout PT5S (evs.suspect_timeout)
+2026-12-19T10:12:29.845614Z Galera evs::proto(41467f1f-b874, GATHER, view_id(REG,2ede0821-b5d5,5)) suspecting node: 2ede0821-b5d5
+2026-12-19T10:12:29.845638Z Galera evs::proto(41467f1f-b874, GATHER, view_id(REG,2ede0821-b5d5,5)) suspected node without join message, declaring inactive
+2026-12-19T10:12:30.352394Z Galera declaring 32464974-930f at tcp://10.112.3.5:4567 stable
+2026-12-19T10:12:30.361716Z Galera Node 32464974-930f state primary
+2026-12-19T10:12:30.512286Z Galera Save the discovered primary-component to disk
+2026-12-19T10:12:30.645302Z Galera forgetting 2ede0821-b5d5 (tcp://10.112.3.4:4567)
+2026-12-19T10:12:30.648247Z Galera New COMPONENT: primary = yes, bootstrap = no, my_idx = 1, memb_num = 2
+2026-12-19T10:12:30.651722Z Galera Quorum results:
+2026-12-19T10:12:30.652560Z Galera Flow-control interval: [141, 141]
+2026-12-19T10:12:38.568148Z Galera (41467f1f-b874, 'tcp://0.0.0.0:4567') connection established to 2ede0821-b5d5 tcp://10.112.3.4:4567
+2026-12-19T10:12:44.147096Z Galera declaring 2ede0821-b5d5 at tcp://10.112.3.4:4567 stable
+2026-12-19T10:12:44.147584Z Galera declaring 32464974-930f at tcp://10.112.3.5:4567 stable
+2026-12-19T10:12:44.150027Z Galera Node 32464974-930f state primary
+2026-12-19T10:12:44.205988Z Galera Save the discovered primary-component to disk
+2026-12-19T10:12:44.236504Z Galera New COMPONENT: primary = yes, bootstrap = no, my_idx = 2, memb_num = 3
+2026-12-19T10:12:44.236624Z Galera Action message in non-primary configuration from member 1
+2026-12-19T10:12:44.298629Z Galera Quorum results:
+2026-12-19T10:12:44.301938Z Galera Flow-control interval: [173, 173]
+2026-12-19T10:12:44.341339Z Galera Member 0.0 (pxc-1) requested state transfer from '*any*'. Selected 2.0 (pxc-3)(SYNCED) as donor.
+2026-12-19T10:12:44.341371Z Galera Shifting SYNCED -> DONOR/DESYNCED (TO: 1250)
+2026-12-19T10:12:45.215343Z Galera IST request: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:1183-1249|tcp://pxc-1.example.net:4568
+2026-12-19T10:12:45.215351Z Galera IST seqno 1138 found and locked in gcache
+2026-12-19T10:12:45.312905Z Galera async IST sender starting to serve tcp://pxc-1.example.net:4568 sending 1138-1249, preload starts from 1138
+2026-12-19T10:12:45.338341Z Galera IST sender 1138 -> 1249
+2026-12-19T10:12:45.660863Z Galera 2.0 (pxc-3): State transfer to 0.0 (pxc-1) complete.
+2026-12-19T10:12:45.660930Z Galera Shifting DONOR/DESYNCED -> JOINED (TO: 1251)
+2026-12-19T10:12:45.668882Z Galera Member 2.0 (pxc-3) synced with group.
+2026-12-19T10:12:45.677684Z Galera Shifting JOINED -> SYNCED (TO: 1254)
+2026-12-19T10:12:45.677685Z Galera IST sender served all writesets. Unlocking GCache.
+2026-12-19T10:12:45.680475Z Galera IST sender sent EOF. Waiting for joiner to close the connection
+2026-12-19T10:12:45.852549Z Galera Server pxc-3 synced with group
+2026-12-19T10:12:54.619782Z Galera IST sender finished waiting for connection close
+2026-12-19T10:12:54.701876Z Galera async IST sender served
+2026-12-19T10:12:54.841459Z Galera 0.0 (pxc-1): State transfer from 2.0 (pxc-3) complete.
+2026-12-19T10:12:54.859030Z Galera Member 0.0 (pxc-1) synced with group.
+2026-12-19T10:23:31.265914Z Galera Passing config to GCS: allocator.disk_pages_encryption = no; allocator.encryption_cache_page_size = 32K; allocator.encryption_cache_size = 16777216; base_dir = /var/lib/mysql/; base_host = pxc-3.examp
+2026-12-19T10:23:31.286807Z Galera Restoring primary-component from disk successful
+2026-12-19T10:23:31.313848Z Galera (41467f1f-b875, 'tcp://0.0.0.0:4567') connection established to 2ede0821-b5d5 tcp://10.112.3.4:4567
+2026-12-19T10:23:31.317357Z Galera (41467f1f-b875, 'tcp://0.0.0.0:4567') connection established to 32464974-930f tcp://10.112.3.5:4567
+2026-12-19T10:23:31.810943Z Galera declaring 2ede0821-b5d5 at tcp://10.112.3.4:4567 stable
+2026-12-19T10:23:31.810953Z Galera declaring 32464974-930f at tcp://10.112.3.5:4567 stable
+2026-12-19T10:23:31.811379Z Galera Node 2ede0821-b5d5 state primary
+2026-12-19T10:23:31.811647Z Galera Save the discovered primary-component to disk
+2026-12-19T10:23:32.311584Z Galera Shifting CLOSED -> OPEN (TO: 0)
+2026-12-19T10:23:32.313899Z Galera New COMPONENT: primary = yes, bootstrap = no, my_idx = 2, memb_num = 3
+2026-12-19T10:23:32.314004Z Galera Action message in non-primary configuration from member 1
+2026-12-19T10:23:32.316772Z Galera Quorum results:
+2026-12-19T10:23:32.316891Z Galera Flow-control interval: [173, 173]
+2026-12-19T10:23:32.316904Z Galera Shifting OPEN -> PRIMARY (TO: 31564)
+2026-12-19T10:23:32.317536Z Galera Cert index reset to 00000000-0000-0000-0000-000000000000:-1 (proto: 11), state transfer needed: yes
+2026-12-19T10:23:32.317670Z Galera State transfer required: 
+2026-12-19T10:23:32.317675Z WSREP  Server status change connected -> joiner
+2026-12-19T10:23:32.318068Z WSREP  Initiating SST/IST transfer on JOINER side (wsrep_sst_xtrabackup-v2 --role 'joiner' --address 'pxc-3.example.net' --datadir '/var/lib/mysql/' --basedir '/usr/' --plugindir '/usr/lib64/mysql/plugin/' -
+2026-12-19T10:23:33.374628Z WSREP  Prepared SST request: xtrabackup-v2|pxc-3.example.net:4444/xtrabackup_sst//1
+2026-12-19T10:23:33.374797Z Galera ####### IST uuid:2ede90ae-fb91-11f1-8dbd-672fd645a6bf f: 9231, l: 31564, STRv: 3
+2026-12-19T10:23:33.374899Z Galera IST receiver addr using tcp://pxc-3.example.net:4568
+2026-12-19T10:23:33.376489Z Galera Prepared IST receiver for 9231-31564, listening at: tcp://10.112.3.3:4568, waiting for connection to: tcp://pxc-3.example.net:4568
+2026-12-19T10:23:33.382713Z Galera Member 2.0 (pxc-3) requested state transfer from '*any*'. Selected 1.0 (pxc-2)(SYNCED) as donor.
+2026-12-19T10:23:33.382800Z Galera Shifting PRIMARY -> JOINER (TO: 31687)
+2026-12-19T10:23:33.382921Z Galera Requesting state transfer: success, donor: 1
+2026-12-19T10:23:35.127270Z Galera Processing SST received
+2026-12-19T10:23:35.127364Z WSREP  Server status change joiner -> initializing
+2026-12-19T10:23:35.319741Z Galera 1.0 (pxc-2): State transfer to 2.0 (pxc-3) complete.
+2026-12-19T10:23:35.320976Z Galera Member 1.0 (pxc-2) synced with group.
+2026-12-19T10:23:35.985682Z Galera Recovered view from SST:
+2026-12-19T10:23:35.988514Z Galera SST received: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:9230
+2026-12-19T10:23:35.988551Z WSREP  SST completed
+2026-12-19T10:23:35.988804Z Galera  str_proto_ver_: 3 sst_seqno_: 9230 cc_seqno: 31564 req->ist_len(): 77
+2026-12-19T10:23:35.988888Z Galera Installed new state from SST: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:9230
+2026-12-19T10:23:35.991378Z Galera ####### IST applying starts with 9231
+2026-12-19T10:23:35.991532Z Galera ####### IST current seqno initialized to 9231
+2026-12-19T10:23:35.992748Z Galera ####### Passing IST CC 9232, must_apply: 1, preload: false
+2026-12-19T10:23:36.250276Z Galera IST preload starting at 31479
+2026-12-19T10:23:36.251906Z Galera ####### Passing IST CC 31564, must_apply: 1, preload: true
+2026-12-19T10:25:43.394006Z Galera Draining apply monitors after IST up to 31564
+2026-12-19T10:25:43.398845Z Galera IST received: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:31564
+2026-12-19T10:25:43.399456Z Galera Recording CC from sst: 31564
+2026-12-19T10:25:43.399471Z Galera Lowest cert index boundary for CC from sst: 31479
+2026-12-19T10:25:43.399474Z Galera Min available from gcache for CC from sst: 2
+2026-12-19T10:25:43.399915Z Galera 2.0 (pxc-3): State transfer from 1.0 (pxc-2) complete.
+2026-12-19T10:25:43.399933Z Galera SST leaving flow control
+2026-12-19T10:25:43.399936Z Galera Shifting JOINER -> JOINED (TO: 45347)
+2026-12-19T10:26:42.735762Z Galera Member 2.0 (pxc-3) synced with group.
+2026-12-19T10:26:42.736026Z Galera Shifting JOINED -> SYNCED (TO: 53269)
+2026-12-19T10:26:43.278027Z Galera Server pxc-3 synced with group
+2026-12-19T16:22:59.539864Z Galera Flow-control interval: [2, 2]
+2026-12-19T16:28:13.219600Z Galera Passing config to GCS: allocator.disk_pages_encryption = no; allocator.encryption_cache_page_size = 32K; allocator.encryption_cache_size = 16777216; base_dir = /var/lib/mysql/; base_host = pxc-3.examp
+2026-12-19T16:28:13.225117Z Galera Restoring primary-component from disk successful
+2026-12-19T16:28:13.230855Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') connection established to 2ede0821-b5d5 tcp://10.112.3.4:4567
+2026-12-19T16:28:13.230878Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') connection established to 32464974-930f tcp://10.112.3.5:4567
+2026-12-19T16:28:13.731648Z Galera declaring 2ede0821-b5d5 at tcp://10.112.3.4:4567 stable
+2026-12-19T16:28:13.731668Z Galera declaring 32464974-930f at tcp://10.112.3.5:4567 stable
+2026-12-19T16:28:13.731970Z Galera Node 2ede0821-b5d5 state primary
+2026-12-19T16:28:13.732283Z Galera Current view of cluster as seen by this node view (view_id(PRIM,2ede0821-b5d5,11) memb { 	2ede0821-b5d5,0 	32464974-930f,0 	41467f1f-b876,0 	} joined { 	} left { 	} partitioned { 	} )
+2026-12-19T16:28:13.732313Z Galera Save the discovered primary-component to disk
+2026-12-19T16:28:14.232863Z Galera Shifting CLOSED -> OPEN (TO: 0)
+2026-12-19T16:28:14.233039Z Galera New COMPONENT: primary = yes, bootstrap = no, my_idx = 2, memb_num = 3
+2026-12-19T16:28:14.234034Z Galera Quorum results: 	version    = 6, 	component  = PRIMARY, 	conf_id    = 10, 	members    = 2/3 (primary/total), 	act_id     = 584445, 	last_appl. = 584316, 	protocols  = 6/11/7 (gcs/repl/appl), 	vote pol
+2026-12-19T16:28:14.234253Z Galera Flow-control interval: [173, 173]
+2026-12-19T16:28:14.234305Z Galera Shifting OPEN -> PRIMARY (TO: 584446)
+2026-12-19T16:28:14.241434Z Galera Cert index reset to 00000000-0000-0000-0000-000000000000:-1 (proto: 11), state transfer needed: yes
+2026-12-19T16:28:14.241554Z Galera State transfer required:  	Group state: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:584446 	Local state: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:439039
+2026-12-19T16:28:14.241563Z WSREP  Server status change connected -> joiner
+2026-12-19T16:28:14.241850Z WSREP  Initiating SST/IST transfer on JOINER side (wsrep_sst_xtrabackup-v2 --role 'joiner' --address 'pxc-3.example.net' --datadir '/var/lib/mysql/' --basedir '/usr/' --plugindir '/usr/lib64/mysql/plugin/' -
+2026-12-19T16:28:14.714210Z WSREP  Prepared SST request: xtrabackup-v2|pxc-3.example.net:4444/xtrabackup_sst//1
+2026-12-19T16:28:14.714273Z Galera ####### IST uuid:2ede90ae-fb91-11f1-8dbd-672fd645a6bf f: 439040, l: 584446, STRv: 3
+2026-12-19T16:28:14.714332Z Galera IST receiver addr using tcp://pxc-3.example.net:4568
+2026-12-19T16:28:14.718443Z Galera Prepared IST receiver for 439040-584446, listening at: tcp://10.112.3.3:4568, waiting for connection to: tcp://pxc-3.example.net:4568
+2026-12-19T16:28:14.719484Z Galera Member 2.0 (pxc-3) requested state transfer from '*any*'. Selected 1.0 (pxc-2)(SYNCED) as donor.
+2026-12-19T16:28:14.719510Z Galera Shifting PRIMARY -> JOINER (TO: 584446)
+2026-12-19T16:28:14.719589Z Galera Requesting state transfer: success, donor: 1
+2026-12-19T16:28:15.497522Z WSREP- xtrabackup_ist received from donor: Running IST
+2026-12-19T16:28:15.506866Z Galera Processing SST received
+2026-12-19T16:28:15.506917Z WSREP  Server status change joiner -> initializing
+2026-12-19T16:28:16.019631Z Galera 1.0 (pxc-2): State transfer to 2.0 (pxc-3) complete.
+2026-12-19T16:28:16.019920Z Galera Member 1.0 (pxc-2) synced with group.
+2026-12-19T16:28:16.103138Z Galera Recovered view from SST:   id: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:31564   status: primary   protocol_version: 7   capabilities: MULTI-MASTER, CERTIFICATION, PARALLEL_APPLYING, REPLAY, ISOLATION, PAU
+2026-12-19T16:28:16.103668Z Galera SST received: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:439039
+2026-12-19T16:28:16.103681Z WSREP  SST completed
+2026-12-19T16:28:16.103694Z Galera  str_proto_ver_: 3 sst_seqno_: 439039 cc_seqno: 584446 req->ist_len(): 80
+2026-12-19T16:28:16.103707Z Galera Installed new state from SST: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:439039
+2026-12-19T16:28:16.104102Z Galera ####### IST applying starts with 439040
+2026-12-19T16:28:16.104142Z Galera ####### IST current seqno initialized to 439040
+2026-12-19T16:28:16.104251Z Galera ####### Passing IST CC 439053, must_apply: 1, preload: false
+2026-12-19T16:28:16.117418Z Galera ================================================ View:   id: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:439053   status: primary   protocol_version: 7   capabilities: MULTI-MASTER, CERTIFICATION, PARALLEL_A
+2026-12-19T16:28:16.465635Z Galera IST preload starting at 584317
+2026-12-19T16:28:16.466615Z Galera ####### Passing IST CC 584446, must_apply: 1, preload: true
+2026-12-19T16:29:17.869464Z Galera ================================================ View:   id: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:584446   status: primary   protocol_version: 7   capabilities: MULTI-MASTER, CERTIFICATION, PARALLEL_A
+2026-12-19T16:29:17.871476Z Galera Draining apply monitors after IST up to 584446
+2026-12-19T16:29:17.871712Z Galera IST received: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:584446
+2026-12-19T16:29:17.871828Z Galera Recording CC from sst: 584446
+2026-12-19T16:29:17.871835Z Galera Lowest cert index boundary for CC from sst: 584317
+2026-12-19T16:29:17.871838Z Galera Min available from gcache for CC from sst: 363152
+2026-12-19T16:29:17.871985Z Galera 2.0 (pxc-3): State transfer from 1.0 (pxc-2) complete.
+2026-12-19T16:29:17.871992Z Galera SST leaving flow control
+2026-12-19T16:29:17.871997Z Galera Shifting JOINER -> JOINED (TO: 584446)
+2026-12-19T16:29:17.872175Z Galera Member 2.0 (pxc-3) synced with group.
+2026-12-19T16:29:17.872185Z Galera Shifting JOINED -> SYNCED (TO: 584446)
+2026-12-19T16:29:17.872204Z Galera Server pxc-3 synced with group
+2026-12-19T16:29:34.802164Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') connection to peer 2ede0821-b5d5 with addr tcp://10.112.3.4:4567 timed out, no messages seen in PT3S, socket stats: rtt: 3228 rttvar: 5545 rto: 204000 lost: 0 las
+2026-12-19T16:29:35.805866Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') connection to peer 32464974-930f with addr tcp://10.112.3.5:4567 timed out, no messages seen in PT3S, socket stats: rtt: 4130 rttvar: 7613 rto: 205000 lost: 0 las
+2026-12-19T16:29:35.806237Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') reconnecting to 2ede0821-b5d5 (tcp://10.112.3.4:4567), attempt 0
+2026-12-19T16:29:36.811318Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') reconnecting to 32464974-930f (tcp://10.112.3.5:4567), attempt 0
+2026-12-19T16:29:36.811956Z Galera declaring node with index 0 suspected, timeout PT5S (evs.suspect_timeout)
+2026-12-19T16:29:36.811988Z Galera evs::proto(41467f1f-b876, OPERATIONAL, view_id(REG,2ede0821-b5d5,11)) suspecting node: 2ede0821-b5d5
+2026-12-19T16:29:36.812002Z Galera evs::proto(41467f1f-b876, OPERATIONAL, view_id(REG,2ede0821-b5d5,11)) suspected node without join message, declaring inactive
+2026-12-19T16:29:37.313330Z Galera declaring node with index 0 inactive (evs.inactive_timeout) 
+2026-12-19T16:29:37.813626Z Galera declaring node with index 1 suspected, timeout PT5S (evs.suspect_timeout)
+2026-12-19T16:29:37.813758Z Galera evs::proto(41467f1f-b876, GATHER, view_id(REG,2ede0821-b5d5,11)) suspecting node: 32464974-930f
+2026-12-19T16:29:37.813776Z Galera evs::proto(41467f1f-b876, GATHER, view_id(REG,2ede0821-b5d5,11)) suspected node without join message, declaring inactive
+2026-12-19T16:29:38.314463Z Galera declaring node with index 1 inactive (evs.inactive_timeout) 
+2026-12-19T16:29:38.814523Z Galera Current view of cluster as seen by this node view (view_id(NON_PRIM,2ede0821-b5d5,11) memb { 	41467f1f-b876,0 	} joined { 	} left { 	} partitioned { 	2ede0821-b5d5,0 	32464974-930f,0 	} )
+2026-12-19T16:29:38.814761Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') connection to peer 00000000-0000 with addr tcp://10.112.3.4:4567 timed out, no messages seen in PT3S, socket stats: rtt: 134 rttvar: 67 rto: 201000 lost: 0 last_d
+2026-12-19T16:29:38.814777Z Galera New COMPONENT: primary = no, bootstrap = no, my_idx = 0, memb_num = 1
+2026-12-19T16:29:38.815068Z Galera Current view of cluster as seen by this node view (view_id(NON_PRIM,41467f1f-b876,12) memb { 	41467f1f-b876,0 	} joined { 	} left { 	} partitioned { 	2ede0821-b5d5,0 	32464974-930f,0 	} )
+2026-12-19T16:29:38.815092Z Galera Flow-control interval: [100, 100]
+2026-12-19T16:29:38.815225Z Galera Received NON-PRIMARY.
+2026-12-19T16:29:38.815238Z Galera Shifting SYNCED -> OPEN (TO: 584446)
+2026-12-19T16:29:38.815411Z Galera New COMPONENT: primary = no, bootstrap = no, my_idx = 0, memb_num = 1
+2026-12-19T16:29:38.815446Z Galera ================================================ View:   id: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:584446   status: non-primary   protocol_version: 7   capabilities: MULTI-MASTER, CERTIFICATION, PARALL
+2026-12-19T16:29:38.815452Z Galera Flow-control interval: [100, 100]
+2026-12-19T16:29:38.815468Z Galera Non-primary view
+2026-12-19T16:29:38.815475Z Galera Received NON-PRIMARY.
+2026-12-19T16:29:38.815731Z Galera ================================================ View:   id: 2ede90ae-fb91-11f1-8dbd-672fd645a6bf:584446   status: non-primary   protocol_version: 7   capabilities: MULTI-MASTER, CERTIFICATION, PARALL
+2026-12-19T16:29:38.815743Z Galera Non-primary view
+2026-12-19T16:29:39.817577Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') connection to peer 00000000-0000 with addr tcp://10.112.3.5:4567 timed out, no messages seen in PT3S, socket stats: rtt: 174 rttvar: 87 rto: 201000 lost: 0 last_d
+2026-12-19T16:29:40.819476Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') reconnecting to 32464974-930f (tcp://10.112.3.5:4567), attempt 0
+2026-12-19T16:29:42.826672Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') connection to peer 00000000-0000 with addr tcp://10.112.3.4:4567 timed out, no messages seen in PT3S, socket stats: rtt: 84 rttvar: 42 rto: 201000 lost: 0 last_da
+2026-12-19T16:29:43.827393Z Galera (41467f1f-b876, 'tcp://0.0.0.0:4567') connection to peer 00000000-0000 with addr tcp://10.112.3.5:4567 timed out, no messages seen in PT3S, socket stats: rtt: 206 rttvar: 103 rto: 201000 lost: 0 last_
+# script time 14.83s

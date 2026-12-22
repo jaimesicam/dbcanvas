@@ -42,7 +42,7 @@ configure it, [Configuration](CONFIGURATION.md); for what it exposes and who can
 | [Kubernetes States](KUBERNETES_STATES.md) | A live board of every object in a Kubernetes cluster. |
 | [Operator Summary](OPERATOR_SUMMARY.md) | Read a pt-k8s-debug-collector dump. |
 | [Operator Debugger](OPERATOR_DEBUGGER.md) | Set breakpoints in a running Kubernetes operator. |
-| [Core Dump Analyzer](CORE_DUMP_ANALYZER.md) | Read a `mysqld` core dump. |
+| [Core dump](CORE_DUMP.md) | Take a core of a MySQL, PXC, PostgreSQL, MongoDB or Valkey server and read it: threads, waits, sessions, locks, a verdict. |
 
 ## Work together
 

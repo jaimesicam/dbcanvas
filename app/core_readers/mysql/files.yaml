@@ -1,0 +1,10 @@
+id: mysql.files
+title: fd → file from the server's own structures
+engine: mysql
+products: [ps, pxc, mysql]
+needs: debuginfo
+cost: tens
+versions: {verified: [], read: ["8.4.13"]}
+after: [any.syscalls, any.threads]
+view: waits
+script: files.py

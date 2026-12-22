@@ -1,0 +1,11 @@
+id: galera.sessions
+title: "Sessions, wsrep side: appliers, transaction states, seqnos, monitor slots"
+engine: galera
+products: [pxc]
+needs: debuginfo
+cost: seconds
+# the lab scripts this ports were run and matched on PXC 8.4.13-13.1 / Galera 4.29; the port itself not yet
+versions: {verified: [], read: ["8.4.13"]}
+after: []
+view: sessions
+script: sessions.py

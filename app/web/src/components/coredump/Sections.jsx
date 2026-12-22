@@ -1,0 +1,299 @@
+// Sections.jsx — a reader's result, drawn generically: the envelope's sections (table, kv, text)
+// with every value marked read, inferred or absent and the why on hover or focus; and each
+// reader's "By hand" (the gdb command for this core and the stand-alone script).
+//
+// Nothing here knows what a reader reads. A new reader needs no new component: it says what it
+// found in sections, and this draws them.
+
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { Icon } from '../Icons.jsx'
+import { Badge, Button } from '../ui.jsx'
+import { StatusPill } from '../StatusPill.jsx'
+import { Hint } from '../Tooltip.jsx'
+import {
+  cellOf, show, MARK, sectionAsText, readerState, gdbCommand, scriptFile, NEEDS_TEXT, COST_TEXT, KIND_TONE,
+} from '../../lib/coreModel.js'
+import { scriptUrl } from '../../lib/coreApi.js'
+
+// ---------------------------------------------------------------- small parts
+
+// Marked is one value with its mark. "read" is the plain case and carries no mark; "inferred"
+// says so in a word beside the value; "absent" shows the word instead of a value. The why is a
+// tooltip on a focusable element, so the keyboard reaches it as the pointer does.
+export function Marked({ cell, mono = false }) {
+  const c = cellOf(cell)
+  const text = show(c.value)
+  if (c.state === 'absent') {
+    return (
+      <Hint text={c.why || 'Not in this core.'}>
+        <span tabIndex={0} className="cursor-help italic text-muted underline decoration-dotted underline-offset-2">
+          <span aria-hidden="true">{MARK.absent.glyph} </span>absent
+          {c.why && <span className="sr-only">: {c.why}</span>}
+        </span>
+      </Hint>
+    )
+  }
+  if (c.state === 'inferred') {
+    return (
+      <Hint text={c.why || 'Worked out, not read from a field.'}>
+        <span tabIndex={0} className="cursor-help">
+          <span className={mono ? 'font-mono' : ''}>{text}</span>{' '}
+          <span className="whitespace-nowrap rounded border border-dashed px-1 text-[10px] text-muted">
+            <span aria-hidden="true">{MARK.inferred.glyph} </span>inferred
+          </span>
+          {c.why && <span className="sr-only">: {c.why}</span>}
+        </span>
+      </Hint>
+    )
+  }
+  if (c.why) {
+    return <Hint text={c.why}><span tabIndex={0} className={`cursor-help ${mono ? 'font-mono' : ''}`}>{text || '—'}</span></Hint>
+  }
+  return <span className={mono ? 'font-mono' : ''}>{text || '—'}</span>
+}
+
+// KindChip names a wait kind. The word is always there; the tint only helps find it.
+export function KindChip({ kind }) {
+  const tone = KIND_TONE[kind] || 'muted'
+  return <span className="whitespace-nowrap"><Badge tone={tone === 'info' ? 'accent' : tone}>{kind || 'running'}</Badge></span>
+}
+
+export function CopyButton({ text, label = 'Copy', title }) {
+  const [done, setDone] = useState(false)
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(typeof text === 'function' ? text() : text) } catch { /* the text is on screen */ }
+    setDone(true)
+    setTimeout(() => setDone(false), 1500)
+  }
+  return (
+    <button type="button" onClick={copy} title={title}
+      className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted transition hover:bg-surface2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+      {done ? <Icon.Check size={13} /> : <Icon.Copy size={13} />}
+      <span aria-live="polite">{done ? 'Copied' : label}</span>
+    </button>
+  )
+}
+
+// ReaderPill: a reader's state as a pill (glyph + word, tone as a help).
+export function ReaderPill({ reader }) {
+  const st = readerState(reader)
+  return <StatusPill tone={st.tone} label={st.text} title={st.text} />
+}
+
+// ---------------------------------------------------------------- sections
+
+// GenericSection draws one section of an envelope. ctx carries what a row can open: a thread's
+// stack (by LWP) or a session, and which session is selected.
+export function GenericSection({ section, ctx = {} }) {
+  if (!section) return null
+  if (section.kind === 'text') {
+    return <pre className="whitespace-pre-wrap break-words rounded-lg bg-surface2 p-2.5 font-mono text-[11px] leading-relaxed text-fg">{section.text}</pre>
+  }
+  if (section.kind === 'kv') {
+    return (
+      <dl className="grid grid-cols-[minmax(8rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-xs">
+        {(section.items || []).map((it, i) => (
+          <Fragment key={`${it.label}-${i}`}>
+            <dt className="text-muted">{it.label}</dt>
+            <dd className="min-w-0 break-words text-fg"><Marked cell={{ value: it.value, state: it.state, why: it.why }} mono={it.mono} /></dd>
+          </Fragment>
+        ))}
+      </dl>
+    )
+  }
+  if (section.kind === 'table') return <SectionTable section={section} ctx={ctx} />
+  return <pre className="overflow-x-auto rounded-lg bg-surface2 p-2.5 font-mono text-[11px]">{JSON.stringify(section, null, 2)}</pre>
+}
+
+// SectionTable: a table whose rows open. A row's fields beyond the columns (a session's
+// transaction, what it holds, its connection) are its detail; a row with an lwp opens its stack.
+function SectionTable({ section, ctx }) {
+  const cols = section.columns || []
+  const rows = section.rows || []
+  const shown = new Set(cols.map((c) => c.key))
+  const extraOf = (r) => Object.keys(r).filter((k) => !shown.has(k) && !k.startsWith('_') && k !== 'lwp' && k !== 'thread')
+  const sel = ctx.selected != null ? String(ctx.selected) : null
+  const [open, setOpen] = useState(() => new Set())
+  useEffect(() => {
+    if (sel == null) return
+    const i = rows.findIndex((r) => String(cellOf(r.id).value) === sel)
+    if (i >= 0) setOpen((p) => new Set(p).add(i))
+  }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = (i) => setOpen((p) => { const n = new Set(p); if (n.has(i)) n.delete(i); else n.add(i); return n })
+  const opens = rows.some((r) => extraOf(r).length > 0 || r.lwp)
+  if (rows.length === 0) return <p className="text-xs text-muted">Nothing of this kind in the core.</p>
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-xs">
+        {section.title && <caption className="sr-only">{section.title}</caption>}
+        <thead>
+          <tr className="border-b text-left text-[11px] text-muted">
+            {opens && <th scope="col" className="w-6 py-1.5"><span className="sr-only">Open</span></th>}
+            {cols.map((c) => <th key={c.key} scope="col" className="whitespace-nowrap px-2 py-1.5 font-medium">{c.label}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const extra = extraOf(r)
+            const isOpen = open.has(i)
+            const isSel = sel != null && String(cellOf(r.id).value) === sel
+            const canOpen = extra.length > 0 || r.lwp
+            return (
+              <Fragment key={i}>
+                <tr className={`border-b align-top last:border-0 ${isSel ? 'bg-primary/10' : ''}`}>
+                  {opens && (
+                    <td className="py-1.5">
+                      {canOpen && (
+                        <button type="button" aria-expanded={isOpen} onClick={() => toggle(i)}
+                          aria-label={`${isOpen ? 'Close' : 'Open'} row ${show(cellOf(r[cols[0]?.key]).value) || i + 1}`}
+                          className="rounded p-0.5 text-muted hover:bg-surface2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                          <Icon.Chevron size={12} className={`transition-transform ${isOpen ? '' : '-rotate-90'}`} />
+                        </button>
+                      )}
+                    </td>
+                  )}
+                  {cols.map((c) => (
+                    <td key={c.key} className={`px-2 py-1.5 ${c.mono ? 'font-mono' : ''} max-w-[28rem] break-words`}>
+                      {c.key === 'wait' && cellOf(r[c.key]).value ? <KindChip kind={cellOf(r[c.key]).value} /> : <Marked cell={r[c.key]} mono={c.mono} />}
+                    </td>
+                  ))}
+                </tr>
+                {isOpen && (
+                  <tr className="border-b bg-surface2/40">
+                    <td />
+                    <td colSpan={cols.length} className="px-2 py-2">
+                      {extra.length > 0 && (
+                        <dl className="grid grid-cols-[minmax(7rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1">
+                          {extra.map((k) => (
+                            <Fragment key={k}>
+                              <dt className="text-muted">{k}</dt>
+                              <dd className="min-w-0 break-words"><Marked cell={r[k]} /></dd>
+                            </Fragment>
+                          ))}
+                        </dl>
+                      )}
+                      {r.lwp && ctx.onThread && (
+                        <Button size="sm" variant="subtle" className="mt-2" onClick={() => ctx.onThread(r.lwp)}>
+                          <Icon.Nodes size={13} /> Its stack (LWP {r.lwp})
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- by hand
+
+// ByHandDrawer: the command for this core and the stand-alone script, fetched when opened.
+export function ByHandDrawer({ reader, api, binary, core }) {
+  const [script, setScript] = useState(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let live = true
+    setScript(null); setErr('')
+    api?.script(reader.id).then((s) => { if (live) setScript(s || '') }).catch((e) => { if (live) setErr(e.message) })
+    return () => { live = false }
+  }, [reader.id, api])
+  const cmd = gdbCommand(reader.id, { binary, core })
+  const verified = reader.versions?.verified || []
+  return (
+    <div className="space-y-2 rounded-lg border bg-surface2/40 p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">
+        <span>needs: <span className="text-fg">{NEEDS_TEXT[reader.needs] || reader.needs}</span></span>
+        {reader.cost && <span>cost: <span className="text-fg">{COST_TEXT[reader.cost] || reader.cost}</span></span>}
+        <span>{verified.length ? <>checked on a real core: <span className="text-fg">{verified.join(', ')}</span></> : 'written from the source, not yet run on a real core'}</span>
+      </div>
+      <div>
+        <div className="mb-1 flex items-center gap-2">
+          <span className="font-medium text-fg">On any machine with gdb, the same build and its debug packages</span>
+          <span className="ml-auto"><CopyButton text={cmd} label="Copy the command" /></span>
+        </div>
+        <pre className="overflow-x-auto rounded bg-surface2 p-2 font-mono text-[11px] leading-relaxed">{cmd}</pre>
+      </div>
+      <div>
+        <div className="mb-1 flex flex-wrap items-center gap-2">
+          <span className="font-mono text-fg">{scriptFile(reader.id)}</span>
+          <span className="text-muted">stands alone, no DBCanvas needed</span>
+          <span className="ml-auto flex items-center gap-1">
+            {script && <CopyButton text={script} label="Copy the script" />}
+            <a href={scriptUrl(reader.id)} download={scriptFile(reader.id)}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-surface2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+              <Icon.Package size={13} /> Download
+            </a>
+          </span>
+        </div>
+        {err ? <p className="text-danger">The script could not be fetched: {err}</p>
+          : script === null ? <p className="text-muted" role="status">Fetching the script…</p>
+            : <pre className="max-h-72 overflow-auto rounded bg-surface2 p-2 font-mono text-[11px] leading-relaxed">{script}</pre>}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- one reader's block
+
+// ReaderBlock is a reader on a tab: its title and state, run / re-run, copy as text, by hand,
+// and its sections. `focus` scrolls to it and moves the keyboard there (an evidence link).
+export function ReaderBlock({ reader, env, error, ctx, onRun, focus }) {
+  const [hand, setHand] = useState(false)
+  const head = useRef(null)
+  useEffect(() => {
+    if (!focus || !head.current) return
+    head.current.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+    head.current.focus?.({ preventScroll: true })
+  }, [focus])
+  const st = readerState(reader)
+  const sections = env?.sections || []
+  const asText = () => sections.map(sectionAsText).join('\n\n')
+  const id = `core-reader-${reader.id}`
+  return (
+    <section id={id} aria-labelledby={`${id}-h`} className={`ui-card rounded-xl border bg-surface ${focus ? 'ring-2 ring-primary/40' : ''}`}>
+      <div className="ui-card-head flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
+        <h3 id={`${id}-h`} ref={head} tabIndex={-1} className="text-sm font-semibold text-fg focus:outline-none">
+          {sections.length === 1 && sections[0].title ? sections[0].title : reader.title}
+        </h3>
+        <span className="font-mono text-[11px] text-muted">{reader.id}</span>
+        <StatusPill tone={st.tone} label={st.text} />
+        <span className="ml-auto flex flex-wrap items-center gap-1">
+          {sections.length > 0 && <CopyButton text={asText} label="Copy as text" />}
+          {reader.applies && onRun && (
+            <Button size="sm" variant="ghost" onClick={() => onRun(reader.id)} disabled={reader.state === 'running' || reader.state === 'queued'}
+              why="Already reading">
+              <Icon.Play size={12} /> {reader.state === 'done' || reader.state === 'failed' ? 'Run again' : 'Run'}
+            </Button>
+          )}
+          <Button size="sm" variant={hand ? 'subtle' : 'ghost'} aria-expanded={hand} aria-controls={`${id}-hand`} onClick={() => setHand((v) => !v)}>
+            <Icon.Terminal size={12} /> By hand
+          </Button>
+        </span>
+      </div>
+      <div className="space-y-3 p-4">
+        {hand && <div id={`${id}-hand`}><ByHandDrawer reader={reader} api={ctx.api} binary={ctx.binary} core={ctx.coreName} /></div>}
+        {error && <p className="text-xs text-danger">The result could not be read: {error}</p>}
+        {!env && !error && (reader.state === 'done'
+          ? <p className="text-xs text-muted" role="status">Fetching the result…</p>
+          : <p className="text-xs text-muted">{reader.applies ? `Not read yet: ${st.text}.` : st.text}</p>)}
+        {sections.map((s, i) => (
+          <div key={i} className="space-y-1.5">
+            {sections.length > 1 && s.title && <h4 className="text-xs font-semibold text-fg">{s.title}</h4>}
+            <GenericSection section={s} ctx={ctx} />
+          </div>
+        ))}
+        {env?.errors?.length > 0 && (
+          <div className="text-xs">
+            <Badge tone="warning">partial</Badge>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted">{env.errors.map((e, i) => <li key={i} className="font-mono text-[11px]">{e}</li>)}</ul>
+          </div>
+        )}
+        {env?.notes?.length > 0 && <ul className="space-y-0.5 text-[11px] text-muted">{env.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+      </div>
+    </section>
+  )
+}

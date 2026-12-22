@@ -1254,7 +1254,7 @@ Step through a Kubernetes operator under Delve. See
 ## Core Dump Analyzer
 
 Read a crashed `mysqld`'s core dump and get a diagnosis. See
-[Core Dump Analyzer](CORE_DUMP_ANALYZER.md#using-it).
+[Core dump](CORE_DUMP.md#the-stack-tab).
 
 ![The Core Dump Analyzer: a SIGABRT read out of a real core, with its threads and stack](screenshots/core-dump-analyzer.png)
 

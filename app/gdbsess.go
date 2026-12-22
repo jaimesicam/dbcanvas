@@ -306,9 +306,15 @@ func (s *gdbSession) client() *miClient {
 // loads the program and the core named on its command line before it runs -ex commands, so with
 // -ex the first lookup goes to the client's own /usr/lib64 and logs a build-id mismatch for each
 // library before the sysroot applies.
+//
+// The memory cap, the index cache and the debug-file directory (symbols-only or not) follow the
+// analysis client's rules in coreprep_gdb.go: $DBC_GDB_VMEM_KB, $DEBUGDIR, $INDEXDIR.
 const gdbStartScript = `stty -echo -onlcr 2>/dev/null
-exec gdb --interpreter=mi3 -nx \
+` + coreGDBShellPrefix + `exec gdb --interpreter=mi3 -nx \
   -iex "set auto-load off" \
+  -iex "set debuginfod enabled off" \
+  -iex "set index-cache directory $INDEXDIR" \
+  -iex "set index-cache enabled on" \
   -iex "set startup-with-shell off" \
   -ex "set pagination off" \
   -ex "set confirm off" \
@@ -317,7 +323,7 @@ exec gdb --interpreter=mi3 -nx \
   -ex "set backtrace past-entry on" \
   -iex "set sysroot $SYSROOT" \
   -iex "set solib-search-path $SOLIB" \
-  -iex "set debug-file-directory /usr/lib/debug" \
+  -iex "set debug-file-directory $DEBUGDIR" \
   -ex "directory $SRCDIRS" \
   "$BINARY" "$CORE"
 `
@@ -369,16 +375,21 @@ func (s *gdbSession) open(ctx context.Context, core string) error {
 	// Where debugsource unpacked the code. A recent build's DWARF is absolute and needs none of
 	// this; an older one records a relative path that gdb resolves against exactly this list.
 	srcRoots := s.a.gdbSourceRoots(loadCtx, tgt.ContainerID)
+	// The analysis client's rules for this core (coreanalyse.go): the preparation's, or the
+	// engine's default. The memory cap applies here only when CORE_GDB_VMEM_GB is set.
+	opts := coreGDBOptsFor(tgt, core)
 	conn, err := s.a.engCtx(loadCtx).HijackExec(loadCtx, tgt.ContainerID,
 		[]string{"sh", "-c", gdbStartScript},
-		[]string{
+		append([]string{
 			"SYSROOT=" + sysroot,
 			"SOLIB=" + solib,
 			"BINARY=" + tgt.Binary,
 			"CORE=" + gdbCoreMount + "/" + core,
 			"SRCDIRS=" + strings.Join(srcRoots, " "),
+			"DEBUGDIR=" + opts.debugDir(),
+			"INDEXDIR=" + coreGDBIndexDir,
 			"TERM=dumb",
-		}, "")
+		}, opts.SessionEnv()...), "")
 	if err != nil {
 		s.setStatus("error", err.Error())
 		return fmt.Errorf("start gdb: %w", err)
@@ -823,13 +834,6 @@ func gdbSafeCoreName(name string) error {
 		return fmt.Errorf("%q is not a file in %s", name, gdbCoreMount)
 	}
 	return nil
-}
-
-func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
-	}
-	return s
 }
 
 // ---------------------------------------------------------------- every thread at once

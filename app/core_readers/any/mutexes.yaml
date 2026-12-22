@@ -1,0 +1,10 @@
+id: any.mutexes
+title: Threads blocked on a pthread mutex or rwlock, and the owner
+engine: any
+products: [any]
+needs: symbols
+cost: seconds
+versions: {verified: [], read: []}
+after: [any.threads]
+view: waits
+script: mutexes.py

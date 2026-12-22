@@ -284,6 +284,18 @@ import { parseTTL, ttlLabel, ttlMs } from '../src/lib/ttl.js'
 import { noteStackError, unavailableNotice, markStackGone } from '../src/lib/stackGone.js'
 import { visibleTabs, resizeRect, handlesOf, pxOf, sharedEdge, inScope } from '../src/dock/Dock.jsx'
 import { clampFontSize, stepFontSize, TERM_FONT_DEFAULT } from '../src/lib/terminalFont.js'
+import {
+  waitTree, flattenTree, collapseHolds, mergeReaders, readerState, viewsFor as coreViewsFor, readersOfView, normEnvelope,
+  sectionAsText, timeStrip, bothWays, gdbCommand, rootLine, lwpThreads, nodeRef, groupByEngine,
+} from '../src/lib/coreModel.js'
+import { FIX_CORES, FIX_REGISTRY, FIX_READERS, FIX_ENVELOPES, FIX_WAITS, FIX_VERDICT, FIXTURE_API } from '../src/lib/coreFixtures.js'
+import { coreKey, httpCoreApi } from '../src/lib/coreApi.js'
+import { Overview as CoreOverview, VerdictCard as CoreVerdict, TimeStrip as CoreTime, ReadersList as CoreReaders } from '../src/components/coredump/Overview.jsx'
+import { WaitTree as CoreWaitTree } from '../src/components/coredump/Waits.jsx'
+import { GenericSection as CoreSection, ReaderBlock as CoreReaderBlock, Marked as CoreMarked } from '../src/components/coredump/Sections.jsx'
+import { CoresHome, TakeCore, CoresList, Preparing as CorePreparing } from '../src/components/coredump/Open.jsx'
+import { ByHandView as CoreByHand } from '../src/components/coredump/ByHand.jsx'
+import { CoreTabs, CoreWorkspace } from '../src/components/coredump/CoreViews.jsx'
 
 const noop = () => {}
 let failures = 0
@@ -4227,6 +4239,121 @@ check('SampleCode: a job that exited non-zero', () =>
     ],
   }} />))
 check('CoreDumpAnalyzer page (before the socket opens)', () => renderToString(<CoreDumpAnalyzer />))
+
+// ---- Core dump overhaul: the readers' views, on the mockup's data (lib/coreFixtures.js) ----
+
+check('core dump: the wait tree from the merged graph — roots widest first, holds collapsed, behind counts', () => {
+  const t = waitTree(FIX_WAITS)
+  if (t.roots.map((r) => r.id).join() !== 'thread:7449,session:131,session:97,session:122') throw new Error(`roots ${t.roots.map((r) => r.id)}`)
+  const r1 = t.roots[0]
+  if (r1.kind !== 'disk' || !r1.object.includes('ib_redo182') || r1.since !== 791) throw new Error(`root 1 is ${r1.kind} on ${r1.object} for ${r1.since}`)
+  const leader = r1.children.find((c) => c.id === 'session:113')
+  if (!leader || leader.kind !== 'group commit') throw new Error('the group-commit leader is not under the log writer')
+  const s116 = leader.children.find((c) => c.id === 'session:116')
+  if (!s116 || !s116.children.some((c) => c.id === 'session:121' && c.kind === 'row lock')) throw new Error('the row-lock waiter is not under its holder (the holds edge did not collapse)')
+  if (collapseHolds(FIX_WAITS).some((e) => e.kind === 'holds')) throw new Error('a holds edge survived')
+  // Without the server's counts the tree counts by itself: everything behind the writer.
+  const own = waitTree({ ...FIX_WAITS, roots: [] })
+  if (own.roots[0].id !== 'thread:7449' || own.roots[0].behind !== 5) throw new Error(`own roots ${own.roots.map((r) => `${r.id}:${r.behind}`)}`)
+  if (t.roots[2].kind !== 'idle holder') throw new Error(`session 97 is ${t.roots[2].kind}`)
+  if (!rootLine(r1, 58).startsWith('5 of 58 wait behind thread 37 (log writer), in pwrite64')) throw new Error(rootLine(r1, 58))
+  return 'ok'
+})
+
+check('core dump: the kind filter keeps the path to a match, marked as context; the text filter finds a table', () => {
+  const t = waitTree(FIX_WAITS)
+  const rows = flattenTree(t.roots, { kind: 'row lock' })
+  if (rows.map((r) => r.id).join() !== 'thread:7449,session:113,session:116,session:121') throw new Error(rows.map((r) => r.id).join())
+  if (!rows[0].context || rows[3].context) throw new Error('context marks are wrong')
+  const byTable = flattenTree(t.roots, { text: 'qr_lab.t ' })
+  if (!byTable.some((r) => r.id === 'session:123')) throw new Error('filtering by table loses the ALTER')
+  const folded = flattenTree(t.roots, { collapsed: new Set([t.roots[0].key]) })
+  if (folded.some((r) => r.id === 'session:113')) throw new Error('a folded root still shows its waiters')
+  const cyc = waitTree({ nodes: [{ id: 'thread:1', kind: 'thread', label: 'a' }, { id: 'thread:2', kind: 'thread', label: 'b' }],
+    edges: [{ from: 'thread:1', to: 'thread:2', kind: 'mutex' }, { from: 'thread:2', to: 'thread:1', kind: 'mutex' }], roots: [{ id: 'thread:1' }] })
+  if (cyc.cycles.length !== 1) throw new Error('a mutex deadlock is not reported')
+  return 'ok'
+})
+
+check('core dump: reader states in words, which tabs a core has, where a reader renders', () => {
+  const rs = mergeReaders(FIX_REGISTRY, FIX_READERS['fx:7412'])
+  const by = (id) => rs.find((r) => r.id === id)
+  if (readerState(by('mysql.sessions')).text !== 'read in 2.1 s') throw new Error(readerState(by('mysql.sessions')).text)
+  if (readerState(by('mysql.digests')).text !== 'reading… 40 %') throw new Error(readerState(by('mysql.digests')).text)
+  if (!readerState(by('mysql.binlog')).text.startsWith('partial')) throw new Error('a reader with a missing field is not partial')
+  if (readerState(by('galera.state')).text !== 'not a Galera node') throw new Error(readerState(by('galera.state')).text)
+  if (coreViewsFor(rs).some((v) => v.id === 'cluster')) throw new Error('Cluster shown on a server with no Galera')
+  const pxc = mergeReaders(FIX_REGISTRY, FIX_READERS['fx:2291'])
+  if (!coreViewsFor(pxc).some((v) => v.id === 'cluster')) throw new Error('Cluster hidden on a PXC core')
+  if (readersOfView(rs, 'locks').map((r) => r.id).join() !== 'mysql.mdl,mysql.rowlocks') throw new Error(readersOfView(rs, 'locks').map((r) => r.id).join())
+  if (!readersOfView(rs, 'overview').some((r) => r.id === 'any.threads')) throw new Error('a stack reader has no place')
+  if (groupByEngine(readersOfView(rs, 'engine'))[0].label !== 'InnoDB and the server') throw new Error('engine group')
+  return 'ok'
+})
+
+check('core dump: envelopes, copy as text, time both ways, the gdb command, the core key', () => {
+  const env = normEnvelope({ state: 'done', tookMs: 5, data: { sections: [{ kind: 'text', text: 'x' }] } })
+  if (env.sections.length !== 1 || env.tookMs !== 5) throw new Error('the spec-14 wrapper is not read')
+  const txt = sectionAsText(FIX_ENVELOPES['mysql.rowlocks'].sections[0])
+  if (!txt.includes('id = 412') || !txt.split('\n')[1].startsWith('Record')) throw new Error(txt)
+  const kvText = sectionAsText(FIX_ENVELOPES['mysql.binlog'].sections[0])
+  if (!kvText.includes('(absent: not found in this build')) throw new Error(kvText)
+  const strip = timeStrip(FIX_VERDICT['fx:7412'].time)
+  if (strip.marks[0].label !== 'server started' || strip.marks[strip.marks.length - 1].kind !== 'upper') throw new Error('time marks out of order')
+  if (bothWays('2026-12-19T10:04:49.000Z', new Date('2026-12-19T10:18:04.000Z')).split(' · ')[1] !== '795 s before the core') throw new Error('both ways')
+  const cmd = gdbCommand('galera.state', { binary: '/usr/sbin/mysqld', core: 'core.mysqld.2291' })
+  if (!cmd.includes("-x galera_state.py") || !cmd.includes("py DBC_TEXT=1") || !cmd.endsWith('/usr/sbin/mysqld core.mysqld.2291')) throw new Error(cmd)
+  if (coreKey(3, 'lc-1', 'core.1') !== '3~lc-1~core.1') throw new Error('core key: must be the server id form')
+  if (Object.keys(httpCoreApi).sort().join() !== Object.keys(FIXTURE_API).sort().join()) throw new Error('the fixture API does not mirror the HTTP one')
+  if (lwpThreads([{ id: '4', target: 'Thread 0x7f (LWP 7533)' }]).get(7533) !== '4') throw new Error('LWP map')
+  if (nodeRef({ id: 'session:113', kind: 'session' }).kind !== 'session') throw new Error('a session row does not open the session')
+  return 'ok'
+})
+
+check('core dump: Overview renders the verdict as links, the time strip, tiles, the tree and readers', () => {
+  const rs = mergeReaders(FIX_REGISTRY, FIX_READERS['fx:7412'])
+  const html = renderToString(<CoreOverview verdict={FIX_VERDICT['fx:7412']} waits={FIX_WAITS} readers={rs}
+    onEvidence={noop} onRun={noop} onReadAll={noop} onByHand={noop} onOpen={noop} onWaits={noop} />)
+  for (const want of ['hang, then abort', 'the stack alone says', 'Evidence:', 'disk frozen', 'Longest wait', 'Who waits on whom', 'Read everything', 'not a Galera node', 'Beside the core']) {
+    if (!html.includes(want)) throw new Error(`no "${want}"`)
+  }
+  if ((html.match(/title="Evidence: /g) || []).length < 6) throw new Error('verdict clauses and tiles are not evidence links')
+  return html
+})
+
+check('core dump: sections mark read, inferred and absent in words, with the why reachable', () => {
+  const html = renderToString(<CoreSection section={FIX_ENVELOPES['mysql.rowlocks'].sections[0]} />)
+  if (!html.includes('inferred') || !html.includes('absent') || !html.includes('innodb_buffer_pool_in_core_file=OFF')) throw new Error('marks or why missing')
+  if (!html.includes('tabindex="0"')) throw new Error('the why is not reachable by keyboard')
+  const sess = renderToString(<CoreSection section={FIX_ENVELOPES['mysql.sessions'].sections[0]} ctx={{ selected: '113', onThread: noop }} />)
+  if (!sess.includes('aria-expanded') || !sess.includes('group commit')) throw new Error('session rows do not open')
+  for (const rid of Object.keys(FIX_ENVELOPES)) {
+    const r = mergeReaders(FIX_REGISTRY, { readers: [{ id: rid, state: 'done', took_ms: 10 }] })[0]
+    const h = renderToString(<CoreReaderBlock reader={r} env={normEnvelope(FIX_ENVELOPES[rid])} ctx={{}} onRun={noop} />)
+    if (!h.includes('By hand') || !h.includes('Copy as text')) throw new Error(`${rid}: no By hand or Copy as text`)
+  }
+  return renderToString(<CoreMarked cell={{ value: null, state: 'absent', why: 'x' }} />)
+})
+
+check('core dump: Open — Take a core, the cores with their verdict, preparing steps', () => {
+  const html = renderToString(<CoresHome data={FIX_CORES} api={FIXTURE_API} onOpen={noop} onRefresh={noop} onByHand={noop} />)
+  for (const want of ['Take a core', 'Live core, server keeps running', 'Abort the server now', 'core.mysqld.7412', 'hang, then abort', 'Preparing… 60 %', 'Install the same build', 'role="radiogroup"']) {
+    if (!html.includes(want.replace('&', '&amp;'))) throw new Error(`no "${want}"`)
+  }
+  renderToString(<TakeCore nodes={[]} api={FIXTURE_API} />)
+  renderToString(<CoresList cores={[]} />)
+  return renderToString(<CorePreparing core={FIX_CORES.cores[5]} />)
+})
+
+check('core dump: By hand per engine, tabs, and the workspace before its data', () => {
+  const html = renderToString(<CoreByHand registry={FIX_REGISTRY} api={FIXTURE_API} engine="galera" />)
+  for (const want of ['role="tablist"', 'galera.state', '/api/gdb/kit?engine=galera', 'On a customer']) {
+    if (!html.includes(want.replace(/&/g, '&amp;').replace(/’/g, '’'))) throw new Error(`no "${want}"`)
+  }
+  const tabs = renderToString(<CoreTabs views={coreViewsFor(mergeReaders(FIX_REGISTRY, FIX_READERS['fx:2291']))} view="cluster" onView={noop} />)
+  if (!tabs.includes('Cluster') || !tabs.includes('aria-selected="true"')) throw new Error('tabs')
+  return renderToString(<CoreWorkspace api={FIXTURE_API} coreId="fx:7412" view="overview" onView={noop} ctx={{}} stack={<div>stack</div>} />)
+})
 
 // Next steps: a plan goes to Scratchboard as the text a person would paste; a finished fill opens
 // its rows in Explorer on the same node, for the SQL engines.

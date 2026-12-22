@@ -310,7 +310,7 @@ cluster misbehave on purpose and show the impact live.
 | [**Kubernetes States**](docs/KUBERNETES_STATES.md) | A live board of every object in a Kubernetes cluster. |
 | [**Operator Summary**](docs/OPERATOR_SUMMARY.md) | Read a pt-k8s-debug-collector dump. |
 | [**Operator Debugger**](docs/OPERATOR_DEBUGGER.md) | Set breakpoints in a running Kubernetes operator. |
-| [**Core Dump Analyzer**](docs/CORE_DUMP_ANALYZER.md) | Read a `mysqld` core dump: threads, stacks and arguments. |
+| [**Core dump**](docs/CORE_DUMP.md) | Take a core of a database server and read it: threads, waits, sessions, locks, the engine and the cluster, and a verdict that names its evidence. |
 | [**All in One**](docs/ALL_IN_ONE.md) | Many database instances in one node, side by side. |
 | [**Shared Sessions**](docs/SHARED_SESSIONS.md) | Share a live session through a link; others can follow, chat and take control. |
 | [**Kanban**](docs/KANBAN.md) | Boards of cards, which can link the stacks, nodes, captures and Scratchboard boards they are about. |

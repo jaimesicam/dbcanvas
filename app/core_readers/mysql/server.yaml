@@ -1,0 +1,11 @@
+id: mysql.server
+title: The server - identity, uptime, global status, top statements, plugins, settings
+engine: mysql
+products: [ps, mysql, pxc]
+needs: debuginfo
+cost: tens
+# the lab's version ran (partly matched, 5 min); this one reads raw to stay under ~60 s and has not been timed
+versions: {verified: ["8.4.13"], read: []}
+after: []
+view: server
+script: server.py

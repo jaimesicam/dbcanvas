@@ -1,0 +1,263 @@
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestCoreAbortEligible(t *testing.T) {
+	cases := []struct {
+		name string
+		f    coreNodeFacts
+		ok   bool
+		want string // in the reason
+	}{
+		{"vm systemd-coredump", coreNodeFacts{VM: true, Engine: "mysql", CoreFile: true, Pattern: "|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h", Limit: "unlimited"}, true, ""},
+		{"vm absolute path", coreNodeFacts{VM: true, Engine: "postgres", CoreFile: true, Pattern: "/var/crash/core.%e.%p", Limit: "unlimited"}, true, ""},
+		{"vm cores thrown away", coreNodeFacts{VM: true, Engine: "valkey", CoreFile: true, Pattern: "|/bin/false", Limit: "unlimited"}, false, "thrown away"},
+		{"vm limit 0", coreNodeFacts{VM: true, Engine: "mongodb", CoreFile: true, Pattern: "core", Limit: "0"}, false, "limit is 0"},
+		{"mysql without core_file", coreNodeFacts{VM: true, Engine: "mysql", CoreFile: false, Pattern: "core", Limit: "unlimited"}, false, "keepCoreDumps"},
+		{"container relative core", coreNodeFacts{Engine: "valkey", CoreFile: true, Pattern: "core", Limit: "unlimited"}, true, ""},
+		{"container relative core.%p", coreNodeFacts{Engine: "postgres", CoreFile: true, Pattern: "core.%e.%p", Limit: "18446744073709551615"}, true, ""},
+		{"container pipe", coreNodeFacts{Engine: "mysql", CoreFile: true, Pattern: "|/usr/share/apport/apport -p%p", Limit: "unlimited"}, false, "Use a VM node"},
+		{"container host path", coreNodeFacts{Engine: "mongodb", CoreFile: true, Pattern: "/tmp/cores/core.%e", Limit: "unlimited"}, false, "Docker host"},
+		{"container limit 0", coreNodeFacts{Engine: "valkey", CoreFile: true, Pattern: "core", Limit: "0"}, false, "limit is 0"},
+		{"empty pattern", coreNodeFacts{Engine: "valkey", CoreFile: true, Pattern: " ", Limit: "unlimited"}, false, "empty"},
+	}
+	for _, c := range cases {
+		ok, why := coreAbortEligible(c.f)
+		if ok != c.ok {
+			t.Errorf("%s: ok = %v (%s), want %v", c.name, ok, why, c.ok)
+		}
+		if c.want != "" && !strings.Contains(why, c.want) {
+			t.Errorf("%s: reason %q does not say %q", c.name, why, c.want)
+		}
+		if ok && why != "" {
+			t.Errorf("%s: eligible with a reason %q", c.name, why)
+		}
+	}
+}
+
+func TestCoreTakeWarnings(t *testing.T) {
+	pg := coreTakeWarnings("abort", coreNodeFacts{Engine: "postgres", Unit: "postgresql-17.service", Restart: "on-failure", Backend: true}, 0, 0)
+	if !strings.Contains(strings.Join(pg, " "), "restart the instance") {
+		t.Errorf("PostgreSQL abort must warn that the instance restarts: %q", pg)
+	}
+	if strings.Contains(strings.Join(pg, " "), "systemd unit") {
+		t.Errorf("a backend's abort does not stop the unit: %q", pg)
+	}
+	my := strings.Join(coreTakeWarnings("abort", coreNodeFacts{Engine: "mysql", Unit: "mysqld.service", Restart: "on-abort"}, 0, 0), " ")
+	if !strings.Contains(my, "Restart=on-abort") || !strings.Contains(my, "left failed") {
+		t.Errorf("systemd Restart note missing: %q", my)
+	}
+	no := strings.Join(coreTakeWarnings("abort", coreNodeFacts{Engine: "mysql", Unit: "mysqld.service", Restart: "no"}, 0, 0), " ")
+	if !strings.Contains(no, "stays down") {
+		t.Errorf("Restart=no note missing: %q", no)
+	}
+	live := strings.Join(coreTakeWarnings("live", coreNodeFacts{Engine: "mysql", Cluster: true}, 3<<30, 3.8), " ")
+	if !strings.Contains(live, "3.00 GiB") || !strings.Contains(live, "evs.inactive_timeout") {
+		t.Errorf("live warning should give the size and the Galera eviction: %q", live)
+	}
+}
+
+func TestCoreTakeNeedsConfirm(t *testing.T) {
+	if !coreTakeNeedsConfirm("abort", coreNodeFacts{}, 0) {
+		t.Error("abort always asks")
+	}
+	if coreTakeNeedsConfirm("live", coreNodeFacts{}, 1) {
+		t.Error("a short live core on a standalone node does not ask")
+	}
+	if !coreTakeNeedsConfirm("live", coreNodeFacts{Cluster: true}, 0.1) {
+		t.Error("a cluster member asks (D4)")
+	}
+	if !coreTakeNeedsConfirm("live", coreNodeFacts{}, 30) {
+		t.Error("a long pause asks")
+	}
+}
+
+func TestCoreTakeRequestValidate(t *testing.T) {
+	ok := coreTakeRequest{StackID: 3, NodeID: "pxc-1", Kind: "live"}
+	if err := ok.validate(); err != nil {
+		t.Fatalf("valid request refused: %v", err)
+	}
+	bad := map[string]coreTakeRequest{
+		"kind":     {StackID: 3, NodeID: "pxc-1", Kind: "gcore"},
+		"no kind":  {StackID: 3, NodeID: "pxc-1"},
+		"stack":    {NodeID: "pxc-1", Kind: "live"},
+		"node":     {StackID: 3, Kind: "abort"},
+		"node sh":  {StackID: 3, NodeID: "a;rm -rf /", Kind: "live"},
+		"node sp":  {StackID: 3, NodeID: "a b", Kind: "live"},
+		"neg pid":  {StackID: 3, NodeID: "pg-1", Kind: "abort", PID: -1},
+		"node dot": {StackID: 3, NodeID: "../x", Kind: "live"},
+	}
+	for name, r := range bad {
+		if err := r.validate(); err == nil {
+			t.Errorf("%s: %+v accepted", name, r)
+		}
+	}
+}
+
+func TestCoreTakeRouteRegistered(t *testing.T) {
+	found := false
+	for _, rt := range apiRoutes() {
+		if rt.Method == "POST" && rt.Path == "/api/gdb/cores/take" {
+			found = true
+			if rt.Group != gGDB {
+				t.Errorf("group %q, want %q", rt.Group, gGDB)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("POST /api/gdb/cores/take is not in the route table")
+	}
+}
+
+func TestCoreTakeHandlerRefusesBadRequests(t *testing.T) {
+	a := &App{}
+	// no user: refused before anything is read
+	w := httptest.NewRecorder()
+	a.handleCoreTake(w, httptest.NewRequest("POST", "/api/gdb/cores/take", strings.NewReader(`{"stackId":1,"nodeId":"n","kind":"live"}`)))
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("no user: %d, want 401", w.Code)
+	}
+	// a user, but a request that fails validation: 400 before the store is touched
+	for _, body := range []string{`{"stackId":1,"nodeId":"n","kind":"gcore"}`, `{"stackId":0,"nodeId":"n","kind":"live"}`,
+		`{"stackId":1,"nodeId":"n;id","kind":"abort"}`, `not json`} {
+		w = httptest.NewRecorder()
+		r := withPrincipal(httptest.NewRequest("POST", "/api/gdb/cores/take", strings.NewReader(body)), principal{User: User{ID: 1}})
+		a.handleCoreTake(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d, want 400", body, w.Code)
+		}
+	}
+}
+
+func TestCoreParseProbe(t *testing.T) {
+	out := "pid=812\ntarget=815\npattern=|/usr/lib/systemd/systemd-coredump %P\nlimit=unlimited\nfree=1048576\n" +
+		`{"estimate_bytes": 2147483648, "ok": true, "threads": 39}` + "\n"
+	kv, est := coreParseProbe(out)
+	if kv["pid"] != "812" || kv["target"] != "815" || kv["pattern"] != "|/usr/lib/systemd/systemd-coredump %P" {
+		t.Errorf("kv = %v", kv)
+	}
+	if est["estimate_bytes"].(float64) != 2147483648 {
+		t.Errorf("estimate = %v", est)
+	}
+	if m := coreLastJSON("noise\n{\"ok\": true, \"core\": \"/var/crash/core.mysqld.1.2\"}\n"); m["core"] != "/var/crash/core.mysqld.1.2" {
+		t.Errorf("last JSON = %v", m)
+	}
+	if m := coreLastJSON("gcore failed"); m["ok"] != false {
+		t.Errorf("no JSON must be a failure: %v", m)
+	}
+}
+
+func TestCoreAbortWhere(t *testing.T) {
+	if w := coreAbortWhere(coreNodeFacts{Pattern: "core"}, "/var/lib/valkey/data"); w != "/var/lib/valkey/data/core" {
+		t.Errorf("relative: %q", w)
+	}
+	if w := coreAbortWhere(coreNodeFacts{Pattern: "/var/crash/core.%e.%p"}, "/x"); w != "/var/crash/" {
+		t.Errorf("absolute: %q", w)
+	}
+	if w := coreAbortWhere(coreNodeFacts{Pattern: "|/usr/lib/systemd/systemd-coredump %P"}, "/x"); !strings.Contains(w, "systemd") {
+		t.Errorf("systemd: %q", w)
+	}
+}
+
+func TestCoreToolsTarball(t *testing.T) {
+	b, err := coreToolsTarball()
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(zr)
+	got := map[string]int{}
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := io.ReadAll(tr)
+		got[h.Name] = len(data)
+	}
+	for _, n := range []string{"dbcanvas-corewriter.py", "dbcanvas-core-collect.sh"} {
+		if got[n] < 1000 {
+			t.Errorf("%s missing or short in the tools tarball: %v", n, got)
+		}
+	}
+	for n, data := range coreKitFiles() {
+		if len(data) < 500 {
+			t.Errorf("kit file %s is %d bytes", n, len(data))
+		}
+	}
+}
+
+func TestQRGcoreUsesWriter(t *testing.T) {
+	s := qrGcoreScript("mysql", false)
+	if !strings.Contains(s, "dbcanvas-corewriter.py") || !strings.Contains(s, "--no-cont-if-stopped") {
+		t.Error("the Query Runner's live core must use the core writer")
+	}
+	if !strings.Contains(s, "timeout -s KILL") || !strings.Contains(s, "kill -CONT") {
+		t.Error("the gcore fallback must be bounded and let the server go")
+	}
+}
+
+func TestCoreListPrepView(t *testing.T) {
+	tgt := gdbTarget{ContainerID: "cid-view", Product: "ps"}
+	if st, _, _, _, _ := corePrepView(tgt, "core.9", 0); st != "new" {
+		t.Fatalf("an unprepared, unread core is new: %s", st)
+	}
+	if st, _, _, _, _ := corePrepView(tgt, "core.9", 2); st != "ready" {
+		t.Fatalf("a core the readers read is ready: %s", st)
+	}
+	ps := newCorePrepState(coreClientPath("core.9"))
+	ps.Steps[0].State, ps.Steps[1].State, ps.Steps[2].State = "done", "warn", "running"
+	ps.Steps[2].N, ps.Steps[2].M = 1, 2
+	corePrepStates.Store("cid-view\x00"+coreClientPath("core.9"), ps)
+	defer corePrepStates.Delete("cid-view\x00" + coreClientPath("core.9"))
+	st, steps, prog, _, _ := corePrepView(tgt, "core.9", 0)
+	if st != "preparing" || prog == nil || *prog != 50 || len(steps) != 5 {
+		t.Fatalf("preparing: %s %v %+v", st, prog, steps)
+	}
+	if steps[0].State != "done" || steps[1].State != "warn" || steps[2].State != "running" || steps[2].Text != "1 of 2" || steps[3].State != "todo" {
+		t.Fatalf("step states: %+v", steps)
+	}
+	ps.Status = "limited"
+	ps.SymbolsOnly = true
+	if st, _, _, _, w := corePrepView(tgt, "core.9", 0); st != "limited" || len(w) == 0 {
+		t.Fatalf("limited: %s %v", st, w)
+	}
+	if o := coreGDBOptsFor(tgt, "core.9"); !o.SymbolsOnly {
+		t.Fatal("the session takes the preparation's rules")
+	}
+	if o := coreGDBOptsFor(gdbTarget{ContainerID: "x", Product: "psmdb"}, "core.1"); !o.SymbolsOnly {
+		t.Fatal("MongoDB is symbols-only without a preparation")
+	}
+}
+
+func TestCoreAbortOfferAndBeside(t *testing.T) {
+	if c := coreAbortOffer(77, "n1", false); !c.OK || !strings.Contains(c.Why, "checked when you take") {
+		t.Fatalf("no probe yet: %+v", c)
+	}
+	coreRememberFacts(77, "n1", coreNodeFacts{Engine: "mysql", CoreFile: true, Pattern: "|/usr/lib/systemd/systemd-coredump %P", Limit: "unlimited"})
+	if c := coreAbortOffer(77, "n1", false); c.OK || !strings.Contains(c.Why, "core_pattern") {
+		t.Fatalf("a probed container that pipes cores: %+v", c)
+	}
+	files := parseCoreBeside("120\terror.log\n33\toptions/my.cnf\n9\tproc/fd.txt\n")
+	if len(files) != 3 || files[0].Label != "error.log" || !strings.Contains(files[1].Text, "masked") {
+		t.Fatalf("%+v", files)
+	}
+	if !strings.Contains(coreStageScript, `$CORE.beside`) {
+		t.Fatal("collecting a core carries its beside directory")
+	}
+}

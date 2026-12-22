@@ -1,0 +1,9 @@
+id: valkey.keyspace
+title: "Keyspace: type census and biggest keys (bounded walk)"
+engine: valkey
+products: [percona-valkey, valkey]
+needs: debuginfo
+cost: tens
+versions: {verified: ["9.1.5"], read: ["8.1", "9.0"]}
+view: engine
+script: keyspace.py

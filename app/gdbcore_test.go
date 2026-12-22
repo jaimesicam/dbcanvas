@@ -737,3 +737,23 @@ X
 		t.Errorf("missing %v, found %d; want only libgone missing and 5 found\n%s", missing, found, out)
 	}
 }
+
+// The Linux Client install verifies the required debug packages by name afterwards (the MySQL
+// lab's install said done while dnf had installed nothing), without retrying a certain failure.
+func TestGDBInstallVerifiesDebugPackages(t *testing.T) {
+	env := gdbInstallEnv("pxc", "oraclelinux", "8.4", "8.4.13-13.1")
+	var debug string
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "DEBUG="); ok {
+			debug = v
+		}
+	}
+	if debug != "percona-xtradb-cluster-server-debuginfo percona-xtradb-cluster-debuginfo" {
+		t.Errorf("DEBUG = %q", debug)
+	}
+	for _, s := range []string{gdbInstallRHEL, gdbInstallDebian} {
+		if !strings.Contains(s, "for p in $DEBUG") || !strings.Contains(s, "exit 78") {
+			t.Error("an install script does not verify $DEBUG")
+		}
+	}
+}

@@ -1,0 +1,9 @@
+id: mongodb.wiredtiger
+title: "WiredTiger: cache, eviction, pinned transactions, statistics"
+engine: mongodb
+products: [psmdb, mongodb]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["8.0.40-17"], read: []}
+view: engine
+script: wiredtiger.py

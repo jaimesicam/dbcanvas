@@ -1,0 +1,10 @@
+id: mysql.server.memory
+title: Memory by instrument, per session, and table caches
+engine: mysql
+products: [ps, mysql, pxc]
+needs: debuginfo
+cost: minutes
+versions: {verified: [], read: ["8.4.13"]}
+after: []
+view: server
+script: server_memory.py

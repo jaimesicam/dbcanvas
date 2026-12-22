@@ -1,0 +1,10 @@
+id: any.fds
+title: Open file descriptors (from beside the core)
+engine: any
+products: [any]
+needs: none
+cost: seconds
+versions: {verified: [], read: []}
+after: []
+view: server
+script: fds.py

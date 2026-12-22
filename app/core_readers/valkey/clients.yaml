@@ -1,0 +1,9 @@
+id: valkey.clients
+title: "Clients: CLIENT LIST, the executing command, blocked keys, MULTI queues"
+engine: valkey
+products: [percona-valkey, valkey]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["9.1.5"], read: ["8.1", "9.0"]}
+view: sessions
+script: clients.py

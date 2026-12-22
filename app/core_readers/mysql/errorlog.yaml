@@ -1,0 +1,11 @@
+id: mysql.errorlog
+title: Error log events held in memory and the last fatal line
+engine: mysql
+products: [ps, mysql, pxc]
+needs: debuginfo
+cost: seconds
+# the ring scan is new: written after both labs found ring_buffer_read optimized out, not yet run on a mysqld core
+versions: {verified: [], read: ["8.4.13"]}
+after: []
+view: overview
+script: errorlog.py

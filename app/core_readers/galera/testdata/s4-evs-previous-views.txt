@@ -1,0 +1,5 @@
+now(mono) = 103337523646687 ns
+  previous view V_PRIM 2ede0821-fb91-11f1-b5d5-7b26dac075a3 seq=9  at 91.1s ago
+  previous view V_TRANS 41467f1f-fb91-11f1-b876-b7dba10a9a4c seq=10  at 90.6s ago
+  previous view V_REG 2ede0821-fb91-11f1-b5d5-7b26dac075a3 seq=10  at 90.6s ago
+  previous view V_REG 2ede0821-fb91-11f1-b5d5-7b26dac075a3 seq=11  at 6.5s ago

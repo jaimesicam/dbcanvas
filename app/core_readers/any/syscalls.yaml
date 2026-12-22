@@ -1,0 +1,10 @@
+id: any.syscalls
+title: Threads inside a system call, with their arguments
+engine: any
+products: [any]
+needs: none
+cost: seconds
+versions: {verified: [], read: []}
+after: [any.fds]
+view: waits
+script: syscalls.py

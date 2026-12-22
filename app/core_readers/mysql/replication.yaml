@@ -1,0 +1,10 @@
+id: mysql.replication
+title: Replication channels, GTID sets, lag and blocked workers
+engine: mysql
+products: [ps, mysql, pxc]
+needs: debuginfo
+cost: tens
+versions: {verified: ["8.4.13"], read: []}
+after: []
+view: cluster
+script: replication.py

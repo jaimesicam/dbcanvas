@@ -1,0 +1,11 @@
+# Inline order of the shared helpers (dependency order). One module per line: NAME [engine].
+# "# @@LIB@@" inlines every module not marked engine; "# @@LIB:a,b@@" inlines the named modules
+# and what their "# requires:" lines name, transitively, in this order.
+base
+elfcore
+syscalls
+tls
+stacks
+mask
+beside
+mysql engine

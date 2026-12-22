@@ -1,0 +1,9 @@
+id: mongodb.repl
+title: "Replication: members, optimes, commit point, write-concern waiters"
+engine: mongodb
+products: [psmdb, mongodb]
+needs: debuginfo
+cost: seconds
+versions: {verified: ["8.0.40-17"], read: []}
+view: cluster
+script: repl.py
