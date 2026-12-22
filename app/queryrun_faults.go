@@ -824,7 +824,22 @@ func (run *qrRun) take(ref string, req qrTakeRequest) (qrTakeResult, error) {
 	st.takeMu.Lock()
 	st.takes = append(st.takes, res)
 	st.takeMu.Unlock()
+	// kept at once: a restart while the run goes on must not lose the take and its core's link
+	run.save()
 	return res, nil
+}
+
+// takesCopy is the run's takes so far.
+func (run *qrRun) takesCopy() []qrTakeResult {
+	run.mu.Lock()
+	st := run.faults
+	run.mu.Unlock()
+	if st == nil {
+		return nil
+	}
+	st.takeMu.Lock()
+	defer st.takeMu.Unlock()
+	return append([]qrTakeResult(nil), st.takes...)
 }
 
 // faultsAbort takes a fatal core of a server: mysqld aborts, prints its stack trace,
@@ -1113,21 +1128,31 @@ func (a *App) handleQueryRunTake(w http.ResponseWriter, r *http.Request) {
 
 // handleQueryRunTakes lists the takes of a run.
 func (a *App) handleQueryRunTakes(w http.ResponseWriter, r *http.Request) {
-	run, ok := a.qrOwnedRun(w, r)
-	if !ok {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	run.mu.Lock()
-	st := run.faults
-	run.mu.Unlock()
-	out := []qrTakeResult{}
-	if st != nil {
-		st.takeMu.Lock()
-		out = append(out, st.takes...)
-		st.takeMu.Unlock()
+	id := r.PathValue("id")
+	run := qrGet(id)
+	if run == nil {
+		// a run from before a restart: its saved copy keeps the takes and the faults
+		v := a.qrSavedView(id)
+		if v == nil {
+			writeErr(w, http.StatusNotFound, "run not found")
+			return
+		}
+		takes := append([]qrTakeResult{}, v.Takes...)
+		writeJSON(w, http.StatusOK, map[string]any{"takes": a.qrTakesWithCores(id, takes), "faults": v.Faults, "saved": true})
+		return
 	}
-	// Each core taken, with where it was collected and the core it is in the analyzer.
-	links := coreQRLinksOfRun(run.id)
+	out := append([]qrTakeResult{}, run.takesCopy()...)
+	writeJSON(w, http.StatusOK, map[string]any{"takes": a.qrTakesWithCores(run.id, out), "faults": run.faultsView()})
+}
+
+// qrTakesWithCores fills each core taken with where it was collected and the core it is in the
+// analyzer.
+func (a *App) qrTakesWithCores(runID string, out []qrTakeResult) []qrTakeResult {
+	links := coreQRLinksOfRun(runID)
 	for i := range out {
 		if out[i].Kind != "gcore" && out[i].Kind != "abort" {
 			continue
@@ -1144,7 +1169,7 @@ func (a *App) handleQueryRunTakes(w http.ResponseWriter, r *http.Request) {
 		}
 		out[i].CoreID = a.coreIDForDir(out[i].CoreDir, out[i].CoreName)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"takes": out, "faults": run.faultsView()})
+	return out
 }
 
 // faultLogBaseline finds the node's error log and counts the lines that already hold the

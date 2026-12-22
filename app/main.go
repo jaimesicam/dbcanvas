@@ -110,6 +110,7 @@ func runServer(o serveOpts) error {
 	defer store.Close()
 
 	app := &App{store: store, docker: NewDocker(dockerSocket())}
+	coreSecretsForget = store.CoreSecretsDrop // a core's Reveal values go with its results (corereaders_secrets.go)
 	if app.lima, app.limaWhy = NewLima(limaHomeFor(o.dataDir)); app.lima == nil {
 		log.Printf("nodes run in containers only: %s", app.limaWhy)
 	} else {
@@ -184,6 +185,8 @@ func runServer(o serveOpts) error {
 	go app.watchDocker(o.ctx)
 	// Hidden analysis clients idle past CORE_CLIENT_IDLE are removed (corehelper.go).
 	go app.coreHelperReaper(o.ctx)
+	// Armed nodes are looked at every 30 s for a new crash core (corearm.go).
+	go app.coreArmWatch(o.ctx)
 	// A statement capture that was running when DBCanvas last stopped left a profiler on
 	// or a threshold lowered; put them back.
 	go app.msRecoverPending()

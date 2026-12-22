@@ -3,6 +3,7 @@ import { Button, Badge, Field, inputCls } from '../ui.jsx'
 import { Icon } from '../Icons.jsx'
 import { pktTimeOfDay } from '../../lib/pktApi.js'
 import { queryrunApi } from '../../lib/queryrunApi.js'
+import { sendHandoff, nudgeHandoff } from '../../lib/handoff.js'
 import {
   PKT_TRIGGER_KINDS, PKT_TRIGGER_PROTOS, PKT_TCP_EVENTS, PKT_MAX_TRIGGERS, PKT_RING_MIN_S, PKT_RING_MAX_S,
   PKT_RING_MAX_AFTER_S, PKT_RING_MAX_WAIT_S, PKT_RING_MAX_HITS, PKT_ACCESS_DENIED,
@@ -91,6 +92,30 @@ export function RecorderForm({ rec, setRec, engines = [], nodes = [], runs: give
                   aria-label="Hits to keep before the recording ends" onChange={(e) => set({ maxHits: e.target.value })} />
                 <span className="text-muted">hits (1–{PKT_RING_MAX_HITS})</span>
               </span>
+            )}
+          </div>
+
+          <div className="space-y-1 text-sm">
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={!!rec.core} onChange={(e) => set({ core: e.target.checked })} />
+              <span>
+                Take a core of the server at the hit <span className="text-xs text-muted">(a live core, never an abort)</span>
+                <span className="block text-[11px] text-muted">
+                  DBCanvas&apos;s core writer copies the server&apos;s memory while it is stopped, about a second per GiB, so the
+                  frames just after the hit show that pause. One core per recording, at the first hit; it is collected for
+                  the Core dump page, whose Overview names this capture.
+                </span>
+              </span>
+            </label>
+            {rec.core && nodes.length > 1 && (
+              <label className="ml-6 flex items-center gap-2 text-xs">
+                <span className="text-muted">of</span>
+                <select className={`${inputCls} py-1`} value={rec.coreNode || ''} aria-label="The server a core is taken of"
+                  onChange={(e) => set({ coreNode: e.target.value })}>
+                  <option value="">the server of the hit (else the first database server recorded)</option>
+                  {nodes.map((n) => <option key={n.key} value={n.key}>{n.label}</option>)}
+                </select>
+              </label>
             )}
           </div>
 
@@ -408,12 +433,33 @@ export function RecorderHit({ cap, tapLabels, onJump }) {
           )
         })}
       </ol>
+      <HitCore core={r.core} />
       {(ended || notes.length > 0) && (
         <p className="text-[11px] text-muted">
           {ended}
           {notes.map((x) => <span key={x} className="block">{x}</span>)}
         </p>
       )}
+    </div>
+  )
+}
+
+// HitCore is the core taken at the hit (app/pktcore.go), with the button to its Overview once the
+// Core dump page lists it.
+export function HitCore({ core }) {
+  if (!core) return null
+  const open = () => { sendHandoff('dbcanvas.openCore', core.coreId); location.hash = 'diagnose/core-dump'; nudgeHandoff() }
+  const after = core.afterMs > 0 ? ` ${(core.afterMs / 1000).toFixed(1)} s after hit ${core.hit || 1}` : ''
+  const text = core.state === 'taking' ? `Taking a live core of ${core.label}…`
+    : core.state === 'failed' ? core.message
+      : `A live core of ${core.label} was taken${after}: ${core.message}.`
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[11px]" aria-label="The core taken at the hit">
+      <Badge tone={core.state === 'failed' ? 'danger' : core.state === 'taken' ? 'primary' : 'muted'}>core</Badge>
+      <span className="min-w-0 flex-1 break-words">{text}</span>
+      {core.coreId
+        ? <Button size="sm" variant="outline" onClick={open}>Open the core</Button>
+        : core.state === 'taken' && core.coreDir && <span className="text-muted">It opens from Core dump once collected.</span>}
     </div>
   )
 }

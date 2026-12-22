@@ -106,11 +106,20 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 	}
 	// What is being installed, "n of m", and while its script runs the bytes downloaded and the
 	// rate (coreInstallExec), so a slow repository shows as slow and a stalled one fails.
+	// Every package's outcome stays in the detail: one that took less than a poll still shows
+	// (retest 5: "2 of 4" went straight to done).
 	current := ""
+	var outcomes []string
+	withDone := func(d string) string {
+		if len(outcomes) == 0 {
+			return d
+		}
+		return d + " — so far: " + strings.Join(outcomes, "; ")
+	}
 	runFor := func(label string, k int) corePkgRun {
 		current = fmt.Sprintf("%s (%d of %d)", label, k, m)
 		return corePkgRun{Proxy: in.Proxy, Progress: func(pr coreInstallProgress) {
-			setN(k-1, current+" · "+pr.String())
+			setN(k-1, withDone(current+" · "+pr.String()))
 		}}
 	}
 	setN(0, "")
@@ -138,6 +147,9 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 	}
 	if vr == "" {
 		warn(p.Server[0] + " is not installed: the debug packages cannot be pinned to the core's build")
+		outcomes = append(outcomes, fmt.Sprintf("1 of %d %s not installed", m, p.Server[0]))
+	} else {
+		outcomes = append(outcomes, fmt.Sprintf("1 of %d %s %s", m, p.Server[0], vr))
 	}
 	if want := strings.TrimSuffix(in.Version, "*"); want != "" && vr != "" &&
 		!strings.HasPrefix(vr, want) && !strings.HasPrefix(coreCatalogVersion(vr), want) {
@@ -154,7 +166,7 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 			return // the repository did not answer for the last one: it will not for this one
 		}
 		r := runFor(name, n+1)
-		setN(n, current)
+		setN(n, withDone(current))
 		ps := a.coreInstallDebugPkg(ctx, cid, p, debian, *st.Client, vr, name, required, r)
 		corePrepMu.Lock()
 		st.Packages = append(st.Packages, ps)
@@ -166,7 +178,8 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 			failed = append(failed, name)
 		}
 		n++
-		setN(n, fmt.Sprintf("%s · %d of %d", name, n, m))
+		outcomes = append(outcomes, fmt.Sprintf("%d of %d %s %s", n, m, name, corePkgOutcome(ps)))
+		setN(n, withDone(fmt.Sprintf("%s · %d of %d", name, n, m)))
 	}
 	for _, d := range debs {
 		run(d, true)
@@ -175,14 +188,18 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 		run(d, false)
 	}
 
+	each := ""
+	if len(outcomes) > 1 {
+		each = " (" + strings.Join(outcomes, "; ") + ")"
+	}
 	switch {
 	case stalled != "":
-		end(corePrepInstall, "failed", stalled+" — readers that need types will not run; the symbols-only ones will", t0)
+		end(corePrepInstall, "failed", stalled+" — readers that need types will not run; the symbols-only ones will"+each, t0)
 		st.set(func() { st.SymbolsOnly = true })
 	case len(failed) > 0:
 		// Never "done" when a required package is missing: rpm -q said so.
 		end(corePrepInstall, "failed", "not installed: "+strings.Join(failed, ", ")+
-			" — readers that need types will not run; the symbols-only ones will", t0)
+			" — readers that need types will not run; the symbols-only ones will"+each, t0)
 		st.set(func() { st.SymbolsOnly = true })
 	case p.Extract:
 		end(corePrepInstall, "done", fmt.Sprintf("%s %s; the debug package is used only to build the thin file", p.Server[0], vr), t0)
@@ -190,12 +207,29 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 		end(corePrepInstall, "warn", fmt.Sprintf("%s %s; no debug package for this OS: symbols only", p.Server[0], vr), t0)
 		st.set(func() { st.SymbolsOnly = true })
 	default:
-		end(corePrepInstall, "done", fmt.Sprintf("%s %s and %d debug package(s), verified with rpm -q", p.Server[0], vr, len(debs)), t0)
+		end(corePrepInstall, "done", fmt.Sprintf("%s %s and %d debug package(s), verified with rpm -q%s", p.Server[0], vr, len(debs), each), t0)
 		st.set(func() { st.DebugDir = "/usr/lib/debug" })
 	}
 	if p.Mode == "symbols" {
 		st.set(func() { st.SymbolsOnly = true })
 	}
+}
+
+// corePkgOutcome is one package's outcome in a few words.
+func corePkgOutcome(ps corePkgState) string {
+	switch ps.State {
+	case "ok":
+		if ps.From == "already" {
+			return "already installed"
+		}
+		return "installed"
+	case "absent":
+		return "not in the repository (optional)"
+	}
+	if ps.Error != "" {
+		return "failed: " + lastLines(ps.Error, 80)
+	}
+	return "failed"
 }
 
 // coreBaseEnv is the environment of corePrepBaseRHEL/Debian for a plan: the tools, the series'

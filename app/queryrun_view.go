@@ -58,6 +58,9 @@ type qrRunView struct {
 	Faults   []qrFaultView    `json:"faults,omitempty"`
 	Saved    bool             `json:"saved,omitempty"`
 	Evidence *qrEvidenceView  `json:"evidence,omitempty"` // queryrun_evidence.go
+	// Takes: the stacks and cores the run took, kept with the saved copy so GET …/takes and the
+	// link to the cores answer after a restart (queryrun.go, qrSavedView).
+	Takes []qrTakeResult `json:"takes,omitempty"`
 	// The first version's runs carry queries; a v2 run fills them for its History row.
 	Queries []qrQueryRow `json:"queries,omitempty"`
 }

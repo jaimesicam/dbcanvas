@@ -9,7 +9,7 @@ import { Hint } from '../Tooltip.jsx'
 import { KindChip } from './Sections.jsx'
 import { waitTree, flattenTree, nodeRef, rootLine, sinceAt } from '../../lib/coreModel.js'
 
-export function WaitTree({ graph, now, onOpen, onEvidence, compact = false, maxRows }) {
+export function WaitTree({ graph, now, onOpen, onEvidence, compact = false, maxRows, rootAction }) {
   const tree = useMemo(() => waitTree(graph), [graph])
   const [kind, setKind] = useState('all')
   const [text, setText] = useState('')
@@ -43,6 +43,7 @@ export function WaitTree({ graph, now, onOpen, onEvidence, compact = false, maxR
             <li key={r.key} className="flex gap-2">
               <span className="shrink-0 font-mono text-muted">Root {i + 1}</span>
               <span className="text-fg">{rootLine(r, graph.total)}</span>
+              {rootAction && <span className="ml-auto shrink-0">{rootAction(r)}</span>}
             </li>
           ))}
         </ul>

@@ -348,6 +348,13 @@ func TestCorePrepareNeverDoneWhenDNFFailed(t *testing.T) {
 	if len(seen) == 0 || seen[len(seen)-1] != "4/4" {
 		t.Errorf("n of m progress: %v", seen)
 	}
+	// every package's outcome stays in the step's detail, a quick one too (retest 5: 2 of 4,
+	// then done)
+	if d := st.step(corePrepInstall).Detail; !strings.Contains(d, "2 of 4 percona-xtradb-cluster-server-debuginfo installed") ||
+		!strings.Contains(d, "3 of 4 percona-xtradb-cluster-debuginfo failed") ||
+		!strings.Contains(d, "4 of 4 percona-xtradb-cluster-debugsource not in the repository") {
+		t.Errorf("install detail does not name each package: %q", d)
+	}
 	if st.Facts == nil || st.Facts.Hints.GaleraCache == nil || st.FactsPath == "" || len(eng.stored) == 0 {
 		t.Errorf("core facts not computed or not stored: %+v %q", st.Facts, st.FactsPath)
 	}

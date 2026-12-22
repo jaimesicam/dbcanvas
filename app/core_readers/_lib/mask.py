@@ -1,5 +1,6 @@
 # _lib/mask.py: secrets are masked by default (spec section 12). A masked value shows that it is
-# set and its length, never its content. DBC_RAW=1 turns masking off (the kit's --raw).
+# set and its length, never its content. DBC_RAW=1 turns masking off (the kit's --raw). In a run
+# by the app (DBC_SECRETS) a masked value also names a ref the app can reveal (base.dbc_secret_ref).
 # requires: base
 import re
 
@@ -13,9 +14,10 @@ def dbc_raw():
     return dbc_truthy(dbc_flag("DBC_RAW"))
 
 
-def masked(value):
+def masked(value, label=None):
     n = len(value.encode("utf-8")) if isinstance(value, str) else len(value)
-    return "******** (set, %d bytes)" % n
+    ref = dbc_secret_ref(label, value)
+    return "******** (set, %d bytes)" % n if not ref else "******** (set, %d bytes, ref %s)" % (n, ref)
 
 
 def is_secret_key(key):
@@ -25,7 +27,7 @@ def is_secret_key(key):
 def mask(key, value):
     """VALUE, or '******** (set, N bytes)' when KEY looks like a secret (and the value is not empty)"""
     if value is None or value == "" or dbc_raw(): return value
-    return masked(value) if is_secret_key(key) else value
+    return masked(value, key) if is_secret_key(key) else value
 
 
 def mask_env(entries):
@@ -44,15 +46,15 @@ def mask_argv(argv):
     out = []; nxt = False
     for a in argv:
         if nxt:
-            out.append(masked(a) if a else a); nxt = False; continue
+            out.append(masked(a, nxt) if a else a); nxt = False; continue
         m = re.match(r"^(--?[A-Za-z0-9_.\-]+)=(.*)$", a, re.S)
         if m and is_secret_key(m.group(1)):
-            out.append(m.group(1) + "=" + (masked(m.group(2)) if m.group(2) else "")); continue
+            out.append(m.group(1) + "=" + (masked(m.group(2), m.group(1)) if m.group(2) else "")); continue
         if re.match(r"^--?[A-Za-z0-9_.\-]+$", a) and is_secret_key(a) and not a.lower().endswith(("-file", "_file", "-path", "_path")):
-            out.append(a); nxt = True; continue
+            out.append(a); nxt = a; continue
         m = re.match(r"^-p(.+)$", a)
         if m and not m.group(1).isdigit():
-            out.append("-p" + masked(m.group(1))); continue
+            out.append("-p" + masked(m.group(1), "-p")); continue
         out.append(mask_url(a))
     return out
 
@@ -60,7 +62,7 @@ def mask_argv(argv):
 def mask_url(s):
     """scheme://user:secret@host → scheme://user:******** (set, N bytes)@host"""
     if dbc_raw(): return s
-    return re.sub(r"(://[^:/@\s]+:)([^@/\s]+)(@)", lambda m: m.group(1) + masked(m.group(2)) + m.group(3), s)
+    return re.sub(r"(://[^:/@\s]+:)([^@/\s]+)(@)", lambda m: m.group(1) + masked(m.group(2), "URL password") + m.group(3), s)
 
 
 _SQL_PATTERNS = [
@@ -79,5 +81,5 @@ def mask_sql(text):
     ALTER/CREATE ROLE|USER … PASSWORD, password= (conninfo), AUTH … masked"""
     if not text or dbc_raw(): return text
     for p in _SQL_PATTERNS:
-        text = p.sub(lambda m: m.group(1) + masked(m.group(2).strip("'\"")), text)
+        text = p.sub(lambda m: m.group(1) + masked(m.group(2).strip("'\""), "statement: " + m.group(1).strip()[:40]), text)
     return text

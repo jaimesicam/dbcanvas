@@ -2,6 +2,9 @@
 // core has, the wait-for tree from the merged graph, time both ways. No React, no fetch, so the
 // render checks (smoke/render.jsx) test it directly on the fixtures.
 
+// The Sessions and Locks tabs' half (lock queues per object, the session page): coreSessions.js.
+export * from './coreSessions.js'
+
 // ---------------------------------------------------------------- envelopes and readers
 
 // normEnvelope accepts the stored envelope as the contract writes it, or wrapped the way spec 14
@@ -153,6 +156,8 @@ export function show(v) {
 // sectionAsText is "copy as text": what a person pastes into a case.
 export function sectionAsText(sec) {
   if (!sec) return ''
+  // Reveal refs are the page's, not the text's (spec 12)
+  if (JSON.stringify(sec).includes(', ref s')) sec = JSON.parse(JSON.stringify(sec).replace(/(\*{8} \(set, \d+ bytes), ref s\d+\)/g, '$1)'))
   const head = sec.title ? `${sec.title}\n` : ''
   if (sec.kind === 'text') return head + (sec.text || '')
   if (sec.kind === 'kv') {

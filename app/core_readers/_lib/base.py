@@ -27,6 +27,64 @@ def dbc_truthy(v):
     return v not in (None, "", 0, "0", False, "false", "no", "off")
 
 
+# ------------------------------------------------------------------------------ secrets (spec 12)
+# A masked value stays masked in the envelope. When the app runs a reader it sets DBC_SECRETS: a
+# masked value then also carries a ref ("******** (set, N bytes, ref s3)"), and emit prints, before
+# the envelope's line, one `<<DBCANVAS-SECRETS id>> {"s3": {"label": …, "value": …}}` line with the
+# values of the refs that envelope names. The app takes that line out of gdb's output, keeps the
+# values encrypted for Reveal and never stores the line with the envelope. A run by hand, the kit,
+# the text report and DBC_RAW never print it (and show no refs).
+DBC_SECRETS_TAG = "<<DBCANVAS-SECRETS %s>> "
+_DBC_SECRET_REF = re.compile(r", ref (s[0-9]+)\)")
+
+
+def dbc_secrets_on():
+    return dbc_truthy(dbc_flag("DBC_SECRETS")) and not dbc_truthy(dbc_flag("DBC_TEXT"))
+
+
+def _dbc_secret_store():
+    """{n, by: {(label, value): ref}, val: {ref: (label, value)}}, kept in gdb's __main__ so readers
+    sourced one after another (and the per-core cache they share) never reuse a ref"""
+    m = sys.modules.get("__main__")
+    st = getattr(m, "_DBC_SECRETS", None) if m is not None else None
+    if st is None:
+        st = globals().get("_DBC_SECRETS_LOCAL")
+    if st is None:
+        st = {"n": 0, "by": {}, "val": {}}
+        try:
+            setattr(m, "_DBC_SECRETS", st)
+        except Exception:
+            globals()["_DBC_SECRETS_LOCAL"] = st
+    return st
+
+
+def dbc_secret_ref(label, value):
+    """the ref of a masked value (the same value under the same label keeps its ref), or None
+    when this run keeps no secrets"""
+    if not dbc_secrets_on() or value is None or value == "": return None
+    if isinstance(value, (bytes, bytearray)): value = bytes(value).decode("utf-8", "replace")
+    value = str(value); label = str(label or "")
+    st = _dbc_secret_store()
+    ref = st["by"].get((label, value))
+    if ref is None:
+        st["n"] += 1
+        ref = "s%d" % st["n"]
+        st["by"][(label, value)] = ref; st["val"][ref] = (label, value)
+    return ref
+
+
+def dbc_secrets_line(rid, text):
+    """the secrets line for an envelope's JSON text, or '' when it names no ref"""
+    if not dbc_secrets_on(): return ""
+    st = _dbc_secret_store(); out = {}
+    for ref in _DBC_SECRET_REF.findall(text):
+        if ref in st["val"] and ref not in out:
+            label, value = st["val"][ref]
+            out[ref] = {"label": label, "value": value}
+    if not out: return ""
+    return DBC_SECRETS_TAG % rid + json.dumps(out, separators=(",", ":"), ensure_ascii=True) + "\n"
+
+
 # ------------------------------------------------------------------------------ timing
 class Timer(object):
     """with Timer() as t: …; t.ms"""
@@ -207,7 +265,10 @@ def emit(env, out=None):
     d = env.to_dict()
     if dbc_truthy(dbc_flag("DBC_TEXT")):
         out.write(render_text(d)); out.flush(); return
-    out.write("<<DBCANVAS %s>> %s\n" % (env.rid, json.dumps(d, separators=(",", ":"), default=str, ensure_ascii=True)))
+    text = json.dumps(d, separators=(",", ":"), default=str, ensure_ascii=True)
+    sec = dbc_secrets_line(env.rid, text)  # before the envelope: the app strips it (spec 12)
+    if sec: out.write(sec)
+    out.write("<<DBCANVAS %s>> %s\n" % (env.rid, text))
     out.flush()
 
 

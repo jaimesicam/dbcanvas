@@ -322,6 +322,13 @@ and ends with the N seconds before the trigger and the M after, decoded as any c
 capture is the windows joined, each listed with **Show the frame**, which opens its chain in the
 Ladder.
 
+Tick **Take a core of the server at the hit** to have a live core of a recorded database server
+taken when the first trigger fires (the server of the hit, or the one you pick): DBCanvas's core
+writer copies its memory while it is stopped, about a second per GiB, so the frames just after the
+hit show that pause. One core per recording; it is collected for the Core dump page, the hit says
+when it was taken with **Open the core**, and the core's Overview names the capture. See
+[Core dump: A core taken at a Packets hit](CORE_DUMP.md#a-core-taken-at-a-packets-hit).
+
 A trigger only sees what can be decoded: an error inside a TLS connection cannot fire it. A
 log line fires only if the server writes it (MySQL logs `Access denied` at
 `log_error_verbosity=3`).

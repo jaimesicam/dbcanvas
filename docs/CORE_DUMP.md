@@ -37,7 +37,9 @@ Opening a core shows its tabs:
 | --- | --- |
 | **Overview** | The verdict paragraph, when the core was taken (a lower and an upper bound, with their sources), the tiles, the widest waits, every reader with its state, and what was collected beside the core |
 | **Waits** | One wait-for graph joined from every reader: who waits on whom, the roots and how many wait behind each, deadlocks |
-| **Sessions**, **Locks**, **Engine**, **Cluster**, **Server** | The readers' sections for that subject. **Cluster** appears for Galera cores. **Server** also keeps the one-pass server state described in [Server state](#server-state) |
+| **Sessions** | Every session (MySQL), backend (PostgreSQL), operation (MongoDB) or client (Valkey), the longest wait first. Selecting one (arrow keys move through the list) opens its page: a sentence on what it is doing or waiting for and how many wait behind it (from the wait graph, with the verdict's own words about it), its statement, what it **holds** and **wants** (each lock links to its queue on the Locks tab), and what was read from it: transaction, read view or snapshot, connection, last statements, changed variables, prepared and temporary tables, and its thread with a link to its stack. Each value is marked read, inferred (focus it for how) or absent (with why). The readers' tables follow |
+| **Locks** | One queue per locked object, in order: who holds it (mode, holder, duration, since) and then who waits (mode, waiter, how long). MySQL: metadata locks per table, schema and the global lock, `LOCK TABLES`, user locks (`GET_LOCK`), InnoDB record locks per index, page and heap number, and InnoDB table locks; PostgreSQL: relations, tuples and transaction ids; MongoDB: the lock manager's resources. Queues with waiters come first, the longest wait first; **Copy as text** copies them all. Galera and Valkey keep no lock queues, and the tab says so. The readers' tables follow |
+| **Engine**, **Cluster**, **Server** | The readers' sections for that subject. **Cluster** appears for Galera cores. **Server** also keeps the one-pass server state described in [Server state](#server-state) |
 | **Stack** | The live gdb session: threads, the stack, frame values, source, Evaluate and the gdb console (see [The Stack tab](#the-stack-tab)) |
 | **By hand** | Every reader with its question, command line, sample output and script, and the kit for the engine |
 
@@ -67,7 +69,14 @@ or Valkey.
   (`postgres: USER DATABASE HOST ACTIVITY`), never the logger, checkpointer, background writer,
   walwriter, autovacuum, archiver, a walsender or another auxiliary process; when no client is
   connected it asks for a pid. The verdict names such a core as DBCanvas's own abort (the
-  `taken-by.txt` record beside it), not as a watchdog's.
+  `taken-by.txt` record beside it), not as a watchdog's, even when the server's handler
+  re-raised the signal and the core says "sent by itself". The list shows it as **abort**, and
+  the moment the signal was sent (`sent_ms` in the record) is the lower bound of the core's
+  time; the upper bound is the core file's own time (or the signal plus 30 s when nothing else
+  bounds it).
+- **Wait for the next crash.** Nothing is taken now: the node is set up so that its next crash
+  leaves a core, and DBCanvas collects it when it does. See
+  [Wait for the next crash](#wait-for-the-next-crash).
 
 **VM or container.** A fatal core is offered only where it is sure to land where it can be
 collected:
@@ -96,6 +105,46 @@ already on a node (in the server's working directory, the engine's data director
 `/var/crash`, or systemd-coredump's or apport's store) is collected the same way from
 **Analyse a core from one of your nodes**. The Query Runner can also take a core at
 the right moment: add **Live core** or **Fatal core** to a run's evidence.
+
+### Wait for the next crash
+
+For a crash that comes once a week, **Wait for the next crash** (**Prepare … for a crash core**)
+arms the node. What it changes:
+
+| What | When it applies |
+| --- | --- |
+| The running server's core size limit (and its processes': PostgreSQL's backends) is raised to unlimited with `prlimit` (python3 where util-linux is missing). A container's hard limit can only be raised with `CAP_SYS_RESOURCE`: below that the soft limit goes up to the hard one. | now |
+| The server's systemd unit gets `LimitCORE=infinity` in `/etc/systemd/system/<unit>.d/dbcanvas-core.conf` | when the unit next starts |
+| VM, `core_pattern` pipes to systemd-coredump: `ProcessSizeMax` and `ExternalSizeMax` are raised to 32G in `/etc/systemd/coredump.conf.d/dbcanvas-core.conf` (the 2G default cuts a large server's core) | now |
+| VM, `core_pattern` throws cores away (`\|/bin/false`, empty) or hands them to apport: it is set to `/var/lib/dbcanvas-crash/core.%e.%p.%t` while the node is armed | now |
+| MySQL, PXC and MariaDB without `core_file`: `core-file` under `[mysqld]` in the option directory (`zz-dbcanvas-core.cnf`); `keepCoreDumps` in the design does the same at deploy | when mysqld next restarts |
+
+PostgreSQL, MongoDB and Valkey need no setting of their own. The armed node shows **armed** with
+what was changed now, what waits for the next restart, and why the next crash may still leave no
+core (**armed, not ready**: mysqld without `core-file` until it restarts, a limit that could not
+be raised). A container node is armed only where the core would land inside it, as for an abort
+(`core_pattern` a plain file name); otherwise the arm is refused with the reason, and a VM node
+is the way.
+
+While armed, the node is looked at every 30 s with one short script (no gdb). A core of the
+server newer than the arm, in the server's working directory, the engine's data directory,
+`/var/crash`, `/var/lib/dbcanvas-crash`, systemd-coredump's or apport's store, that has not been
+written to for 40 s, and that DBCanvas did not take itself (a live core, an abort or a Query
+Runner take), is caught: the files beside it are taken (the error log's last lines hold the
+crash's stack trace; the process is gone, so there is no `/proc` of it, and `coredumpctl info`
+for a systemd-coredump core), it is collected to the analyzer's directory as any core, the bell
+says **Crash core caught**, and the Cores list shows it as **crash** (also when the crash was an
+assertion's SIGABRT), its Overview saying "Caught by the armed watch: ps-01 crashed at …". When
+the server restarts and no core appears within two minutes, the bell says so: an OOM kill or
+SIGKILL leaves none. A restarted server's core limit is raised again at the next look, until its
+unit's drop-in applies.
+
+**Stop waiting** puts back what arming changed, from the record kept on the node
+(`/var/lib/dbcanvas-corearm/state`, so it works after DBCanvas restarted): the limit of the same
+server process, the drop-ins (with `systemctl daemon-reload`), the `core_pattern` and the option
+file. A server that restarted while armed keeps the limit it started with until its next
+restart. The armed nodes are kept in `core-readers/_armed.json` next to the database file; an arm
+whose stack is removed is dropped.
 
 ### By hand, and the kit
 
@@ -163,8 +212,15 @@ running on one of its cores, or while it is being built. **drop its downloads** 
 `--drop-cache`) also deletes the packages downloaded for its build from the cache volume, so the
 next build downloads them again (to check a proxy or a mirror). The build step says **built …**
 on the Analyse that built the client, with its image, memory and proxy, and **reused …** on the
-others. `GET /api/stacks/{id}/nodes/{nid}/diagnose` looks inside one; `dbcanvas exec` and
-`dbcanvas cp` take its `coreclient-…` id.
+others. While readers run, the card disables Remove and Rebuild and says why, and reads the
+list again every few seconds. `GET /api/stacks/{id}/nodes/{nid}/diagnose` looks inside one:
+its processes; **downloads** (`bytes` is everything in the package caches, the debug tree and
+`/tmp` now, the image's included, while the install step's "MB downloaded for this package"
+counts only what the current package added); **resolver** (the client's own, labelled as
+unused for the repositories when a proxy is set); **resolver (proxy)**, with an Intranet, from
+the Intranet node: its hosts line for repo.percona.com, what its DNS answers, and Squid's last
+fetches with the address each went to; and the **install log** lines since the client was built.
+`dbcanvas exec` and `dbcanvas cp` take its `coreclient-…` id.
 
 A CentOS 7 core gets no built client (there is no image to build one from): add a Linux Client.
 
@@ -318,7 +374,9 @@ appear under **Preparing**:
 1. **Identify the build**: the engine from the core's own notes, and the product, version, OS
    and architecture.
 2. **Find what the core needs**: the shared objects the core maps, and its thread count.
-3. **Install the same build and its debug packages**, shown as *n of m*. After each package,
+3. **Install the same build and its debug packages**, shown as *n of m*, with each finished
+   package's outcome ("2 of 4 … installed; 3 of 4 … not in the repository") kept in the step's
+   text to the end, so a package that took a second still shows. After each package,
    `rpm -q` (or `dpkg -s` on Debian and Ubuntu) checks that it is installed at the server's
    version-release. A package that is not installed fails the step, whatever `dnf` reported.
    When `dnf` says "No match", the series is enabled with `percona-release` and the install is
@@ -431,9 +489,11 @@ id like any other. An uploaded core that no analysis client reads yet is `upload
 
 | | |
 | --- | --- |
-| `GET /api/gdb/cores` | every core on your analysis clients, and every core collected or uploaded that no client reads yet (`id`, engine, build, size, signal, node, `state` new, preparing, ready, limited or failed, with `steps` and `progress` while preparing, the verdict so far and how many readers have run; `client: "hidden"` on a built client, where `node` is the node the core came from), and `nodes`: the nodes a core can be taken of, with `can.live` and `can.abort` (`{ok, why}`) |
+| `GET /api/gdb/cores` | every core on your analysis clients, and every core collected or uploaded that no client reads yet (`id`, engine, build, size, signal, node, `state` new, preparing, ready, limited or failed, with `steps` and `progress` while preparing, the verdict so far and how many readers have run; `client: "hidden"` on a built client, where `node` is the node the core came from), and `nodes`: the nodes a core can be taken of, with `can.live`, `can.abort` and `can.arm` (`{ok, why}`), and `armed` on a node that waits for its next crash (`since`, `ready`, `changed`, `pending`, `warnings`, `corePattern`, `coreLimit`, `checked`, `error`, `restarted`, `caught`: `[{path, bytes, at, collecting, coreDir}]`). A core the armed watch caught has `how: "crash"` and `takenBy.source: "crash"` |
 | `GET /api/gdb/targets` | the Linux Clients deployed for core-dump analysis, and the built clients that are running (`hidden: true`) |
 | `POST /api/gdb/cores/take` | take a core: `{stackId, nodeId, kind: live\|abort, confirm, pid, dryRun}`. `dryRun` answers with the size, the pause, the warnings and whether an abort is offered |
+| `POST /api/gdb/cores/arm` | wait for the next crash on a node: `{stackId, nodeId}` → `{armed, message}`; 409 with the reason on a container whose core would land outside it |
+| `DELETE /api/gdb/cores/arm?stackId=&nodeId=` | stop waiting and put back what arming changed (the body `{stackId, nodeId}` works too) → `{disarmed, restored: [...]}`; 404 when the node is not armed |
 | `POST /api/gdb/cores/{core}/analyse` | prepare the analysis client for this core, then run the quick readers (202). For a core no client reads yet, the stack's client for its build is built or reused first (the step **Build the analysis client**); while it has no container, the endpoints that need gdb answer 409 with what it is doing, and the reads of results answer from the DBCanvas host. Body `{"withTypes": true}` builds MongoDB's reduced debug file first (a download of about 3 GB; the Cores list's **Read with types** does this). Analyse again runs once more every reader, of any cost, that failed, read nothing or read only part of the core (ok with errors) |
 | `GET /api/gdb/readers` | the registry; `?core=` or `?product=` marks which readers apply |
 | `GET /api/gdb/readers/{rid}/script` | the stand-alone script, as text (`?download=1` to save it) |
@@ -443,6 +503,8 @@ id like any other. An uploaded core that no analysis client reads yet is `upload
 | `POST /api/gdb/cores/{core}/readers/{rid}` | run or re-run one reader |
 | `DELETE /api/gdb/cores/{core}/readers/{rid}` | cancel a queued or running reader |
 | `GET /api/gdb/cores/{core}/readers/{rid}` | the reader's result: its JSON with `state` and `at` added |
+| `POST /api/gdb/cores/{core}/readers/{rid}/reveal` | one masked value: `{"field": "s3"}` (the ref the masked text names) → `{field, label, value, showS}`. Admin only, audited (see [Masked values and Reveal](#masked-values-and-reveal)) |
+| `POST /api/gdb/cores/{core}/investigation` | send to an investigation: `{caseId, title, node, verdict, sections: [{reader, section}], roots}` → `{caseId, added, skipped}` (see [Send to an investigation](#send-to-an-investigation)) |
 | `GET /api/gdb/cores/{core}/waits` | one wait-for graph, joined from every result, with its roots |
 | `DELETE /api/stacks/{id}/nodes/{nid}/gdb/session` | close the interactive gdb session (the Stack tab's) on that analysis client |
 | `GET /api/gdb/cores/{core}/verdict` | what happened: a class, a paragraph whose sentences name their reader, when the core was taken, tiles, `beside` (the files collected beside the core), and `takenBy` when a Query Runner run took it |
@@ -464,7 +526,7 @@ the page's Close core, or the `DELETE …/gdb/session` endpoint, closes it.
 
 Before a script runs, DBCanvas sets `DBC_TEXT = 0`, `DBC_BESIDE` (`/coredumps/<core>.beside`),
 `DBC_CORE_FACTS`, `DBC_TYPE_DONOR` (Valkey's donor, also as `VALKEY_TYPES` in the environment),
-`DBC_SYMBOLS_ONLY` when the session has no debug files, and any `DBC_…` values given in the POST
+`DBC_SYMBOLS_ONLY` when the session has no debug files, `DBC_SECRETS = 1` (below), and any `DBC_…` values given in the POST
 body (`{"vars": {"DBC_TYPE_DONOR": "…"}}`).
 
 ### Where results are kept
@@ -478,6 +540,49 @@ body (`{"vars": {"DBC_TYPE_DONOR": "…"}}`).
 
 Opening the gdb session through the API needs a token with the `write` scope (see
 [HTTP API](API.md)).
+
+### Masked values and Reveal
+
+A core holds what the process had in memory, passwords included. Readers mask secrets by default
+(statement literals after `IDENTIFIED BY`, `PASSWORD(…)`, `SOURCE_PASSWORD=`, `SET PASSWORD`,
+`AUTH`; option values and environment variables whose names look like secrets; URL passwords;
+PostgreSQL settings such as `primary_conninfo`'s password): the page shows that a value is set and
+its length, `******** (set, 8 bytes)`. A reader run by hand, or from the kit, prints exactly that
+and nothing more (`--raw`, or `DBC_RAW=1`, turns masking off there).
+
+When DBCanvas runs a reader it sets `DBC_SECRETS = 1`. The masked text then names a ref,
+`******** (set, 8 bytes, ref s3)`, and before its envelope the reader prints one more line,
+`<<DBCANVAS-SECRETS <rid>>> {"s3": {"label": "MYSQL_PWD", "value": "…"}}`, with the values of the
+refs that envelope names. DBCanvas takes that line out of gdb's output before anything reads or keeps
+it: it is never in the stored envelope (on the host or on the analysis client), in `GET
+…/readers/{rid}`, in an error message or in a log. The values are encrypted with the database's key
+(the one `encryption: generated a new key` names; `-rotate-encryption-key` re-encrypts them too),
+kept per core, reader and ref, and replaced when the reader runs again; removing a core's results
+removes them.
+
+**Reveal**, beside a masked value on the page, asks `POST …/readers/{rid}/reveal {"field": "s3"}`.
+Only an admin may: the owner's browser, the control socket or a token with the `admin` scope; a
+token with `write` and a shared-session guest are refused. Each reveal is written to the audit log
+(`GET /api/system/audit`, admin): who (and through which token), when, the core, the reader and the
+field, never the value. The page shows the value for 30 seconds, then masks it again; it is not
+kept. Results read on another DBCanvas, or before this release, keep only the mask: Reveal answers
+404, and running the reader again here makes the value revealable. Comparing two cores ignores the
+refs; copy as text, investigations, kits and scripts carry the mask without them.
+
+Valkey (`AUTH`, `requirepass` as `********`) and MongoDB (`<masked>`) mask without a length and
+have nothing to reveal yet.
+
+### Send to an investigation
+
+**Send to an investigation**, beside **Compare with another core** above the tabs, puts what the page
+shows of a core into an investigation (Investigations, `#diagnose/analysis`), a new one or one of
+yours: tick the verdict, the chain of a wait-graph root (what waits on it, directly and through
+others) and the readers whose sections to send. Each reader's block has the same button for its
+sections, and on the Waits tab each root has it for its chain. Each becomes one evidence item of
+kind *core dump*: text, masked as the page shows it (Reveal refs removed, revealed values never
+included), dated by the core's time bounds (UTC, so it lines up with the investigation's other
+evidence) and proposed to the core's node. Clicking it in the investigation opens the core again
+at the view it came from. Sending the same text twice is skipped as already there.
 
 ## Comparing two cores
 
@@ -558,6 +663,21 @@ run, the take in the Evidence panel links to the core's Overview once an analysi
 the directory the core was collected to (`GET /api/queryrun/runs/{id}/takes` gives each core's
 `coreDir`, `coreName` and `coreId`). The records are kept in
 `core-readers/_queryrun-links.json` next to the database file.
+
+### A core taken at a Packets hit
+
+A Packets flight recording can take a core of the server when its trigger fires: tick **Take a
+core of the server at the hit** (see [Packets: Record until something happens](PACKETS.md#record-until-something-happens)).
+It is a live core, taken as **Take a core** takes one (the core writer, never an abort, never left
+stopped), of the recorded database server you pick, else the server the hit was on, else the
+first recorded one; one per recording, at the first hit. It is collected like any other, and its
+Overview says "Taken at the Packets hit "MySQL error 1213 …" (capture …), 2.4 s after it: a live
+core of ps-01", with **Open the capture**. The capture's hit says when the core was taken and opens
+its Overview (**Open the core**) once the Core dump page lists it. In the API, the ring's
+`coreAtHit` and `coreNode` (`{stackId, nodeId}`) ask for it, the capture's `recorder.core`
+(`state` taking, taken or failed, `label`, `hit`, `afterMs`, `path`, `coreDir`, `coreName`,
+`coreId`, `message`) answers, and the core's `takenBy` has `source: "packets"`, `captureId`,
+`hitWhat` and `afterHitMs`. The record is kept with the Query Runner's.
 
 ## The Stack tab
 

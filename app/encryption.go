@@ -52,6 +52,7 @@ var sealedColumns = []sealedColumn{
 	{"kanban_card_links", "links", `'kanban_card_links.links:' || board_id`},
 	{"scratchboards", "data", `'scratchboards.data:' || board_id`},
 	{"node_passwords", "value", `'node_passwords.value:' || name`},
+	{"core_secrets", "value", `'core_secrets.value:' || core || ':' || reader || ':' || ref`}, // corereaders_secrets.go
 }
 
 func aadID(table, col string, id int64) string {

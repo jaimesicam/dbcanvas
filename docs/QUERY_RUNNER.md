@@ -385,7 +385,7 @@ monitor stops with the server.
 |---|---|
 | `GET /api/queryrun/targets` | Servers a card can run on. |
 | `POST /api/queryrun/runs` | Start a run: `{v: 2, scenario, cards, cleanupSQL, expect, evidence, faults}`. A 400 lists problems with their `card` and `field`. A body without `v` is read as the first version's `queries`. |
-| `GET /api/queryrun/runs?state=running` | Runs in memory; the running ones, to reattach. |
+| `GET /api/queryrun/runs?state=running` | Runs in memory; the running ones, to reattach. Without `state`, the runs kept in the database follow (`saved: true`, with their status, cards, expectations and number of takes), after a restart too. |
 | `GET /api/queryrun/runs/{id}?since=<s>` | Snapshot: phase, outcome, cards, totals, error classes, and series and segments from second `s`. |
 | `POST /api/queryrun/runs/{id}/stop` | Stop; statements in flight are ended on the server. |
 | `POST /api/queryrun/runs/{id}/kill` | End a statement a card left running: `{card, session}`. |
@@ -401,7 +401,7 @@ monitor stops with the server.
 | `POST /api/queryrun/runs/{id}/evidence/snapshot` | Take a snapshot now, optionally with stacks or a live core. |
 | `POST /api/queryrun/runs/{id}/evidence/case` | Hand the evidence to Investigations. |
 | `POST /api/queryrun/runs/{id}/take` | Stacks, a live core or a fatal core on a server of the run. |
-| `GET /api/queryrun/runs/{id}/takes` | The run's takes and faults. |
+| `GET /api/queryrun/runs/{id}/takes` | The run's takes and faults, with each core's collected place and `coreId`; a run from before a restart answers from its saved copy. |
 | `POST /api/queryrun/nodes/needs` | What a node offers for stacks, cores and faults. |
 | `POST /api/queryrun/nodes/prepare-slow-disk`, `…/undo-slow-disk` | Put the data directory on the slow disk, and back. |
 
@@ -429,4 +429,6 @@ monitor stops with the server.
 - After DBCanvas restarts, a VM node's link to its stack network comes back within seconds; a
   run retries its first connection for about a minute.
 - A run in memory is kept until 50 newer ones; finished runs are saved (the 200 newest) with
-  their series, segments and statement logs.
+  their series, segments, statement logs, expectations and takes. A run is also saved at each
+  take, so a restart during the run keeps its takes and their link to the cores; such a run is
+  then shown as stopped ("DBCanvas restarted while this run went on").

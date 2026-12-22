@@ -1266,6 +1266,9 @@ func coreForgetResults(ids []string) {
 			}
 			return true
 		})
+		if f := coreSecretsForget; f != nil {
+			_ = f(id) // the values kept for Reveal (corereaders_secrets.go)
+		}
 		pre := coreUnsafePath.ReplaceAllString(id, "_") + "@"
 		ents, _ := os.ReadDir(coreReaderCacheDir())
 		for _, e := range ents {

@@ -72,6 +72,8 @@ type coreVerdictInput struct {
 	SessionOpen   bool
 	SessionSignal string      // "SIGABRT", "" when the core has none (a live core)
 	Diagnosis     *gdbVerdict // today's stack verdict
+	// Take: DBCanvas's record beside the core when it took it (corereaders_take.go).
+	Take *coreTakeRecord
 }
 
 type coreFact struct {
@@ -171,7 +173,11 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 		}
 	}
 	v.Roots = w.Roots
-	v.Time = combineCoreTime(in.Envs)
+	timeEnvs := in.Envs
+	if e := coreTakeTimeEnvelope(in.Take, in.Envs); e != nil {
+		timeEnvs = append(append([]*coreEnvelope{}, in.Envs...), e)
+	}
+	v.Time = combineCoreTime(timeEnvs)
 	engine := facts["engine"].str()
 	if engine == "" {
 		engine = in.Engine
@@ -194,6 +200,14 @@ func buildCoreVerdict(in coreVerdictInput) coreVerdict {
 	_, byWriter := facts["writer"]
 	if byWriter {
 		sf, hasSig, sigReader = coreSignalFact{}, false, ""
+	}
+	// DBCanvas's abort take, from its record beside the core, when any.process did not match it
+	// (PXC re-test 4: the record was there, the sender was not named): the core says the
+	// server's own handler re-raised the signal, the record says who sent it first.
+	if hasSig && in.Take.isAbort() && in.Take.Sender > 0 && !strings.HasPrefix(sf.Sender, "DBCanvas") &&
+		(sf.No == 6 || strings.EqualFold(sf.Name, "SIGABRT")) {
+		f := false
+		sf.Self, sf.SenderPID, sf.Sender = &f, in.Take.Sender, coreTakeSenderName
 	}
 	if !hasSig && in.SessionSignal != "" && !byWriter {
 		sf.Name, hasSig = in.SessionSignal, true

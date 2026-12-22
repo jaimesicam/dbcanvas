@@ -48,7 +48,9 @@ export const PKT_TCP_EVENTS = [
   { v: 'retrans', label: 'retransmissions reach a rate' },
 ]
 
-export const emptyRecorder = () => ({ on: false, seconds: 30, afterS: 5, waitS: 600, rearm: false, maxHits: 5, triggers: [] })
+// core: take a live core of a recorded database server at the first hit; coreNode, a
+// "stackId:nodeId" key, names which ('' = the hit's server, else the first one recorded).
+export const emptyRecorder = () => ({ on: false, seconds: 30, afterS: 5, waitS: 600, rearm: false, maxHits: 5, triggers: [], core: false, coreNode: '' })
 
 // A new trigger of a kind, with the fields its kind asks for.
 export function pktNewTrigger(kind, engine = '') {
@@ -148,6 +150,7 @@ export function pktRecorderProblem(rec, nodes = null) {
   if (!intIn(rec.afterS, 0, PKT_RING_MAX_AFTER_S)) return `Keep 0 to ${PKT_RING_MAX_AFTER_S} seconds after the trigger`
   if (!intIn(rec.waitS, 1, PKT_RING_MAX_WAIT_S)) return `Wait 1 to ${PKT_RING_MAX_WAIT_S} seconds for the trigger`
   if (rec.rearm && !intIn(rec.maxHits, 1, PKT_RING_MAX_HITS)) return `Keep 1 to ${PKT_RING_MAX_HITS} hits when re-arming`
+  if (rec.core && rec.coreNode && nodes && !nodes.some((n) => n.key === rec.coreNode)) return 'The core at the hit is of a node this capture records'
   const ts = rec.triggers || []
   if (!ts.length) return 'Add at least one trigger: what ends the recording'
   if (ts.length > PKT_MAX_TRIGGERS) return `At most ${PKT_MAX_TRIGGERS} triggers`
@@ -195,6 +198,11 @@ export function pktRecorderBody(rec) {
   const ring = { seconds: Number(rec.seconds) }
   if (Number(rec.afterS) > 0) ring.afterS = Number(rec.afterS)
   if (rec.rearm) Object.assign(ring, { rearm: true, maxHits: Number(rec.maxHits) })
+  if (rec.core) {
+    ring.coreAtHit = true
+    const n = pktNodeRefOf(rec.coreNode)
+    if (n) ring.coreNode = n
+  }
   return { ring, triggers: (rec.triggers || []).map(pktTriggerBody), seconds: Number(rec.waitS) }
 }
 

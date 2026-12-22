@@ -288,18 +288,24 @@ import {
   waitTree, flattenTree, collapseHolds, mergeReaders, readerState, viewsFor as coreViewsFor, readersOfView, normEnvelope,
   sectionAsText, timeStrip, bothWays, gdbCommand, clusterSummary, rootLine, lwpThreads, nodeRef, groupByEngine,
 } from '../src/lib/coreModel.js'
+import { lockQueues, sessionList, sessionDetail, queuesAsText, refOf as coreRefOf } from '../src/lib/coreModel.js'
+import { FIX_MYSQL_READERS, FIX_CORE_ENVELOPES, FIX_CORE_WAITS } from '../src/lib/coreFixtures.js'
+import { LockQueues as CoreLockQueues, SessionsPage as CoreSessionsPage } from '../src/components/coredump/SessionsLocks.jsx'
 import { FIX_CORES, FIX_REGISTRY, FIX_READERS, FIX_ENVELOPES, FIX_WAITS, FIX_VERDICT, FIXTURE_API, FIX_COMPARE, FIX_MEMBERS } from '../src/lib/coreFixtures.js'
 import { coreKey, httpCoreApi } from '../src/lib/coreApi.js'
 import { Overview as CoreOverview, VerdictCard as CoreVerdict, TimeStrip as CoreTime, ReadersList as CoreReaders } from '../src/components/coredump/Overview.jsx'
 import { WaitTree as CoreWaitTree } from '../src/components/coredump/Waits.jsx'
 import { GenericSection as CoreSection, ReaderBlock as CoreReaderBlock, Marked as CoreMarked, runCard as coreRunCard } from '../src/components/coredump/Sections.jsx'
-import { CoresHome, TakeCore, CoresList, Preparing as CorePreparing } from '../src/components/coredump/Open.jsx'
+import { CoresHome, TakeCore, CoresList, Preparing as CorePreparing, AnalysisClients as CoreAnalysisClients, clientAction as coreClientAction, Armed as CoreArmed } from '../src/components/coredump/Open.jsx'
+import { HitCore as PktHitCore } from '../src/components/packets/Recorder.jsx'
 import { ByHandView as CoreByHand } from '../src/components/coredump/ByHand.jsx'
 import { UploadCore, UploadResult as CoreUploadResult, NeedsClient as CoreNeedsClient } from '../src/components/coredump/Upload.jsx'
 import { uploadKey as coreUploadKey } from '../src/lib/coreUpload.js'
 import { CoreTabs, CoreWorkspace } from '../src/components/coredump/CoreViews.jsx'
 import { ComparePicker as CoreComparePicker, CompareView as CoreCompareView, cmpAnchor, MembersPicker as CoreMembersPicker, MembersView as CoreMembersView, membersOf as coreMembersOf, behindLabel as coreBehindLabel } from '../src/components/coredump/Compare.jsx'
 import { TakenBy as CoreTakenBy } from '../src/components/coredump/Overview.jsx'
+import { SendToCase as CoreSendToCase, coreCaseChoices, RevealText as CoreRevealText } from '../src/components/coredump/SendToCase.jsx'
+import { splitMasked as coreSplitMasked, stripRefs as coreStripRefs } from '../src/lib/coreSecrets.js'
 
 const noop = () => {}
 let failures = 0
@@ -4296,6 +4302,30 @@ check('core dump (re-test N-8): the open core\'s registry asks for that core\'s 
   return 'ok'
 })
 
+const clientReqs = []
+{
+  const real = globalThis.fetch
+  globalThis.fetch = async (url, opts) => { clientReqs.push(`${opts?.method || 'GET'} ${url}`); return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }) }
+  const h = { stackId: 111, nodeId: 'coreclient-7845c6898d' }
+  try {
+    await coreClientAction(httpCoreApi, h, 'remove', { 'coreclient-7845c6898d': true })
+    await coreClientAction(httpCoreApi, h, 'rebuild', {})
+  } catch (e) { clientReqs.push(`error: ${e.message}`) } finally { globalThis.fetch = real }
+}
+check('core dump (re-test 5): Remove with "drop its downloads" ticked sends dropCache=1, Rebuild unticked does not', () => {
+  if (clientReqs[0] !== 'DELETE /api/stacks/111/nodes/coreclient-7845c6898d/coreclient?dropCache=1' ||
+    clientReqs[1] !== 'POST /api/stacks/111/nodes/coreclient-7845c6898d/coreclient/rebuild') throw new Error(clientReqs.join(' | '))
+  return 'ok'
+})
+check('core dump (re-test 5): the Analysis clients card disables Remove and Rebuild while readers run, and says why', () => {
+  const api = { clients: () => new Promise(() => {}) }
+  const busy = renderToString(<CoreAnalysisClients api={api} initial={[{ stackId: 1, stackName: 'cdt5', nodeId: 'coreclient-a', state: 'ready', readers: true, key: {}, cores: ['c'] }]} />)
+  if (!busy.includes('Readers are running on one of its cores') || (busy.match(/disabled=""/g) || []).length < 2) throw new Error(busy)
+  const idle = renderToString(<CoreAnalysisClients api={api} initial={[{ stackId: 1, stackName: 'cdt5', nodeId: 'coreclient-a', state: 'ready', key: {}, cores: ['c'] }]} />)
+  if (idle.includes('Readers are running') || idle.includes('disabled=""')) throw new Error(idle)
+  return 'ok'
+})
+
 check('core dump: the kind filter keeps the path to a match, marked as context; the text filter finds a table', () => {
   const t = waitTree(FIX_WAITS)
   const rows = flattenTree(t.roots, { kind: 'row lock' })
@@ -4362,6 +4392,30 @@ check('core dump: envelopes, copy as text, time both ways, the gdb command, the 
   if (Object.keys(httpCoreApi).sort().join() !== Object.keys(FIXTURE_API).sort().join()) throw new Error('the fixture API does not mirror the HTTP one')
   if (lwpThreads([{ id: '4', target: 'Thread 0x7f (LWP 7533)' }]).get(7533) !== '4') throw new Error('LWP map')
   if (nodeRef({ id: 'session:113', kind: 'session' }).kind !== 'session') throw new Error('a session row does not open the session')
+  return 'ok'
+})
+
+check('core dump: Reveal beside a masked value with a ref (admin, 30 s), none in copy as text; Send to an investigation', () => {
+  const m = '******** (set, 11 bytes, ref s3)'
+  const parts = coreSplitMasked(`pw ${m} end`)
+  if (parts.length !== 3 || parts[1].ref !== 's3' || parts[1].bytes !== 11) throw new Error(`split: ${JSON.stringify(parts)}`)
+  if (coreStripRefs(m) !== '******** (set, 11 bytes)') throw new Error('strip')
+  const sec = { kind: 'kv', title: 'Env', items: [{ label: 'MYSQL_PWD', value: m }] }
+  if (sectionAsText(sec).includes('ref s3')) throw new Error('copy as text keeps a Reveal ref')
+  const withReveal = renderToString(<CoreSection section={sec} ctx={{ reveal: () => Promise.resolve({ value: 'x' }) }} />)
+  if (!withReveal.includes('>Reveal<') || withReveal.includes('ref s3')) throw new Error(`reveal button: ${withReveal}`)
+  const without = renderToString(<CoreSection section={sec} ctx={{}} />)
+  if (without.includes('>Reveal<')) throw new Error('Reveal without the right to ask')
+  const plain = renderToString(<CoreRevealText text="******** (set, 3 bytes)" reveal={noop} />)
+  if (plain.includes('Reveal')) throw new Error('a mask without a ref has nothing to reveal')
+  const ch = coreCaseChoices({ verdict: FIX_VERDICT['fx:7412'], waits: { roots: [{ id: 'thread:37', label: 'thread 37', behind: 4 }] },
+    readers: [{ id: 'mysql.mdl', title: 'Metadata locks', state: 'done' }, { id: 'mysql.binlog', state: 'idle' }] })
+  if (ch.map((c) => c.key).join() !== 'verdict,root:thread:37,reader:mysql.mdl' || !ch[0].on) throw new Error(`choices: ${JSON.stringify(ch)}`)
+  const btn = renderToString(<CoreSendToCase api={FIXTURE_API} coreId="fx:7412" choices={ch} />)
+  if (!btn.includes('Send to an investigation')) throw new Error('no button')
+  if (renderToString(<CoreSendToCase api={{}} coreId="fx:7412" what={{ verdict: true }} />) !== '') throw new Error('a button without the API')
+  const ws = renderToString(<CoreWorkspace api={FIXTURE_API} coreId="fx:7412" view="overview" onView={noop} ctx={{}} stack={<div>stack</div>} />)
+  if (!ws.includes('Send to an investigation') || !ws.includes('Compare with another core')) throw new Error('header: Send to an investigation beside Compare')
   return 'ok'
 })
 
@@ -4452,6 +4506,104 @@ check('core dump: sections mark read, inferred and absent in words, with the why
   return renderToString(<CoreMarked cell={{ value: null, state: 'absent', why: 'x' }} />)
 })
 
+const T19 = (hms) => `2026-12-19T${hms}.000Z`
+const cellOfSt = (c) => c?.value
+// a fixture time as the page shows it (local clock), so the checks hold in any time zone
+const hm19 = (hms) => { const d = new Date(T19(hms)); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, '0')).join(':') }
+check('core dump: Locks — one queue per object, granted then waiting in order, from each engine\'s lock readers', () => {
+  const now = new Date(T19('10:18:04'))
+  // MySQL, the mockup's shape (FIX_ENVELOPES) and the readers' own (FIX_MYSQL_READERS)
+  const mock = lockQueues(FIX_ENVELOPES, FIX_WAITS, { now }).queues
+  const mt = mock.find((q) => q.object === 'TABLE qr_lab.t')
+  if (!mt || mt.kind !== 'metadata lock' || mt.granted[0].who !== 'session 97' || mt.waiting.map((w) => `${w.who}:${w.mode}`).join() !== 'session 123:EXCLUSIVE,sessions 124–127:SHARED_READ') throw new Error(`mockup MDL queue ${JSON.stringify(mt)}`)
+  if (mt.waiting[0].waited.value !== '600 s') throw new Error(`MDL waited ${JSON.stringify(mt.waiting[0].waited)}`)
+  const mr = mock.find((q) => q.kind === 'row lock')
+  if (!mr || mr.note.value !== 'id = 412' || mr.note.state !== 'inferred' || mr.waiting[0].who !== 'session 121 · trx 48217' || mr.waiting[0].waited.value !== '789 s') throw new Error(`mockup row queue ${JSON.stringify(mr)}`)
+  const real = lockQueues(FIX_MYSQL_READERS, FIX_WAITS, { now }).queues
+  if (real[0].waiting.length === 0) throw new Error('queues with waiters are not first')
+  const t = real.find((q) => q.object === 'TABLE qr_lab.t')
+  if (t.granted.map((g) => `${g.ref}:${g.mode}`).join() !== 'session:97:SHARED_READ,session:123:SHARED_UPGRADABLE') throw new Error(`granted ${t.granted.map((g) => g.ref + g.mode)}`)
+  if (t.granted[0].since.state !== 'inferred' || t.granted[0].since.value !== hm19('10:00:31') || t.granted[0].note !== 'fast path') throw new Error(`since of a ticket ${JSON.stringify(t.granted[0])}`)
+  if (t.waiting.map((w) => w.ref).join() !== 'session:123,session:124' || !t.waiting[0].note.includes('conn 97 (holds SHARED_READ)')) throw new Error(`waiting ${JSON.stringify(t.waiting)}`)
+  if (real.find((q) => q.object === 'USER_LEVEL_LOCK nightly-job')?.kind !== 'user lock') throw new Error('GET_LOCK is not a user lock')
+  if (real.find((q) => q.object === 'GLOBAL')?.granted[0].ref !== 'session:113') throw new Error('the global lock is not a queue')
+  const rec = real.find((q) => q.kind === 'row lock')
+  if (!rec.object.includes('page 5 heap 87') || rec.note.state !== 'absent' || !rec.note.why.includes('innodb_buffer_pool_in_core_file') || rec.waiting[0].pos !== 2) throw new Error(`record queue ${JSON.stringify(rec)}`)
+  if (real.find((q) => q.kind === 'innodb table lock')?.granted.length !== 2) throw new Error('InnoDB table locks')
+  // PostgreSQL: relations, tuples and transaction ids
+  const pg = lockQueues(FIX_CORE_ENVELOPES['fx:118'], FIX_CORE_WAITS['fx:118']).queues
+  const rel = pg.find((q) => q.object === 'relation db=5 rel=16390')
+  if (rel.kind !== 'relation' || rel.granted.map((g) => g.who).join() !== 'pid 20381,pid 20470' || rel.waiting.map((w) => `${w.who}:${w.waited.value}`).join() !== 'pid 20451:170 s,pid 20460:168 s') throw new Error(`pg relation ${JSON.stringify(rel)}`)
+  if (rel.granted[0].since.state !== 'inferred' || pg[0].object !== 'transactionid xid=7781' || pg[0].kind !== 'transaction id') throw new Error(`pg order ${pg.map((q) => q.object)}`)
+  if (pg.find((q) => q.kind === 'tuple')?.granted[0].ref !== 'backend:20470') throw new Error('pg tuple')
+  // MongoDB: lock-manager resources; the wait comes from the operation's time, marked inferred
+  const mg = lockQueues(FIX_CORE_ENVELOPES['fx:mongod'], FIX_CORE_WAITS['fx:mongod']).queues
+  const coll = mg[0]
+  if (!coll.object.startsWith('COLLECTION:3218') || coll.granted[0].who !== 'opid 101 conn5' || coll.waiting.map((w) => w.mode).join() !== 'IX,IS' || coll.waiting[0].waited.state !== 'inferred' || coll.waiting[0].waited.value !== '189 s') throw new Error(`mongo queue ${JSON.stringify(coll)}`)
+  // Valkey and Galera: none, said why
+  if (!lockQueues({}, null, { engine: 'valkey' }).none.includes('Valkey keeps no locks') || !lockQueues({}, null, { engine: 'galera' }).none.includes('Galera keeps no lock queues')) throw new Error('no-locks engines')
+  if (coreRefOf('trx 48211 (conn 116)') !== 'session:116' || coreRefOf('locker 9, no operation: a transaction stashed with its session (lsid 6f1c2e0a-9b11)') !== 'session:lsid-6f1c2e0a-9b11' || coreRefOf('20381', 'postgres') !== 'backend:20381') throw new Error('refOf')
+  const txt = queuesAsText(real)
+  if (!txt.includes('Metadata lock: TABLE qr_lab.t') || !txt.includes('  waiting  #1 EXCLUSIVE  session 123') || !txt.includes('(inferred)')) throw new Error(txt)
+  const html = renderToString(<CoreLockQueues envs={FIX_MYSQL_READERS} graph={FIX_WAITS} now={now} focusKey={t.key} onSession={noop} />)
+  for (const want of ['Lock queues', '>granted<', '>waiting<', 'Copy as text', `id="lockq-mysql-mdl-TABLE-qr-lab-t"`, 'ring-2', 'Open this session', 'Which row', 'absent']) {
+    if (!html.includes(want)) throw new Error(`no "${want}"`)
+  }
+  if (!renderToString(<CoreLockQueues envs={{}} graph={null} engine="valkey" />).includes('one thread runs every command')) throw new Error('valkey message')
+  return html
+})
+
+check('core dump: Sessions — longest wait first, a session\'s page with holds, wants, what was read and the verdict\'s words (MySQL, PostgreSQL, MongoDB, Valkey)', () => {
+  const now = new Date(T19('10:18:04'))
+  const list = sessionList(FIX_MYSQL_READERS, FIX_WAITS, { now })
+  if (list[0].ref !== 'session:97' || list[0].kind !== 'idle holder' || list[0].forS !== 1045) throw new Error(`first ${list[0].ref} ${list[0].kind} ${list[0].forS}`)
+  const waits = list.map((s) => s.waitS ?? s.forS)
+  if (waits.some((w, i) => i > 0 && (w ?? -1) > (waits[i - 1] ?? -1))) throw new Error(`not longest first: ${waits}`)
+  const verdict = { paragraph: [{ text: 'Session 97 has been idle in a transaction for 20 minutes and holds the table the ALTER wants.' }, { text: 'Thread 37 is in pwrite64.' }] }
+  const d97 = sessionDetail('session:97', FIX_MYSQL_READERS, FIX_WAITS, { now, verdict })
+  if (!d97.lead.startsWith('Not waiting for anything') || !d97.lead.includes('behind it') || !d97.lead.includes('Session 97 has been idle') || d97.lead.includes('Thread 37')) throw new Error(`lead 97: ${d97.lead}`)
+  const h = d97.holds.find((x) => x.what === 'Metadata lock SHARED_READ on qr_lab.t')
+  if (!h || !h.queueKey || !h.note.includes('blocks session 123, session 124')) throw new Error(`holds 97 ${JSON.stringify(d97.holds)}`)
+  if (!d97.holds.some((x) => x.what.startsWith('read view') && x.note.includes('history list 1,204'))) throw new Error('the oldest read view is not a hold')
+  if (!d97.holds.some((x) => x.what === 'User lock SHARED on USER_LEVEL_LOCK nightly-job')) throw new Error('user lock hold')
+  const f = Object.fromEntries(d97.facts.map((x) => [x.label, x]))
+  if (!f.Transaction.value.includes(`47102 · started ${hm19('10:00:31')} · REPEATABLE READ`) || f['Last statements'].value !== 'START TRANSACTION → SELECT * FROM qr_lab.t LIMIT 1' || f['Read view'].state !== 'read' || f['User variables'].value !== '@run=nightly') throw new Error(`facts 97 ${JSON.stringify(f)}`)
+  if (d97.lwp !== 7501 || !d97.statementNote.startsWith('Last statement, started')) throw new Error('97 thread or note')
+  const d123 = sessionDetail('session:123', FIX_MYSQL_READERS, FIX_WAITS, { now })
+  if (!d123.wants[0].what.startsWith('Metadata lock EXCLUSIVE on qr_lab.t') || !d123.wants[0].note.includes('position 1') || !d123.lead.startsWith('Waits for a metadata lock')) throw new Error(`123 ${JSON.stringify(d123.wants)} ${d123.lead}`)
+  if (d123.facts.find((x) => x.label === 'Changed variables').value !== 'lock_wait_timeout=1800') throw new Error('changed variables')
+  const d113 = sessionDetail('session:113', FIX_MYSQL_READERS, FIX_WAITS, { now })
+  if (!d113.wants.some((w) => w.what.startsWith('group commit:')) || d113.facts.find((x) => x.label === 'Last statements').state !== 'absent') throw new Error(`113 ${JSON.stringify(d113.wants)}`)
+  // the mockup's shape still reads
+  if (!sessionDetail('session:121', FIX_ENVELOPES, FIX_WAITS, {}).wants.some((w) => w.what.startsWith('Record lock X, REC_NOT_GAP'))) throw new Error('121 on the mockup shape')
+  // PostgreSQL
+  const pl = sessionList(FIX_CORE_ENVELOPES['fx:118'], FIX_CORE_WAITS['fx:118'])
+  if (pl[0].ref !== 'backend:20381' || pl[0].kind !== 'idle holder') throw new Error(`pg first ${pl[0].ref}`)
+  const p70 = sessionDetail('backend:20470', FIX_CORE_ENVELOPES['fx:118'], FIX_CORE_WAITS['fx:118'])
+  if (!p70.wants[0].what.startsWith('Transaction id ShareLock on transactionid xid=7781') || !p70.holds.some((x) => x.what.startsWith('Tuple ExclusiveLock')) || p70.lwp) throw new Error(`pg 20470 ${JSON.stringify(p70)}`)
+  const p81 = sessionDetail('backend:20381', FIX_CORE_ENVELOPES['fx:118'], FIX_CORE_WAITS['fx:118'])
+  if (p81.holds.length !== 2 || !p81.lead.includes('3 sessions or threads wait behind it') || p81.facts.find((x) => x.label === 'Transaction').value !== `xid 7781 · started ${hm19('09:35:41')}`) throw new Error(`pg 20381 ${JSON.stringify(p81)}`)
+  // MongoDB
+  const o = sessionDetail('op:102', FIX_CORE_ENVELOPES['fx:mongod'], FIX_CORE_WAITS['fx:mongod'])
+  if (!o.wants[0].what.startsWith('Lock-manager resource IX on COLLECTION:3218') || !o.facts.find((x) => x.label === 'Transaction').value.includes('txnNumber 41')) throw new Error(`mongo ${JSON.stringify(o)}`)
+  // Valkey
+  const vl = sessionList(FIX_CORE_ENVELOPES['fx:valkey'], FIX_CORE_WAITS['fx:valkey'])
+  const v = sessionDetail('client:64', FIX_CORE_ENVELOPES['fx:valkey'], FIX_CORE_WAITS['fx:valkey'], { list: vl })
+  if (cellOfSt(v.statement) !== 'EVAL "local n=0 while true do n=n+1 end" 1 {bar}k1' || v.chip !== 'running' || !v.lead.includes('a root of the wait graph')) throw new Error(`valkey ${JSON.stringify(v)}`)
+  const w = sessionDetail('client:40', FIX_CORE_ENVELOPES['fx:valkey'], FIX_CORE_WAITS['fx:valkey'])
+  if (!w.facts.some((x) => x.label === 'Blocked' && x.value.includes('keys [jobs]')) || w.statement.state !== 'inferred') throw new Error(`valkey 40 ${JSON.stringify(w)}`)
+  const html = renderToString(<CoreSessionsPage envs={FIX_MYSQL_READERS} graph={FIX_WAITS} verdict={verdict} now={now} selected="97" onSelect={noop} onQueue={noop} onThread={noop} />)
+  for (const want of ['aria-pressed="true"', 'longest wait first', 'Session 97', 'idle holder', 'Holds', 'Wants', 'Its queue in Locks', 'Read from the session', 'its stack in the Stack tab', 'START TRANSACTION', 'inferred']) {
+    if (!html.includes(want)) throw new Error(`no "${want}"`)
+  }
+  if ((html.match(/aria-pressed="true"/g) || []).length !== 1) throw new Error('more than one session open')
+  for (const [core, title] of [['fx:118', 'Backend pid 20381'], ['fx:mongod', 'Operation 101'], ['fx:valkey', 'Client 40']]) {
+    const hh = renderToString(<CoreSessionsPage envs={FIX_CORE_ENVELOPES[core]} graph={FIX_CORE_WAITS[core]} onSelect={noop} />)
+    if (!hh.includes(title)) throw new Error(`${core}: no "${title}"`)
+  }
+  return html
+})
+
 check('core dump: Open — Take a core, the cores with their verdict, preparing steps', () => {
   const html = renderToString(<CoresHome data={FIX_CORES} api={FIXTURE_API} onOpen={noop} onRefresh={noop} onByHand={noop} />)
   for (const want of ['Take a core', 'Live core, server keeps running', 'Abort the server now', 'core.mysqld.7412', 'hang, then abort', 'Preparing… 60 %', 'Install the same build', 'role="radiogroup"']) {
@@ -4460,6 +4612,22 @@ check('core dump: Open — Take a core, the cores with their verdict, preparing 
   renderToString(<TakeCore nodes={[]} api={FIXTURE_API} />)
   renderToString(<CoresList cores={[]} />)
   return renderToString(<CorePreparing core={FIX_CORES.cores[5]} />)
+})
+
+check('core dump: Wait for the next crash — the third way, an armed node, a core taken at a Packets hit', () => {
+  const armed = { ...FIX_CORES.nodes[0], can: { ...FIX_CORES.nodes[0].can, arm: { ok: true } },
+    armed: { since: '2026-12-22T10:00:00Z', checked: '2026-12-22T10:05:00Z', ready: false, changed: ['the core size limit of the running server (pid 4242 and its processes) is raised from 0 to unlimited'],
+      pending: ['mysqld.service gets LimitCORE=infinity: it applies when the unit next starts'], warnings: ['mysqld runs without core-file: a crash leaves no core until it restarts with it'],
+      caught: [{ path: '/var/lib/systemd/coredump/core.mysqld.27.x.4100.1797927541000000.zst', bytes: 9e8, at: '2026-12-22T10:04:00Z', collecting: true }] } }
+  const html = renderToString(<TakeCore nodes={[armed]} api={FIXTURE_API} />) + renderToString(<CoreArmed node={armed} api={FIXTURE_API} />)
+  for (const want of ['Wait for the next crash', 'armed, not ready', 'At the next restart:', 'Stop waiting', 'without core-file', 'collected into the list']) {
+    if (!html.includes(want)) throw new Error(`no "${want}"`)
+  }
+  const hit = renderToString(<PktHitCore core={{ state: 'taken', label: 'ps-01', hit: 1, afterMs: 2400, message: 'live core written to /var/crash/core.mysqld.4242.1', coreId: '1~ps-01~core.mysqld.4242.1' }} />)
+  if (!hit.includes('2.4 s after hit 1') || !hit.includes('Open the core')) throw new Error('the core at the hit')
+  const at = renderToString(<CoreTakenBy link={{ source: 'packets', captureId: 'cap-1', text: 'Taken at the Packets hit "MySQL error 1213" (capture cap-1): a live core of ps-01' }} />)
+  if (!at.includes('Open the capture') || !at.includes('capture cap-1')) throw new Error('the Overview names the capture')
+  return html
 })
 
 check('core dump: Upload a core — pickers, the check (build id, missing libraries), Analyse needs a client', () => {

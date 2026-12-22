@@ -4,6 +4,7 @@
 
 import { Icon } from '../Icons.jsx'
 import { Button } from '../ui.jsx'
+import { sendHandoff, nudgeHandoff } from '../../lib/handoff.js'
 import { StatusPill } from '../StatusPill.jsx'
 import { ReaderPill } from './Sections.jsx'
 import { WaitTree } from './Waits.jsx'
@@ -215,6 +216,7 @@ export function BesideCore({ items }) {
 // TakenBy: the Query Runner run that took this core (verdict.takenBy, coreqrlink.go), with its
 // cards' connection ids, which are the sessions to look for in this core.
 export function TakenBy({ link }) {
+  if (link?.source === 'packets' || link?.source === 'crash') return <TakenAt link={link} />
   if (!link?.runId) return null
   const cards = (link.cards || []).filter((c) => (c.conns || []).length)
   return (
@@ -255,6 +257,20 @@ export function TakenBy({ link }) {
           </table>
         </div>
       )}
+    </section>
+  )
+}
+
+// TakenAt: a core taken at a Packets flight recorder's hit (pktcore.go), with the capture to open,
+// or a crash the armed watch caught (corearm.go).
+export function TakenAt({ link }) {
+  const packets = link.source === 'packets'
+  const open = () => { sendHandoff('pkt.open', link.captureId); location.hash = 'diagnose/packets'; nudgeHandoff() }
+  return (
+    <section aria-label={packets ? 'Taken at a Packets hit' : 'Caught after a crash'}
+      className={`ui-card flex flex-wrap items-center gap-2 rounded-xl border px-4 py-2.5 text-xs ${packets ? 'border-primary/30 bg-primary/5' : 'border-danger/30 bg-danger/5'}`}>
+      <p className="min-w-0 flex-1 text-fg">{link.text}.</p>
+      {packets && link.captureId && <Button size="sm" variant="outline" onClick={open}>Open the capture</Button>}
     </section>
   )
 }

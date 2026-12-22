@@ -102,6 +102,9 @@ func (a *App) coreReaderVars(ctx context.Context, tgt gdbTarget, core string, va
 	if o.SymbolsOnly {
 		vars["DBC_SYMBOLS_ONLY"] = "1"
 	}
+	// masked values carry a Reveal ref and the reader prints their values on a line of their own,
+	// which the runner takes out before anything keeps the output (corereaders_secrets.go)
+	vars["DBC_SECRETS"] = "1"
 	return vars
 }
 
@@ -297,7 +300,10 @@ type coreTakeNode struct {
 	CanTake   struct {
 		Live  coreCan `json:"live"`
 		Abort coreCan `json:"abort"`
+		Arm   coreCan `json:"arm"` // wait for the next crash (corearm.go)
 	} `json:"can"`
+	// Armed: the node waits for its next crash (corearm.go), with what arming changed.
+	Armed *coreArm `json:"armed,omitempty"`
 }
 
 // coreNodeFactsSeen keeps what the last take's probe found on a node, so the list can say whether
@@ -352,6 +358,8 @@ func (a *App) coreTakeNodes() []coreTakeNode {
 			}
 			tn.CanTake.Live = coreCan{OK: true}
 			tn.CanTake.Abort = coreAbortOffer(st.ID, n.ID, vm)
+			tn.CanTake.Arm = coreArmOffer(vm)
+			tn.Armed = coreArmView(st.ID, n.ID)
 			out = append(out, tn)
 		}
 	}

@@ -115,7 +115,7 @@ case "${ENGINE:-mysql}" in
   *) D="$(my_print_defaults mysqld 2>/dev/null | sed -n 's/^--datadir=//p' | tail -1) /var/lib/mysql" ;;
 esac
 for n in $NAMES; do p=$(pgrep -o -x "$n" 2>/dev/null) && D="$D $(readlink -f /proc/$p/cwd 2>/dev/null)"; done
-for d in $D /var/lib/systemd/coredump /var/lib/apport/coredump /var/crash; do
+for d in $D /var/lib/systemd/coredump /var/lib/apport/coredump /var/crash /var/lib/dbcanvas-crash; do
   [ -d "$d" ] || continue
   find "$d" -maxdepth 1 -type f \( -name core -o -name 'core.*' -o -name 'core-*' -o -name 'core_*' \) -size +1M -printf '%s\t%T@\t%p\n' 2>/dev/null
 done | sort -u -t "$(printf '\t')" -k3,3`
@@ -392,6 +392,7 @@ func (a *App) startCoreCollect(eng Engine, st Stack, dep Deployment, nid, corePa
 		return true
 	}
 	coreCollectMu.Unlock()
+	coreCollectClaim(st.ID, nid, corePath) // the armed watch leaves it alone (corearm.go)
 	doc := buildDoc(st)
 	host := hostnameOf(dep)
 	if host == "" {

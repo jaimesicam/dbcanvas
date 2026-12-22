@@ -234,6 +234,41 @@ class TestMask(unittest.TestCase):
         self.assertNotIn("xyz", L.mask_sql("AUTH xyz"))
 
 
+class TestSecrets(unittest.TestCase):
+    """spec 12: refs and the secrets line only in a run by the app (DBC_SECRETS)"""
+    def tearDown(self):
+        NS.pop("DBC_SECRETS", None); NS.pop("DBC_TEXT", None)
+
+    def test_off_by_default(self):
+        self.assertEqual(L.mask("MYSQL_PWD", "abc"), "******** (set, 3 bytes)")
+        env = L.Env("t.none"); env.section_kv("x", [("pw", L.mask("password", "abc"))])
+        buf = io.StringIO(); L.emit(env, buf)
+        self.assertNotIn("DBCANVAS-SECRETS", buf.getvalue()); self.assertNotIn("abc", buf.getvalue())
+
+    def test_refs_and_line(self):
+        NS["DBC_SECRETS"] = 1
+        a = L.mask("MYSQL_PWD", "hunter2")
+        self.assertRegex(a, r"^\*{8} \(set, 7 bytes, ref s[0-9]+\)$")
+        self.assertEqual(L.mask("MYSQL_PWD", "hunter2"), a)  # the same value keeps its ref
+        s = L.mask_sql("CREATE USER 'a'@'%' IDENTIFIED BY 'zz9'")
+        self.assertNotIn("zz9", s)
+        env = L.Env("t.sec"); env.section_kv("x", [("pw", a), ("stmt", s)])
+        buf = io.StringIO(); L.emit(env, buf)
+        lines = buf.getvalue().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].startswith("<<DBCANVAS-SECRETS t.sec>> "))
+        self.assertTrue(lines[1].startswith("<<DBCANVAS t.sec>> "))
+        self.assertNotIn("hunter2", lines[1]); self.assertNotIn("zz9", lines[1])
+        sec = json.loads(lines[0].split(">> ", 1)[1])
+        vals = sorted(v["value"] for v in sec.values())
+        self.assertEqual(vals, ["hunter2", "zz9"])
+        self.assertEqual(sec[a.rsplit("ref ", 1)[1].rstrip(")")]["label"], "MYSQL_PWD")
+
+    def test_text_report_has_none(self):
+        NS["DBC_SECRETS"] = 1; NS["DBC_TEXT"] = 1
+        self.assertEqual(L.mask("MYSQL_PWD", "abc"), "******** (set, 3 bytes)")
+
+
 class TestBeside(unittest.TestCase):
     def test_fd_listing(self):
         t = "total 0\nlrwx------ 1 mysql mysql 64 Dec 19 10:20 11 -> /var/lib/mysql/#innodb_redo/#ib_redo182\n21 -> /var/lib/mysql/slow.log\n3 socket:[123]\n"
@@ -285,6 +320,11 @@ class TestBeside(unittest.TestCase):
         self.assertFalse(L.taken_by_dbcanvas(tb, 20451, 4242))
         self.assertFalse(L.taken_by_dbcanvas(tb, 20452, 22056))
         self.assertFalse(L.taken_by_dbcanvas(None, 20451, 22056))
+        # the take saw the init-namespace pid that systemd-coredump names the file by
+        sdc = "core.mysqld.500.0123456789abcdef0123456789abcdef.20451.1797927541000000"
+        self.assertTrue(L.taken_by_dbcanvas(tb, 77, None, sdc))
+        self.assertFalse(L.taken_by_dbcanvas(tb, 77, None, "core.mysqld.77"))
+        self.assertTrue(L.taken_by_dbcanvas(tb, 20451, None))
 
     def test_systemd_core_time(self):
         # P-13: the collected copy's mtime was 17 s late; the name carries the crash time

@@ -54,6 +54,10 @@ export const httpCoreApi = {
   // POST /api/gdb/cores/take {stackId, nodeId, kind: live|abort, confirm} → 202 { id?, job? };
   // a refusal is a 4xx whose `error` says why (a container whose core would land outside it).
   take: (body) => request('POST', '/api/gdb/cores/take', body),
+  // POST /api/gdb/cores/arm {stackId, nodeId} → { armed, message }: wait for the next crash
+  // (corearm.go); DELETE puts back what arming changed → { restored: [...] }.
+  arm: (body) => request('POST', '/api/gdb/cores/arm', body),
+  disarm: (body) => request('DELETE', `/api/gdb/cores/arm?stackId=${enc(body.stackId)}&nodeId=${enc(body.nodeId)}`),
   // POST /api/gdb/cores/{id}/analyse [{withTypes}] → 202; progress comes back on the core's
   // `steps`. withTypes: build MongoDB's reduced debug file (a large download) so type readers run.
   analyse: (core, opts) => request('POST', `/api/gdb/cores/${enc(core)}/analyse`, opts?.withTypes ? { withTypes: true } : undefined),
@@ -94,6 +98,12 @@ export const httpCoreApi = {
   //   sameBuild, sameServer, sameProcess, swapped?, between_s, summary: [{ text, evidence?, tone? }],
   //   readers: [{ id, changes: [{ kind, what, subject, label, a, b, delta?, per_s?, text }], more? }],
   //   roots: { persisting, new, resolved: [{ id, label, a?, b?, significant, text }] }, onlyA, onlyB }
+  // POST …/readers/{rid}/reveal {field: ref} → { field, label, value, showS } (admin only; audited;
+  //   spec 12). The page shows the value for showS seconds and keeps it nowhere.
+  reveal: (core, rid, field) => request('POST', `/api/gdb/cores/${enc(core)}/readers/${enc(rid)}/reveal`, { field }),
+  // POST …/investigation { caseId (0: new), title?, node?, verdict, sections: [{ reader, section? }], roots }
+  //   → { caseId, added, skipped }: evidence items linking back to this core's view.
+  toCase: (core, body) => request('POST', `/api/gdb/cores/${enc(core)}/investigation`, body),
   compare: (core, other) => request('GET', `/api/gdb/cores/${enc(core)}/compare?with=${enc(other)}`),
   // GET /api/gdb/compare?cores=a,b,c → Galera members at one moment: { members: [{ core, name, uuid,
   //   seqno, safe_to_bootstrap, file_seqno, last_committed, last_applied, position, position_from,

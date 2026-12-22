@@ -14,7 +14,63 @@ import { UploadCore, NeedsClient } from './Upload.jsx'
 const HOWS = [
   { id: 'live', title: 'Live core, server keeps running', text: 'The process stops for a few seconds while memory is copied. DBCanvas uses its own core writer: gcore fails on arm64 containers and hangs on a frozen server.' },
   { id: 'abort', title: 'Abort the server now', text: 'SIGABRT: the kernel writes the core and the server dies. VM nodes; containers only where the core lands inside.' },
+  { id: 'wait', title: 'Wait for the next crash', text: 'Set the size limits and core_pattern now; collect the core when one appears. VM nodes; containers only where the core lands inside.' },
 ]
+
+// Armed: what arming changed on a node, what waits for its next restart, the cores caught so
+// far, and Stop waiting (corearm.go).
+export function Armed({ node, api, onChanged }) {
+  const a = node?.armed
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)
+  if (!a) return null
+  const name = node.label || node.nodeId
+  const disarm = async () => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      const r = await api.disarm({ stackId: node.stackId, nodeId: node.nodeId })
+      setMsg({ tone: 'success', text: (r?.restored || []).join('; ') || 'Put back.' })
+      onChanged?.()
+    } catch (e) {
+      setMsg({ tone: 'danger', text: e.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section aria-label={`${name} waits for its next crash`} className={`rounded-lg border px-3 py-2 text-xs ${a.ready ? 'border-primary/40 bg-primary/5' : 'border-warning/50 bg-warning/10'}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusPill tone={a.ready ? 'progress' : 'warning'} label={a.ready ? 'armed' : 'armed, not ready'} />
+        <span className="text-fg">
+          {name} waits for its next crash since {clock(a.since)}{a.checked ? `; last looked ${clock(a.checked)}` : ''}.
+        </span>
+        {api?.disarm && <Button size="sm" variant="outline" className="ml-auto" onClick={disarm} disabled={busy} why="Working">{busy ? 'Putting back…' : 'Stop waiting'}</Button>}
+      </div>
+      {(a.changed || []).length > 0 && (
+        <ul aria-label="Changed now" className="mt-1 list-disc space-y-0.5 pl-4 text-muted">{a.changed.map((x) => <li key={x}>{x}</li>)}</ul>
+      )}
+      {(a.pending || []).length > 0 && (
+        <ul aria-label="At the next restart" className="mt-1 list-disc space-y-0.5 pl-4 text-muted">{a.pending.map((x) => <li key={x}><b className="font-medium text-fg">At the next restart:</b> {x}</li>)}</ul>
+      )}
+      {(a.warnings || []).length > 0 && (
+        <ul aria-label="Why the next crash may leave no core" className="mt-1 list-disc space-y-0.5 pl-4 text-fg">{a.warnings.map((x) => <li key={x}>{x}</li>)}</ul>
+      )}
+      {a.restarted && <p className="mt-1 text-muted">{a.restarted}.</p>}
+      {a.error && <p className="mt-1 text-muted">Last look failed: {a.error}</p>}
+      {(a.caught || []).length > 0 && (
+        <ul aria-label="Crash cores caught" className="mt-1 space-y-0.5">
+          {a.caught.map((c) => (
+            <li key={c.path} className="text-fg">
+              <span className="font-mono">{c.path}</span> ({formatBytes(c.bytes)}, {clock(c.at)}){c.collecting ? ': collected into the list' : ''}{c.message ? ` · ${c.message}` : ''}
+            </li>
+          ))}
+        </ul>
+      )}
+      {msg && <p role={msg.tone === 'danger' ? 'alert' : 'status'} className={`mt-1 ${msg.tone === 'danger' ? 'text-danger' : 'text-fg'}`}>{msg.text}</p>}
+    </section>
+  )
+}
 
 const nodeKey = (n) => `${n.stackId}:${n.nodeId}`
 
@@ -31,13 +87,27 @@ export function TakeCore({ nodes, api, onTaken, onByHand }) {
   useEffect(() => { if (!sel && list.length) setSel(nodeKey(list[0])) }, [list.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const node = list.find((n) => nodeKey(n) === sel) || null
   const container = node?.nodeKind === 'container'
-  const refusal = (id) => (id === 'abort' ? node?.can?.abort : id === 'live' ? node?.can?.live : null)
+  const refusal = (id) => (id === 'abort' ? node?.can?.abort : id === 'live' ? node?.can?.live : id === 'wait' ? (node?.armed ? { ok: false, why: 'Armed already: see below' } : node?.can?.arm) : null)
   useEffect(() => { if (refusal(how)?.ok === false) setHow('live') }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
   const name = node?.label || node?.nodeId || ''
+
+  const arm = async () => {
+    setBusy(true)
+    try {
+      const r = await api.arm({ stackId: node.stackId, nodeId: node.nodeId })
+      setMsg({ tone: 'success', text: `${r?.message || `${name} is armed`}.` })
+      onTaken?.(r)
+    } catch (e) {
+      setMsg({ tone: 'danger', text: e.message })
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const take = async () => {
     if (!node) return
     setMsg(null)
+    if (how === 'wait') return arm()
     let confirm = ''
     if (how === 'abort' || node.cluster) {
       confirm = await ask.prompt({
@@ -61,7 +131,7 @@ export function TakeCore({ nodes, api, onTaken, onByHand }) {
     }
   }
 
-  const label = how === 'live' ? `Take a live core of ${name || 'the node'}` : `Abort ${name || 'the node'} and keep the core`
+  const label = how === 'live' ? `Take a live core of ${name || 'the node'}` : how === 'wait' ? `Prepare ${name || 'the node'} for a crash core` : `Abort ${name || 'the node'} and keep the core`
   return (
     <Card title="Take a core" className="min-w-0 flex-1 basis-[22rem]">
       <div className="space-y-3 text-sm">
@@ -74,7 +144,7 @@ export function TakeCore({ nodes, api, onTaken, onByHand }) {
               <select className={`${inputCls} w-full`} value={sel} onChange={(e) => setSel(e.target.value)}>
                 {list.map((n) => (
                   <option key={nodeKey(n)} value={nodeKey(n)}>
-                    {[n.stackName, n.label || n.nodeId].filter(Boolean).join(' › ')}{n.nodeKind ? ` · ${n.nodeKind === 'vm' ? 'VM' : 'container'}` : ''}
+                    {[n.stackName, n.label || n.nodeId].filter(Boolean).join(' › ')}{n.nodeKind ? ` · ${n.nodeKind === 'vm' ? 'VM' : 'container'}` : ''}{n.armed ? ' · armed' : ''}
                   </option>
                 ))}
               </select>
@@ -110,11 +180,17 @@ export function TakeCore({ nodes, api, onTaken, onByHand }) {
               Also kept: the error log tail, option files, <code className="font-mono">/proc/PID</code> maps, fds and limits, and the journal lines about the core.
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <Button variant={how === 'abort' ? 'danger' : 'primary'} onClick={take} disabled={!node || busy} why={busy ? 'Working' : 'Pick a node'}>
+              <Button variant={how === 'abort' ? 'danger' : 'primary'} onClick={take} disabled={!node || busy || (how === 'wait' && !!node?.armed)} why={busy ? 'Working' : node?.armed && how === 'wait' ? 'Armed already' : 'Pick a node'}>
                 {busy ? 'Asking…' : label}
               </Button>
               {onByHand && <button type="button" onClick={onByHand} className="text-xs text-primary hover:underline">How to do this by hand</button>}
             </div>
+            {how === 'wait' && !node?.armed && (
+              <p className="text-xs text-muted">
+                Raised now: the running server’s core size limit. Written as drop-ins that apply when it next restarts: <code className="font-mono">LimitCORE=infinity</code> for its unit, and <code className="font-mono">core-file</code> for mysqld. On a VM, systemd-coredump’s size limits, or a <code className="font-mono">core_pattern</code> that keeps cores. The node is looked at every 30 s; a new core is collected with the files beside it and the bell says so. Stop waiting puts it all back.
+              </p>
+            )}
+            <Armed node={node} api={api} onChanged={onTaken} />
             {msg && (
               <p role={msg.tone === 'danger' ? 'alert' : 'status'} className={`text-xs ${msg.tone === 'danger' ? 'text-danger' : 'text-fg'}`}>
                 {msg.tone === 'danger' ? <><b>Refused:</b> {msg.text}</> : msg.text}
@@ -323,22 +399,42 @@ export function CoresHome({ data, error, api, openId, onOpen, onRefresh, onByHan
 
 const CLIENT_TONE = { ready: 'success', building: 'progress', failed: 'danger', removed: 'muted' }
 
+// clientAction is what Remove and Rebuild send: "drop its downloads" ticked for the client adds
+// dropCache=1 (the smoke checks the request).
+export function clientAction(api, h, what, drop) {
+  const dropCache = !!(drop && drop[h.nodeId])
+  return what === 'rebuild' ? api.rebuildClient(h.stackId, h.nodeId, dropCache) : api.removeClient(h.stackId, h.nodeId, dropCache)
+}
+
+// clientBlocked: why Remove and Rebuild wait on a client, or ''.
+export function clientBlocked(h) {
+  if (h.readers) return 'Readers are running on one of its cores: Remove and Rebuild wait until they end (or cancel them)'
+  if (h.state === 'building') return 'It is being built: Remove and Rebuild wait until its build step ends'
+  return ''
+}
+
 // AnalysisClients: the hidden analysis clients Analyse built (one per stack and build), which the
 // designer does not show, with Remove and Rebuild. Both are refused while readers run on one of
-// its cores; "drop its downloads" also deletes the packages its build downloaded, so the next
-// build fetches them again (to check a proxy or a mirror).
-export function AnalysisClients({ api, data, onChanged }) {
-  const [clients, setClients] = useState(null)
+// its cores, and are disabled here with the reason shown: the list is read again every few
+// seconds while a client is busy, so they come back when the readers end (retest 5: the buttons
+// stayed live while the first readers ran). "drop its downloads" also deletes the packages its
+// build downloaded, so the next build fetches them again (to check a proxy or a mirror).
+export function AnalysisClients({ api, data, onChanged, initial }) {
+  const [clients, setClients] = useState(initial ?? null)
   const [err, setErr] = useState('')
   const [drop, setDrop] = useState({})
   const [busy, setBusy] = useState('')
   const load = () => api.clients().then(setClients).catch((e) => { setClients([]); setErr(e.message) })
   useEffect(() => { load() }, [api, data]) // eslint-disable-line react-hooks/exhaustive-deps
+  const anyBusy = (clients || []).some((h) => clientBlocked(h))
+  useEffect(() => {
+    const t = setInterval(load, anyBusy ? 4000 : 15000)
+    return () => clearInterval(t)
+  }, [api, anyBusy]) // eslint-disable-line react-hooks/exhaustive-deps
   const act = async (h, what) => {
     setErr(''); setBusy(h.nodeId)
     try {
-      if (what === 'rebuild') await api.rebuildClient(h.stackId, h.nodeId, !!drop[h.nodeId])
-      else await api.removeClient(h.stackId, h.nodeId, !!drop[h.nodeId])
+      await clientAction(api, h, what, drop)
       await load(); onChanged?.()
     } catch (e) { setErr(e.message) } finally { setBusy('') }
   }
@@ -348,8 +444,7 @@ export function AnalysisClients({ api, data, onChanged }) {
       {err && <p role="alert" className="mb-2 text-xs text-danger">{err}</p>}
       <ul className="divide-y text-xs">
         {clients.map((h) => {
-          const blocked = h.readers ? 'Readers are running on one of its cores: wait for them, or cancel them'
-            : h.state === 'building' ? 'It is being built: wait for its build step to end' : ''
+          const blocked = clientBlocked(h)
           return (
             <li key={`${h.stackId}:${h.nodeId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
               <StatusPill tone={CLIENT_TONE[h.state] || 'muted'} label={h.state} />
@@ -366,6 +461,7 @@ export function AnalysisClients({ api, data, onChanged }) {
                 <ConfirmButton size="sm" variant="ghost" confirmLabel="Remove?" disabled={!!blocked || busy === h.nodeId}
                   title={blocked || 'Remove it; its readers’ results stay, and Analyse builds it again'} onConfirm={() => act(h, 'remove')}>Remove</ConfirmButton>
               )}
+              {blocked && <span role="note" className="basis-full text-muted">{blocked}</span>}
             </li>
           )
         })}

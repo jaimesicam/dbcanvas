@@ -87,6 +87,9 @@ var pktQueryRunWatch = qrWatchRun
 // sets up following each log from its current end. Called by handlePktStart once the
 // taps are resolved, before any starts; an error refuses the capture.
 func (a *App) pktRecorderStart(ctx context.Context, c *pktCapture) error {
+	if err := pktCoreAtHitCheck(c); err != nil {
+		return err
+	}
 	rr := &pktRecRun{segs: map[string][]pktRingSliceData{}}
 	for i, t := range c.triggers {
 		switch t.Kind {

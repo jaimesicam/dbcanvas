@@ -88,11 +88,12 @@ type coreRunState struct {
 	working bool
 	loaded  bool // the node's stored results have been looked for
 	run     coreRunner
-	many    coreManyRunner                        // when set, readers run in batch gdbs (corereaders_batch.go)
-	solo    map[string]bool                       // readers to run alone next time (their batch ended before them)
-	pyRetry map[string]bool                       // readers re-run once because gdb's Python did not start
-	store   func(rid string, raw json.RawMessage) // writes the node copy; nil in tests
-	idle    func()                                // called when the queue drains
+	many    coreManyRunner                                 // when set, readers run in batch gdbs (corereaders_batch.go)
+	solo    map[string]bool                                // readers to run alone next time (their batch ended before them)
+	pyRetry map[string]bool                                // readers re-run once because gdb's Python did not start
+	store   func(rid string, raw json.RawMessage)          // writes the node copy; nil in tests
+	secrets func(rid string, vals map[string]coreSecretIn) // keeps a run's masked values for Reveal (corereaders_secrets.go)
+	idle    func()                                         // called when the queue drains
 }
 
 var coreRunStates sync.Map // coreID.String() -> *coreRunState
@@ -333,13 +334,17 @@ func (cs *coreRunState) runOne(rid string, vars map[string]string, run coreRunne
 
 	start := time.Now()
 	var (
-		out string
-		err error
-		env *coreEnvelope
-		raw json.RawMessage
+		out   string
+		err   error
+		env   *coreEnvelope
+		raw   json.RawMessage
+		taken map[string]coreSecretIn
 	)
 	for attempt := 0; ; attempt++ {
 		out, err = run(ctx, rd, vars)
+		var secs map[string]map[string]coreSecretIn
+		out, secs = coreTakeSecrets(out) // before anything reads or keeps the output (spec 12)
+		taken = secs[rid]
 		if err == nil {
 			env, raw, err = parseCoreEnvelope(out, rid)
 		}
@@ -381,6 +386,9 @@ func (cs *coreRunState) runOne(rid string, vars map[string]string, run coreRunne
 		done.TookMs = took
 	}
 	cs.writeCache(rid, done)
+	if cs.secrets != nil {
+		cs.secrets(rid, taken)
+	}
 	if cs.store != nil {
 		go cs.store(rid, raw)
 	}
@@ -587,6 +595,7 @@ func (a *App) coreWire(tgt gdbTarget, id coreID) *coreRunState {
 	cs.mu.Lock()
 	cs.many = a.coreRunBatch(tgt, id.Core)
 	cs.store = a.coreStoreOnNode(tgt, id.Core)
+	cs.secrets = a.coreKeepSecrets(id)
 	cs.mu.Unlock()
 	return cs
 }
@@ -1005,7 +1014,8 @@ func (a *App) handleCoreVerdict(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	envs := cs.envelopes()
-	in := coreVerdictInput{Envs: envs, Waits: mergeCoreWaits(envs), Engine: coreEngineOf(tgt.Product)}
+	in := coreVerdictInput{Envs: envs, Waits: mergeCoreWaits(envs), Engine: coreEngineOf(tgt.Product),
+		Take: readCoreTakeRecord(coreDirOf(tgt, cs.id.Core), cs.id.Core)}
 	if v, ok := a.gdbSessions.Load(tgt.key()); ok {
 		sess := v.(*gdbSession)
 		sess.mu.Lock()

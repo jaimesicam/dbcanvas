@@ -14,15 +14,19 @@ import {
   cellOf, show, MARK, sectionAsText, readerState, gdbCommand, scriptFile, NEEDS_TEXT, COST_TEXT, KIND_TONE,
 } from '../../lib/coreModel.js'
 import { scriptUrl } from '../../lib/coreApi.js'
+import { RevealText, SendToCase } from './SendToCase.jsx'
+import { hasMaskRef } from '../../lib/coreSecrets.js'
 
 // ---------------------------------------------------------------- small parts
 
 // Marked is one value with its mark. "read" is the plain case and carries no mark; "inferred"
 // says so in a word beside the value; "absent" shows the word instead of a value. The why is a
 // tooltip on a focusable element, so the keyboard reaches it as the pointer does.
-export function Marked({ cell, mono = false }) {
+export function Marked({ cell, mono = false, reveal }) {
   const c = cellOf(cell)
   const text = show(c.value)
+  // a masked value the app can reveal (spec 12): Reveal beside it
+  if (reveal && c.state !== 'absent' && hasMaskRef(text)) return <RevealText text={text} reveal={reveal} mono={mono} />
   if (c.state === 'absent') {
     return (
       <Hint text={c.why || 'Not in this core.'}>
@@ -87,7 +91,7 @@ export function ReaderPill({ reader }) {
 export function GenericSection({ section, ctx = {} }) {
   if (!section) return null
   if (section.kind === 'text') {
-    return <pre className="whitespace-pre-wrap break-words rounded-lg bg-surface2 p-2.5 font-mono text-[11px] leading-relaxed text-fg">{section.text}</pre>
+    return <pre className="whitespace-pre-wrap break-words rounded-lg bg-surface2 p-2.5 font-mono text-[11px] leading-relaxed text-fg"><RevealText text={section.text} reveal={ctx.reveal} /></pre>
   }
   if (section.kind === 'kv') {
     return (
@@ -95,7 +99,7 @@ export function GenericSection({ section, ctx = {} }) {
         {(section.items || []).map((it, i) => (
           <Fragment key={`${it.label}-${i}`}>
             <dt className="text-muted">{it.label}</dt>
-            <dd className="min-w-0 break-words text-fg"><Marked cell={{ value: it.value, state: it.state, why: it.why }} mono={it.mono} /></dd>
+            <dd className="min-w-0 break-words text-fg"><Marked cell={{ value: it.value, state: it.state, why: it.why }} mono={it.mono} reveal={ctx.reveal} /></dd>
           </Fragment>
         ))}
       </dl>
@@ -166,7 +170,7 @@ function SectionTable({ section, ctx }) {
                   )}
                   {cols.map((c, ci) => (
                     <td key={c.key} className={`px-2 py-1.5 ${c.mono ? 'font-mono' : ''} max-w-[28rem] break-words`}>
-                      {c.key === 'wait' && cellOf(r[c.key]).value ? <KindChip kind={cellOf(r[c.key]).value} /> : <Marked cell={r[c.key]} mono={c.mono} />}
+                      {c.key === 'wait' && cellOf(r[c.key]).value ? <KindChip kind={cellOf(r[c.key]).value} /> : <Marked cell={r[c.key]} mono={c.mono} reveal={ctx.reveal} />}
                       {ci === 0 && runCard(ctx, r) && (
                         <span className="ml-1.5 whitespace-nowrap rounded-full bg-primary/15 px-1.5 py-px text-[10.5px] font-medium text-primary"
                           title="A session of the Query Runner run that took this core">{`run card: ${runCard(ctx, r)}`}</span>
@@ -183,7 +187,7 @@ function SectionTable({ section, ctx }) {
                           {extra.map((k) => (
                             <Fragment key={k}>
                               <dt className="text-muted">{k}</dt>
-                              <dd className="min-w-0 break-words"><Marked cell={r[k]} /></dd>
+                              <dd className="min-w-0 break-words"><Marked cell={r[k]} reveal={ctx.reveal} /></dd>
                             </Fragment>
                           ))}
                         </dl>
@@ -272,6 +276,8 @@ export function ReaderBlock({ reader, env, error, ctx, onRun, focus }) {
   const st = readerState(reader)
   const sections = env?.sections || []
   const asText = () => sections.map(sectionAsText).join('\n\n')
+  // Reveal for this reader's masked values (an admin's, audited; corereaders_secrets.go)
+  const rctx = ctx.coreApi?.reveal && ctx.coreId ? { ...ctx, reveal: (ref) => ctx.coreApi.reveal(ctx.coreId, reader.id, ref) } : ctx
   const id = `core-reader-${reader.id}`
   return (
     <section id={id} aria-labelledby={`${id}-h`} className={`ui-card rounded-xl border bg-surface ${focus ? 'ring-2 ring-primary/40' : ''}`}>
@@ -283,6 +289,9 @@ export function ReaderBlock({ reader, env, error, ctx, onRun, focus }) {
         <StatusPill tone={st.tone} label={st.text} />
         <span className="ml-auto flex flex-wrap items-center gap-1">
           {sections.length > 0 && <CopyButton text={asText} label="Copy as text" />}
+          {sections.length > 0 && ctx.coreApi?.toCase && ctx.coreId && (
+            <SendToCase api={ctx.coreApi} coreId={ctx.coreId} node={ctx.node} what={{ sections: [{ reader: reader.id }] }} variant="ghost" />
+          )}
           {reader.applies && onRun && (
             <Button size="sm" variant="ghost" onClick={() => onRun(reader.id)} disabled={reader.state === 'running' || reader.state === 'queued'}
               why="Already reading">
@@ -306,7 +315,7 @@ export function ReaderBlock({ reader, env, error, ctx, onRun, focus }) {
         {sections.map((s, i) => (
           <div key={i} className="space-y-1.5">
             {sections.length > 1 && s.title && <h4 className="text-xs font-semibold text-fg">{s.title}</h4>}
-            <GenericSection section={s} ctx={ctx} />
+            <GenericSection section={s} ctx={rctx} />
           </div>
         ))}
         {env?.errors?.length > 0 && (

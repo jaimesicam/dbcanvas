@@ -425,6 +425,12 @@ function Chip({ it, c, hover, setHover, onError }) {
 }
 
 async function openInReader(c, it, onError) {
+  if (it.link?.kind === 'core' && it.link.core) {
+    // sent from the Core dump page: back to that core's view (coreinvestigation.go)
+    sendHandoff('dbcanvas.openCoreAt', JSON.stringify(it.link))
+    location.hash = 'diagnose/core-dump'
+    return
+  }
   if (it.medium === 'pt-stalk') {
     sendHandoff('vs.case', JSON.stringify({ caseId: c.id, itemId: it.id, name: it.name }))
     location.hash = 'stalk-summary'
@@ -553,6 +559,11 @@ function EvidenceTable({ c, nodeName, onTag, onRemove, win, ask, onError }) {
               <td className="max-w-[260px] py-1.5 pr-2">
                 <button type="button" className="truncate text-left font-medium text-fg hover:underline" onClick={() => openInReader(c, it, onError)}>{it.name}</button>
                 {it.from && <div className="text-[10px] text-muted">from {it.from}</div>}
+                {it.link?.kind === 'core' && (
+                  <button type="button" className="block text-left text-[10px] text-primary hover:underline" onClick={() => openInReader(c, it, onError)}>
+                    Open the core: {it.link.label || it.link.core}
+                  </button>
+                )}
                 {it.facts?.summary && <div className="text-[10px] text-muted">{it.facts.summary}</div>}
                 {(it.facts?.notes || []).map((n, i) => <div key={i} className="text-[10px] text-muted">{n}</div>)}
                 {it.why && <div className="text-[10px] text-muted">{it.why}</div>}

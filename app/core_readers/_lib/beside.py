@@ -201,10 +201,17 @@ def parse_taken_by(text):
     return out
 
 
-def taken_by_dbcanvas(tb, pid, sender):
-    """the take record (taken-by.txt) says DBCanvas sent this abort: same pid, same sender (pure)"""
-    return bool(tb) and tb.get("by") == "dbcanvas" and tb.get("kind") == "abort" and tb.get("pid") == pid and \
-        (sender is None or tb.get("sender") == sender)
+def taken_by_dbcanvas(tb, pid, sender, core_name=None):
+    """the take record (taken-by.txt) says DBCanvas sent this abort: same pid, same sender (pure).
+    The pid is the core's own (NT_PRPSINFO), or the one systemd-coredump put in the file name: the
+    pid in the init namespace, which is what a take sees when it runs outside the server's pid
+    namespace."""
+    if not (bool(tb) and tb.get("by") == "dbcanvas" and tb.get("kind") == "abort"): return False
+    if sender is not None and tb.get("sender") != sender: return False
+    pids = {pid}
+    r = systemd_core_time(core_name) if core_name else None
+    if r: pids.add(r[0])
+    return tb.get("pid") in pids
 
 
 def beside_taken_by():

@@ -191,6 +191,7 @@ func (cs *coreRunState) runMany(rids []string, vars map[string]string, run coreM
 	defer cancel2()
 	start := time.Now()
 	out, stopped, err := run(ctx, rds, vars)
+	out, secs := coreTakeSecrets(out) // before anything reads or keeps the output (spec 12)
 	took := time.Since(start).Milliseconds()
 	now := time.Now()
 
@@ -222,6 +223,9 @@ func (cs *coreRunState) runMany(rids []string, vars map[string]string, run coreM
 				done.TookMs = took
 			}
 			cs.writeCache(rid, done)
+			if cs.secrets != nil {
+				cs.secrets(rid, secs[rid])
+			}
 			if cs.store != nil {
 				go cs.store(rid, raw)
 			}

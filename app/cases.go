@@ -207,7 +207,9 @@ type caseItem struct {
 	Why string `json:"why,omitempty"`
 	// Conflict: its own lines name a different node from the one it is tagged to.
 	Conflict string `json:"conflict,omitempty"`
-	file     string
+	// Link: where it came from in the app (a core's view), when a page sent it.
+	Link *caseLink `json:"link,omitempty"`
+	file string
 }
 
 type caseAnchor struct {
@@ -353,6 +355,21 @@ func caseIsTar(b []byte) bool { return len(b) > 262 && string(b[257:262]) == "us
 type caseUpload struct {
 	Name string
 	Data []byte
+	// Set by a page that sends what it read (the Core dump page, coreinvestigation.go): the
+	// medium as it is (no detection), the facts it already knows, and the way back to it.
+	Medium string
+	Facts  *caseFacts
+	Link   *caseLink
+}
+
+// caseLink is the way back from an item to the page it came from: a core's view.
+type caseLink struct {
+	Kind   string `json:"kind"`             // core
+	Core   string `json:"core"`             // the core's id, <stackId>~<nodeId>~<core file>
+	View   string `json:"view,omitempty"`   // overview | waits | sessions | … (the page's tabs)
+	Reader string `json:"reader,omitempty"` // the reader a section came from
+	Root   string `json:"root,omitempty"`   // the wait-graph root a chain starts at
+	Label  string `json:"label,omitempty"`  // what the link says: "core.1234 on pxc-1, Overview"
 }
 
 func caseDetectTar(name string, data []byte) (string, []caseUpload) {
@@ -1396,7 +1413,10 @@ func (a *App) caseAdd(u User, cid int64, ups []caseUpload, node string, tags []s
 			skipped = append(skipped, q.up.Name+" (already in the investigation)")
 			continue
 		}
-		medium, members := caseDetect(q.up.Name, q.up.Data)
+		medium, members := q.up.Medium, []caseUpload(nil)
+		if medium == "" {
+			medium, members = caseDetect(q.up.Name, q.up.Data)
+		}
 		if medium == "archive" {
 			if len(members) == 0 {
 				medium = medUnknown
@@ -1416,6 +1436,10 @@ func (a *App) caseAdd(u User, cid int64, ups []caseUpload, node string, tags []s
 		if node != "" {
 			it.NodeID, it.Manual = node, true
 		}
+		if q.up.Facts != nil {
+			it.Facts = *q.up.Facts
+		}
+		it.Link = q.up.Link
 		caseReadFacts(&it, q.up.Data)
 		if err := os.WriteFile(caseItemPath(cid, it.ID), q.up.Data, 0o600); err != nil {
 			return added, skipped, err

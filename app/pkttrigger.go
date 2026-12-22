@@ -24,6 +24,11 @@ type pktRing struct {
 	// ending the capture; MaxHits (1 to 100) is how many hits end it.
 	Rearm   bool `json:"rearm,omitempty"`
 	MaxHits int  `json:"maxHits,omitempty"`
+	// CoreAtHit takes a live core of a tapped database server at the first hit, with the core
+	// writer (never an abort): CoreNode, or the tap of the hit, or the first tapped server
+	// (pktcore.go; core dump spec section 3, "At a moment").
+	CoreAtHit bool        `json:"coreAtHit,omitempty"`
+	CoreNode  *pktNodeRef `json:"coreNode,omitempty"`
 }
 
 // Trigger kinds (the table of 7.7).

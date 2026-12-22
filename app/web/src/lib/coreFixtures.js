@@ -421,6 +421,199 @@ export const FIX_MEMBERS = {
   spread_s: 4,
 }
 
+// ---------------------------------------------------------------- Sessions and Locks, per engine
+
+// Envelopes in the readers' own shapes (core_readers/*: the section titles and column keys they
+// write), one set per fixture core. FIXTURE_API serves a core's own set before FIX_ENVELOPES.
+const tb = (title, cols, rows) => ({ title, kind: 'table', columns: cols.map(([key, label]) => ({ key, label: label || key })), rows })
+
+// MySQL, as mysql.sessions, mysql.mdl and mysql.rowlocks write it (8.4.13 lab): the same story as
+// the mockup's, for the render checks of the real shapes.
+export const FIX_MYSQL_READERS = {
+  'mysql.sessions': { reader: 'mysql.sessions', v: 1, ok: true, took_ms: 2100, sections: [
+    tb('Sessions', [['id', 'Id'], ['account', 'Account'], ['peer', 'Peer'], ['conn', 'Connection'], ['tls', 'TLS'], ['fd', 'fd'], ['net', 'Net'], ['db', 'Db'], ['command', 'Command'], ['state', 'State'], ['since', 'Since'], ['time_s', 'Time (s)'], ['query', 'Query'], ['in_trx', 'In trx'], ['autocommit', 'Autocommit'], ['lwp', 'LWP'], ['settings', 'Settings not global']], [
+      { id: 97, account: 'root@localhost', peer: 'unix socket', conn: 'socket', tls: false, fd: 58, net: 'reading', db: 'qr_lab', command: 'Sleep', state: '', since: T('10:00:39'), time_s: null, query: 'SELECT * FROM qr_lab.t LIMIT 1', in_trx: true, autocommit: true, lwp: 7501 },
+      { id: 113, account: 'app@10.112.4.7', peer: '10.112.4.7:51822', conn: 'TCP/IP', tls: true, fd: 61, net: 'reading', db: 'qr_lab', command: 'Query', state: 'waiting for handler commit', since: T('10:04:49'), time_s: 947, query: "INSERT INTO qr_lab.w (t, pad) VALUES (812, '…')", in_trx: true, autocommit: true, lwp: 7533, settings: 'transaction_isolation=READ-COMMITTED' },
+      { id: 116, account: 'app@10.112.4.7', peer: '10.112.4.7:51830', conn: 'TCP/IP', tls: true, fd: 63, net: 'reading', db: 'qr_lab', command: 'Query', state: 'waiting for handler commit', since: T('10:04:50'), time_s: 946, query: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412', in_trx: true, autocommit: true, lwp: 7536 },
+      { id: 121, account: 'app@10.112.4.7', peer: '10.112.4.7:51840', conn: 'TCP/IP', tls: true, fd: 66, net: 'reading', db: 'qr_lab', command: 'Query', state: 'updating', since: T('10:04:50'), time_s: 946, query: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412', in_trx: true, autocommit: true, lwp: 7541 },
+      { id: 123, account: 'root@localhost', peer: 'unix socket', conn: 'socket', tls: false, fd: 70, net: 'reading', db: 'qr_lab', command: 'Query', state: 'Waiting for table metadata lock', since: T('10:10:43'), time_s: 600, query: 'ALTER TABLE qr_lab.t ADD COLUMN x INT', in_trx: false, autocommit: true, lwp: 7560, settings: 'lock_wait_timeout=1800' },
+      { id: 124, account: 'app@10.112.4.7', peer: '10.112.4.7:51851', conn: 'TCP/IP', tls: true, fd: 71, net: 'reading', db: 'qr_lab', command: 'Query', state: 'Waiting for table metadata lock', since: T('10:10:45'), time_s: 598, query: 'SELECT COUNT(*) FROM qr_lab.t', in_trx: false, autocommit: true, lwp: 7561 },
+    ]),
+    tb('User variables', [['session'], ['name'], ['type'], ['value']], [{ session: 'conn 97', name: '@run', type: 'STRING_RESULT', value: 'nightly' }]),
+    tb('Prepared statements', [['session'], ['id'], ['name'], ['params'], ['sql']], [{ session: 'conn 113', id: 1, name: '', params: 2, sql: 'INSERT INTO qr_lab.w (t, pad) VALUES (?, ?)' }]),
+    tb('Temporary tables', [['session'], ['table'], ['path']], []),
+    tb('Open tables', [['session'], ['table'], ['alias'], ['lock']], [{ session: 'conn 97', table: 'qr_lab.t', alias: 't', lock: 'READ' }]),
+    tb('Statement history (performance_schema, oldest first)', [['session'], ['n'], ['event_id'], ['start'], ['ms'], ['examined'], ['sent'], ['errno'], ['class'], ['sql']], [
+      { session: 'conn 97', n: 1, event_id: 12, start: T('10:00:31'), ms: 0.1, examined: 0, sent: 0, errno: 0, class: 'sql/begin', sql: 'START TRANSACTION' },
+      { session: 'conn 97', n: 2, event_id: 13, start: T('10:00:39'), ms: 0.4, examined: 1, sent: 1, errno: 0, class: 'sql/select', sql: 'SELECT * FROM qr_lab.t LIMIT 1' },
+    ]),
+  ], fields: { history_start: { state: 'inferred', why: 'performance_schema timers taken as CLOCK_REALTIME ns' } } },
+  'mysql.mdl': { reader: 'mysql.mdl', v: 1, ok: true, took_ms: 1300, sections: [
+    tb('Metadata lock waits', [['session'], ['account'], ['wants'], ['object'], ['queue'], ['blocked_by'], ['since'], ['state'], ['query']], [
+      { session: 'conn 123', account: 'root@localhost', wants: 'EXCLUSIVE', object: 'TABLE qr_lab.t', queue: 1, blocked_by: 'conn 97 (holds SHARED_READ)', since: T('10:10:43'), state: 'Waiting for table metadata lock', query: 'ALTER TABLE qr_lab.t ADD COLUMN x INT' },
+      { session: 'conn 124', account: 'app@10.112.4.7', wants: 'SHARED_READ', object: 'TABLE qr_lab.t', queue: 2, blocked_by: 'conn 123 (pending EXCLUSIVE)', since: T('10:10:45'), state: 'Waiting for table metadata lock', query: 'SELECT COUNT(*) FROM qr_lab.t' },
+    ]),
+    tb('Locks with waiters, in queue order', [['object'], ['pos'], ['session'], ['type'], ['duration'], ['fast_path']], [
+      { object: 'TABLE qr_lab.t', pos: 'granted', session: 'conn 97', type: 'SHARED_READ', duration: 'TRANSACTION', fast_path: 'yes' },
+      { object: 'TABLE qr_lab.t', pos: 'granted', session: 'conn 123', type: 'SHARED_UPGRADABLE', duration: 'TRANSACTION', fast_path: '' },
+      { object: 'TABLE qr_lab.t', pos: 'waiting #1', session: 'conn 123', type: 'EXCLUSIVE', duration: '', fast_path: '' },
+      { object: 'TABLE qr_lab.t', pos: 'waiting #2', session: 'conn 124', type: 'SHARED_READ', duration: '', fast_path: '' },
+    ]),
+    tb('Roots (block others, wait for no metadata lock)', [['session'], ['behind'], ['state'], ['since'], ['query']], [{ session: 'conn 97', behind: 2, state: '', since: T('10:00:39'), query: 'SELECT * FROM qr_lab.t LIMIT 1' }]),
+    tb('Tickets held', [['session'], ['type'], ['ns'], ['object'], ['duration'], ['fast_path']], [
+      { session: 'conn 97', type: 'SHARED_READ', ns: 'TABLE', object: 'qr_lab.t', duration: 'TRANSACTION', fast_path: 'yes' },
+      { session: 'conn 97', type: 'SHARED', ns: 'USER_LEVEL_LOCK', object: 'nightly-job', duration: 'EXPLICIT', fast_path: '' },
+      { session: 'conn 113', type: 'SHARED_WRITE', ns: 'TABLE', object: 'qr_lab.w', duration: 'TRANSACTION', fast_path: 'yes' },
+      { session: 'conn 113', type: 'INTENTION_EXCLUSIVE', ns: 'GLOBAL', object: '', duration: 'STATEMENT', fast_path: '' },
+      { session: 'conn 121', type: 'SHARED_WRITE', ns: 'TABLE', object: 'qr_lab.w', duration: 'TRANSACTION', fast_path: 'yes' },
+      { session: 'conn 123', type: 'SHARED_UPGRADABLE', ns: 'TABLE', object: 'qr_lab.t', duration: 'TRANSACTION', fast_path: '' },
+      { session: 'conn 123', type: 'INTENTION_EXCLUSIVE', ns: 'SCHEMA', object: 'qr_lab', duration: 'TRANSACTION', fast_path: '' },
+    ]),
+  ], fields: { wait_since: { state: 'inferred', why: 'an MDL wait keeps no start time: since_s is the waiter\'s statement start' } } },
+  'mysql.rowlocks': { reader: 'mysql.rowlocks', v: 1, ok: true, took_ms: 3800, sections: [
+    tb('Row lock waits', [['waiter'], ['wants'], ['kind'], ['table'], ['index'], ['record'], ['since'], ['blocking_trx'], ['all_blockers'], ['query']], [
+      { waiter: 'trx 48217 (conn 121)', wants: 'X,REC_NOT_GAP', kind: 'RECORD', table: '`qr_lab`.`w`', index: 'PRIMARY', record: 'space 12 page 5 heap 87', since: T('10:04:50'), blocking_trx: 'trx 48211 (conn 116)', all_blockers: 'trx 48211 (conn 116)', query: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412' },
+    ]),
+    tb('Record lock queues (records with a waiter)', [['record'], ['pos'], ['trx'], ['mode'], ['status']], [
+      { record: '`qr_lab`.`w`.PRIMARY space 12 page 5 heap 87', pos: 1, trx: 'trx 48211 (conn 116)', mode: 'X,REC_NOT_GAP', status: 'GRANTED' },
+      { record: '`qr_lab`.`w`.PRIMARY space 12 page 5 heap 87', pos: 2, trx: 'trx 48217 (conn 121)', mode: 'X,REC_NOT_GAP', status: 'WAITING' },
+    ]),
+    tb('Transactions', [['trx'], ['session'], ['state'], ['started'], ['iso'], ['rows_modified'], ['rec_locks'], ['tables'], ['xid'], ['undo'], ['op'], ['query']], [
+      { trx: '47102', session: 'conn 97', state: 'ACTIVE', started: T('10:00:31'), iso: 'REPEATABLE READ', rows_modified: 0, rec_locks: 0, tables: '', xid: '', undo: '', op: '', query: '' },
+      { trx: '48211', session: 'conn 116', state: 'ACTIVE', started: T('10:04:50'), iso: 'READ COMMITTED', rows_modified: 1, rec_locks: 1, tables: '`qr_lab`.`w`(IX)', xid: '', undo: '', op: '', query: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412' },
+      { trx: '48217', session: 'conn 121', state: 'ACTIVE LOCK WAIT', started: T('10:04:50'), iso: 'READ COMMITTED', rows_modified: 0, rec_locks: 1, tables: '`qr_lab`.`w`(IX)', xid: '', undo: '', op: 'starting index read', query: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412' },
+    ]),
+    tb('Read views (oldest last)', [['view'], ['owner'], ['up_limit_id'], ['low_limit_id'], ['low_limit_no'], ['active_ids']], [
+      { view: '0x7f3a10', owner: 'trx 47102 (conn 97)', up_limit_id: 47102, low_limit_id: 47105, low_limit_no: 47105, active_ids: '47102, 47103' },
+    ]),
+    { title: 'InnoDB transactions', kind: 'kv', items: [kv('History list length', 1204), kv('Transactions', 3), kv('Transactions waiting for a lock', 1)] },
+  ], fields: { lock_data: { state: 'absent', why: 'the locked rows\' key values live in buffer pool pages, which a core taken with innodb_buffer_pool_in_core_file=OFF does not hold' } } },
+}
+
+export const FIX_CORE_ENVELOPES = {
+  // PostgreSQL 17: one backend idle in transaction holds a row and the table; an ALTER queues
+  // behind it, two SELECTs behind the ALTER, an UPDATE on the row it changed.
+  'fx:118': {
+    'postgres.activity': { reader: 'postgres.activity', v: 1, ok: true, took_ms: 400, sections: [
+      tb('Instance: sessions (pg_stat_activity)', [['pid', 'PID'], ['backend_type', 'Type'], ['datid', 'DB oid'], ['usesysid', 'User oid'], ['client', 'Client'], ['application_name', 'Application'], ['state', 'State'], ['wait_event_type', 'Wait type'], ['wait_event', 'Wait event'], ['backend_xid', 'xid'], ['backend_xmin', 'xmin'], ['xact_start', 'Transaction start'], ['query_start', 'Query start'], ['state_change', 'State change'], ['state_for_s', 'In state (s)'], ['query', 'Query']], [
+        { pid: 20381, cored: false, backend_type: 'client backend', datid: 5, usesysid: 10, client: '10.112.4.7:40122', application_name: 'holder', state: 'idle in transaction', wait_event_type: 'Client', wait_event: 'ClientRead', backend_xid: 7781, backend_xmin: null, xact_start: T('09:35:41'), query_start: T('09:35:48'), state_change: T('09:35:48'), state_for_s: 312, query: "UPDATE orders SET status = 'held' WHERE id = 12;" },
+        { pid: 20451, cored: false, backend_type: 'client backend', datid: 5, usesysid: 10, client: '[local]', application_name: 'psql', state: 'active', wait_event_type: 'Lock', wait_event: 'relation', backend_xid: 7790, backend_xmin: 7781, xact_start: T('09:38:10'), query_start: T('09:38:10'), state_change: T('09:38:10'), state_for_s: 170, query: 'ALTER TABLE orders ADD COLUMN note text;' },
+        { pid: 20460, cored: false, backend_type: 'client backend', datid: 5, usesysid: 16384, client: '10.112.4.9:51002', application_name: 'report', state: 'active', wait_event_type: 'Lock', wait_event: 'relation', backend_xid: null, backend_xmin: 7781, xact_start: T('09:38:12'), query_start: T('09:38:12'), state_change: T('09:38:12'), state_for_s: 168, query: 'SELECT count(*) FROM orders;' },
+        { pid: 20470, cored: false, backend_type: 'client backend', datid: 5, usesysid: 16384, client: '10.112.4.7:40188', application_name: 'app', state: 'active', wait_event_type: 'Lock', wait_event: 'transactionid', backend_xid: 7795, backend_xmin: 7781, xact_start: T('09:37:02'), query_start: T('09:37:02'), state_change: T('09:37:02'), state_for_s: 238, query: "UPDATE orders SET status = 'paid' WHERE id = 12;" },
+        { pid: 20112, cored: true, backend_type: 'client backend', datid: 5, usesysid: 10, client: '[local]', application_name: 'psql', state: 'active', wait_event_type: '', wait_event: '', backend_xid: null, backend_xmin: 7795, xact_start: T('09:40:58'), query_start: T('09:40:58'), state_change: T('09:40:58'), state_for_s: 2, query: 'SELECT pg_sleep(60);' },
+      ]),
+    ] },
+    'postgres.locks': { reader: 'postgres.locks', v: 1, ok: true, took_ms: 500, sections: [
+      tb('Instance: locks (pg_locks)', [['pid', 'PID'], ['lock', 'Lock'], ['mode', 'Mode'], ['granted', 'Granted'], ['fastpath', 'Fast path'], ['queue', 'Queue position'], ['waitstart', 'Wait start']], [
+        { pid: 20381, lock: 'relation db=5 rel=16390', mode: 'RowExclusiveLock', granted: true, fastpath: false, waitstart: '', queue: null },
+        { pid: 20470, lock: 'relation db=5 rel=16390', mode: 'RowExclusiveLock', granted: true, fastpath: false, waitstart: '', queue: null },
+        { pid: 20451, lock: 'relation db=5 rel=16390', mode: 'AccessExclusiveLock', granted: false, fastpath: false, waitstart: T('09:38:10'), queue: 1 },
+        { pid: 20460, lock: 'relation db=5 rel=16390', mode: 'AccessShareLock', granted: false, fastpath: false, waitstart: T('09:38:12'), queue: 2 },
+        { pid: 20381, lock: 'transactionid xid=7781', mode: 'ExclusiveLock', granted: true, fastpath: false, waitstart: '', queue: null },
+        { pid: 20470, lock: 'transactionid xid=7781', mode: 'ShareLock', granted: false, fastpath: false, waitstart: T('09:37:02'), queue: 1 },
+        { pid: 20470, lock: 'tuple db=5 rel=16390 tuple=(0,12)', mode: 'ExclusiveLock', granted: true, fastpath: false, waitstart: '', queue: null },
+        { pid: 20112, lock: 'relation db=5 rel=1259', mode: 'AccessShareLock', granted: true, fastpath: true, waitstart: '', queue: null },
+      ]),
+      tb('Instance: who blocks whom (pg_blocking_pids)', [['waiter'], ['wants'], ['lock'], ['blocked_by'], ['why'], ['since'], ['for_s']], [
+        { waiter: 20451, wants: 'AccessExclusiveLock', lock: 'relation db=5 rel=16390', blocked_by: 20381, why: 'holds RowExclusiveLock', since: T('09:38:10'), for_s: 170 },
+        { waiter: 20460, wants: 'AccessShareLock', lock: 'relation db=5 rel=16390', blocked_by: 20451, why: 'waits ahead for AccessExclusiveLock', since: T('09:38:12'), for_s: 168 },
+        { waiter: 20470, wants: 'ShareLock', lock: 'transactionid xid=7781', blocked_by: 20381, why: 'holds ExclusiveLock', since: T('09:37:02'), for_s: 238 },
+      ]),
+    ] },
+  },
+  // MongoDB 8.0: a compact holds the collection exclusively; an insert and a find queue.
+  'fx:mongod': {
+    'mongodb.ops': { reader: 'mongodb.ops', v: 1, ok: true, took_ms: 700, sections: [
+      tb('Operations (currentOp, 3 of 9 clients)', [['opid', 'Opid'], ['desc', 'Conn'], ['client', 'Client'], ['appName', 'App'], ['ns', 'Namespace'], ['secs_running', 'Secs running'], ['write_concern_wait_s', 'Write-concern wait s'], ['waiting_for_lock', 'Waiting for lock'], ['planSummary', 'Plan'], ['numYields', 'Yields'], ['lsid', 'lsid'], ['txnNumber', 'txn'], ['killed', 'Kill code'], ['command', 'Command']], [
+        { opid: 101, desc: 'conn5', client: '10.112.4.2:50110', appName: 'mongosh 2.3.1', driver: 'nodejs|mongosh 6.10', ns: 'lab.orders', secs_running: 214.2, write_concern_wait_s: null, waiting_for_lock: '', planSummary: '', numYields: 0, lsid: '6f1c2e0a-9b11-4c55-8f0e-3a1b2c3d4e5f', txnNumber: null, killed: 0, command: '{"compact": "orders"}' },
+        { opid: 102, desc: 'conn7', client: '10.112.4.7:41220', appName: 'orders-api', driver: 'mongo-go-driver v1.17', ns: 'lab.orders', secs_running: 188.5, write_concern_wait_s: null, waiting_for_lock: 'COLLECTION:3218', planSummary: '', numYields: 0, lsid: '1d2e3f40-aaaa-4bbb-8ccc-0123456789ab', txnNumber: 41, killed: 0, command: '{"insert": "orders", "ordered": true, "$db": "lab"}' },
+        { opid: 103, desc: 'conn9', client: '10.112.4.9:41300', appName: 'report', driver: 'pymongo 4.10', ns: 'lab.orders', secs_running: 150.0, write_concern_wait_s: null, waiting_for_lock: 'COLLECTION:3218', planSummary: 'COLLSCAN', numYields: 0, lsid: '', txnNumber: null, killed: 0, command: '{"find": "orders", "filter": {"status": "open"}}' },
+      ]),
+      tb('Idle connections (6)', [['desc', 'Conn'], ['remote', 'Client'], ['appName', 'App'], ['driver', 'Driver'], ['error', 'Not read']], []),
+    ], fields: { secs_running: { state: 'inferred', why: 'CurOp start ticks against the newest op start in the core' } } },
+    'mongodb.locks': { reader: 'mongodb.locks', v: 1, ok: true, took_ms: 300, sections: [
+      tb('Lock manager: requests by resource (lockInfo)', [['resource', 'Resource'], ['state', 'State'], ['mode', 'Mode'], ['position', 'Queue position'], ['holder', 'Locker']], [
+        { resource: 'COLLECTION:3218 [lab.orders]', state: 'granted', mode: 'X', position: null, holder: 'opid 101 conn5 ns=lab.orders' },
+        { resource: 'COLLECTION:3218 [lab.orders]', state: 'WAITING', mode: 'IX', position: 0, holder: 'opid 102 conn7 ns=lab.orders' },
+        { resource: 'COLLECTION:3218 [lab.orders]', state: 'WAITING', mode: 'IS', position: 1, holder: 'opid 103 conn9 ns=lab.orders' },
+        { resource: 'DATABASE:771 [lab]', state: 'granted', mode: 'IX', position: null, holder: 'opid 101 conn5 ns=lab.orders' },
+        { resource: 'DATABASE:771 [lab]', state: 'granted', mode: 'IX', position: null, holder: 'opid 102 conn7 ns=lab.orders' },
+        { resource: 'DATABASE:771 [lab]', state: 'granted', mode: 'IS', position: null, holder: 'opid 103 conn9 ns=lab.orders' },
+      ]),
+      tb('Lock manager: waits-for', [['waiter'], ['wants'], ['resource'], ['blocked_by'], ['as']], [
+        { waiter: 'opid 102 conn7 ns=lab.orders', wants: 'IX', resource: 'COLLECTION:3218 lab.orders', blocked_by: 'opid 101 conn5 ns=lab.orders', as: 'X' },
+        { waiter: 'opid 103 conn9 ns=lab.orders', wants: 'IS', resource: 'COLLECTION:3218 lab.orders', blocked_by: 'opid 101 conn5 ns=lab.orders', as: 'X' },
+      ]),
+    ] },
+  },
+  // Valkey 8.1: a Lua script runs on the main thread; a client's command waits in its buffer, a
+  // worker is blocked on BLPOP.
+  'fx:valkey': {
+    'valkey.clients': { reader: 'valkey.clients', v: 1, ok: true, took_ms: 200, sections: [
+      tb('Clients (CLIENT LIST, 4)', [['id', 'Id'], ['addr', 'Addr'], ['laddr', 'Local'], ['fd', 'fd'], ['name', 'Name'], ['age', 'Age s'], ['idle', 'Idle s'], ['flags', 'Flags'], ['db', 'DB'], ['multi', 'Multi'], ['qbuf', 'Qbuf'], ['obl', 'Obl'], ['oll', 'Oll'], ['omem', 'Omem~'], ['cmd', 'Last cmd'], ['user', 'User'], ['resp', 'RESP'], ['lib_name', 'Lib'], ['lib_ver', 'Lib ver'], ['tot_cmds', 'Commands'], ['executing', 'Executing']], [
+        { id: 64, addr: '10.112.4.2:52011', laddr: '10.112.4.20:6379', fd: 12, name: 'busyscript', age: 31, idle: 28, flags: 'N', db: 0, multi: -1, qbuf: 0, obl: 0, oll: 0, omem: 0, cmd: 'eval', user: 'default', resp: 2, lib_name: 'redis-py', lib_ver: '5.2.1', tot_cmds: 3, executing: true },
+        { id: 31, addr: '10.112.4.7:40001', laddr: '10.112.4.20:6379', fd: 9, name: 'api', age: 3600, idle: 27, flags: 'N', db: 0, multi: -1, qbuf: 120, obl: 0, oll: 0, omem: 0, cmd: 'get', user: 'app', resp: 3, lib_name: 'go-redis', lib_ver: '9.7.0', tot_cmds: 88213, executing: false },
+        { id: 40, addr: '10.112.4.8:40500', laddr: '10.112.4.20:6379', fd: 10, name: 'worker', age: 900, idle: 95, flags: 'b', db: 0, multi: -1, qbuf: 0, obl: 0, oll: 0, omem: 0, cmd: 'blpop', user: 'app', resp: 2, lib_name: '', lib_ver: '', tot_cmds: 412, executing: false },
+        { id: 7, addr: '?(not cached)', laddr: '?(not cached)', fd: 8, name: '', age: 7200, idle: 2, flags: 'N', db: 0, multi: 2, qbuf: 0, obl: 0, oll: 0, omem: 0, cmd: 'set', user: 'app', resp: 2, lib_name: '', lib_ver: '', tot_cmds: 51, executing: false },
+      ]),
+      tb('Clients: what CLIENT LIST does not show', [['id'], ['name'], ['what'], ['detail']], [
+        { id: 64, name: 'busyscript', what: 'in-flight command (eval)', detail: 'EVAL "local n=0 while true do n=n+1 end" 1 {bar}k1' },
+        { id: 31, name: 'api', what: 'query buffer', detail: '120 bytes, parsed up to 0, head: *2\\r\\n$3\\r\\nGET\\r\\n$9\\r\\nsession:1' },
+        { id: 40, name: 'worker', what: 'blocked', detail: 'list, keys [jobs], no timeout (forever)' },
+        { id: 7, name: '', what: 'queued[0]', detail: 'SET a 1' },
+        { id: 7, name: '', what: 'queued[1]', detail: 'INCR b' },
+      ]),
+    ] },
+  },
+}
+
+export const FIX_CORE_WAITS = {
+  'fx:118': {
+    nodes: [
+      n('backend:20381', 'backend', 'pid 20381 holder', 'idle in transaction · Client:ClientRead', { state: 'idle', doing: "UPDATE orders SET status = 'held' WHERE id = 12;" }),
+      n('backend:20451', 'backend', 'pid 20451 psql', 'active · Lock:relation', { doing: 'ALTER TABLE orders ADD COLUMN note text;' }),
+      n('backend:20460', 'backend', 'pid 20460 report', 'active · Lock:relation', { doing: 'SELECT count(*) FROM orders;' }),
+      n('backend:20470', 'backend', 'pid 20470 app', 'active · Lock:transactionid', { doing: "UPDATE orders SET status = 'paid' WHERE id = 12;" }),
+    ],
+    edges: [
+      e('backend:20451', 'backend:20381', 'lock', 'AccessExclusiveLock on relation db=5 rel=16390 (holds RowExclusiveLock)', 170, 'postgres.locks'),
+      e('backend:20460', 'backend:20451', 'lock', 'AccessShareLock on relation db=5 rel=16390 (waits ahead for AccessExclusiveLock)', 168, 'postgres.locks'),
+      e('backend:20470', 'backend:20381', 'lock', 'ShareLock on transactionid xid=7781 (holds ExclusiveLock)', 238, 'postgres.locks'),
+    ],
+    roots: [{ id: 'backend:20381', behind: 3 }],
+  },
+  'fx:mongod': {
+    nodes: [
+      n('op:101', 'op', 'opid 101 conn5 mongosh 2.3.1', '214.2 s', { doing: 'lab.orders {"compact": "orders"}' }),
+      n('op:102', 'op', 'opid 102 conn7 orders-api', 'waits for lock COLLECTION:3218', { doing: 'lab.orders {"insert": "orders"}' }),
+      n('op:103', 'op', 'opid 103 conn9 report', 'waits for lock COLLECTION:3218', { doing: 'lab.orders {"find": "orders"}' }),
+    ],
+    edges: [
+      e('op:102', 'op:101', 'lock', 'IX on COLLECTION:3218 lab.orders, held or queued as X', null, 'mongodb.locks'),
+      e('op:103', 'op:101', 'lock', 'IS on COLLECTION:3218 lab.orders, held or queued as X', null, 'mongodb.locks'),
+    ],
+    roots: [{ id: 'op:101', behind: 2 }],
+  },
+  'fx:valkey': {
+    nodes: [
+      n('client:64', 'session', 'client 64 busyscript', 'executing EVAL', { state: 'running', lwp: 1, doing: 'EVAL "local n=0 while true do n=n+1 end" 1 {bar}k1' }),
+      n('client:31', 'client', 'client 31 api', 'command in its query buffer'),
+    ],
+    edges: [e('client:31', 'client:64', 'client', 'its GET waits until the script returns', 27, 'valkey.clients')],
+    roots: [{ id: 'client:64', behind: 1 }],
+  },
+}
+
+FIX_READERS['fx:118'] = { engine: 'postgres', readers: [
+  ST('postgres.activity', 'done', 400, '5 backends'), ST('postgres.locks', 'done', 500, '8 locks, 3 waiting'), ST('postgres.wal', 'queued', null, ''),
+] }
+FIX_READERS['fx:mongod'] = { engine: 'mongodb', readers: [
+  ST('mongodb.ops', 'done', 700, '3 operations'), { ...ST('mongodb.locks', 'done', 300, '6 requests, 2 waiting'), engine: 'mongodb', view: 'locks' }, ST('mongodb.wiredtiger', 'queued', null, ''),
+] }
+FIX_READERS['fx:valkey'] = { engine: 'valkey', readers: [
+  ST('valkey.clients', 'done', 200, '4 clients'), ST('valkey.persistence', 'queued', null, ''),
+] }
+
 // ---------------------------------------------------------------- scripts
 
 export const FIX_SCRIPT = `# Reads the replicator's own copy of the state: what grastate.dat
@@ -453,6 +646,16 @@ export const FIXTURE_API = {
     }
     return later({ message: 'live core written to /var/crash/core.mysqld.4242.1797903322; the server kept running (stopped 1.20 s)' })
   },
+  arm: (body) => {
+    const node = FIX_CORES.nodes.find((x) => x.nodeId === body.nodeId)
+    if (node?.nodeKind === 'container' && node?.can?.abort?.ok === false) {
+      const err = new Error(node.can.abort.why.replace('for a fatal core', 'to wait for a crash core'))
+      err.status = 409
+      return Promise.reject(err)
+    }
+    return later({ message: `${body.nodeId} is armed: the watcher looks for a new core every 30 s and collects it` })
+  },
+  disarm: () => later({ disarmed: true, restored: ['the core size limit of pid 4242 is back to 0'] }),
   analyse: (core) => later({ core, state: 'preparing' }),
   registry: () => later(FIX_REGISTRY),
   script: () => later(FIX_SCRIPT),
@@ -466,8 +669,8 @@ export const FIXTURE_API = {
     for (const r of FIX_READERS[known(core)].readers) if (r.applies !== false && r.state !== 'done') Object.assign(r, { state: 'done', took_ms: 700, progress: undefined })
     return later({ ok: true })
   },
-  envelope: (core, rid) => (FIX_ENVELOPES[rid] ? later(FIX_ENVELOPES[rid]) : Promise.reject(Object.assign(new Error('no result stored'), { status: 404 }))),
-  waits: (core) => (known(core) === 'fx:7412' ? later(FIX_WAITS) : later({ nodes: [], edges: [], roots: [] })),
+  envelope: (core, rid) => { const x = FIX_CORE_ENVELOPES[core]?.[rid] || FIX_ENVELOPES[rid]; return x ? later(x) : Promise.reject(Object.assign(new Error('no result stored'), { status: 404 })) },
+  waits: (core) => (FIX_CORE_WAITS[core] ? later(FIX_CORE_WAITS[core]) : known(core) === 'fx:7412' ? later(FIX_WAITS) : later({ nodes: [], edges: [], roots: [] })),
   verdict: (core) => later(FIX_VERDICT[known(core)]),
   // Upload a core: nothing uploaded in the fixtures; an upload is refused with what to do.
   uploads: () => later({ uploads: [], limit: 32 * 2 ** 30, unpackedLimit: 128 * 2 ** 30 }),
@@ -478,4 +681,7 @@ export const FIXTURE_API = {
   removeClient: () => later({ state: 'removed' }),
   rebuildClient: () => later({ state: 'building' }),
   compare: (core, other) => later({ ...FIX_COMPARE, a: { ...FIX_COMPARE.a, id: other }, b: { ...FIX_COMPARE.b, id: core } }),
+  // Reveal (spec 12): a fixture value, as an admin would get it
+  reveal: (core, rid, field) => later({ field, label: 'fixture', value: `fixture-secret-${field}`, showS: 30 }),
+  toCase: (core, body) => later({ caseId: body?.caseId || 1, added: ['i1'], skipped: [] }),
 }

@@ -444,9 +444,8 @@ func (a *App) handleQueryRunStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, run.snapshot(since, false))
 		return
 	}
-	if raw := a.qrSaved(r.PathValue("id")); raw != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write(raw)
+	if v := a.qrSavedView(r.PathValue("id")); v != nil {
+		writeJSON(w, http.StatusOK, v)
 		return
 	}
 	writeErr(w, http.StatusNotFound, "run not found")
@@ -468,8 +467,33 @@ func (a *App) qrSaved(id string) json.RawMessage {
 	return nil
 }
 
+// qrSavedView is a run's saved copy, or nil. A copy saved while the run went on (a take is
+// kept at once) and never finished is a run the app's restart ended: it says so.
+func (a *App) qrSavedView(id string) *qrRunView {
+	raw := a.qrSaved(id)
+	if raw == nil {
+		return nil
+	}
+	var v qrRunView
+	if json.Unmarshal(raw, &v) != nil {
+		return nil
+	}
+	qrMarkInterrupted(&v)
+	return &v
+}
+
+func qrMarkInterrupted(v *qrRunView) {
+	if v.Status == "running" || (v.Phase != "" && v.Phase != "finished") {
+		v.Status, v.Phase, v.Outcome = "stopped", "finished", "stopped"
+		if v.Message == "" {
+			v.Message = "DBCanvas restarted while this run went on: it ended there; what it had taken is kept"
+		}
+	}
+}
+
 // handleQueryRunList lists runs: ?state=running gives the running ones, for a page
-// that reloads to reattach.
+// that reloads to reattach. Without it, the runs kept in the database (from before a restart)
+// follow the ones in memory.
 func (a *App) handleQueryRunList(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.currentUser(r); !ok {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
@@ -484,6 +508,7 @@ func (a *App) handleQueryRunList(w http.ResponseWriter, r *http.Request) {
 	}
 	qrRuns.Unlock()
 	out := []map[string]any{}
+	seen := map[string]bool{}
 	for _, run := range runs {
 		if r.URL.Query().Get("state") == "running" && !run.isRunning() {
 			continue
@@ -492,6 +517,27 @@ func (a *App) handleQueryRunList(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]any{"id": run.id, "scenario": run.scenario, "phase": run.phase,
 			"start": run.start.Format(time.RFC3339Nano), "spec": run.spec, "cleanupSQL": run.cleanup, "expect": run.expect})
 		run.mu.Unlock()
+		seen[run.id] = true
+	}
+	if r.URL.Query().Get("state") != "running" && a.store != nil {
+		stored, _ := a.store.ToolRuns("queryrun")
+		for _, raw := range stored {
+			var v qrRunView
+			if json.Unmarshal(raw, &v) != nil || v.ID == "" || seen[v.ID] {
+				continue
+			}
+			seen[v.ID] = true
+			qrMarkInterrupted(&v)
+			var cards []qrCardSpec
+			var expect []qrExpect
+			cleanup := ""
+			if v.Spec != nil {
+				cards, expect, cleanup = v.Spec.Cards, v.Spec.Expect, v.Spec.CleanupSQL
+			}
+			out = append(out, map[string]any{"id": v.ID, "scenario": v.Scenario, "phase": v.Phase, "start": v.Start,
+				"end": v.End, "status": v.Status, "saved": true, "spec": cards, "cleanupSQL": cleanup, "expect": expect,
+				"expectations": v.Expect, "takes": len(v.Takes)})
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

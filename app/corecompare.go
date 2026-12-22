@@ -126,6 +126,7 @@ const coreCompareCap = 200
 
 // compareCores is the pure diff.
 func compareCores(a, b coreCompareInput) (*coreCompare, error) {
+	a.Envs, b.Envs = coreEnvsNoRefs(a.Envs), coreEnvsNoRefs(b.Envs) // Reveal refs are not a change (corereaders_secrets.go)
 	ea, eb := coreCompareEngine(a), coreCompareEngine(b)
 	if ea != "" && eb != "" && ea != "any" && eb != "any" && ea != eb {
 		return nil, fmt.Errorf("the cores are of different engines (%s and %s): only cores of one engine compare", ea, eb)

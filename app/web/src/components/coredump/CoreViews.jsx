@@ -12,8 +12,10 @@ import { Overview } from './Overview.jsx'
 import { WaitTree } from './Waits.jsx'
 import { ReaderBlock } from './Sections.jsx'
 import { ByHandView } from './ByHand.jsx'
+import { SessionsPage, LockQueues, plainEnvs } from './SessionsLocks.jsx'
 import { CompareFlow, MembersFlow } from './Compare.jsx'
 import { Button } from '../ui.jsx'
+import { SendToCase, coreCaseChoices } from './SendToCase.jsx'
 
 // useCoreData: the registry, this core's readers (polled while any is queued or running), the
 // envelopes of the readers a tab shows, the wait graph and the verdict (re-read each time
@@ -120,7 +122,7 @@ function ReaderTab({ view, data, ctx, focusRid, empty, before }) {
   return (
     <div className="space-y-3">
       {before}
-      {list.length === 0 && <p className="rounded-xl border bg-surface px-4 py-3 text-xs text-muted">{empty}</p>}
+      {list.length === 0 && empty && <p className="rounded-xl border bg-surface px-4 py-3 text-xs text-muted">{empty}</p>}
       {groups.map((g) => (
         <div key={g.engine} className="space-y-3">
           {groups.length > 1 && <h2 className="pt-1 text-xs font-semibold uppercase tracking-wide text-muted">{g.label}</h2>}
@@ -163,6 +165,19 @@ export function ClusterSummary({ envs, onEvidence }) {
   )
 }
 
+// SessionsLocksData: the session page and the lock queues need both tabs' readers (a session's
+// locks; a queue's holders by name): it fetches them, then draws one of the two.
+function SessionsLocksData({ data, kind, now, ...props }) {
+  const list = useMemo(() => [...readersOfView(data.readers, 'sessions'), ...readersOfView(data.readers, 'locks')], [data.readers])
+  useEffect(() => { data.ensure(list) }, [list, data.ensure]) // eslint-disable-line react-hooks/exhaustive-deps
+  const envs = useMemo(() => plainEnvs(data.envs), [data.envs])
+  const graph = data.waits
+  if (kind === 'sessions') return <SessionsPage envs={envs} graph={graph} verdict={data.verdict} now={now} {...props} />
+  const galera = data.readers.some((r) => r.engine === 'galera' && r.applies)
+  const engine = data.readers.some((r) => r.engine === 'valkey' && r.applies) ? 'valkey' : galera ? 'galera' : ''
+  return <LockQueues envs={envs} graph={graph} now={now} engine={engine} {...props} />
+}
+
 const EMPTY = {
   sessions: 'No sessions reader applies to this core, or none has run: the Overview’s Readers list runs them.',
   locks: 'No lock reader has run on this core.',
@@ -183,6 +198,7 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
   const [focusRid, setFocusRid] = useState('')
   const [selected, setSelected] = useState(null)
   const [handRid, setHandRid] = useState('')
+  const [lockFocus, setLockFocus] = useState('') // the Locks tab's queue to show (from a session's Holds/Wants)
 
   useEffect(() => { if (!views.some((v) => v.id === view)) onView('overview') }, [views.length]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!focusRid) return undefined; const t = setTimeout(() => setFocusRid(''), 2500); return () => clearTimeout(t) }, [focusRid])
@@ -207,7 +223,9 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
     for (const c of data.verdict?.takenBy?.cards || []) for (const id of c.conns || []) m[String(id)] = c.label || c.id
     return m
   }, [data.verdict])
-  const fullCtx = { ...ctx, selected, runConns }
+  // coreApi and coreId: a reader's Reveal and "Send to an investigation" (SendToCase.jsx)
+  const fullCtx = { ...ctx, selected, runConns, coreApi: api, coreId }
+  const rootAction = api.toCase ? (r) => <SendToCase api={api} coreId={coreId} what={{ roots: [r.id] }} label="Send to an investigation" variant="ghost" /> : undefined
   const sessions = data.readers.find((r) => r.view === 'sessions' && r.state === 'done' && /\d+ sessions?/.test(r.summary || ''))
   const counts = { sessions: sessions ? (/(\d+) sessions?/.exec(sessions.summary) || [])[1] : '' }
   const now = coreNow(data.verdict?.time)
@@ -223,9 +241,11 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
           onOpen={onOpenCore ? (id) => { setComparing(false); if (id !== coreId) onOpenCore(id) } : undefined} />
       ) : (
         <>
-        {api.compare && (
-          <div className="flex justify-end">
-            <Button size="sm" variant="outline" onClick={() => setComparing('core')}>Compare with another core</Button>
+        {(api.compare || api.toCase) && (
+          <div className="flex justify-end gap-2">
+            {api.compare && <Button size="sm" variant="outline" onClick={() => setComparing('core')}>Compare with another core</Button>}
+            <SendToCase api={api} coreId={coreId} variant="primary"
+              choices={coreCaseChoices({ verdict: data.verdict, waits: data.waits, readers: data.readers })} />
           </div>
         )}
         <CoreTabs views={views} view={view} onView={onView} counts={counts} />
@@ -240,12 +260,23 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
             <ReaderTab view="waits" data={data} ctx={fullCtx} focusRid={focusRid} empty=""
               before={(
                 <section aria-label="Who waits on whom" className="ui-card rounded-xl border bg-surface p-4">
-                  <WaitTree graph={data.waits} now={now} onOpen={openRef} onEvidence={goEvidence} />
+                  <WaitTree graph={data.waits} now={now} onOpen={openRef} onEvidence={goEvidence} rootAction={rootAction} />
                 </section>
               )} />
           )}
-          {['sessions', 'locks', 'engine'].includes(view) && (
-            <ReaderTab view={view} data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY[view]} />
+          {view === 'sessions' && (
+            <ReaderTab view="sessions" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.sessions}
+              before={<SessionsLocksData data={data} kind="sessions" now={now} selected={selected}
+                onSelect={(ref, id) => setSelected(ref.startsWith('session:') ? String(id) : ref)}
+                onQueue={(k) => { setLockFocus(k); onView('locks') }} onThread={ctx.onThread} />} />
+          )}
+          {view === 'locks' && (
+            <ReaderTab view="locks" data={data} ctx={fullCtx} focusRid={focusRid} empty=""
+              before={<SessionsLocksData data={data} kind="locks" now={now} focusKey={lockFocus}
+                onSession={(ref) => { setSelected(ref.startsWith('session:') ? ref.slice(8) : ref); onView('sessions') }} />} />
+          )}
+          {view === 'engine' && (
+            <ReaderTab view="engine" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.engine} />
           )}
           {view === 'cluster' && (
             <ReaderTab view="cluster" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.cluster}

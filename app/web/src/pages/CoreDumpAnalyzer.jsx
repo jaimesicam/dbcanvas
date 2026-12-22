@@ -135,6 +135,10 @@ export default function CoreDumpAnalyzer() {
     setPicked({ id, name: rest.join('~') }); setShowHome(false); setView('overview')
   }
   useHandoff('dbcanvas.openCore', openCoreById)
+  // An investigation's item sent from this page: its core, at the view it came from.
+  useHandoff('dbcanvas.openCoreAt', (raw) => {
+    try { const o = JSON.parse(raw); openCoreById(o.core); if (o.view) setView(o.view) } catch { /* not ours */ }
+  })
   useEffect(() => {
     // targets is null until the fetch above lands, so this must not assume an array.
     // An effect that throws is caught by nothing: React unmounts the root and the

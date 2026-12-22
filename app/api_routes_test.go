@@ -98,6 +98,10 @@ func TestAdminRoutesUnchanged(t *testing.T) {
 		// Building an image runs a build on the host's Docker daemon, which is the
 		// installation itself rather than anybody's stack. Admin, deliberately.
 		"POST /api/images/{id}/build": true,
+		// Revealing a masked value of a core (a password in memory) and reading the audit log
+		// that records each reveal: admin, deliberately (spec 12, corereaders_secrets.go).
+		"POST /api/gdb/cores/{core}/readers/{rid}/reveal": true,
+		"GET /api/system/audit":                           true,
 	}
 	got := map[string]bool{}
 	for _, rt := range apiRoutes() {

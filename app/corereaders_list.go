@@ -188,6 +188,12 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	cs := coreStateFor(id, tgt.BuildID)
 	envs := cs.envelopes()
 	e.How, e.At = coreHowAndAt(c.Name, c.Signal, c.Modified, c.WriterAt, envs)
+	take := readCoreTakeRecord(coreDirOf(tgt, c.Name), c.Name)
+	if take.isAbort() {
+		e.How = "abort" // DBCanvas sent the SIGABRT (its record beside the core), whatever the core says
+	} else if e.TakenBy != nil && e.TakenBy.Source == coreLinkCrash {
+		e.How = "crash" // caught by the armed watch (corearm.go): an assertion's SIGABRT is a crash too
+	}
 	if strings.TrimSpace(e.Signal) == "" {
 		e.Signal = coreSignalOf(envs) // the listing reads none for a collected abort core (MongoDB test)
 	}
@@ -222,7 +228,7 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	e.State, e.Steps, e.Progress, e.Why, e.Warnings = corePrepView(tgt, c.Name, len(envs))
 	e.Types = !coreGDBOptsFor(tgt, c.Name).SymbolsOnly
 	if len(envs) > 0 {
-		v := buildCoreVerdict(coreVerdictInput{Envs: envs, Engine: e.Engine})
+		v := buildCoreVerdict(coreVerdictInput{Envs: envs, Engine: e.Engine, Take: take})
 		e.Verdict = &coreListVerd{Class: v.Class, Line: v.Headline}
 	}
 	return e

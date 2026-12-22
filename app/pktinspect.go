@@ -857,7 +857,9 @@ func (a *App) handlePktGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, c.public())
+	pub := c.public()
+	a.pktCoreIDFill(&pub) // the core taken at the hit, by its Core dump id (pktcore.go)
+	writeJSON(w, http.StatusOK, pub)
 }
 
 // pktOwned resolves the capture in the URL and checks the caller may see it.

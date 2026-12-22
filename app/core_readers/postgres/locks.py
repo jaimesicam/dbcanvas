@@ -467,8 +467,11 @@ def guc_is_secret(name):
     return bool(_GUC_SECRET.search(n))
 
 
-def mask_value(s):
-    return "(empty)" if not s else "******** (set, %d bytes)" % len(s)
+def mask_value(s, label=None):
+    if not s: return "(empty)"
+    # a ref the app can reveal (spec 12), in a run by the app only (_lib/base.dbc_secret_ref)
+    ref = globals()["dbc_secret_ref"](label, s) if "dbc_secret_ref" in globals() else None
+    return "******** (set, %d bytes)" % len(s) if not ref else "******** (set, %d bytes, ref %s)" % (len(s), ref)
 
 
 def mask_conninfo(s):
@@ -562,7 +565,7 @@ def guc_rows():
         name = pstr(g["name"]) or "?"
         try: val = guc_value(g)
         except Exception as e: val = "<%s>" % str(e)[:60]
-        if guc_is_secret(name): val = mask_value(val)
+        if guc_is_secret(name): val = mask_value(val, name)
         val = mask_conninfo(val)
         sf = pstr(g["sourcefile"])
         rows.append({"name": name, "setting": val, "unit": guc_unit(int(g["flags"])),

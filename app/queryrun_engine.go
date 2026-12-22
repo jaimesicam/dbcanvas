@@ -1651,6 +1651,7 @@ func (run *qrRun) save() {
 	}
 	d := run.snapshot(0, true)
 	d.Saved = true
+	d.Takes = run.takesCopy()
 	var stackID int64
 	for _, c := range run.cards {
 		if !c.spec.Skip {

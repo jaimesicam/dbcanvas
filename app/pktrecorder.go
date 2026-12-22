@@ -69,6 +69,8 @@ type pktRecorderInfo struct {
 	// Notes are what the page should know but is not a hit: a Query Runner run that
 	// finished without firing, a server log that could no longer be read.
 	Notes []string `json:"notes,omitempty"`
+	// Core is the live core taken at the first hit, when the ring asks for one (pktcore.go).
+	Core *pktHitCore `json:"core,omitempty"`
 }
 
 type pktRecorderHit struct {
@@ -245,7 +247,9 @@ func (a *App) pktRingPoll(ctx context.Context, c *pktCapture, hosts map[string]p
 	// Decode what is kept and publish it like a live capture (pktlive.go).
 	a.pktLiveUpdate(ctx, c, hosts)
 	if hit := a.ringCheck(ctx, c, pktNow()); hit != nil {
-		return c.ringFire(*hit, pktNow())
+		end := c.ringFire(*hit, pktNow())
+		a.pktCoreAtHit(c, *hit) // a core of the server at the hit, when asked (pktcore.go)
+		return end
 	}
 	return false
 }

@@ -59,7 +59,11 @@ def main(env):
                 tb, _ = beside_taken_by()
             except Exception:
                 tb = None
-            if tb and tb.get("by") == "dbcanvas" and tb.get("kind") == "abort" and tb.get("pid") == pid and isinstance(tb.get("sender"), int):
+            try:
+                cname = core_path()
+            except Exception:
+                cname = None
+            if taken_by_dbcanvas(tb, pid, None, cname) and isinstance(tb.get("sender"), int):
                 # DBCanvas sent the abort (its take record): the server's handler re-raised it
                 kb, src = (tb["sender"], 0, "DBCanvas took this core: kill -ABRT %d" % pid), "taken-by.txt"
                 sig["sender_name"] = "DBCanvas, the abort take"
@@ -74,7 +78,11 @@ def main(env):
                 tb, _ = beside_taken_by()
             except Exception:
                 tb = None
-            if taken_by_dbcanvas(tb, pid, sig["sender_pid"]):
+            try:
+                cname = core_path()
+            except Exception:
+                cname = None
+            if taken_by_dbcanvas(tb, pid, sig["sender_pid"], cname):
                 sig["sender_name"] = "DBCanvas, the abort take"
         env.fact("signal", sig)
         items.append(("Signal", "%d %s" % (si["no"], si["name"])))

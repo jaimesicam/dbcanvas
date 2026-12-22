@@ -104,7 +104,9 @@ type coreInstallProgress struct {
 }
 
 func (p coreInstallProgress) String() string {
-	s := coreHumanBytes(p.Downloaded) + " downloaded"
+	// this package's own download (the caches' growth since its script started), not the caches'
+	// total that diagnose's "downloads" shows
+	s := coreHumanBytes(p.Downloaded) + " downloaded for this package"
 	if p.Rate > 0 {
 		s += ", " + coreHumanBytes(int64(p.Rate)) + "/s"
 	} else if p.Still >= time.Minute {

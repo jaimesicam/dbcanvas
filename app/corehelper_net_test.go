@@ -55,6 +55,8 @@ func (e *netHelperEngine) Exec(ctx context.Context, id string, cmd []string, env
 		return ExecResult{Stdout: "bytes " + itoa64(b) + "\nfiles 2\nproxy http://intranet.example.net:3128\n"}, nil
 	case script == coreHelperDiagScript:
 		return ExecResult{Stdout: "@@SECTION processes\n1 dnf\n@@SECTION downloads\nbytes 1\n"}, nil
+	case script == coreHelperProxyResolverScript && id == "cid-intranet":
+		return ExecResult{Stdout: "# the Intranet proxy (" + strings.TrimPrefix(env[0], "PROXY=") + ", Squid on this node) resolves …\nhosts file: 15.204.182.114 repo.percona.com\n"}, nil
 	case script == coreInstallKillScript:
 		e.nmu.Lock()
 		e.killed++
@@ -375,5 +377,87 @@ func TestCoreHelperFileDownload(t *testing.T) {
 	app.handleFSDownload(w, r)
 	if spy.got != h.ContainerID+":/etc/hosts" {
 		t.Errorf("download: %d %s (read %q)", w.Code, w.Body.String(), spy.got)
+	}
+}
+
+// diagnose's resolver with the Intranet proxy: the client's own getent is labelled as not what
+// dnf uses, and the Intranet node is asked how it resolves repo.percona.com (retest 5, R-1).
+func TestCoreHelperDiagnoseResolverThroughProxy(t *testing.T) {
+	t.Setenv("DOMAIN", "example.net")
+	app, _, st := newNetHelperTest(t, true)
+	c := helperCore(st.ID, "core.1", "8.4.13-13.1", "amd64")
+	coreRecordCollected(&c)
+	app.coreHelperRun(context.Background(), st, c, false)
+	nid := coreHelperNodeID(coreHelperKeyOf(c))
+	r := httptest.NewRequest("GET", "/api/stacks/x/nodes/"+nid+"/diagnose", nil)
+	r = withPrincipal(r, principal{User: User{ID: 1}})
+	r.SetPathValue("id", itoa64(st.ID))
+	r.SetPathValue("nid", nid)
+	w := httptest.NewRecorder()
+	app.handleCoreHelperDiagnose(w, r)
+	var d coreHelperDiag
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &d) != nil {
+		t.Fatalf("diagnose: %d %s", w.Code, w.Body.String())
+	}
+	got := d.Sections["resolver (proxy)"]
+	if !strings.Contains(got, "http://intranet.example.net:3128") || !strings.Contains(got, "hosts file: 15.204.182.114 repo.percona.com") {
+		t.Errorf("resolver (proxy): %q (sections %v)", got, d.Sections)
+	}
+	// Without an Intranet there is no proxy section.
+	app2, _, st2 := newNetHelperTest(t, false)
+	c2 := helperCore(st2.ID, "core.2", "8.4.13-13.1", "amd64")
+	coreRecordCollected(&c2)
+	app2.coreHelperRun(context.Background(), st2, c2, false)
+	nid2 := coreHelperNodeID(coreHelperKeyOf(c2))
+	r = withPrincipal(httptest.NewRequest("GET", "/x", nil), principal{User: User{ID: 1}})
+	r.SetPathValue("id", itoa64(st2.ID))
+	r.SetPathValue("nid", nid2)
+	w = httptest.NewRecorder()
+	app2.handleCoreHelperDiagnose(w, r)
+	d = coreHelperDiag{}
+	if json.Unmarshal(w.Body.Bytes(), &d) != nil || d.Sections["resolver (proxy)"] != "" {
+		t.Errorf("no proxy: %s", w.Body.String())
+	}
+}
+
+// The client's resolver section says whether the package manager uses it.
+func TestCoreHelperDiagResolverLabel(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	out, err := exec.Command(sh, "-c", coreHelperDiagScript).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := splitDiagSections(string(out))
+	if !strings.Contains(m["resolver"], "resolves the repositories' names") {
+		t.Errorf("resolver section unlabelled: %q", m["resolver"])
+	}
+}
+
+// diagnose's install log leaves out the image's old lines (retest 5, R-4).
+func TestCoreLogSinceAwk(t *testing.T) {
+	awk, err := exec.LookPath("awk")
+	if err != nil {
+		t.Skip("no awk")
+	}
+	log := "2026-11-17T09:00:00+0000 DDEBUG Removing file /var/cache/dnf/x\n  continued old\n" +
+		"2026-12-22T10:34:30+0000 INFO downloading percona-server-server\n  continued new\n" +
+		"Log started: 2026-11-17  09:00:00\nold apt\nLog started: 2026-12-22  10:35:00\nnew apt\n"
+	cmd := exec.Command(awk, "-v", "since=2026-12-22T10:33:00", coreLogSinceAwk)
+	cmd.Stdin = strings.NewReader(log)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	if strings.Contains(got, "old") || !strings.Contains(got, "continued new") || !strings.Contains(got, "new apt") {
+		t.Errorf("filtered: %q", got)
+	}
+	cmd = exec.Command(awk, "-v", "since=", coreLogSinceAwk)
+	cmd.Stdin = strings.NewReader(log)
+	if out, _ := cmd.Output(); !strings.Contains(string(out), "continued old") {
+		t.Errorf("no SINCE keeps everything: %q", out)
 	}
 }

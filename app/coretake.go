@@ -222,7 +222,7 @@ echo "at=$(date +%s)"
 # the take's own record: the readers name DBCanvas as the sender even when the server's crash
 # handler re-raises the signal (mongod, valkey-server: the core then says "sent by itself")
 printf 'by=dbcanvas\nkind=abort\npid=%s\nsender=%s\nat=%s\n' "$T" "$$" "$(date +%s)" > ` + coreTakeDir + `/$NAME.beside/taken-by.txt 2>/dev/null
-kill -ABRT "$T" && echo "aborted=$T"`
+kill -ABRT "$T" && { printf 'sent_ms=%s\n' "$(date +%s%3N)" >> ` + coreTakeDir + `/$NAME.beside/taken-by.txt 2>/dev/null; echo "aborted=$T"; }`
 
 // coreAbortInfoScript writes systemd-coredump's record of the fatal core (coredumpctl info, by
 // the crashed pid P) into the beside directory B, waiting a little for the journal entry.
@@ -235,7 +235,7 @@ exit 0`
 
 // coreFindScript lists cores newer than AT where a fatal core can land: the process's working
 // directory (a relative core_pattern), systemd-coredump's store, /var/crash, apport's store.
-const coreFindScript = `for d in "$CWD" /var/lib/systemd/coredump /var/crash /var/lib/apport/coredump; do
+const coreFindScript = `for d in "$CWD" /var/lib/systemd/coredump /var/crash /var/lib/apport/coredump /var/lib/dbcanvas-crash; do
   [ -d "$d" ] || continue
   find "$d" -maxdepth 1 -type f \( -name 'core' -o -name 'core.*' -o -name 'core-*' -o -name 'core_*' \) -newermt "@$AT" -printf '%s\t%p\n' 2>/dev/null
 done | grep -v '/core-abort-' | head -5`

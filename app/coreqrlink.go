@@ -58,7 +58,23 @@ type coreQRLink struct {
 	Cards    []coreQRCard   `json:"cards,omitempty"`
 	Expect   []coreQRExpect `json:"expect,omitempty"`
 	Text     string         `json:"text"` // "Taken by Query Runner run … at 41 s (live core of ps-01)"
+	// Source is who took the core: "" for a Query Runner run, "packets" for a Packets flight
+	// recorder's hit (pktcore.go), "crash" for a crash the armed watch caught (corearm.go).
+	Source string `json:"source,omitempty"`
+	// CaptureID, HitWhat and AfterHitMs: the Packets capture, what fired its hit, and how long
+	// after the hit the core was written.
+	CaptureID  string `json:"captureId,omitempty"`
+	HitWhat    string `json:"hitWhat,omitempty"`
+	AfterHitMs int64  `json:"afterHitMs,omitempty"`
+	// CrashAt: when the caught crash core was written (its mtime on the node).
+	CrashAt string `json:"crashAt,omitempty"`
 }
+
+// The sources of a core's record besides the Query Runner.
+const (
+	coreLinkPackets = "packets"
+	coreLinkCrash   = "crash"
+)
 
 var coreQRLinks = struct {
 	sync.Mutex
@@ -91,6 +107,24 @@ func coreQRCoreName(p string) string {
 }
 
 func coreQRLinkText(l coreQRLink) string {
+	switch l.Source {
+	case coreLinkPackets:
+		t := "Taken at the Packets hit"
+		if l.HitWhat != "" {
+			t += fmt.Sprintf(" %q", pktTrimRunes(l.HitWhat, 120))
+		}
+		t += fmt.Sprintf(" (capture %s)", l.CaptureID)
+		if l.AfterHitMs > 0 {
+			t += fmt.Sprintf(", %s after it", coreSecs(float64(l.AfterHitMs)/1000))
+		}
+		return t + ": a live core of " + l.Server
+	case coreLinkCrash:
+		t := "Caught by the armed watch: " + l.Server + " crashed"
+		if l.CrashAt != "" {
+			t += " at " + l.CrashAt
+		}
+		return t + " and left this core"
+	}
 	what := "a live core"
 	if l.Kind == "abort" {
 		what = "a fatal core (SIGABRT)"
@@ -115,7 +149,8 @@ func recordCoreQRLink(l coreQRLink) {
 	coreQRLoadLocked()
 	out := coreQRLinks.list[:0]
 	for _, x := range coreQRLinks.list {
-		if x.RunID == l.RunID && x.Kind == l.Kind && x.AtMs == l.AtMs && x.Server == l.Server {
+		if x.RunID == l.RunID && x.Kind == l.Kind && x.AtMs == l.AtMs && x.Server == l.Server &&
+			x.Source == l.Source && x.CaptureID == l.CaptureID && (l.Source == "" || x.CorePath == l.CorePath) {
 			continue
 		}
 		out = append(out, x)
