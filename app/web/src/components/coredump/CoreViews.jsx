@@ -28,9 +28,10 @@ export function useCoreData(api, coreId) {
 
   useEffect(() => {
     let live = true
-    api.registry().then((r) => { if (live) setRegistry(r || { readers: [] }) }).catch(() => { if (live) setRegistry({ readers: [] }) })
+    // for the open core (re-test N-8: By hand showed mongodb-thin/BUILD_ID without it)
+    api.registry(coreId).then((r) => { if (live) setRegistry(r || { readers: [] }) }).catch(() => { if (live) setRegistry({ readers: [] }) })
     return () => { live = false }
-  }, [api])
+  }, [api, coreId])
 
   const loadReaders = useCallback(() => {
     if (!coreId) return Promise.resolve()

@@ -436,3 +436,20 @@ func TestCoreVerdictPXCRound3(t *testing.T) {
 		t.Errorf("dedupe: %+v", ct)
 	}
 }
+
+// MongoDB re-test N-7: once the reduced debug file is there, a result read without types
+// (mongodb.hang's "types": false, or its note in results stored before the fact) is read again.
+func TestCoreReadWithoutTypes(t *testing.T) {
+	hang := &coreRun{State: "done", env: &coreEnvelope{OK: true, Facts: rawFacts(map[string]string{"types": "false"})}}
+	if !coreReadWithoutTypes(hang, true) || coreReadWithoutTypes(hang, false) {
+		t.Error("types fact")
+	}
+	old := &coreRun{State: "done", env: &coreEnvelope{OK: true, Notes: []string{"symbols only: threads are not joined to operations (no types)"}}}
+	if !coreReadWithoutTypes(old, true) {
+		t.Error("stored before the fact")
+	}
+	typed := &coreRun{State: "done", env: &coreEnvelope{OK: true, Facts: rawFacts(map[string]string{"types": "true"})}}
+	if coreReadWithoutTypes(typed, true) || coreReadWithoutTypes(&coreRun{State: "running"}, true) || coreReadWithoutTypes(nil, true) {
+		t.Error("a typed, running or missing result is not read again")
+	}
+}

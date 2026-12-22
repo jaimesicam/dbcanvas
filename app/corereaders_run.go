@@ -840,11 +840,12 @@ func (a *App) handleCoreReaderRunSet(w http.ResponseWriter, r *http.Request) {
 	rids := coreSetFor(reg, tgt.Product, set)
 	if r.URL.Query().Get("rerun") == "" {
 		// Already read: not again, unless asked. One that was off (it needed types the core
-		// had not got then) or failed is run: the types may be there now.
+		// had not got then), failed, or was read without types the core has now is run.
+		typesNow := !coreGDBOptsFor(tgt, cs.id.Core).SymbolsOnly
 		cs.mu.Lock()
 		var keep []string
 		for _, id := range rids {
-			if run := cs.runs[id]; run == nil || run.env == nil || run.State == "off" || run.State == "failed" {
+			if run := cs.runs[id]; run == nil || run.env == nil || run.State == "off" || run.State == "failed" || coreReadWithoutTypes(run, typesNow) {
 				keep = append(keep, id)
 			}
 		}

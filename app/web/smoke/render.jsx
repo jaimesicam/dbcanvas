@@ -4278,6 +4278,20 @@ check('core dump (re-test): a root says what it does: the executing client runs,
   return 'ok'
 })
 
+const n8Seen = []
+{
+  const real = globalThis.fetch
+  globalThis.fetch = async (url) => { n8Seen.push(String(url)); return new Response('{"readers":[]}', { status: 200, headers: { 'content-type': 'application/json' } }) }
+  try {
+    await httpCoreApi.registry('3~lc-1~core.mongod.18711.1797916579')
+    await httpCoreApi.registry()
+  } catch (e) { n8Seen.push(`error: ${e.message}`) } finally { globalThis.fetch = real }
+}
+check('core dump (re-test N-8): the open core\'s registry asks for that core\'s by-hand paths', () => {
+  if (n8Seen[0] !== '/api/gdb/readers?core=3~lc-1~core.mongod.18711.1797916579' || n8Seen[1] !== '/api/gdb/readers') throw new Error(n8Seen.join(' | '))
+  return 'ok'
+})
+
 check('core dump: the kind filter keeps the path to a match, marked as context; the text filter finds a table', () => {
   const t = waitTree(FIX_WAITS)
   const rows = flattenTree(t.roots, { kind: 'row lock' })

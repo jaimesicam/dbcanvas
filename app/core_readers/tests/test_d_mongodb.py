@@ -146,6 +146,20 @@ class Mongo(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
+    def test_repl_standalone(self):
+        # re-test N-9: a standalone read STARTUP / term -1 / self index -1 / replica set ""
+        R = H.load_reader("mongodb/repl.py")
+        self.assertTrue(R.is_standalone("", -1))
+        self.assertFalse(R.is_standalone("psmrs-cluster-01", 0))
+        self.assertFalse(R.is_standalone(None, -1))      # not readable: decides nothing
+
+    def test_no_types_points_to_read_with_types(self):
+        # re-test N-10: the off reason was "build a thin debug file … with _tools/mongodb-thin-debuginfo.py"
+        for rel in ("mongodb/locks.py", "mongodb/ops.py"):
+            M = H.load_reader(rel)
+            self.assertIn("Read with types", M.NO_TYPES)
+            self.assertNotIn("_tools/", M.NO_TYPES)
+
     def test_config_fcv_text(self):
         C2 = H.load_reader("mongodb/config.py")
         self.assertEqual(C2.fcv_text("kVersion_8_0"), "8.0")            # truth getParameter: 8.0

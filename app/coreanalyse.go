@@ -178,8 +178,9 @@ func (a *App) handleCoreAnalyse(w http.ResponseWriter, r *http.Request) {
 		for _, rid := range coreSetFor(reg, tgt.Product, "cheap") {
 			cheap[rid] = true
 		}
+		typesNow := !coreGDBOptsFor(tgt, id.Core).SymbolsOnly
 		for _, rid := range coreSetFor(reg, tgt.Product, "all") {
-			if coreAnalyseRerun(cs.runs[rid], cheap[rid]) {
+			if coreAnalyseRerun(cs.runs[rid], cheap[rid]) || coreReadWithoutTypes(cs.runs[rid], typesNow) {
 				todo = append(todo, rid)
 			}
 		}
@@ -440,6 +441,24 @@ func parseCoreBeside(out string) []coreBesideFile {
 		files = append(files, f)
 	}
 	return files
+}
+
+// coreReadWithoutTypes: a result read without types (the reader's "types": false fact) while the
+// core has them now (MongoDB's reduced debug file was built since): read again, so mongodb.hang
+// joins threads to operations and the verdict loses "types are needed" (re-test N-7).
+func coreReadWithoutTypes(run *coreRun, typesNow bool) bool {
+	if !typesNow || run == nil || run.env == nil || (run.State != "done" && run.State != "failed" && run.State != "off") {
+		return false
+	}
+	if string(run.env.Facts["types"]) == "false" {
+		return true
+	}
+	for _, n := range run.env.Notes { // results stored before the fact existed
+		if strings.HasPrefix(n, "symbols only:") {
+			return true
+		}
+	}
+	return false
 }
 
 // coreAnalyseRerun: Analyse (and Analyse again) runs a cheap reader that has not run, and any

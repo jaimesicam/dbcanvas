@@ -389,8 +389,10 @@ def section(env, title, fn):
         env.error("%s: %s" % (title, str(e)[:300])); return False
 
 
-NO_TYPES = ("MongoDB types are not loaded: build a thin debug file for this mongod with "
-            "_tools/mongodb-thin-debuginfo.py and point gdb at it (set debug-file-directory); never load the full debuginfo")
+# what turns types on, in the words of the page (re-test N-10: it was a developer instruction);
+# by hand, the kit's README says how to build the reduced file
+NO_TYPES = ("needs MongoDB's types: use Read with types on the Cores list (it downloads the debug package once "
+            "and builds a reduced debug file); by hand, point gdb at that file's directory with set debug-file-directory")
 
 
 def mg_run(rid, body, need_types=True):
@@ -398,6 +400,9 @@ def mg_run(rid, body, need_types=True):
     try:
         mg_setup()
         env.fact("engine", "mongodb")
+        # whether this run had types: a result read without them is read again once they are there
+        # (re-test N-7: mongodb.hang stayed symbols-only after Read with types)
+        env.fact("types", have_types())
         if need_types and not have_types():
             env.ok = False; env.error(NO_TYPES); env.fact("needs", "types")
         else:
@@ -446,6 +451,12 @@ def member_state(is_self, state_set, hb_state, my_state, health):
     return (MS.get(hb_state, "?") if state_set else "?"), health
 
 
+def is_standalone(repl_set, self_index):
+    """pure: no --replSet (empty setting) and no member index: a standalone mongod. repl_set None
+    (not readable) decides nothing."""
+    return repl_set == "" and (self_index is None or self_index < 0)
+
+
 def behind(members, self_wall_ms, threshold_ms=10000):
     """members [{"host","self","applied_wall_ms"}] -> [(host, seconds behind)] (pure)"""
     out = []
@@ -469,6 +480,16 @@ def body(env):
             env.note("coordinator vtable: %s (expected ReplicationCoordinatorImpl)" % vt)
     except Exception: pass
     rc = gdb.Value(raw).cast(T("mongo::repl::ReplicationCoordinatorImpl").pointer()).dereference()
+    rs = None
+    try: rs = sstr(rc["_settings"]["_replSetString"])
+    except Exception: pass
+    if is_standalone(rs, I(rc["_selfIndex"])):
+        # a standalone mongod still has a coordinator: its STARTUP / term -1 / kFollower are defaults,
+        # not a member's state (re-test N-9)
+        env.section_kv("Replication", [("replication", "standalone (no replica set): mongod was not started with --replSet",
+                                        "read", "replSet setting empty and no member index in the coordinator")])
+        env.fact("mongodb_repl", {"state": "standalone"})
+        return
     state = MS.get(I(rc["_memberState"]), "?")
     kv = [("member state", state), ("term", I(rc["_termShadow"])), ("self index", I(rc["_selfIndex"])),
           ("stepdown pending / shutdown / quiesce", "%s / %s / %s" % (I(rc["_stepDownPending"]), B(rc["_inShutdown"]), B(rc["_inQuiesceMode"])))]

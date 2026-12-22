@@ -390,8 +390,10 @@ def section(env, title, fn):
         env.error("%s: %s" % (title, str(e)[:300])); return False
 
 
-NO_TYPES = ("MongoDB types are not loaded: build a thin debug file for this mongod with "
-            "_tools/mongodb-thin-debuginfo.py and point gdb at it (set debug-file-directory); never load the full debuginfo")
+# what turns types on, in the words of the page (re-test N-10: it was a developer instruction);
+# by hand, the kit's README says how to build the reduced file
+NO_TYPES = ("needs MongoDB's types: use Read with types on the Cores list (it downloads the debug package once "
+            "and builds a reduced debug file); by hand, point gdb at that file's directory with set debug-file-directory")
 
 
 def mg_run(rid, body, need_types=True):
@@ -399,6 +401,9 @@ def mg_run(rid, body, need_types=True):
     try:
         mg_setup()
         env.fact("engine", "mongodb")
+        # whether this run had types: a result read without them is read again once they are there
+        # (re-test N-7: mongodb.hang stayed symbols-only after Read with types)
+        env.fact("types", have_types())
         if need_types and not have_types():
             env.ok = False; env.error(NO_TYPES); env.fact("needs", "types")
         else:

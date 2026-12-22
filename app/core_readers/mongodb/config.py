@@ -387,8 +387,10 @@ def section(env, title, fn):
         env.error("%s: %s" % (title, str(e)[:300])); return False
 
 
-NO_TYPES = ("MongoDB types are not loaded: build a thin debug file for this mongod with "
-            "_tools/mongodb-thin-debuginfo.py and point gdb at it (set debug-file-directory); never load the full debuginfo")
+# what turns types on, in the words of the page (re-test N-10: it was a developer instruction);
+# by hand, the kit's README says how to build the reduced file
+NO_TYPES = ("needs MongoDB's types: use Read with types on the Cores list (it downloads the debug package once "
+            "and builds a reduced debug file); by hand, point gdb at that file's directory with set debug-file-directory")
 
 
 def mg_run(rid, body, need_types=True):
@@ -396,6 +398,9 @@ def mg_run(rid, body, need_types=True):
     try:
         mg_setup()
         env.fact("engine", "mongodb")
+        # whether this run had types: a result read without them is read again once they are there
+        # (re-test N-7: mongodb.hang stayed symbols-only after Read with types)
+        env.fact("types", have_types())
         if need_types and not have_types():
             env.ok = False; env.error(NO_TYPES); env.fact("needs", "types")
         else:
@@ -574,8 +579,23 @@ def body(env):
         section(env, gname, one)
     def parsed():
         sg = ev("mongo::serverGlobalParams")
-        env.text("Parsed options (getCmdLineOpts.parsed)", json.dumps(bsonobj(sg["parsedOpts"]), indent=1, default=str))
-        env.text("Command line", js(bsonobj(sg["argvArray"]), 2000))
+        for title, member in (("Parsed options (getCmdLineOpts.parsed)", "parsedOpts"), ("Command line", "argvArray")):
+            try:
+                d, why = bsonobj(sg[member]), ""
+            except Exception as e:
+                d, why = None, "serverGlobalParams.%s not read: %s" % (member, dbc_errtext(e)[:160])
+            if d:
+                env.text(title, json.dumps(d, indent=1, default=str) if member == "parsedOpts" else js(d, 2000))
+                continue
+            # re-test: both sections were empty with no reason
+            why = why or ("serverGlobalParams.%s is %s in this core" % (member, "an empty object" if d == {} else "not set (no buffer)"))
+            items = [("options", "", "absent", why)]
+            if member == "argvArray":
+                try:
+                    args = (core_info().get("prpsinfo") or {}).get("psargs")
+                    if args: items = [("command line", args, "read", "the core's NT_PRPSINFO (the first 80 characters); " + why)]
+                except Exception: pass
+            env.section_kv(title, items)
     section(env, "parsedOpts", parsed)
     def fcv():
         env.section_kv("Feature compatibility version", fcv_items(ev("mongo::serverGlobalParams")))

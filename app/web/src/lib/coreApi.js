@@ -59,7 +59,8 @@ export const httpCoreApi = {
 
   // GET /api/gdb/readers → { readers: [{ id, title, engine, products, needs, cost, versions:
   //   { verified, read }, after, view, question?, how?, absent?, sample? }] }
-  registry: () => request('GET', '/api/gdb/readers'),
+  // With a core: each reader also carries that core's by-hand paths (typeDonor, debugDir).
+  registry: (core) => request('GET', core ? `/api/gdb/readers?core=${enc(core)}` : '/api/gdb/readers'),
   // GET /api/gdb/readers/{rid}/script → the stand-alone script (text/x-python, or {script}).
   script: (rid) => request('GET', scriptUrl(rid)).then((r) => (typeof r === 'string' ? r : r?.script || '')),
 
