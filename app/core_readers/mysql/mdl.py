@@ -272,10 +272,22 @@ _M_SQL_SECRET = re.compile(
 
 def mmask_sql(text):
     """statement text with the literals of IDENTIFIED BY, PASSWORD(...), SOURCE_PASSWORD=, SET PASSWORD,
-    ... replaced by <secret> (section 12 of the spec). Other literals are kept."""
+    ... masked (section 12 of the spec): "******** (set, N bytes[, ref sN])" with _lib inlined, else <secret>.
+    Other literals are kept."""
     if not text:
         return text
-    return _M_SQL_SECRET.sub(lambda m: m.group(1) + "<secret>", text)
+    mk = globals().get("masked")  # _lib/mask.py when inlined: length and, in a run by the app, a Reveal ref
+
+    def one(m):
+        lit = m.group(2)
+        if mk is None:
+            return m.group(1) + "<secret>"
+        if globals().get("dbc_raw") and dbc_raw():
+            return m.group(1) + lit
+        q = lit[:1]
+        inner = lit[1:-1] if len(lit) > 1 and lit.endswith(q) else lit[1:]
+        return m.group(1) + mk(inner, "statement: " + m.group(1).strip()[:40])
+    return _M_SQL_SECRET.sub(one, text)
 
 
 def muuid(b):
