@@ -346,3 +346,34 @@ func TestCoreArmRequestValidate(t *testing.T) {
 		t.Errorf("routes: %d", found)
 	}
 }
+
+// PXC's my.cnf has no !includedir (cdt6 on a VM): arming adds a marked core-file line under
+// [mysqld] in my.cnf itself, once, and disarming takes exactly that out again.
+func TestCoreArmMyCnfWithoutIncludedir(t *testing.T) {
+	n := newFakeArmNode(t, "|/usr/lib/systemd/systemd-coredump %P")
+	orig := "[client]\nsocket=/var/lib/mysql/mysql.sock\n\n[mysqld]\ndatadir=/var/lib/mysql\nwsrep_provider=/usr/lib64/galera4/libgalera_smm.so\n"
+	cnf := filepath.Join(n.root, "etc/my.cnf")
+	if err := os.WriteFile(cnf, []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := n.run(t, "ENGINE=mysql\nVM=1\n"+coreArmScript)
+	_, multi := coreArmParse(out)
+	if len(multi["warn"]) != 0 || !strings.Contains(strings.Join(multi["pending"], "\n"), "/etc/my.cnf") {
+		t.Fatalf("arm answered:\n%s", out)
+	}
+	want := "[client]\nsocket=/var/lib/mysql/mysql.sock\n\n[mysqld]\n" + coreArmMyCnfMark + "\ncore-file\ndatadir=/var/lib/mysql\nwsrep_provider=/usr/lib64/galera4/libgalera_smm.so\n"
+	if got := n.read(t, cnf); got != want {
+		t.Fatalf("my.cnf after arm:\n%s", got)
+	}
+	n.run(t, "ENGINE=mysql\nVM=1\n"+coreArmScript) // armed again: the state's mycnf_line is newer than the server, so no second line
+	if got := n.read(t, cnf); got != want {
+		t.Fatalf("my.cnf after a second arm:\n%s", got)
+	}
+	out = n.run(t, coreDisarmScript)
+	if !strings.Contains(out, "took the marked core-file line out") {
+		t.Errorf("disarm answered:\n%s", out)
+	}
+	if got := n.read(t, cnf); got != orig {
+		t.Errorf("my.cnf after disarm:\n%s", got)
+	}
+}

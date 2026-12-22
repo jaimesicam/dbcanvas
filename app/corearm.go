@@ -131,7 +131,7 @@ fi
 if [ "$ENGINE" = mysql ]; then
   CF=0
   if my_print_defaults mysqld 2>/dev/null | grep -q -- '--core[-_]file'; then CF=1; fi
-  MINE=$(sed -n 's/^mycnf=//p' "$S/state" | head -1)
+  MINE=$(sed -n 's/^mycnf=//p;s/^mycnf_line=//p' "$S/state" | head -1)
   if [ -n "$MINE" ] && [ "$MINE" -nt "$P/$PID" ]; then CF=0; fi
   if tr '\0' '\n' < "$P/$PID/cmdline" 2>/dev/null | grep -q -- '--core[-_]file'; then CF=1; fi
   echo "corefile=$CF"
@@ -147,7 +147,23 @@ if [ "$ENGINE" = mysql ]; then
       save mycnf "$R$INC/zz-dbcanvas-core.cnf"
       echo "pending=mysqld writes a core only with core-file, which it reads at start: $INC/zz-dbcanvas-core.cnf turns it on when mysqld next restarts. Until then a crash leaves its stack trace in the error log and no core"
     else
-      echo "warn=mysqld runs without core-file and no option directory was found to add it to: turn on keepCoreDumps for the node, or add core-file under [mysqld]"
+      # No option directory (PXC's my.cnf has no !includedir): a marked line under [mysqld] in my.cnf
+      # itself, which disarm takes out again (the marker line and the line after it).
+      MF=""
+      for f in "$R/etc/my.cnf" "$R/etc/mysql/my.cnf"; do
+        [ -f "$f" ] && grep -q '^\[mysqld\]' "$f" && { MF=$f; break; }
+      done
+      if [ -n "$MF" ] && grep -qxF "` + coreArmMyCnfMark + `" "$MF"; then
+        save mycnf_line "$MF"
+        echo "pending=mysqld writes a core only with core-file, which it reads at start: the marked core-file line under [mysqld] in ${MF#$R} turns it on when mysqld next restarts. Until then a crash leaves its stack trace in the error log and no core"
+      elif [ -n "$MF" ] && awk -v m="` + coreArmMyCnfMark + `" '{print} !d && /^\[mysqld\]/{print m; print "core-file"; d=1}' "$MF" > "$MF.dbcanvas-tmp" && cat "$MF.dbcanvas-tmp" > "$MF"; then
+        rm -f "$MF.dbcanvas-tmp"
+        save mycnf_line "$MF"
+        echo "pending=mysqld writes a core only with core-file, which it reads at start: a marked core-file line under [mysqld] in ${MF#$R} turns it on when mysqld next restarts. Until then a crash leaves its stack trace in the error log and no core"
+      else
+        rm -f "$MF.dbcanvas-tmp" 2>/dev/null
+        echo "warn=mysqld runs without core-file and no option file with [mysqld] was found to add it to: turn on keepCoreDumps for the node, or add core-file under [mysqld]"
+      fi
     fi
   fi
 fi
@@ -158,6 +174,9 @@ echo "armed=1"`
 // ROOT and PROCFS for the tests. It prints pid=, limit=, reraised=1 when a restarted server's
 // limit was raised again, now=, then one "core<TAB>bytes<TAB>mtime<TAB>path" line per core of the
 // server newer than SINCE that DBCanvas did not take itself.
+// coreArmMyCnfMark marks the core-file line arming adds to my.cnf when there is no option directory.
+const coreArmMyCnfMark = "# added by DBCanvas (wait for the next crash); removed when the node is disarmed"
+
 const coreArmPollScript = `R=${ROOT:-}; P=${PROCFS:-/proc}
 ` + coreEngineNames + coreArmRaiseFn + `PID=""
 for n in $NAMES; do p=$(pgrep -o -x "$n" 2>/dev/null) && PID=$p && break; done
@@ -252,6 +271,10 @@ if grep -q '^core_pattern=' "$S/state"; then
 fi
 F=$(get mycnf)
 if [ -n "$F" ] && [ -f "$F" ]; then rm -f "$F"; echo "restored=removed $F (core-file): mysqld reads it at its next start"; fi
+F=$(get mycnf_line)
+if [ -n "$F" ] && [ -f "$F" ] && awk -v m="` + coreArmMyCnfMark + `" 'skip{skip=0; next} $0==m{skip=1; next} {print}' "$F" > "$F.dbcanvas-tmp" && cat "$F.dbcanvas-tmp" > "$F"; then
+  rm -f "$F.dbcanvas-tmp"; echo "restored=took the marked core-file line out of $F: mysqld reads it at its next start"
+fi
 rm -f "$S/state"; rmdir "$S" 2>/dev/null
 echo "disarmed=1"`
 
