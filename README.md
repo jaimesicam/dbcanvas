@@ -300,7 +300,7 @@ cluster misbehave on purpose and show the impact live.
 | [**Stacks**](docs/STACKS.md) | Design, deploy and manage stacks, and every node from its panel. |
 | [**Data Generator**](docs/DATA_GENERATOR.md) | Fill tables with realistic data. |
 | [**Query Runner**](docs/QUERY_RUNNER.md) | Run SQL on several nodes in parallel. |
-| [**Database Explorer**](docs/DATABASE_EXPLORER.md) | Browse and query MySQL, PostgreSQL, MongoDB, Valkey, and PMM's internal databases. |
+| [**Database Explorer**](docs/DATABASE_EXPLORER.md) | Query MySQL, PostgreSQL, MongoDB, Valkey, and PMM's internal databases on a session you keep, see what a statement waits for, and compare the members of a cluster. |
 | [**Benchmark**](docs/BENCHMARK.md) | Run workloads, directly or through a proxy, and measure throughput and latency; every run is kept to compare. |
 | [**Sample Client Code**](docs/SAMPLE_CODE.md) | Generate and run client code for a node in your choice of language and driver. |
 | [**Packets**](docs/PACKETS.md) | Capture traffic on one node or along a path of several, and read it as requests, chains and where the time went. |

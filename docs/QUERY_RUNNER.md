@@ -164,8 +164,11 @@ class) use the same axis.
 Latency is kept as a histogram per second (eight buckets per doubling, 1 µs to 10 min), so a
 percentile is within about 9 % and every range of seconds has its own.
 
-The Database Explorer's **Open in Query Runner** adds a card with the editor's text or selection,
-on the same server and database.
+The Database Explorer's **Loop it in Query Runner** adds cards to the draft: a statement with its
+session's setup, transaction and parameters, two sessions in the order they were run by hand, or the
+two sides of a lock wait. Nothing starts on arrival. In the other direction, **Open in Database
+Explorer** on a card, and **Open in Explorer** on a statement of a run, open it in a tab there without
+running it.
 
 ## Expectations
 

@@ -37,6 +37,13 @@ type releaseNote struct {
 var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.4",
+		Date:    "2026-12-23",
+		Title:   "Database Explorer: a session you keep, and what it waits for",
+		Body:    "A query tab keeps one server connection, so transactions, session settings and temporary tables last between runs, and two sessions can sit side by side. While a statement runs, the Explorer says which lock it waits for, who holds it and what that session ran last. Across members runs one statement on every member of a cluster and compares state, settings, accounts and rows. There is a code editor with completion and parameters, results as a grid or vertically as \\G prints them, staged edits in one transaction, cost, repeat, watch, measured plans and trying an index, a picture of the schema, over a hundred checks, notebooks, and a history that groups and compares runs. Loop it in Query Runner sends a statement, two sessions or a lock wait there. On MySQL a statement that failed is no longer run a second time.",
+		Doc:     "docs/DATABASE_EXPLORER.md",
+	},
+	{
+		Version: "0.1.4",
 		Date:    "2026-12-19",
 		Title:   "Packets: follow a request across several nodes",
 		Body:    "Packets still captures on one node as before, and now also along a path: up to eight nodes at once (a client, the server, the LDAP directory, the DNS, a proxy, cluster members), merged into one timeline where each frame shows where it was seen and how long it took between taps. Frames are read as requests and answers, and as chains across hosts: a login with the DNS lookups and LDAP binds it caused, where its time went and how many round trips it needed. Ladder, Waterfall and Map views, findings, a filter line, recipes with expectations, Try it with a delay on one node and Compare, a flight recorder that keeps the last seconds until an error or a slow answer, LDAP, Kerberos and TLS handshakes decoded with passwords masked, captures kept across restarts, one pcapng for a path, and dbcanvas packets run.",

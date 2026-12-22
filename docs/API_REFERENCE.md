@@ -937,8 +937,25 @@ user or password.
 | Its first page of rows, documents or values | `GET …/connections/{cid}/viewdata?database=&name=&kind=&limit=` |
 | Run SQL, a MongoDB query or a Valkey command | `POST /api/dbexplorer/query` |
 | Cancel your running query | `POST /api/dbexplorer/cancel` |
+| Hold one server connection: list · open · read · keep open · start over · close | `GET`/`POST /api/dbexplorer/sessions` · `GET …/sessions/{ses}` · `POST …/sessions/{ses}/keep` · `POST …/sessions/{ses}/reset` · `DELETE …/sessions/{ses}` |
+| What a session's running statement waits for · what its open transaction holds | `GET …/sessions/{ses}/wait` · `GET …/sessions/{ses}/holding` |
+| What the server knows about an error · end a statement or a session | `POST /api/dbexplorer/errorhelp` · `POST /api/dbexplorer/kill` |
+| What the server is doing now · the plan of a running statement | `GET …/connections/{cid}/activity` · `POST …/connections/{cid}/activity/explain` |
+| The next page of a result · a full export: prepare, read, download, drop | `POST /api/dbexplorer/page` · `POST /api/dbexplorer/exports` · `GET …/exports/{xid}` · `GET …/exports/{xid}/file` · `DELETE …/exports/{xid}` |
+| Several row edits in one transaction, or their statements · rows that reference a row | `POST /api/dbexplorer/stage` · `POST /api/dbexplorer/references` |
+| Repeat a statement and time it · run a read once for a watch | `POST /api/dbexplorer/repeat` · `POST /api/dbexplorer/sample` |
+| Rows a write would touch · run it and see its rows before and after | `POST /api/dbexplorer/touch` · `POST /api/dbexplorer/try` |
+| Measure a plan · what the optimizer knew · suggest an index · try one | `POST /api/dbexplorer/plan/measure` · `POST …/plan/knew` · `POST …/index/suggest` · `POST …/index/try` |
+| Names to complete · a MongoDB aggregation stage by stage | `GET …/connections/{cid}/suggest` · `POST …/connections/{cid}/pipeline` |
+| A cluster's members and state · settings · accounts · tables · row counts · rows · keys | `GET …/connections/{cid}/members` · `…/members/settings` · `…/users` · `…/schema` · `…/counts` · `…/data` · `…/keys` |
+| One statement on every member | `POST /api/dbexplorer/members/run` |
+| Tables and references · find a name · schema notes · compare two schemas | `GET …/connections/{cid}/catalog` · `GET …/find` · `GET …/schemanotes` · `POST /api/dbexplorer/compare` |
+| Accounts · one account's grants · who can do what on an object | `GET …/connections/{cid}/access` · `…/access/grants` · `…/access/object` |
+| Checks · run one · save or delete your own | `GET`/`POST /api/dbexplorer/checks` · `POST …/checks/run` · `DELETE …/checks/{check}` |
+| Notebooks · one · add cells · run elsewhere · export | `GET`/`POST /api/dbexplorer/notebooks` · `GET`/`PUT`/`DELETE …/notebooks/{nb}` · `POST …/notebooks/{nb}/cells` · `POST …/notebooks/targets` · `POST …/notebooks/export` |
+| The query tabs kept for you | `GET`/`PUT /api/dbexplorer/tabs` |
 | Insert, edit or delete one row, or preview the statement | `POST /api/dbexplorer/mutate` |
-| Query history · delete one · clear | `GET /api/dbexplorer/history` · `DELETE …/history/{hid}` · `DELETE …/history` |
+| Query history, filtered · grouped by statement · pin · delete one · clear | `GET /api/dbexplorer/history` · `GET …/history/groups` · `POST …/history/{hid}/pin` · `DELETE …/history/{hid}` · `DELETE …/history` |
 | Saved queries | `GET`/`POST /api/dbexplorer/saved` · `DELETE …/saved/{sid}` |
 | Give a Kubernetes database an address the load tools can reach · remove it | `POST /api/dbexplorer/expose` · `POST /api/dbexplorer/unexpose` |
 
@@ -953,6 +970,10 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' \
 
 - Results are capped at 500 rows by default, 50,000 at most; queries time out after
   30 s by default, 300 s at most.
+- `sessionId` in a query runs it on that session's connection, so transactions, settings and
+  temporary tables hold. `measure: true` adds what the run cost, in `extra.cost`.
+- MongoDB takes shell text in `command` (`db.orders.find({…})`), or the `mongo` object. Valkey takes
+  one command per line in `command`.
 - Valkey's `cursor` is a `SCAN` cursor you pass back to continue.
 - Databases inside a K3D frame are included. `expose` adds a Service beside the
   operator's own and never changes what the operator owns.

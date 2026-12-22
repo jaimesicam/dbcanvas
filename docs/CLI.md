@@ -27,6 +27,15 @@ dbcanvas kinds [KIND] [--json]
 dbcanvas commands [--json]    every command with its arguments and flags
 dbcanvas status [--json]      whether the service runs, and what keeps it up
 dbcanvas stop                 stop the service
+dbcanvas query STACK NODE [STATEMENT] [--db NAME] [--all-members] [--watch SECONDS]
+               [--limit N] [--md] [--json]
+                              run a statement as the Database Explorer does
+dbcanvas check STACK NODE [NAME] [--db NAME] [--md] [--json]
+                              one of its checks on a node, or the list of them
+dbcanvas members STACK CLUSTER settings|state|users|schema [--db NAME] [--all] [--md] [--json]
+                              what differs between the members of a cluster
+dbcanvas notebook ls | notebook run FILE|NAME [--stack STACK] [-o FILE]
+                              the Database Explorer's notebooks
 dbcanvas versions [update|reset]
 dbcanvas doctor
 dbcanvas network check
