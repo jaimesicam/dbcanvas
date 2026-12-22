@@ -3,6 +3,7 @@ import { Icon } from '../components/Icons.jsx'
 import { Card, Button, Badge, Field, inputCls, EngineDot, EmptyState } from '../components/ui.jsx'
 import { benchmarkApi, benchTargetKey } from '../lib/benchmarkApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
+import { useHandoff } from '../lib/handoff.js'
 import { datagenApi } from '../lib/datagenApi.js'
 import { TOOL_HELP, MORE_HELP } from '../lib/help.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
@@ -61,6 +62,19 @@ export default function Benchmark() {
   useEffect(() => { if (run && !active) refreshHistory() }, [run?.status])
 
   const set = (patch) => setCfg((c) => ({ ...c, ...patch }))
+  // A server or a table sent by the Database Explorer: filled in, nothing started.
+  const [sent, setSent] = useState(null)
+  useHandoff('bm.open', (raw) => { try { setSent(JSON.parse(raw)) } catch { /* not one of ours */ } })
+  useEffect(() => {
+    if (!sent || targets === null) return
+    const h = sent
+    setSent(null)
+    const t = h.nodeIds.map((id) => targets.find((x) => String(x.stackId) === String(h.stackId) && String(x.nodeId) === id)).find(Boolean)
+    if (!t) { setErr(`${h.label || 'That server'} is not among the servers this page can load.`); return }
+    // CRUD is the workload of a table of your own; it takes MySQL and PostgreSQL tables from a node.
+    const crud = h.table && t.engine !== 'mongodb' && !t.via
+    set({ target: benchTargetKey(t), ...(crud ? { workload: 'crud', database: h.database, table: h.table, schema: h.schema || '', filterColumns: [], createDb: false } : { workload: 'oltp', table: '' }) })
+  }, [sent, targets]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // CRUD: list the tables for the chosen target+database, then introspect the picked table.
   const [tables, setTables] = useState([])

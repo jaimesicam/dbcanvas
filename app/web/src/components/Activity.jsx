@@ -5,6 +5,10 @@ import { Button } from './ui.jsx'
 import { Icon } from './Icons.jsx'
 import { useDialog } from './Dialog.jsx'
 import { Time } from '../lib/time.js'
+import { parseExplain } from '../lib/scratch/explain.js'
+import { ExplainView } from './scratch/ExplainCard.jsx'
+import { OpenInExplorer } from './dbx/OpenInExplorer.jsx'
+import { canExplain, explainAsk, runningPlan } from '../lib/dbxRunning.js'
 
 // Activity.jsx — what is running inside a node (app/activity.go), arranged around the questions a
 // DBA asks: who blocks whom, which transactions are open and what they hold, what DDL is running
@@ -153,9 +157,9 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onOpenNode, f
   }
   const explain = async (s) => {
     setPlan({ session: s, text: 'Asking the server…' })
-    try { const r = await stackApi.activityExplain(stackId, nid, s.id, s.statement, s.db); setPlan({ session: s, text: r.plan || '(no plan)' }) } catch (e) { setPlan({ session: s, text: e.message }) }
+    try { const r = await stackApi.activityExplain(stackId, nid, s.id, explainAsk(s, engine).statement, s.db); setPlan({ session: s, text: r.plan || '(no plan)' }) } catch (e) { setPlan({ session: s, text: e.message }) }
   }
-  const actions = { kill, explain, busy, killable: !!shown && engine !== 'pgbouncer', explainable: engine === 'mysql' || engine === 'postgres', proxy: isProxy, onOpenNode, highlight, setHighlight }
+  const actions = { kill, explain, busy, source: { from: 'Activity', name: label, stackId, nodeId: nid, engine: isProxy ? (engine === 'proxysql' ? 'mysql' : 'postgres') : engine }, mark: ownerMark, killable: !!shown && engine !== 'pgbouncer', explainable: ['mysql', 'postgres', 'mongodb'].includes(engine), proxy: isProxy, onOpenNode, highlight, setHighlight }
 
   return (
     <div className="flex h-[calc(100vh-260px)] min-h-[420px] flex-col overflow-hidden rounded-lg border bg-surface">
@@ -218,9 +222,9 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onOpenNode, f
             {tab === 'blocking' && <Blocking s={shown} a={actions} />}
             {tab === 'trx' && <Transactions s={shown} a={actions} />}
             {tab === 'sessions' && <Sessions s={shown} a={actions} resources={resources} setResources={setResources} />}
-            {tab === 'ddl' && <DDL s={shown} prev={prev} />}
-            {tab === 'deadlocks' && <Deadlocks stackId={stackId} nid={nid} latest={shown.deadlock} count={shown.deadlockCount} />}
-            {tab === 'statements' && <Statements s={shown} />}
+            {tab === 'ddl' && <DDL s={shown} prev={prev} source={actions.source} />}
+            {tab === 'deadlocks' && <Deadlocks stackId={stackId} nid={nid} latest={shown.deadlock} count={shown.deadlockCount} source={actions.source} />}
+            {tab === 'statements' && <Statements s={shown} source={actions.source} />}
             {tab === 'pools' && <Pools s={shown} />}
           </>
         )}
@@ -238,7 +242,7 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onOpenNode, f
           <div className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-xl border bg-surface p-4 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
             <div className="mb-2 text-sm font-semibold">Plan of session {plan.session.id}</div>
             <pre className="mb-2 max-h-24 overflow-auto whitespace-pre-wrap rounded border bg-bg p-2 font-mono text-[11px]">{plan.session.statement}</pre>
-            <pre className="min-h-0 flex-1 overflow-auto whitespace-pre rounded border bg-bg p-2 font-mono text-[11px]">{plan.text}</pre>
+            <RunningPlan s={plan.session} text={plan.text} />
             <div className="mt-2 flex justify-end"><Button size="sm" variant="ghost" onClick={() => setPlan(null)}>Close</Button></div>
           </div>
         </div>,
@@ -246,6 +250,20 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onOpenNode, f
       )}
       {dialog}
     </div>
+  )
+}
+
+// RunningPlan is the answer to EXPLAIN, as the server wrote it. MongoDB's is JSON, so it is drawn,
+// under the plan the server says the operation uses now: the two can differ, since the explain
+// chooses again.
+export function RunningPlan({ s, text }) {
+  const plan = useMemo(() => (/^\s*\{/.test(text) ? parseExplain(text) : null), [text])
+  return (
+    <>
+      {runningPlan(s) && <p className="mb-2 text-xs">The server runs it with <span className="font-mono">{runningPlan(s)}</span>. <span className="text-muted">Below is the plan it would choose if it started now.</span></p>}
+      {plan && !plan.error ? <div className="min-h-0 flex-1 overflow-auto rounded border bg-bg p-2"><ExplainView res={plan} details={false} /></div>
+        : <pre className="min-h-0 flex-1 overflow-auto whitespace-pre rounded border bg-bg p-2 font-mono text-[11px]">{text}</pre>}
+    </>
   )
 }
 
@@ -264,7 +282,26 @@ function badgeFor(id, s) {
   }
 }
 
+// ownerMark names the DBCanvas tool a session belongs to, and the card of a Query Runner run.
+const ownerMark = (s) => {
+  const o = s.owner
+  const text = !o ? '' : o.tool !== 'queryrun' ? 'Database Explorer' : o.card ? `Query Runner: ${o.card}` : 'Query Runner'
+  return text ? <span title={o.run || undefined} className="rounded px-1.5 py-px text-[10px] font-semibold" style={toneStyle('primary')}>{text}</span> : null
+}
+
 export const isIdle = (x) => /^(sleep|idle|idle in transaction.*)$/i.test(x.command || '')
+
+// OpenButton opens a session's text in a tab, or says why its text is not to be had.
+function OpenButton({ s, a, label, className = '' }) {
+  if (!a.open || !s.statement) return null
+  const why = a.noOpen?.(s)
+  if (why) return <span className={`text-muted ${className}`} title={why}>name only</span>
+  return <button type="button" className={`text-primary hover:underline ${className}`} onClick={() => a.open(s)}>{label}</button>
+}
+
+// sourceOf is what the button of another tool opens: a MongoDB operation by its command, whose
+// fields keep their order there.
+const sourceOf = (a, s) => (a.source.engine === 'mongodb' ? { text: s.commandDoc || '', ns: s.db || '' } : { text: s.statement, database: s.db })
 
 // sessionLine is a session in one line, for the trees and lists.
 function SessionCard({ s, a, wait, depth = 0, note, children }) {
@@ -281,14 +318,16 @@ function SessionCard({ s, a, wait, depth = 0, note, children }) {
         {s.trxAgeSec != null && <span className="rounded px-1.5 py-px text-[10px] font-semibold" style={toneStyle(s.trxAgeSec > 60 ? 'warning' : 'muted')}>trx {fmtDur(s.trxAgeSec)}{s.trxRowsModified ? ` · ${fmtNum(s.trxRowsModified)} modified` : ''}{s.trxRowsLocked ? ` · ${fmtNum(s.trxRowsLocked)} locked` : ''}</span>}
         {wait && (
           <span className="rounded px-1.5 py-px text-[10px] font-semibold" style={toneStyle('danger')}>
-            waits {fmtDur(wait.waitSec)} for {wait.kind} lock{wait.mode ? ` ${wait.mode}` : ''}{wait.object ? ` on ${wait.object}` : ''}{wait.index ? ` (${wait.index})` : ''}{wait.blockerMode ? ` — held as ${wait.blockerMode}` : ''}
+            {wait.kind === 'cluster' || wait.kind === 'key' ? <>waits {fmtDur(wait.waitSec)} for {wait.object}</> : <>waits {fmtDur(wait.waitSec)} for {wait.kind} lock{wait.mode ? ` ${wait.mode}` : ''}{wait.object ? ` on ${wait.object}` : ''}{wait.index ? ` (${wait.index})` : ''}{wait.blockerMode ? ` — held as ${wait.blockerMode}` : ''}</>}
           </span>
         )}
         {note && <span className="text-[10px] text-muted">{note}</span>}
         <span className="flex-1" />
         {s.history?.length > 0 && <button type="button" className="text-primary hover:underline" onClick={() => setOpen((o) => !o)}>{open ? 'hide' : 'what it ran'}</button>}
-        {a.explainable && s.statement && !isIdle(s) && <button type="button" className="text-primary hover:underline" onClick={() => a.explain(s)}>EXPLAIN</button>}
-        {a.open && s.statement && <button type="button" className="text-primary hover:underline" onClick={() => a.open(s)}>open in a tab</button>}
+        {canExplain(a, s) && <button type="button" className="text-primary hover:underline" onClick={() => a.explain(s)}>EXPLAIN</button>}
+        <OpenButton s={s} a={a} label="open in a tab" />
+        {a.loop?.(s) && <button type="button" className="text-primary hover:underline" title="This session and the one it waits for, as two Query Runner cards" onClick={a.loop(s)}>reproduce in Query Runner</button>}
+        {a.source && s.statement && <OpenInExplorer {...a.source} {...sourceOf(a, s)} title={`Session ${s.id}`} />}
         {s.statement && <button type="button" className="text-muted hover:text-fg" title="Copy the statement" onClick={() => navigator.clipboard?.writeText(s.statement)}>copy</button>}
         {a.killable && s.killable && (
           <>
@@ -298,6 +337,7 @@ function SessionCard({ s, a, wait, depth = 0, note, children }) {
         )}
       </div>
       {s.statement && <div className="border-t px-3 py-1.5 font-mono text-[11px] text-fg" title={s.statement}>{oneLine(s.statement).slice(0, 300)}</div>}
+      {runningPlan(s) && <div className="border-t px-3 py-1.5 text-[11px]"><span className="text-muted">Plan</span> <span className={`font-mono ${/COLLSCAN/.test(s.planSummary) ? 'text-warning' : ''}`}>{runningPlan(s)}</span></div>}
       {s.backend && (
         <div className="border-t px-3 py-1.5 text-[11px] text-muted">
           on backend {s.backend.host}:{s.backend.port}{s.backend.node && a.onOpenNode && (
@@ -432,7 +472,7 @@ export function Blocking({ s, a }) {
       ))}
       {unknown.length > 0 && (
         <div className="space-y-2">
-          <div className="text-xs font-semibold text-muted">Waiting — the engine does not say for whom</div>
+          <div className="text-xs font-semibold text-muted">{unknown.every((w) => w.kind === 'key') ? 'Waiting for a key, as their command asks' : 'Waiting — the engine does not say for whom'}</div>
           {unknown.map((w) => <SessionCard key={w.waiter} s={sessions.get(w.waiter) || { id: w.waiter }} a={a} wait={w} />)}
         </div>
       )}
@@ -467,7 +507,7 @@ export function Sessions({ s, a, resources, setResources }) {
   const [sort, setSort] = useState('time')
   const rows = (s.sessions || [])
     .filter((x) => !hideIdle || !isIdle(x) || x.trxAgeSec != null || a.highlight === x.id)
-    .filter((x) => !q || JSON.stringify([x.id, x.user, x.host, x.db, x.statement, x.state]).toLowerCase().includes(q.toLowerCase()))
+    .filter((x) => !q || JSON.stringify([x.id, x.member, x.user, x.host, x.db, x.statement, x.state]).toLowerCase().includes(q.toLowerCase()))
     .sort((x, y) => (sort === 'cpu' ? (y.cpuPct || 0) - (x.cpuPct || 0) : sort === 'mem' ? (y.memBytes || 0) - (x.memBytes || 0) : y.timeSec - x.timeSec) || x.id.localeCompare(y.id))
   const th = 'px-2 py-1 text-left font-semibold'
   return (
@@ -484,14 +524,14 @@ export function Sessions({ s, a, resources, setResources }) {
       <div className="overflow-hidden rounded-lg border bg-surface">
         <table className="w-full border-collapse text-[11px]">
           <thead><tr className="bg-surface2 text-muted">
-            <th className={th}>SESSION</th><th className={th}>USER@HOST</th><th className={th}>STATE</th><th className={th}>TIME</th>
+            {a.member && <th className={th}>MEMBER</th>}<th className={th}>SESSION</th><th className={th}>USER@HOST</th><th className={th}>STATE</th><th className={th}>TIME</th>
             {resources && <><th className={th}>CPU</th><th className={th}>I/O R/W</th><th className={th}>MEM</th><th className={th}>NET</th></>}
             <th className={th}>STATEMENT</th><th />
           </tr></thead>
           <tbody>
             {rows.map((x) => (
               <tr key={x.id} className={`border-t align-top ${x.isNew ? 'bg-primary/5' : ''} ${a.highlight && (a.highlight === x.id || (x.host || '').endsWith(':' + a.highlight)) ? 'bg-primary/15' : ''}`}>
-                <td className="px-2 py-1 font-mono">{x.id}{x.waiting && <span className="ml-1" style={{ color: 'var(--danger)' }} title={`waits for ${(x.blockedBy || []).join(', ') || 'a lock'}`}>🔒</span>}</td>
+                {a.member && <td className="px-2 py-1">{x.member}</td>}<td className="px-2 py-1 font-mono">{(a.member && x.memberSession) || x.id}{x.waiting && <span className="ml-1" style={{ color: 'var(--danger)' }} title={`waits for ${(x.blockedBy || []).join(', ') || 'a lock'}`}>🔒</span>}</td>
                 <td className="max-w-[180px] truncate px-2 py-1" title={`${x.user}@${x.host}`}>{a.mark?.(x)} {x.user}@{x.host}</td>
                 <td className="max-w-[160px] truncate px-2 py-1" title={x.state}>{x.command}{x.state ? ` · ${x.state}` : ''}</td>
                 <td className="px-2 py-1 font-mono">{fmtDur(x.timeSec)}</td>
@@ -503,10 +543,11 @@ export function Sessions({ s, a, resources, setResources }) {
                     <td className="px-2 py-1 font-mono">{x.netRate == null ? '—' : `${fmtBytes(x.netRate)}/s`}</td>
                   </>
                 )}
-                <td className="max-w-[360px] px-2 py-1 font-mono" title={x.statement}><div className="line-clamp-2">{oneLine(x.statement)}</div></td>
+                <td className="max-w-[360px] px-2 py-1 font-mono" title={x.statement}><div className="line-clamp-2">{oneLine(x.statement)}</div>{runningPlan(x) && <div className={`truncate ${/COLLSCAN/.test(x.planSummary) ? 'text-warning' : 'text-muted'}`} title={`Plan: ${runningPlan(x)}`}>{runningPlan(x)}</div>}</td>
                 <td className="whitespace-nowrap px-2 py-1 text-right">
-                  {a.explainable && x.statement && !isIdle(x) && <button type="button" className="mr-2 text-primary hover:underline" onClick={() => a.explain(x)}>EXPLAIN</button>}
-                  {a.open && x.statement && <button type="button" className="mr-2 text-primary hover:underline" onClick={() => a.open(x)}>open</button>}
+                  {canExplain(a, x) && <button type="button" className="mr-2 text-primary hover:underline" onClick={() => a.explain(x)}>EXPLAIN</button>}
+                  <OpenButton s={x} a={a} label="open" className="mr-2" />
+                  {a.source && x.statement && <OpenInExplorer {...a.source} className="mr-2" {...sourceOf(a, x)} title={`Session ${x.id}`} />}
                   {x.backend?.node && a.onOpenNode && <button type="button" className="mr-2 text-primary hover:underline" onClick={() => a.onOpenNode(x.backend.node, x.backend.localPort)}>→ {x.backend.label}</button>}
                   {a.killable && x.killable && <button type="button" className="text-danger hover:underline" onClick={() => a.kill(x, 'connection')}>kill</button>}
                 </td>
@@ -522,7 +563,7 @@ export function Sessions({ s, a, resources, setResources }) {
 
 // DDL shows each running change with its progress and an ETA from the progress rate between two
 // snapshots, and the sessions queued behind it.
-export function DDL({ s, prev }) {
+export function DDL({ s, prev, source }) {
   const ddl = s.ddl || []
   if (!ddl.length) return <Empty text="No DDL is running." />
   const before = new Map((prev?.ddl || []).map((d) => [d.session, d]))
@@ -545,7 +586,7 @@ export function DDL({ s, prev }) {
               <span className="flex-1" />
               <span className="font-mono">{fmtDur(d.timeSec)}{eta != null ? ` · about ${fmtDur(eta)} left` : ''}</span>
             </div>
-            <div className="mb-2 font-mono text-[11px]">{oneLine(d.statement).slice(0, 400)}</div>
+            <div className="mb-2 font-mono text-[11px]">{oneLine(d.statement).slice(0, 400)}{source && <> <OpenInExplorer {...source} className="font-sans" text={d.statement} title={`Session ${d.session}`} /></>}</div>
             {pct != null ? (
               <div className="mb-1 h-2 overflow-hidden rounded-full bg-surface2"><div className="h-full rounded-full bg-primary transition-[width] duration-700" style={{ width: `${pct}%` }} /></div>
             ) : (
@@ -566,7 +607,7 @@ export function DDL({ s, prev }) {
 
 // Deadlocks: the history the watcher recorded, each drawn as the two transactions — what each
 // held, what each waited for, and which one was rolled back.
-function Deadlocks({ stackId, nid, latest, count }) {
+function Deadlocks({ stackId, nid, latest, count, source }) {
   const [list, setList] = useState(null)
   useEffect(() => { stackApi.deadlocks(stackId, nid).then((r) => setList(r.deadlocks)).catch(() => setList([])) }, [stackId, nid])
   const items = [...(list || [])]
@@ -575,12 +616,12 @@ function Deadlocks({ stackId, nid, latest, count }) {
   if (!items.length) return <Empty text={count != null ? `No deadlock recorded. The server counts ${count} since its statistics were reset.` : 'No deadlock recorded on this node.'} />
   return (
     <div className="space-y-4">
-      {items.map((it, i) => <DeadlockCard key={i} it={it} />)}
+      {items.map((it, i) => <DeadlockCard key={i} it={it} source={source} />)}
     </div>
   )
 }
 
-function DeadlockCard({ it }) {
+export function DeadlockCard({ it, source }) {
   const [raw, setRaw] = useState(false)
   const d = it.deadlock
   const pg = d?.engine === 'postgres'
@@ -594,7 +635,7 @@ function DeadlockCard({ it }) {
               <div className="mb-1 flex items-center gap-2"><span className="font-semibold">Transaction {t.n}</span>
                 {t.thread && <span className="text-muted">{pg ? 'process' : 'thread'} {t.thread}{t.user ? ` · ${t.user}` : ''}</span>}
                 {t.victim && <span className="rounded px-1.5 py-px text-[10px] font-bold" style={toneStyle('danger')}>rolled back</span>}</div>
-              <div className="mb-1 font-mono text-[11px]">{oneLine(t.statement)}</div>
+              <div className="mb-1 font-mono text-[11px]">{oneLine(t.statement)}{source && <> <OpenInExplorer {...source} className="font-sans" text={t.statement} title={`Deadlock, transaction ${t.n}`} /></>}</div>
               {t.holds && <div><span className="text-muted">holds </span>{t.holds}</div>}
               {t.waitsFor && <div><span className="text-muted">waits for </span>{t.waitsFor}</div>}
             </div>
@@ -612,7 +653,7 @@ function DeadlockCard({ it }) {
 // shows the workload, not the observer.
 const OWN_PROBE = /JSON_OBJECT|JSON_ARRAYAGG|json_build_object|json_agg|trx_max|wsrep|replication_group_members|replication_connection_configuration|@@GLOBAL ?\. ?`?read_only|@@`?version_comment|^SHOW (GLOBAL STATUS|REPLICA STATUS|SLAVE STATUS|ENGINE `?INNODB`? STATUS|MASTER STATUS|BINARY LOG STATUS)|AS `dumps`|SYSTEM_USER|pg_stat_replication|pg_is_in_recovery|pg_stat_wal_receiver/i
 
-function Statements({ s }) {
+function Statements({ s, source }) {
   const [own, setOwn] = useState(false)
   const all = [...(s.digests || [])].sort((x, y) => (y.timePerSec ?? -1) - (x.timePerSec ?? -1) || y.timeSec - x.timeSec)
   if (!all.length) return <Empty text="No statement statistics on this node." />
@@ -632,7 +673,7 @@ function Statements({ s }) {
           <tbody>
             {rows.map((x) => (
               <tr key={x.id} className="border-t align-top" title={`since the start: ${fmtNum(x.calls)} calls, ${fmtDur(x.timeSec)} in total, ${fmtNum(x.rowsExamined)} rows examined`}>
-                <td className="max-w-[520px] px-2 py-1 font-mono"><div className="line-clamp-2">{oneLine(x.text)}</div>{x.schema && <span className="text-muted">{x.schema}</span>}</td>
+                <td className="max-w-[520px] px-2 py-1 font-mono"><div className="line-clamp-2">{oneLine(x.text)}</div>{x.schema && <span className="mr-2 text-muted">{x.schema}</span>}{source && <OpenInExplorer {...source} className="font-sans" text={x.text} database={x.schema} title="From Activity" />}</td>
                 <td className="px-2 py-1 font-mono">{x.callsPerSec == null ? '…' : x.callsPerSec.toFixed(1)}</td>
                 <td className="px-2 py-1 font-mono">{x.avgMs == null ? '—' : `${x.avgMs.toFixed(1)}ms`}</td>
                 <td className="px-2 py-1 font-mono">{x.timePerSec == null ? '…' : `${(x.timePerSec * 1000).toFixed(0)}ms`}</td>

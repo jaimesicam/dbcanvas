@@ -283,7 +283,7 @@ func (c *dexCHAdapter) Query(ctx context.Context, req dexQueryRequest) (dexResul
 	}
 	limit := dexClampLimit(req.Limit)
 	start := time.Now()
-	for _, st := range dexSplitSQL(src) {
+	for _, st := range dexSplitFor(dexClickHouse, src) {
 		stmt := st.Text
 		if req.Explain {
 			stmt = dexCHExplainStmt(stmt)

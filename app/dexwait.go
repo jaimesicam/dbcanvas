@@ -80,6 +80,8 @@ type dexWaitView struct {
 	Done      *float64        `json:"done,omitempty"`
 	Total     *float64        `json:"total,omitempty"`
 	Timeout   *dexWaitTimeout `json:"timeout,omitempty"`
+	Behind    *dexWaitBehind  `json:"behind,omitempty"` // cluster: the member it waits for
+	Facts     []dexProp       `json:"facts,omitempty"`
 	Notes     []string        `json:"notes,omitempty"`
 	Queries   []string        `json:"queries,omitempty"`
 
@@ -88,7 +90,7 @@ type dexWaitView struct {
 
 func (v *dexWaitView) waiting() bool {
 	switch v.Kind {
-	case "row", "table", "metadata", "lock":
+	case "row", "table", "metadata", "lock", "cluster":
 		return true
 	}
 	return false
@@ -115,7 +117,10 @@ type dexWatch struct {
 	spent    time.Duration // waits that are over
 	err      string
 	ended    bool
-	noRows   bool // the server has no count of rows read by a running statement
+	behind   *dexWaitBehind
+	behindAt time.Time
+	pausedNS int64 // Galera's count of time under flow control, at the last reading
+	noRows   bool  // the server has no count of rows read by a running statement
 	sideID   string
 	server   string // the server the statement was found on, and its id there
 	id       string
@@ -173,6 +178,9 @@ func (w *dexWatch) summary(now time.Time) *dexWaitSummary {
 	}
 	s := &dexWaitSummary{TotalMs: total.Milliseconds(), LockMs: spent.Milliseconds(), Last: w.wait}
 	what := "a lock"
+	if w.wait.Kind == "cluster" {
+		what = "the other members"
+	}
 	if w.wait.Thing != nil {
 		what = w.wait.Thing.Text
 	}
@@ -319,7 +327,9 @@ func dexNextTimeout(s *dexSession, w *dexWatch, v *dexWaitView) *dexWaitTimeout 
 		case "row":
 			consider("innodb_lock_wait_timeout", v.WaitMs)
 		case "metadata", "table", "lock":
-			consider("lock_wait_timeout", v.WaitMs)
+			if !strings.EqualFold(v.State, "User lock") { // GET_LOCK waits for as long as its own argument says
+				consider("lock_wait_timeout", v.WaitMs)
+			}
 		}
 		if dexVerbOf(s.stmt) == "SELECT" {
 			consider("max_execution_time", v.ElapsedMs) // MySQL applies it to SELECT only
@@ -369,13 +379,21 @@ func (a *App) dexWaitRead(ctx context.Context, s *dexSession, w *dexWatch) (*dex
 	case *dexMongoAdapter:
 		return dexMongoWait(ctx, s, ad)
 	case *dexValkeyAdapter:
+		ad, id = dexVkAt(s, ad, id)
 		return dexValkeyWait(ctx, ad, id, stmt), nil
 	}
-	snap, err := dexSnapshot(ctx, side, s.DB)
+	read := func() (*actSnapshot, error) { return dexSnapshotOf(ctx, side, s.DB, true) }
+	var snap *actSnapshot
+	var err error
+	if w.server == "" {
+		snap, err = read()
+	} else {
+		snap, err = dexSharedSnapshot(ctx, fmt.Sprint(s.Target.Conn.StackID, " ", s.Engine, " ", w.server, " ", s.DB), w.since, read)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if s.Target.Conn.Kind == "pgbouncer" {
+	if s.Target.proxy() == "pgbouncer" {
 		id = "" // a backend the pooler may since have lent to somebody else
 	}
 	x := dexFindMine(snap, s.ID, id)
@@ -384,7 +402,7 @@ func (a *App) dexWaitRead(ctx context.Context, s *dexSession, w *dexWatch) (*dex
 		return &dexWaitView{Kind: "unknown", Sentence: "The server does not list this statement yet."}, nil
 	}
 	v := dexWaitFrom(snap, x)
-	r, err := dexReaderOn(ctx, side, "")
+	r, err := dexReaderOn(ctx, side, s.DB) // PostgreSQL names a table only in its own database
 	if err != nil {
 		return v, nil
 	}
@@ -394,7 +412,10 @@ func (a *App) dexWaitRead(ctx context.Context, s *dexSession, w *dexWatch) (*dex
 		s.mu.Lock()
 		w.sideID = own
 		s.mu.Unlock()
-		dexMySQLWaitMore(ctx, r, w, v, x)
+		dexMySQLWaitMore(ctx, r, w, v, x, snap)
+		if v.Kind == "cluster" {
+			v.Behind = a.dexWsrepBehind(ctx, s, w)
+		}
 	} else {
 		dexPGWaitMore(ctx, r, v, x)
 	}
@@ -412,7 +433,7 @@ func (w *dexWatch) leave() {
 // can reach another one.
 func (a *App) dexOpenServer(ctx context.Context, t dexTarget, name string) (dexAdapter, error) {
 	if name != "" && dexThroughProxy(t) {
-		m, ok := a.dexMemberByServer(ctx, t, name)
+		m, ok := a.dexOnServer(ctx, t, name)
 		if !ok {
 			return nil, fmt.Errorf("the server %s behind this connection is not a node DBCanvas can reach directly", name)
 		}
@@ -482,7 +503,8 @@ func dexWaitWord(w actWait) (kind, thing string) {
 
 // dexWaitFrom reads one session's situation out of a snapshot.
 func dexWaitFrom(s *actSnapshot, x *actSession) *dexWaitView {
-	v := &dexWaitView{Kind: "run", State: x.State, ServerID: x.ID, Notes: s.Notes}
+	// The snapshot is shared between watchers, so its notes are copied before more are added.
+	v := &dexWaitView{Kind: "run", State: x.State, ServerID: x.ID, Notes: append([]string{}, s.Notes...)}
 	by := map[string]*actSession{}
 	for _, o := range s.Sessions {
 		by[o.ID] = o
@@ -553,7 +575,7 @@ func dexOpenOthers(s *actSnapshot, id string) []dexWaitHolder {
 
 // ---------------------------------------------------------------- MySQL
 
-func dexMySQLWaitMore(ctx context.Context, r *dexReader, w *dexWatch, v *dexWaitView, x *actSession) {
+func dexMySQLWaitMore(ctx context.Context, r *dexReader, w *dexWatch, v *dexWaitView, x *actSession, snap *actSnapshot) {
 	if _, err := strconv.ParseInt(x.ID, 10, 64); err != nil {
 		return
 	}
@@ -589,12 +611,18 @@ func dexMySQLWaitMore(ctx context.Context, r *dexReader, w *dexWatch, v *dexWait
 		} else {
 			v.Queries = []string{"SELECT * FROM performance_schema.metadata_locks WHERE LOCK_STATUS = 'PENDING'", "SELECT * FROM sys.schema_table_lock_waits"}
 		}
-	case strings.HasPrefix(state, "wsrep") || strings.Contains(state, "certif"):
-		dexWsrepWait(ctx, r, v)
+	case dexWsrepState(state):
+		st := dexWsrepRead(ctx, r)
+		dexWsrepFrom(v, st, w.wsrepPaused(st))
 	case strings.HasPrefix(state, "waiting for") && strings.Contains(state, "lock") || state == "user lock":
-		dexMySQLStateWait(ctx, r, v, x)
+		dexMySQLStateWait(ctx, r, v, x, snap)
 	case state == "user sleep":
 		v.Sentence = "Sleeping, as the statement asks."
+	}
+	if v.Total == nil {
+		if phase, done, total, ok := dexMariaStage(r.one(ctx, "SELECT STAGE, MAX_STAGE, PROGRESS FROM information_schema.PROCESSLIST WHERE ID = "+x.ID), x.State); ok {
+			v.Phase, v.Done, v.Total = phase, &done, &total
+		}
 	}
 	if v.Kind == "run" && v.Total == nil && isDDL(x.Statement) {
 		if on := r.val(ctx, "SELECT ENABLED FROM performance_schema.setup_consumers WHERE NAME = 'events_stages_current'"); on == "NO" {
@@ -608,7 +636,7 @@ func dexMySQLWaitMore(ctx context.Context, r *dexReader, w *dexWatch, v *dexWait
 
 // dexMySQLStateWait is a wait the processlist names and the lock tables of Activity do not cover:
 // the global read lock, a schema, GET_LOCK. metadata_locks has them where it is recorded.
-func dexMySQLStateWait(ctx context.Context, r *dexReader, v *dexWaitView, x *actSession) {
+func dexMySQLStateWait(ctx context.Context, r *dexReader, v *dexWaitView, x *actSession, snap *actSnapshot) {
 	v.Kind = "metadata"
 	what := strings.TrimPrefix(x.State, "Waiting for ")
 	if strings.EqualFold(x.State, "User lock") {
@@ -623,10 +651,6 @@ func dexMySQLStateWait(ctx context.Context, r *dexReader, v *dexWaitView, x *act
 		JOIN performance_schema.threads t2 ON t2.THREAD_ID = p.OWNER_THREAD_ID WHERE p.LOCK_STATUS = 'PENDING' AND t2.PROCESSLIST_ID = ` + x.ID + `)
 		AND m.LOCK_STATUS = 'GRANTED' AND t.PROCESSLIST_ID <> ` + x.ID
 	v.Queries = []string{"SELECT * FROM performance_schema.metadata_locks"}
-	snap, err := dexMySQLSnapshot(ctx, r)
-	if err != nil {
-		return
-	}
 	if set, err := r.read(ctx, q); err == nil {
 		for _, row := range set.Rows {
 			for _, o := range snap.Sessions {
@@ -641,38 +665,21 @@ func dexMySQLStateWait(ctx context.Context, r *dexReader, v *dexWaitView, x *act
 			}
 		}
 	}
+	if v.Holder == nil && v.Kind == "metadata" {
+		if ids, mode, ok := dexMariaMDL(ctx, r, x.ID, x.Statement); ok {
+			v.Queries = append(v.Queries, "SELECT * FROM information_schema.METADATA_LOCK_INFO")
+			for _, o := range snap.Sessions {
+				if len(ids) > 0 && o.ID == ids[0] {
+					h := dexHolderOf(o)
+					v.Holder, v.Thing.Held, v.Others = &h, mode, len(ids)-1
+				}
+			}
+		} else if len(snap.Sessions) > 0 && r.val(ctx, "SELECT VERSION() LIKE '%MariaDB%'") == "1" {
+			v.Notes = append(v.Notes, "MariaDB names the holder once its plugin is there: INSTALL SONAME 'metadata_lock_info'.")
+		}
+	}
 	if v.Holder == nil {
 		v.Maybe = dexOpenOthers(snap, x.ID)
-	}
-}
-
-// dexWsrepWait says what a PXC or Galera member reports while a write set is sent to the others.
-func dexWsrepWait(ctx context.Context, r *dexReader, v *dexWaitView) {
-	v.Kind, v.Sentence = "cluster", "Waiting for the cluster to take this write."
-	v.Queries = []string{"SHOW GLOBAL STATUS LIKE 'wsrep%'"}
-	set, err := r.read(ctx, "SHOW GLOBAL STATUS WHERE Variable_name IN ('wsrep_flow_control_status','wsrep_flow_control_paused','wsrep_local_send_queue','wsrep_local_recv_queue','wsrep_cluster_status')")
-	if err != nil {
-		return
-	}
-	for _, row := range set.Rows {
-		name, val := dexStr(row[0]), dexStr(row[1])
-		switch name {
-		case "wsrep_flow_control_status":
-			if val == "ON" {
-				v.Sentence = "Waiting: flow control has paused writes until a member that is behind catches up."
-			}
-			v.Notes = append(v.Notes, "Flow control is "+strings.ToLower(val)+" now.")
-		case "wsrep_flow_control_paused":
-			v.Notes = append(v.Notes, "Share of the time writes were paused since the counters were reset: "+val+".")
-		case "wsrep_local_recv_queue":
-			v.Notes = append(v.Notes, "Write sets waiting to be applied on this member: "+val+".")
-		case "wsrep_local_send_queue":
-			v.Notes = append(v.Notes, "Write sets waiting to be sent: "+val+".")
-		case "wsrep_cluster_status":
-			if val != "Primary" {
-				v.Notes = append(v.Notes, "This member is not in the primary component ("+val+").")
-			}
-		}
 	}
 }
 
@@ -690,7 +697,7 @@ func dexPGWaitMore(ctx context.Context, r *dexReader, v *dexWaitView, x *actSess
 		}
 		// Whoever is first in line for a row holds its tuple lock, which names the row.
 		if v.Kind == "row" {
-			if at := r.one(ctx, "SELECT coalesce(c.relname, l.relation::text), '('||l.page||','||l.tuple||')' FROM pg_locks l LEFT JOIN pg_class c ON c.oid = l.relation WHERE l.locktype = 'tuple' AND l.pid = "+x.ID+" LIMIT 1"); len(at) == 2 {
+			if at := r.one(ctx, "SELECT CASE n.nspname WHEN 'public' THEN '' ELSE n.nspname || '.' END || c.relname, '('||l.page||','||l.tuple||')' FROM pg_locks l JOIN pg_database d ON d.oid = l.database AND d.datname = current_database() JOIN pg_class c ON c.oid = l.relation JOIN pg_namespace n ON n.oid = c.relnamespace WHERE l.locktype = 'tuple' AND l.pid = "+x.ID+" LIMIT 1"); len(at) == 2 {
 				v.Thing.Text, v.Thing.Data = "a row in "+at[0], "ctid "+at[1]
 			}
 		}
@@ -716,6 +723,7 @@ func dexPGWaitMore(ctx context.Context, r *dexReader, v *dexWaitView, x *actSess
 	case typ == "IO":
 		v.Sentence = "Running. It is reading or writing files now (" + ev + ")."
 	case ev == "SyncRep":
+		v.Thing = &dexWaitThing{Text: "a synchronous standby"}
 		v.Kind, v.Sentence = "cluster", "Waiting for a synchronous standby to confirm the commit."
 	}
 }
@@ -774,9 +782,29 @@ func dexMongoWaitFrom(op bson.M, ops []bson.M) *dexWaitView {
 	switch {
 	case op["waitingForLock"] == true:
 		v.Kind, v.Thing = "lock", &dexWaitThing{Text: "a lock on " + ns}
-		v.Sentence = "Waiting for a lock on " + ns + ". MongoDB does not say who holds it."
-		others()
+		v.Sentence = "Waiting for a lock on " + ns + "."
+		if ids, sure := dexMongoHolders(op, ops); len(ids) > 0 {
+			s := parseMongoActivity(ops)
+			dexSnapshotTidy(s)
+			for _, x := range s.Sessions {
+				if h := dexHolderOf(x); x.ID == ids[0] && sure {
+					v.Holder, v.Others = &h, len(ids)-1
+					v.Sentence = "Waiting for a lock on " + ns + ", which another operation holds."
+					v.Notes = append(v.Notes, "MongoDB does not name the holder. This one was worked out from the locks each operation has.")
+				} else if !sure && strings.Contains(" "+strings.Join(ids, " ")+" ", " "+x.ID+" ") && len(v.Maybe) < 5 {
+					v.Maybe = append(v.Maybe, h)
+				}
+			}
+			if sure && v.Holder == nil { // the server's own work, which is not listed as a session
+				v.Holder, v.Others = &dexWaitHolder{ID: ids[0]}, len(ids)-1
+				v.Sentence = "Waiting for a lock on " + ns + ", which another operation holds."
+			}
+		}
+		if v.Holder == nil && len(v.Maybe) == 0 {
+			others()
+		}
 	case op["waitingForFlowControl"] == true:
+		v.Thing = &dexWaitThing{Text: "flow control"}
 		v.Kind, v.Sentence = "cluster", "Waiting: flow control is holding writes back until the secondaries catch up."
 	case num(op["writeConflicts"]) > 0:
 		v.Kind, v.Thing = "row", &dexWaitThing{Text: "a document in " + ns}
@@ -842,42 +870,14 @@ func dexValkeyWait(ctx context.Context, ad *dexValkeyAdapter, id, stmt string) *
 		v.State = m["cmd"]
 		if strings.Contains(m["flags"], "b") {
 			v.Kind = "key"
-			v.Thing = &dexWaitThing{Text: dexValkeyKeys(stmt)}
+			v.Thing = &dexWaitThing{Text: dexVkKeysText(dexVkLine(stmt, m["cmd"]))}
 			v.Sentence = "Waiting, as the command asks, until another client writes to " + v.Thing.Text + "."
 			if strings.EqualFold(m["cmd"], "wait") || strings.EqualFold(m["cmd"], "waitaof") {
-				v.Kind, v.Thing, v.Sentence = "cluster", nil, "Waiting for the replicas to confirm."
+				v.Kind, v.Thing, v.Sentence = "cluster", &dexWaitThing{Text: "the replicas"}, "Waiting for the replicas to confirm."
 			}
 		}
 	}
 	return v
-}
-
-// dexValkeyKeys names the keys a blocking command waits on.
-func dexValkeyKeys(stmt string) string {
-	args, _ := dexSplitCommand(stmt)
-	if len(args) < 3 {
-		return "the key"
-	}
-	keys := args[1 : len(args)-1]
-	switch strings.ToUpper(args[0]) {
-	case "BLPOP", "BRPOP", "BZPOPMIN", "BZPOPMAX":
-	case "BLMOVE", "BRPOPLPUSH":
-		keys = args[1:2]
-	case "XREAD", "XREADGROUP":
-		keys = nil
-		for i, k := range args {
-			if strings.EqualFold(k, "STREAMS") {
-				rest := args[i+1:]
-				keys = rest[:len(rest)/2]
-			}
-		}
-	default:
-		return "the key"
-	}
-	if len(keys) == 0 {
-		return "the key"
-	}
-	return strings.Join(keys, " or ")
 }
 
 // ---------------------------------------------------------------- ending somebody else's work
@@ -1070,11 +1070,14 @@ func (a *App) dexKillRun(ctx context.Context, in dexKillRequest) (dexTarget, err
 		return t, &dexError{Engine: t.Conn.Engine, Code: "DBX_READONLY", Name: "ReadOnly", Message: msg, Display: msg}
 	}
 	var ad dexAdapter
-	if s != nil && s.Target.Conn.Kind != "proxysql" {
+	if s != nil && s.Target.proxy() != "proxysql" {
 		if ad, err = a.dexSessionSide(ctx, s); err != nil {
 			return t, err
 		}
 	} else {
+		if in.Server == "" && t.proxy() == "proxysql" {
+			return t, fmt.Errorf("which member behind ProxySQL has session %s is not known, and a KILL sent through ProxySQL does not reach it: use the member's own connection", in.ID)
+		}
 		if ad, err = a.dexOpenServer(ctx, t, in.Server); err != nil {
 			return t, err
 		}
@@ -1082,7 +1085,7 @@ func (a *App) dexKillRun(ctx context.Context, in dexKillRequest) (dexTarget, err
 	}
 	// The ids of a list are one server's. Through a proxy the next connection can reach another.
 	if in.Server != "" {
-		if at := dexServerOf(ctx, ad); at != "" && at != in.Server {
+		if at := dexServerOf(ctx, ad); at != "" && !dexSameServer(at, in.Server) {
 			return t, fmt.Errorf("the list came from %s and this connection reached %s, so nothing was ended: use the member's own connection", in.Server, at)
 		}
 	}

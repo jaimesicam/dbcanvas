@@ -16,7 +16,9 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -53,7 +55,13 @@ func (a *App) dexWithConnRW(w http.ResponseWriter, r *http.Request, connID strin
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(dexClampTimeout(timeoutS))*time.Second)
 	defer cancel()
 
-	t, err := a.dexResolve(ctx, connID)
+	// A page that shows a tab running as another account names it, so that every read of the tab
+	// is made as that account.
+	runAs := r.URL.Query().Get("runAs")
+	if s, ok := ctx.Value(dexRunAsKey{}).(string); ok && s != "" {
+		runAs = s
+	}
+	t, err := a.dexResolveAs(ctx, connID, runAs)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
@@ -213,7 +221,7 @@ func (a *App) handleDexQuery(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, res)
 		return
 	}
-	t, err := a.dexResolve(ctx, req.ConnectionID)
+	t, err := a.dexResolveAs(ctx, req.ConnectionID, req.RunAs)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
@@ -381,7 +389,18 @@ func (a *App) handleDexSaveQuery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("the statement is too long (max %d bytes)", dexMaxStatement))
 		return
 	}
+	var parts []string
+	for _, p := range strings.Split(q.Folder, "/") {
+		if p = strings.TrimSpace(p); p != "" {
+			parts = append(parts, dexCut(p, 80))
+		}
+	}
+	q.Folder = strings.Join(parts, "/")
 	saved, err := a.store.DexSaveQuery(q)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, "that saved query is no longer there")
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "could not save the query")
 		return

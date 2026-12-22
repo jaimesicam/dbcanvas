@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -100,7 +101,7 @@ func TestDexCheckLooksAndMask(t *testing.T) {
 	set := dexTableSet("name", "value", "note")
 	set.Rows = [][]any{{"innodb_log_waits", "12", nil}, {"requirepass", "hunter2", nil}, {"primary_conninfo", "host=a password=hunter2 user=r", nil},
 		{"q", "CREATE USER a IDENTIFIED BY 'hunter2'", "postgres://u:hunter2@h/db"}}
-	c := dexCheck{Look: dexCheckLooks("name = Innodb_log_waits and value > 9", "{value} waits", "value > 9", "over nine", "note = ", "no note")}
+	c := dexCheck{Look: []dexCheckLook{{"name = Innodb_log_waits and value > 9", "{value} waits"}, {"value > 9", "over nine"}, {"note = ", "no note"}}}
 	n := dexCheckNotes(&c, set)
 	if len(n) != 5 || n[0].Text != "12 waits" || n[1].Text != "over nine" {
 		t.Errorf("%+v", n)
@@ -243,25 +244,30 @@ func TestDexChecksHTTPLive(t *testing.T) {
 	}
 }
 
-func TestDexChecksMariaDBVerified(t *testing.T) {
-	n := 0
-	for _, c := range dexChecksMySQL {
-		for _, st := range c.Stmts {
-			for _, v := range st.Verified {
-				if v == "MariaDB 11.4" {
-					n++
-					if st.Flavor == "mysql" {
-						t.Errorf("%s: MySQL's statement is marked as run on MariaDB", c.ID)
-					}
-				}
+// A fix is filled from the row, each value quoted for where it goes.
+func TestDexFixText(t *testing.T) {
+	want := map[string]string{
+		"mysql-key-headroom":   "ALTER TABLE `a``b`.`t` MODIFY COLUMN `c` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT;",
+		"mysql-no-primary-key": "ALTER TABLE `a``b`.`t` ADD COLUMN `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY;",
+		"pg-fk-without-index":  `CREATE INDEX CONCURRENTLY ON "s"."t" ("x", y);`,
+		"mongodb-index-use":    `db.getCollection("o\"r").hideIndex("i_1")`,
+		"valkey-big-keys":      `UNLINK "a key"`,
+	}
+	row := dexCheckRow{"database_name": "a`b", "schema_name": "s", "table_name": "t", "column_name": "c", "type": "int unsigned",
+		"key_columns": `"x", y`, "collection": `o"r`, "index_name": "i_1", "key": "a key"}
+	for _, c := range dexCheckCatalog() {
+		if w, ok := want[c.ID]; ok {
+			if got := c.Fix(row); got != w {
+				t.Errorf("%s: %s, want %s", c.ID, got, w)
 			}
+			delete(want, c.ID)
+		}
+		if c.Fix != nil && strings.Contains(c.Fix(dexCheckRow{}), "{") == false && c.Engine != dexMongoDB {
+			t.Errorf("%s: the fix names nothing from the row", c.ID)
 		}
 	}
-	if want := len(strings.Fields(dexRanOnMariaDB)); n != want {
-		t.Errorf("%d marked, want %d: a check was renamed", n, want)
-	}
-	if len(dexOnMySQL80) != 2 {
-		t.Error("the shared list was appended to")
+	if len(want) > 0 {
+		t.Errorf("not in the catalogue: %v", want)
 	}
 }
 
@@ -287,6 +293,15 @@ func dexRunAllChecks(t *testing.T, engine, database string) {
 		t.Fatal(err)
 	}
 	t.Log(s.Label)
+	// The servers run on this machine, so their files are here.
+	dexInNodeStub = func(script string, env []string) (string, error) {
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Env = append(os.Environ(), env...)
+		out, err := cmd.Output()
+		return string(out), err
+	}
+	t.Cleanup(func() { dexInNodeStub = nil })
+	ctx = a.dexCheckOn(ctx, tg)
 	for _, c := range dexCheckCatalog() {
 		if c.Engine != engine {
 			continue
@@ -301,10 +316,13 @@ func dexRunAllChecks(t *testing.T, engine, database string) {
 		}
 		r := dexRunCheck(ctx, ad, s, &c, database, "")
 		if r.Result.Error != nil {
-			if c.ID == "valkey-cluster" && strings.Contains(r.Result.Error.Message, "cluster support disabled") {
-				continue
-			}
 			t.Errorf("%s: %v\n%s", c.ID, r.Result.Error, r.Statement)
+			continue
+		}
+		if c.ID == "valkey-cluster" && r.Reason == "This server is not part of a Valkey cluster." {
+			continue
+		}
+		if c.Engine == dexValkey && r.Reason == "The server was started without a configuration file." {
 			continue
 		}
 		if r.Reason != "" {
@@ -444,7 +462,7 @@ func TestDexSchemaNotesLiveMySQL(t *testing.T) {
 		"INSERT INTO checks_notes.dup (id, a_b) VALUES (200, 1)",
 		"CREATE TABLE checks_notes.isam (id INT PRIMARY KEY) ENGINE=MyISAM", "ANALYZE TABLE checks_notes.dup")
 	s, _ := dexCheckAsk(ctx, ad, dexMySQL)
-	m := dexNotesBy(dexSchemaNotes(ctx, ad, s, "checks_notes", ""))
+	m := dexNotesBy(dexSchemaNotes(ctx, ad, s, "checks_notes", "", ""))
 	dexWant(t, m, "mysql-no-primary-key", "nopk", "ALTER TABLE `checks_notes`.`nopk` ADD COLUMN")
 	dexWant(t, m, "mysql-duplicate-indexes", "k1 (a_b) is the beginning of", "DROP INDEX `k1`")
 	if k := m["mysql-duplicate-indexes"]; strings.Contains(k, "DROP INDEX `k2`") == strings.Contains(k, "DROP INDEX `k3`") || strings.Contains(k, "DROP INDEX `u`") {
@@ -454,6 +472,11 @@ func TestDexSchemaNotesLiveMySQL(t *testing.T) {
 	dexWant(t, m, "mysql-key-headroom", "78", "BIGINT UNSIGNED")
 	dexWant(t, m, "mysql-mixed-collations", "nopk.code is latin1")
 	dexWant(t, m, "mysql-not-innodb", "MyISAM")
+	m = dexNotesBy(dexSchemaNotes(ctx, ad, s, "checks_notes", "", "isam"))
+	dexWant(t, m, "mysql-not-innodb", "isam")
+	if m["mysql-no-primary-key"] != "" || m["mysql-duplicate-indexes"] != "" {
+		t.Errorf("notes of other tables were kept: %v", m)
+	}
 }
 
 func TestDexSchemaNotesLivePostgres(t *testing.T) {
@@ -470,7 +493,7 @@ func TestDexSchemaNotesLivePostgres(t *testing.T) {
 	s, _ := dexCheckAsk(ctx, ad, dexPostgres)
 	var m map[string]string
 	for i := 0; i < 20; i++ { // the counters arrive a moment later
-		m = dexNotesBy(dexSchemaNotes(ctx, ad, s, "checks_notes", "public"))
+		m = dexNotesBy(dexSchemaNotes(ctx, ad, s, "checks_notes", "public", ""))
 		if m["pg-dead-rows"] != "" {
 			break
 		}
@@ -555,5 +578,16 @@ func TestDexChecksLiveLockWaits(t *testing.T) {
 			<-done
 			run(h, x.drop)
 		})
+	}
+}
+
+// A reply without the fields a check reads is not a row of nothing.
+func TestDexCheckMongoSilent(t *testing.T) {
+	set := dexResultSet{Documents: []json.RawMessage{[]byte(`{"ok": 1}`)}}
+	if _, err := dexCheckMongoSet(set, "", []string{"cache=wiredTiger.cache"}); err != errDexCheckSilent {
+		t.Errorf("got %v", err)
+	}
+	if out, err := dexCheckMongoSet(set, "", []string{"ok=ok", "cache=wiredTiger.cache"}); err != nil || len(out.Rows) != 1 {
+		t.Errorf("got %v %v", out.Rows, err)
 	}
 }

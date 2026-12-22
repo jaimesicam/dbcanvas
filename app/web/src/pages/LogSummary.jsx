@@ -1,3 +1,4 @@
+import { OpenInExplorer, StatementsHere } from '../components/dbx/OpenInExplorer.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
 import { Card, Button, Badge, Field, inputCls, FirstUse } from '../components/ui.jsx'
@@ -136,6 +137,12 @@ export default function LogSummary() {
   // Works the same for an uploaded archive as for a captured one — and for a tab
   // that was already open, which a mount-only effect would have missed.
   useHandoff('ls.bundle', (bid) => open(bid))
+  // An error in the Database Explorer: that server's log, read now and shown around the moment.
+  useHandoff('ls.at', (raw) => {
+    let h
+    try { h = JSON.parse(raw) } catch { return }
+    if (h?.stackId && h.nodeId && h.at) collectAt(h)
+  })
 
   // The address keeps where the reader is: the bundle, the open incident and the window.
   // Reload, Back or a copied link land in the same place. Written with
@@ -274,6 +281,16 @@ export default function LogSummary() {
       setId(bid)
       if (d.bundle?.origin === 'node') logApi.layer(bid).then(setLayer).catch(() => {})
     } catch (e) { setErr(e.message) }
+  }
+
+  async function collectAt({ stackId, nodeId, at }) {
+    setPicked([`${stackId}:${nodeId}`]); setErr(''); setBusy(true)
+    try {
+      const rec = await logApi.collect({ stackId, nodeIds: [nodeId], lines: Number(lines) })
+      await refreshBundles()
+      wanted.current = { from: (at - 60).toFixed(6), to: (at + 60).toFixed(6) }
+      await open(rec.id)
+    } catch (e) { wanted.current = null; setErr(e.message) } finally { setBusy(false) }
   }
 
   async function collect() {
@@ -925,7 +942,7 @@ export function SlowDigest({ bundle, onWindow, defaultOpen = '' }) {
               {visible.map((d, i) => {
                 const isOpen = open === d.key
                 return (
-                  <FragmentRow key={d.key} d={d} i={i} isOpen={isOpen} anyCpu={anyCpu}
+                  <FragmentRow key={d.key} d={d} open={sourceOf(bundle, sources.find((x) => (x.node || x.name) === d.sampleSrc))} i={i} isOpen={isOpen} anyCpu={anyCpu}
                     onToggle={() => setOpen(isOpen ? '' : d.key)} onWindow={onWindow} />
                 )
               })}
@@ -942,7 +959,7 @@ export function SlowDigest({ bundle, onWindow, defaultOpen = '' }) {
   )
 }
 
-function FragmentRow({ d, i, isOpen, anyCpu, onToggle, onWindow }) {
+function FragmentRow({ d, open, i, isOpen, anyCpu, onToggle, onWindow }) {
   const ms = (v) => logDur(v / 1000)
   const cols = 9 + (anyCpu ? 1 : 0)
   return (
@@ -1001,6 +1018,7 @@ function FragmentRow({ d, i, isOpen, anyCpu, onToggle, onWindow }) {
               <div className="mt-2">
                 <div className="text-[10px] uppercase tracking-wide text-muted">
                   slowest run — {ms(d.sampleMs)} on {d.sampleSrc}, {logStamp(d.sampleTs)}{d.sampleLine ? `, line ${d.sampleLine}` : ''}
+                  <OpenInExplorer {...open} engine="mongodb" className="ml-2 text-[11px] normal-case tracking-normal" text={d.sample} op={d.op} ns={d.ns} title={`${d.op} ${d.ns}`} />
                 </div>
                 <pre className="mt-0.5 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded border bg-bg p-1.5 font-mono text-[10.5px]">{d.sample}</pre>
               </div>
@@ -1754,6 +1772,10 @@ export function Pager({ page, onPage }) {
 // EventDetail shows the record, what it means, and the lines around it in the original
 // file — because a classifier is a reading of a log and the reader has to be able to check
 // it against the log itself.
+// sourceOf is where a statement in a log opens in the Database Explorer: the node the log was read
+// from. An uploaded log names a server at most, and the tab asks which one to use.
+export const sourceOf = (bundle, src) => ({ from: 'Log Summary', name: src?.node || src?.name || '', engine: src?.engine, ...(src?.nodeId ? { stackId: bundle?.stackId, nodeId: src.nodeId } : {}) })
+
 export function EventDetail({ e, bundle, id, first, onOpenLine }) {
   const [ctx, setCtx] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -1824,6 +1846,8 @@ export function EventDetail({ e, bundle, id, first, onOpenLine }) {
           {e.message || e.label}
         </pre>
       </div>
+
+      <StatementsHere {...sourceOf(bundle, src)} text={[e.message, e.detail].filter(Boolean).join('\n')} title="Statements in this record" />
 
       {e.detail && (
         <details>

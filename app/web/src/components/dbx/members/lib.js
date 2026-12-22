@@ -13,6 +13,7 @@ export const membersApi = {
   members: (cid, p) => request('GET', at(cid, '', p)),
   read: (cid, what, p) => request('GET', at(cid, `/${what}`, p)),
   run: (body) => request('POST', '/api/dbexplorer/members/run', body),
+  check: (body) => request('POST', '/api/dbexplorer/members/check', body),
 }
 
 export const errText = (e) => (e && (e.display || e.message)) || ''

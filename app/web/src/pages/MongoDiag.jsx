@@ -1,3 +1,4 @@
+import { OpenInExplorer } from '../components/dbx/OpenInExplorer.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Card, Button, Badge, inputCls, pageTabs, pageTab } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
@@ -356,15 +357,19 @@ function LevelDot({ level }) {
   return <span className={`mt-[5px] inline-block h-2 w-2 shrink-0 rounded-full ${c}`} />
 }
 
+// nodeSource is where a statement of a process opens in the Database Explorer.
+const nodeSource = (n, label) => ({ from: 'MongoDB Diagnosis', name: n?.label || label || '', stackId: n?.nodeId ? n.stackId : 0, nodeId: n?.nodeId || '' })
+
 // StatementNote is the statement a finding is put down to: what it did, its shape, and
 // the index its filter asks for where one can be read off.
-function StatementNote({ s }) {
+export function StatementNote({ s, open }) {
   const coll = (s.ns || '').split('.').slice(1).join('.')
   const index = s.index && coll && !coll.startsWith('$') ? `db.getSiblingDB(${JSON.stringify(s.ns.split('.')[0])}).getCollection(${JSON.stringify(coll)}).createIndex(${s.index})` : ''
   return (
     <div className="mt-2 rounded-lg border bg-bg/40 px-3 py-2">
       <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
         <Icon.Table size={11} /> The statement, from the {s.source === 'profiler' ? 'profiler' : 'log'}
+        <OpenInExplorer {...open} className="ml-auto normal-case tracking-normal" engine="mongodb" text={s.sample} op={s.op} ns={s.ns} title={`${s.op} ${s.ns}`} note="It is the slowest run of its shape." />
       </div>
       <p className="text-[13px] leading-relaxed text-fg">{s.sentence}</p>
       {s.shape && s.shape !== '{}' && (
@@ -408,7 +413,7 @@ function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, onNote,
       {open && (
         <div className={depth ? 'pb-2' : 'border-t px-4 py-3'}>
           {f.detail && <p className="text-[13px] leading-relaxed text-fg">{f.detail}</p>}
-          {f.statement && <StatementNote s={f.statement} />}
+          {f.statement && <StatementNote s={f.statement} open={nodeSource(node, f.node)} />}
           {f.action && <p className="mt-2 text-[13px] leading-relaxed text-muted"><span className="font-medium text-fg">What to do. </span>{f.action}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => onWin(view)}><Icon.Search size={12} /> Zoom everything here</Button>
@@ -840,11 +845,11 @@ function mergeShapes(nodes) {
       const runs = (s.runs || []).map((r) => ({ ...r, planName: r.plan >= 0 ? s.planSpans?.[r.plan]?.plan || '' : '' }))
       const m = by.get(k)
       if (!m) {
-        by.set(k, { ...s, plans: [...(s.plans || [])], where: [n.label], members: [member], runs, planSpans: (s.planSpans || []).map((p) => ({ ...p })), time: s.time ? { ...s.time } : null })
+        by.set(k, { ...s, plans: [...(s.plans || [])], where: [n.label], members: [member], runs, planSpans: (s.planSpans || []).map((p) => ({ ...p })), sampleKey: n.key, time: s.time ? { ...s.time } : null })
         continue
       }
       for (const f of ['ops', 'millis', 'waitedMs', 'cpuNanos', 'docsExamined', 'keysExamined', 'returned', 'bytesRead', 'timeReadingMicros', 'collscans', 'inMemSorts', 'spilled', 'writeConflicts']) m[f] = (m[f] || 0) + (s[f] || 0)
-      if (s.maxMs > m.maxMs) { m.maxMs = s.maxMs; m.sample = s.sample }
+      if (s.maxMs > m.maxMs) { m.maxMs = s.maxMs; m.sample = s.sample; m.sampleKey = n.key }
       m.firstTs = Math.min(m.firstTs, s.firstTs)
       m.lastTs = Math.max(m.lastTs, s.lastTs)
       for (const p of s.plans || []) { const q = m.plans.find((x) => x.name === p.name); if (q) q.ops += p.ops; else m.plans.push({ ...p }) }
@@ -1162,7 +1167,7 @@ function StatementsTab({ ws, win, focus, onReopen }) {
                     (s.planSpans || []).filter((p) => p.plan !== 'EOF').length > 1 && `${s.planSpans.filter((p) => p.plan !== 'EOF').length} plans`,
                     !(s.time && (s.time.writeConcern > 0.5 * s.time.total || s.time.queued > 0.5 * s.time.total)) && s.waitedMs > 0.5 * s.millis && s.millis > 0 && 'mostly waiting'].filter(Boolean)
                   return (
-                    <FragmentRow key={s.key} s={s} win={{ from: data.nodes?.[0]?.from || win?.from || ws.from, to: data.nodes?.[0]?.to || win?.to || ws.to }} ratio={ratio} flags={flags} share={(s.millis || 0) / total} open={open === s.key} onToggle={() => setOpen(open === s.key ? null : s.key)} />
+                    <FragmentRow key={s.key} s={s} source={nodeSource(ws.nodes.find((n) => n.key === s.sampleKey))} win={{ from: data.nodes?.[0]?.from || win?.from || ws.from, to: data.nodes?.[0]?.to || win?.to || ws.to }} ratio={ratio} flags={flags} share={(s.millis || 0) / total} open={open === s.key} onToggle={() => setOpen(open === s.key ? null : s.key)} />
                   )
                 })}
               </tbody>
@@ -1202,7 +1207,7 @@ function maskValues(text) {
   }
 }
 
-function SampleBox({ text }) {
+export function SampleBox({ text, open }) {
   const [masked, setMasked] = useState(() => { try { return localStorage.getItem('dbcanvas.mongodiag.mask') === '1' } catch { return false } })
   const shown = masked ? maskValues(text) : text
   const toggle = () => { const v = !masked; setMasked(v); try { localStorage.setItem('dbcanvas.mongodiag.mask', v ? '1' : '0') } catch { /* private mode */ } }
@@ -1210,6 +1215,7 @@ function SampleBox({ text }) {
     <div className="mt-2">
       <div className="mb-1 flex items-center gap-2 text-[11px] text-muted">
         <span>The slowest run, as recorded</span>
+        {open && <OpenInExplorer {...open} engine="mongodb" text={text} />}
         <label className="ml-auto flex items-center gap-1"><input type="checkbox" checked={masked} onChange={toggle} /> hide the values (to share it)</label>
         <CopyBtn text={shown} size={12} />
       </div>
@@ -1218,7 +1224,7 @@ function SampleBox({ text }) {
   )
 }
 
-function FragmentRow({ s, ratio, flags, share, open, onToggle, win }) {
+function FragmentRow({ s, source, ratio, flags, share, open, onToggle, win }) {
   return (
     <>
       <tr className="cursor-pointer border-t align-top hover:bg-surface2" onClick={onToggle}>
@@ -1255,7 +1261,7 @@ function FragmentRow({ s, ratio, flags, share, open, onToggle, win }) {
           <RunsChart s={s} from={win.from} to={win.to} />
           <PlanHistory s={s} />
           <MembersOfShape s={s} />
-          {s.sample && <SampleBox text={s.sample} />}
+          {s.sample && <SampleBox text={s.sample} open={{ ...source, op: s.op, ns: s.ns, title: `${s.op} ${s.ns}` }} />}
         </td></tr>
       )}
     </>

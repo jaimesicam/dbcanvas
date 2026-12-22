@@ -26,9 +26,11 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
+	"go.mongodb.org/mongo-driver/event"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -88,7 +90,10 @@ func (a *App) dexNodeAddr(ctx context.Context, t dexTarget) (string, error) {
 		return fmt.Sprintf("%s:%d", t.K8s.Addr, t.K8s.Port), nil
 	}
 	netName := networkName(t.Conn.StackID)
-	eng := a.dialEngine(t.Conn.StackID, t.ContainerID)
+	eng, err := a.dexEngineOf(t.Conn.StackID, t.ContainerID)
+	if err != nil {
+		return "", err
+	}
 	ip, err := eng.ContainerIP(ctx, t.ContainerID, netName)
 	if err != nil || ip == "" {
 		return "", fmt.Errorf("could not resolve the node's address on the stack network")
@@ -107,6 +112,9 @@ func (a *App) dexOpenMySQL(ctx context.Context, t dexTarget) (dexAdapter, error)
 	cfg := mysql.NewConfig()
 	cfg.User, cfg.Passwd = t.User, t.Pass
 	cfg.Net, cfg.Addr = a.mysqlStackNet(t.Conn.StackID, t.ContainerID), addr
+	if d := a.dexPodDial(t); d != nil {
+		cfg.Net = dexPodNet(t, d)
+	}
 	cfg.Timeout = 15 * time.Second
 	cfg.AllowNativePasswords = true
 	cfg.ParseTime = true
@@ -128,6 +136,9 @@ func (a *App) dexOpenMySQL(ctx context.Context, t dexTarget) (dexAdapter, error)
 				cfg.TLSConfig = name
 			}
 		}
+	}
+	if t.NoTLS {
+		cfg.TLSConfig = "false"
 	}
 	db, err := sql.Open("mysql", cfg.FormatDSN())
 	if err != nil {
@@ -195,7 +206,9 @@ func (a *App) dexOpenPostgres(ctx context.Context, t dexTarget) (dexAdapter, err
 			database = "postgres"
 		}
 		q := "connect_timeout=15"
-		if k8sTLS && caFile == "" {
+		if t.NoTLS {
+			q += "&sslmode=disable"
+		} else if k8sTLS && caFile == "" {
 			q += "&sslmode=" + t.K8s.TLS
 		} else if caFile != "" {
 			// verify-ca, not verify-full: the chain is checked against the stack CA,
@@ -211,6 +224,10 @@ func (a *App) dexOpenPostgres(ctx context.Context, t dexTarget) (dexAdapter, err
 		} else {
 			q += "&sslmode=prefer"
 		}
+		if t.proxy() == "proxysql" {
+			// ProxySQL knows PostgreSQL's prepared statements from 3.0.3 on.
+			q += "&default_query_exec_mode=simple_protocol"
+		}
 		return (&url.URL{
 			Scheme: "postgres", User: url.UserPassword(t.User, t.Pass),
 			Host: addr, Path: "/" + database, RawQuery: q,
@@ -223,6 +240,9 @@ func (a *App) dexOpenPostgres(ctx context.Context, t dexTarget) (dexAdapter, err
 		defaultDB = t.K8s.Database
 	}
 	ad := &dexPGAdapter{t: &dexPGNet{dsn: mk, open: func(dsn string) (*sql.DB, error) {
+		if d := a.dexPodDial(t); d != nil {
+			return openPGDial(dsn, d)
+		}
 		return a.openStackDB(t.Conn.StackID, t.ContainerID, "pgx", dsn)
 	}}, defaultDB: defaultDB, caps: t.Conn.Caps}
 	pingCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -235,6 +255,17 @@ func (a *App) dexOpenPostgres(ctx context.Context, t dexTarget) (dexAdapter, err
 }
 
 func (a *App) dexOpenMongo(ctx context.Context, t dexTarget) (dexAdapter, error) {
+	if dexIsShard(t) {
+		return a.dexOpenShard(ctx, t)
+	}
+	ad, err := a.dexDialMongo(ctx, t)
+	if err != nil {
+		return nil, err // not ad: a nil adapter in an interface is not nil
+	}
+	return ad, nil
+}
+
+func (a *App) dexDialMongo(ctx context.Context, t dexTarget) (*dexMongoAdapter, error) {
 	addr, err := a.dexNodeAddr(ctx, t)
 	if err != nil {
 		return nil, err
@@ -256,6 +287,15 @@ func (a *App) dexOpenMongo(ctx context.Context, t dexTarget) (dexAdapter, error)
 	if nodeDialMode() == nodeDialTunnel {
 		opts.SetDialer(a.stackNodeDial(t.Conn.StackID, t.ContainerID))
 	}
+	if d := a.dexPodDial(t); d != nil {
+		opts.SetDialer(d)
+	}
+	served := &atomic.Pointer[string]{}
+	opts.SetMonitor(&event.CommandMonitor{Started: dexAskedMongo, Succeeded: func(_ context.Context, e *event.CommandSucceededEvent) {
+		if at, _, _ := strings.Cut(e.ConnectionID, "["); e.CommandName != "endSessions" && at != "" {
+			served.Store(&at)
+		}
+	}})
 	client, err := mongo.Connect(cctx, opts)
 	if err != nil {
 		return nil, dexMongoError(err, nil)
@@ -265,7 +305,7 @@ func (a *App) dexOpenMongo(ctx context.Context, t dexTarget) (dexAdapter, error)
 		closer()
 		return nil, dexMongoError(err, nil)
 	}
-	return &dexMongoAdapter{client: client, closer: closer, caps: t.Conn.Caps}, nil
+	return &dexMongoAdapter{client: client, closer: closer, caps: t.Conn.Caps, served: served}, nil
 }
 
 func (a *App) dexOpenValkey(ctx context.Context, t dexTarget) (dexAdapter, error) {
@@ -273,7 +313,7 @@ func (a *App) dexOpenValkey(ctx context.Context, t dexTarget) (dexAdapter, error
 	if err != nil {
 		return nil, err
 	}
-	ad := &dexValkeyAdapter{addr: addr, pass: t.Pass, caps: t.Conn.Caps, dial: a.stackNodeDial(t.Conn.StackID, t.ContainerID),
+	ad := &dexValkeyAdapter{addr: addr, user: t.User, pass: t.Pass, caps: t.Conn.Caps, dial: a.stackNodeDial(t.Conn.StackID, t.ContainerID),
 		cluster: t.Conn.Kind == "valkeycluster" && t.Conn.Hosts != nil}
 	pingCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()

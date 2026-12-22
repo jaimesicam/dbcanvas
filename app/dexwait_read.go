@@ -3,11 +3,10 @@ package main
 // The reader of sessions, lock waits, metadata locks and progress over an Explorer connection.
 //
 // There is one set of statements for all of it: the Activity batches (activity.go, activity_more.go)
-// and the reads the Query Runner's evidence takes (the lockRead* constants below, which
-// queryrun_evidence_mysql.go runs too). This file only carries them over a database connection
+// and the reads the Query Runner's evidence takes (lockread.go). This file only carries them over a database connection
 // where Activity uses the client inside the node, and says what a server cannot answer.
 //
-// Every statement ends in the comment dbcanvas-dex-watch, and statements that carry it are left
+// Every statement starts with the comment dbcanvas-dex-watch, and statements that carry it are left
 // out of what is shown.
 
 import (
@@ -25,19 +24,6 @@ import (
 )
 
 const dexWatchTag = "dbcanvas-dex-watch"
-
-const (
-	// Statements running, with what each has read so far. More conditions go after it.
-	lockReadMyRunning = `SELECT t.PROCESSLIST_ID, e.EVENT_NAME, ROUND(e.TIMER_WAIT/1e9, 1) AS ms,
-		ROUND(e.LOCK_TIME/1e9, 1) AS lock_ms, e.ROWS_EXAMINED, e.ROWS_AFFECTED, e.SQL_TEXT
-		FROM performance_schema.events_statements_current e JOIN performance_schema.threads t ON t.THREAD_ID = e.THREAD_ID
-		WHERE t.PROCESSLIST_ID IS NOT NULL AND e.SQL_TEXT IS NOT NULL`
-	// Metadata locks of every kind, with the session of each. The conditions go after it.
-	lockReadMyMDL = `SELECT m.OBJECT_TYPE, m.OBJECT_SCHEMA, m.OBJECT_NAME, m.LOCK_TYPE, m.LOCK_DURATION, m.LOCK_STATUS,
-		t.PROCESSLIST_ID, m.SOURCE FROM performance_schema.metadata_locks m
-		LEFT JOIN performance_schema.threads t ON t.THREAD_ID = m.OWNER_THREAD_ID`
-	lockReadMyInnoDB = "SHOW ENGINE INNODB STATUS"
-)
 
 // dexReader runs observing statements on one connection of an adapter, without what the adapter's
 // Query adds for a person (a USE before, SHOW WARNINGS after).
@@ -69,7 +55,11 @@ func (r *dexReader) Close() {
 }
 
 func (r *dexReader) read(ctx context.Context, stmt string) (dexResultSet, error) {
-	stmt = dexTagged(stmt, dexWatchTag)
+	engine := dexMySQL
+	if _, ok := r.ad.(*dexPGAdapter); ok {
+		engine = dexPostgres
+	}
+	stmt = dexTaggedLook(engine, stmt, dexWatchTag)
 	var set dexResultSet
 	var derr *dexError
 	switch ad := r.ad.(type) {
@@ -123,7 +113,7 @@ var dexSectionRe = regexp.MustCompile(`(?s)^SELECT JSON_OBJECT\('k','(\w+)','v',
 
 func dexMySQLSections() map[string]string {
 	out := map[string]string{}
-	for _, st := range dexSplitSQL(activityMySQLSQL) {
+	for _, st := range dexSplitFor(dexMySQL, activityMySQLSQL) {
 		if m := dexSectionRe.FindStringSubmatchIndex(st.Text); m != nil {
 			out[st.Text[m[2]:m[3]]] = "SELECT " + st.Text[m[4]:m[5]] + " FROM " + st.Text[m[1]:]
 		}
@@ -134,6 +124,12 @@ func dexMySQLSections() map[string]string {
 // dexSnapshot is what the server is doing, as the Activity view has it (actSnapshot).
 // db is the PostgreSQL database to read in: a table of another one is only a number there.
 func dexSnapshot(ctx context.Context, ad dexAdapter, db string) (*actSnapshot, error) {
+	return dexSnapshotOf(ctx, ad, db, false)
+}
+
+// dexSnapshotOf reads it; watching leaves out what a waiting statement has no use for on a server
+// with many connections (dexTrimIdle).
+func dexSnapshotOf(ctx context.Context, ad dexAdapter, db string, watching bool) (*actSnapshot, error) {
 	switch x := ad.(type) {
 	case *dexMySQLAdapter:
 		r, err := dexReaderOn(ctx, ad, "")
@@ -141,10 +137,16 @@ func dexSnapshot(ctx context.Context, ad dexAdapter, db string) (*actSnapshot, e
 			return nil, err
 		}
 		defer r.Close()
-		return dexMySQLSnapshot(ctx, r)
+		return dexMySQLSnapshot(ctx, r, watching)
 	case *dexPGAdapter:
 		r, _ := dexReaderOn(ctx, ad, db)
-		set, err := r.read(ctx, activityPGSQL)
+		q, many := activityPGSQL, false
+		if watching {
+			if many = dexIntText(r.val(ctx, "SELECT count(*) FROM pg_stat_activity")) > dexSnapMany; many {
+				q = dexTrimIdle(q)
+			}
+		}
+		set, err := r.read(ctx, q)
 		if err != nil {
 			return nil, err
 		}
@@ -152,6 +154,17 @@ func dexSnapshot(ctx context.Context, ad dexAdapter, db string) (*actSnapshot, e
 			return nil, fmt.Errorf("the server gave no answer")
 		}
 		s := parsePGActivity([]byte(dexLongText(set.Rows[0][0])))
+		pgNameRelations(s, dexServerOf(ctx, ad), func(db, q string) ([]byte, error) {
+			o := &dexReader{ad: ad, db: db}
+			set, err := o.read(ctx, q)
+			if err != nil || len(set.Rows) == 0 {
+				return nil, err
+			}
+			return []byte(dexLongText(set.Rows[0][0])), nil
+		})
+		if many {
+			s.Notes = append(s.Notes, dexTrimNote)
+		}
 		dexSnapshotTidy(s)
 		return s, nil
 	case *dexMongoAdapter:
@@ -168,11 +181,18 @@ func dexSnapshot(ctx context.Context, ad dexAdapter, db string) (*actSnapshot, e
 	return nil, fmt.Errorf("there is no activity view for this engine here")
 }
 
-func dexMySQLSnapshot(ctx context.Context, r *dexReader) (*actSnapshot, error) {
+func dexMySQLSnapshot(ctx context.Context, r *dexReader, watching bool) (*actSnapshot, error) {
 	head := r.one(ctx, "SELECT VERSION(), @@performance_schema")
 	pfs := len(head) == 2 && head[1] == "1"
 	maria := len(head) > 0 && strings.Contains(strings.ToLower(head[0]), "mariadb")
 	stmts := dexMySQLSections()
+	many := false
+	if watching {
+		if n := r.one(ctx, "SHOW GLOBAL STATUS LIKE 'Threads_connected'"); len(n) == 2 && dexIntText(n[1]) > dexSnapMany {
+			many = true
+			stmts["sessions"], stmts["sessions_is"] = dexTrimIdle(stmts["sessions"]), dexTrimIdle(stmts["sessions_is"])
+		}
+	}
 	var out strings.Builder
 	var first error
 	// section reads one section, trying each spelling until the server takes one.
@@ -206,6 +226,9 @@ func dexMySQLSnapshot(ctx context.Context, r *dexReader) (*actSnapshot, error) {
 		return nil, first // not even the processlist
 	}
 	var notes []string
+	if many {
+		notes = append(notes, dexTrimNote)
+	}
 	if !(pfs && !maria && section("waits")) && !section("waits_is") {
 		notes = append(notes, "Row lock waits cannot be read: performance_schema is off on this server. It is turned on with performance_schema=ON in the server's configuration and a restart.")
 	}
@@ -293,7 +316,9 @@ func dexSnapshotTidy(s *actSnapshot) {
 type actOwner struct {
 	Tool    string `json:"tool"`              // explorer | queryrun
 	Session string `json:"session,omitempty"` // the Explorer session's id
-	Label   string `json:"label,omitempty"`   // the Query Runner's run and card
+	Label   string `json:"label,omitempty"`   // the Query Runner's run and card, as in the statement
+	Run     string `json:"run,omitempty"`     // the run's scenario
+	Card    string `json:"card,omitempty"`    // the card's name
 }
 
 var (
@@ -306,7 +331,9 @@ func dexOwnerOf(stmt string) *actOwner {
 		return &actOwner{Tool: "explorer", Session: m[1]}
 	}
 	if m := dexCardRe.FindStringSubmatch(stmt); m != nil {
-		return &actOwner{Tool: "queryrun", Label: m[1]}
+		o := &actOwner{Tool: "queryrun", Label: m[1]}
+		o.Run, o.Card = dexInCard(m[1])
+		return o
 	}
 	return nil
 }
@@ -335,6 +362,8 @@ func dexValkeyClients(text string) []map[string]string {
 	return out
 }
 
+var dexVkNameRe = regexp.MustCompile(`^` + dexOwnTag + `-([0-9a-f]{12,})$`)
+
 func dexValkeySnapshot(ctx context.Context, v *dexValkeyAdapter) (*actSnapshot, error) {
 	c, derr := v.conn(ctx, 0)
 	if derr != nil {
@@ -360,7 +389,12 @@ func dexValkeySnapshot(ctx context.Context, v *dexValkeyAdapter) (*actSnapshot, 
 		}
 		// CLIENT LIST names the last command, not its arguments: the server keeps no more.
 		x := &actSession{ID: m["id"], User: m["user"], Host: m["addr"], DB: m["db"], App: m["name"], Command: "idle",
-			Statement: strings.ReplaceAll(m["cmd"], "|", " "), TimeSec: num(m["idle"]), Killable: true}
+			Statement: strings.ReplaceAll(m["cmd"], "|", " "), NameOnly: true, TimeSec: num(m["idle"]), Killable: true}
+		if s := dexVkNameRe.FindStringSubmatch(m["name"]); s != nil { // the tab a connection was named for
+			x.App, x.Owner = "", &actOwner{Tool: "explorer", Session: s[1]}
+		} else if dexObserves(m["name"]) || m["name"] == dexOwnTag+"-run" {
+			x.App, x.Owner = "", &actOwner{Tool: "explorer"}
+		}
 		if mem := num(m["tot-mem"]); mem > 0 {
 			b := int64(mem)
 			x.MemBytes = &b
@@ -374,7 +408,9 @@ func dexValkeySnapshot(ctx context.Context, v *dexValkeyAdapter) (*actSnapshot, 
 		case strings.Contains(f, "b"):
 			x.Command, x.Waiting = "blocked", true
 			t := x.TimeSec
-			s.Waits = append(s.Waits, actWait{Waiter: x.ID, Kind: "key", Object: "a key another client has to write", WaitSec: &t})
+			w := actWait{Waiter: x.ID, Kind: "key", WaitSec: &t}
+			dexVkWaitText(&w, x.Statement, "")
+			s.Waits = append(s.Waits, w)
 		case strings.Contains(f, "P"):
 			x.Command = "subscribed"
 		}
@@ -394,12 +430,12 @@ func mongoCurrentOp(ctx context.Context, client *mongo.Client) ([]bson.M, error)
 			bson.D{{Key: "transaction", Value: bson.D{{Key: "$exists", Value: true}}}},
 		}}}
 	var res struct {
-		Inprog []bson.M `bson:"inprog"`
+		Inprog []bson.Raw `bson:"inprog"`
 	}
 	if err := client.Database("admin").RunCommand(ctx, cmd).Decode(&res); err != nil {
 		return nil, err
 	}
-	return res.Inprog, nil
+	return mongoOpsOf(res.Inprog)
 }
 
 // mongoLSID is the id of the logical session an operation belongs to, as hex.

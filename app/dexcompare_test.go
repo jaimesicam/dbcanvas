@@ -322,6 +322,18 @@ func TestDexMyParseTable(t *testing.T) {
 	}
 }
 
+// A column that only follows its table's collation shows it when that is the difference.
+func TestDexCmpInheritedCollation(t *testing.T) {
+	ddl := "CREATE TABLE `t` (\n  `c` varchar(10) NOT NULL\n) ENGINE=InnoDB"
+	a, _ := dexMyParseTable(ddl, "utf8mb4_general_ci", map[string]string{"c": "utf8mb4_general_ci"})
+	b, _ := dexMyParseTable(ddl, "utf8mb4_0900_ai_ci", map[string]string{"c": "utf8mb4_0900_ai_ci"})
+	for _, d := range dexCmpItems(a, b) {
+		if d.Left == d.Right {
+			t.Errorf("both sides read %s", d.Left)
+		}
+	}
+}
+
 func TestDexCompareHelpers(t *testing.T) {
 	for in, want := range map[string]string{
 		"nextval('app.x_seq'::regclass)":       "nextval('b.x_seq'::regclass)",

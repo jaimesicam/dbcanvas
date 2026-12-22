@@ -6,9 +6,11 @@ import {
   filterRows, fmtNumber, isBinary, isNull, isNumericCol, looksJson, prettyJson,
   sortRows,
 } from '../lib/dbxApi.js'
+import { keyIs } from '../lib/dbxKeys.js'
 import { FORMATS, clientText, isGeometry, rangeStats, readGeometry, toVertical } from '../lib/dbxText.js'
-import { CellBody, CellEdit, GeometryDrawing, LinkButton, ZoneSwitch, cellState, cellTitle, editText, useZone } from './dbx/CellParts.jsx'
-import { RecordsView, TransposedView } from './dbx/RecordsView.jsx'
+import { CellBody, CellEditor, ColName, GeometryDrawing, LinkButton, ZoneSwitch, cellState, cellTitle, useZone } from './dbx/CellParts.jsx'
+import { setRowsMode, useRowsMode } from './dbx/rowsMode.js'
+import { RecordsView, RowsSwitch, TransposedView } from './dbx/RecordsView.jsx'
 
 // DbxGrid — the result grid.
 //
@@ -48,17 +50,27 @@ function widthFor(col) {
 
 // Props beyond the rows. All optional: a grid without them is a table to read.
 //   mode, onMode(m)      grid | records | transposed; without onMode there is no switch
+//   keepMode             where nothing else keeps the choice: the name it is kept under (dbx/rowsMode.js),
+//                        and mode is then what it is until somebody chooses
+//   server               {on, why, order, term, onSwitch(on), onSort(i, dir), onFilter(text)}: whether the
+//                        header's sort and the filter act on the rows here or are the server's
 //   engine, table        how values are written, and the table INSERT statements name
 //   stage                staged edits: {key(row), change(row), canEdit(i, row), nullable(i), edit(row, i, text), remove(row)}
 //   link(row, i)         {title, go} for a cell that names a row elsewhere (a foreign key)
 //   onReferences(row), onServerSort(i, dir), onSummary(i), onFilterByValue({col, value})
 //   more                 {label, title, onClick, busy} for the rows past the limit; onExport for all of them
+//   howMany              what is known of how many there are, beside it
 export function DbxGrid({
   columns = [], rows = [], truncated = false, rowLimit = 0, name = 'result', engine = '', table = '',
-  editable = false, onEditRow, onInsertRow, onPasteRows, mode = 'grid', onMode, stage = null, link = null,
-  onReferences, onServerSort, onSummary, more = null, onExport,
+  editable = false, onEditRow, onInsertRow, onPasteRows, mode: given = 'grid', onMode: tell, keepMode = '', server = null, stage = null, link = null,
+  onReferences, onServerSort, onSummary, more = null, howMany = null, onExport, insertLabel = 'Row',
   onFilterByValue, onOpenValue, emptyLabel = 'No rows.', footerExtra = null,
 }) {
+  const chosen = useRowsMode(keepMode)
+  const mode = keepMode ? chosen || given : given
+  const onMode = tell || (keepMode ? (m) => setRowsMode(keepMode, m) : undefined)
+  // The one choice the header's sort and the filter box both follow.
+  const onServer = !!server && server.on && !server.why
   const [sort, setSort] = useState({ index: null, dir: null })
   const [term, setTerm] = useState('')
   const [hidden, setHidden] = useState(() => new Set())
@@ -120,13 +132,22 @@ export function DbxGrid({
   const last = Math.min(view.length, first + count)
   const slice = view.slice(first, last)
 
-  const toggleSort = useCallback((i) => {
+  // What the server ordered by is marked too, unless the rows here were ordered since.
+  const ordered = sort.index === null && server && server.order ? { index: columns.findIndex((c) => c.name === server.order.name), dir: server.order.dir, server: true } : sort
+  const toggleSort = (i) => {
+    if (onServer) {
+      const dir = ordered.server && ordered.index === i ? (ordered.dir === 'asc' ? 'desc' : null) : 'asc'
+      server.onSort(i, dir)
+      return
+    }
     setSort((s) => {
       if (s.index !== i) return { index: i, dir: 'asc' }
       if (s.dir === 'asc') return { index: i, dir: 'desc' }
       return { index: null, dir: null } // a third click restores the database's order
     })
-  }, [])
+  }
+  // The server's order and filter are not shown through one made here.
+  const switchTo = (on) => { if (on) { setSort({ index: null, dir: null }); setTerm('') } server.onSwitch(on) }
 
   const setWidth = useCallback((i, w) => {
     setWidths((ws) => {
@@ -194,14 +215,14 @@ export function DbxGrid({
   const openRecord = (r) => { setSel({ r, c: sel ? sel.c : visibleCols[0] }); setFocusRecords(true); onMode('records') }
 
   const cur = Math.min(sel ? sel.r : 0, Math.max(0, view.length - 1))
-  const ctx = { columns, engine, stage, link, onReferences, onOpenValue, editing, setEditing }
+  const ctx = { columns, engine, stage, link, onReferences, onOpenValue, editing, setEditing, onEditDoc: stage && stage.kind === 'mongo' ? onEditRow : null }
 
   // Keyboard: arrows move the selection, Ctrl/Cmd+C copies it. The handler is bound
   // to the grid rather than the document so it never steals keys from the editor.
   const onKeyDown = (e) => {
     if (!sel || !view[sel.r]) return
-    if (e.key === ' ' && onMode) { e.preventDefault(); openRecord(sel.r); return }
-    if (e.key === 'Enter') {
+    if (onMode && keyIs(e, 'record')) { e.preventDefault(); openRecord(sel.r); return }
+    if (keyIs(e, 'cell')) {
       e.preventDefault()
       if (stage && cellState(ctx, view[sel.r], sel.c).canEdit) setEditing({ row: view[sel.r], i: sel.c })
       else if (onOpenValue) onOpenValue({ value: view[sel.r][sel.c], col: columns[sel.c], engine })
@@ -209,11 +230,12 @@ export function DbxGrid({
     }
     if (e.key === 'Escape') { setPicked(new Set()); setSel({ r: sel.r, c: sel.c }); return }
     const vis = visibleCols
-    const at = vis.indexOf(e.shiftKey && range ? sel.c2 : sel.c)
+    const wider = keyIs(e, 'extend')
+    const at = vis.indexOf(wider && range ? sel.c2 : sel.c)
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      const r = Math.min(view.length - 1, Math.max(0, (e.shiftKey && range ? sel.r2 : sel.r) + (e.key === 'ArrowDown' ? 1 : -1)))
-      setSel({ r, c: e.shiftKey && range ? sel.c2 : sel.c }, e.shiftKey)
+      const r = Math.min(view.length - 1, Math.max(0, (wider && range ? sel.r2 : sel.r) + (e.key === 'ArrowDown' ? 1 : -1)))
+      setSel({ r, c: wider && range ? sel.c2 : sel.c }, wider)
       if (scroller.current) {
         const top = r * ROW_H
         const el = scroller.current
@@ -223,11 +245,8 @@ export function DbxGrid({
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault()
       const j = Math.min(vis.length - 1, Math.max(0, at + (e.key === 'ArrowRight' ? 1 : -1)))
-      setSel({ r: e.shiftKey && range ? sel.r2 : sel.r, c: vis[j] }, e.shiftKey)
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
-      e.preventDefault()
-      if (e.shiftKey) copyRow(); else copyCell()
-    }
+      setSel({ r: wider && range ? sel.r2 : sel.r, c: vis[j] }, wider)
+    } else if (keyIs(e, 'copyRow')) { e.preventDefault(); copyRow() } else if (keyIs(e, 'copyCell')) { e.preventDefault(); copyCell() }
   }
 
   const totalW = NUM_COL_W + visibleCols.reduce((a, i) => a + colWidths[i], 0)
@@ -239,10 +258,10 @@ export function DbxGrid({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <GridToolbar
-        columns={columns} hidden={hidden} setHidden={setHidden} picker={picker} setPicker={setPicker}
+        columns={columns} hidden={hidden} setHidden={setHidden} picker={picker} setPicker={setPicker} server={server} onServer={onServer} onSwitch={switchTo}
         term={term} setTerm={setTerm} shown={view.length} total={rows.length}
         truncated={truncated} rowLimit={rowLimit} mode={mode} onMode={onMode && ((m) => { setFocusRecords(m === 'records'); onMode(m) })}
-        taken={taken} name={name} engine={engine} more={more} onExport={onExport}
+        taken={taken} name={name} engine={engine} more={more} howMany={howMany} onExport={onExport} insertLabel={insertLabel}
         onInsertRow={editable ? onInsertRow : null} onPasteRows={editable ? onPasteRows : null}
         extra={footerExtra}
       />
@@ -252,7 +271,7 @@ export function DbxGrid({
           picked={picked} onPick={pick} focus={focusRecords} onLeave={() => onMode && onMode('grid')}
           onCopy={(n) => copyText(toVertical(one(n)))} />
       )}
-      {mode === 'transposed' && view.length > 0 && <TransposedView ctx={ctx} rows={view} cols={visibleCols} picked={picked} cur={cur} zone={zone} />}
+      {mode === 'transposed' && view.length > 0 && <TransposedView ctx={ctx} rows={view} cols={visibleCols} picked={picked} cur={cur} zone={zone} onCopy={(n) => copyText(toVertical(one(n)))} />}
 
       {(mode === 'grid' || !view.length) && <div
         ref={scroller}
@@ -267,7 +286,7 @@ export function DbxGrid({
             {visibleCols.map((i) => (
               <HeaderCell
                 key={`${columns[i].name}-${i}`} col={columns[i]} index={i} width={colWidths[i]}
-                sort={sort} onSort={() => toggleSort(i)} onWidth={(w) => setWidth(i, w)}
+                sort={ordered} onSort={() => toggleSort(i)} engine={engine} onServer={onServer} whole={!truncated && !more} onWidth={(w) => setWidth(i, w)}
                 onMove={move} onHide={() => setHidden((h) => new Set(h).add(i))}
               />
             ))}
@@ -279,7 +298,7 @@ export function DbxGrid({
             return (
               <div
                 key={r}
-                className={`flex border-b border-border/40 text-[13px] ${picked.has(r) ? 'bg-primary/10' : sel && sel.r === r ? 'bg-primary/5' : 'hover:bg-surface2/60'} ${
+                className={`flex border-b border-border/40 text-[13px] ${stage && stage.change(row)?.text !== undefined ? 'bg-warning/10' : picked.has(r) ? 'bg-primary/10' : sel && sel.r === r ? 'bg-primary/5' : 'hover:bg-surface2/60'} ${
                   stage && stage.change(row)?.op === 'delete' ? 'text-danger line-through' : ''}`}
                 style={{ height: ROW_H }}
               >
@@ -331,6 +350,7 @@ export function DbxGrid({
           onRecord={onMode ? () => openRecord(menu.r) : null}
           onEditCell={() => setEditing({ row: view[menu.r], i: menu.c })}
           canEditCell={!!stage && cellState(ctx, view[menu.r], menu.c).canEdit}
+          onRemoveField={() => stage.removeField(view[menu.r], menu.c)}
           onReferences={onReferences} onSummary={onSummary ? () => onSummary(menu.c) : null}
           onSort={(dir) => setSort({ index: menu.c, dir })}
           onServerSort={onServerSort ? (dir) => onServerSort(menu.c, dir) : null}
@@ -383,11 +403,9 @@ export function Menu({ label, title, children }) {
 }
 const menuItem = 'block w-full rounded px-2 py-1 text-left text-xs hover:bg-surface2'
 
-export const MODES = [['grid', 'Grid', 'A table'], ['records', 'Records', 'Every row vertically, as \\G and \\x print it'], ['transposed', 'Transposed', 'A few rows side by side, what differs marked']]
-
 function GridToolbar({
   columns, hidden, setHidden, picker, setPicker, term, setTerm, shown, total,
-  truncated, rowLimit, mode, onMode, taken, name, engine, more, onExport, onInsertRow, onPasteRows, extra,
+  truncated, rowLimit, mode, onMode, server, onServer, onSwitch, taken, name, engine, more, howMany, onExport, onInsertRow, insertLabel, onPasteRows, extra,
 }) {
   const [copied, setCopied] = useState('')
   const sqlish = engine === 'mysql' || engine === 'postgres' || engine === 'clickhouse'
@@ -398,22 +416,20 @@ function GridToolbar({
   const save = (f) => download(`${name}.${f.ext}`, f.make(taken.ctx()), f.mime)
   return (
     <div className="flex flex-wrap items-center gap-2 border-b bg-surface px-2 py-1.5">
-      {onMode && (
-        <div className="inline-flex overflow-hidden rounded-md border text-xs" role="group" aria-label="How to show the rows">
-          {MODES.map(([id, label, title], k) => (
-            <button key={id} aria-pressed={mode === id} onClick={() => onMode(id)} title={title}
-              className={`px-2 py-1 ${k ? 'border-l' : ''} ${mode === id ? 'bg-surface2 font-medium text-fg' : 'text-muted hover:bg-surface2'}`}>{label}</button>
-          ))}
+      {onMode && <RowsSwitch mode={mode} onMode={onMode} />}
+      <div className="flex items-center gap-1">
+        <div className="relative flex items-center">
+          <Icon.Search size={13} className="pointer-events-none absolute left-2 text-muted" />
+          {onServer ? <ServerFilter key={server.term || ''} term={server.term || ''} onFilter={server.onFilter} /> : (
+            <input aria-label="Filter the rows here"
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+              placeholder="Filter the rows here"
+              className={FILTER_BOX}
+            />
+          )}
         </div>
-      )}
-      <div className="relative flex items-center">
-        <Icon.Search size={13} className="pointer-events-none absolute left-2 text-muted" />
-        <input aria-label="Filter rows"
-          value={term}
-          onChange={(e) => setTerm(e.target.value)}
-          placeholder="Filter the rows here"
-          className="ui-input w-44 rounded-md border bg-bg py-1 pl-7 pr-2 text-xs outline-none focus:border-primary"
-        />
+        {server && <WhichRows server={server} onServer={onServer} onSwitch={onSwitch} />}
       </div>
       <span className="text-xs tabular-nums text-muted">
         {shown === total ? `${fmtNumber(total)} ${total === 1 ? 'row' : 'rows'}` : `${fmtNumber(shown)} of ${fmtNumber(total)} rows`}
@@ -423,12 +439,13 @@ function GridToolbar({
         <button onClick={more.onClick} disabled={more.busy} title={more.title}
           className="rounded-md border border-warning/50 px-2 py-1 text-xs text-warning hover:bg-warning/10 disabled:opacity-50">{more.busy ? 'Reading…' : more.label}</button>
       )}
+      {howMany}
       <div className="flex-1" />
       {extra}
-      <ZoneSwitch columns={columns} />
+      <ZoneSwitch columns={columns} engine={engine} />
       {onInsertRow && (
-        <button onClick={onInsertRow} className="rounded-md border px-2 py-1 text-xs hover:bg-surface2" title="Insert a row">
-          <Icon.Plus size={12} className="inline" /> Row
+        <button onClick={onInsertRow} className="rounded-md border px-2 py-1 text-xs hover:bg-surface2" title="Add one. It is staged with the other changes.">
+          <Icon.Plus size={12} className="inline" /> {insertLabel}
         </button>
       )}
       {onPasteRows && (
@@ -487,9 +504,42 @@ function GridToolbar({
   )
 }
 
-function HeaderCell({ col, index, width, sort, onSort, onWidth, onMove, onHide }) {
+const FILTER_BOX = 'ui-input w-44 rounded-md border bg-bg py-1 pl-7 pr-2 text-xs outline-none focus:border-primary'
+
+// ServerFilter is the filter box when the server does it: the statement runs again, so it waits for
+// Enter.
+function ServerFilter({ term, onFilter }) {
+  const [v, setV] = useState(term)
+  const keep = () => { if (v.trim() !== term) onFilter(v.trim()) }
+  return (
+    <input aria-label="Filter on the server. Enter runs the statement again." value={v} onChange={(e) => setV(e.target.value)} placeholder="Filter on the server"
+      title="Rows with this text in any column. Enter runs the statement again; empty takes the filter away."
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); keep() } }}
+      className={`${FILTER_BOX} ${v.trim() !== term ? 'border-warning/60' : ''}`} />
+  )
+}
+
+// WhichRows: what the filter box and a click on a header act on.
+export function WhichRows({ server, onServer, onSwitch }) {
+  const [told, setTold] = useState(false)
+  const pick = (on) => { if (on && server.why) { setTold(true); return } setTold(false); if (on !== onServer) onSwitch(on) }
+  const cls = (on) => `px-2 py-1 ${on ? 'bg-surface2 font-medium text-fg' : 'text-muted hover:bg-surface2'}`
+  return (
+    <>
+      <div className="inline-flex overflow-hidden rounded-md border text-xs" role="group" aria-label="What the filter and the header's sort act on">
+        <button type="button" aria-pressed={!onServer} onClick={() => pick(false)} className={cls(!onServer)} title="The filter and a click on a header act on the rows fetched. Nothing is run.">The rows here</button>
+        <button type="button" aria-pressed={onServer} aria-disabled={!!server.why} onClick={() => pick(true)} className={`border-l ${cls(onServer)} ${server.why ? 'cursor-not-allowed opacity-50' : ''}`}
+          title={server.why || 'The filter and a click on a header rewrite the statement and run it again, over every row it returns.'}>On the server</button>
+      </div>
+      {server.why && (told || server.on) && <span role="status" className="text-[11px] text-muted">{server.why}</span>}
+    </>
+  )
+}
+
+function HeaderCell({ col, index, width, sort, onSort, onWidth, onMove, onHide, engine, onServer, whole }) {
   const dragging = useRef(null)
   const active = sort.index === index
+  const acts = onServer ? 'Click to sort on the server: the statement runs again.' : whole ? 'Click to sort the rows here.' : 'Click to sort the rows here. There are more on the server.'
   const start = (e) => {
     e.preventDefault()
     e.stopPropagation()
@@ -514,11 +564,11 @@ function HeaderCell({ col, index, width, sort, onSort, onWidth, onMove, onHide }
         const from = Number(e.dataTransfer.getData('text/dbx-col'))
         if (!Number.isNaN(from) && from !== index) onMove(from, index)
       }}
-      title={`${col.name}${col.databaseType ? ` · ${col.databaseType}` : ''}`}
+      title={`${col.name}${col.databaseType ? ` · ${col.databaseType}` : ''}\n${acts}`}
     >
-      <button onClick={onSort} className="flex min-w-0 flex-1 items-center gap-1 text-left">
-        <span className="truncate">{col.name}</span>
-        {active && <span className="shrink-0 text-primary">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
+      <button onClick={onSort} aria-label={`${col.name}. ${active ? `Sorted ${sort.dir === 'asc' ? 'ascending' : 'descending'}${sort.server ? ' by the server' : ' here'}. ` : ''}${acts}`} className="flex min-w-0 flex-1 items-center gap-1 text-left">
+        <span className="truncate"><ColName col={col} engine={engine} /></span>
+        {active && <span aria-hidden="true" className="shrink-0 text-primary">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
       </button>
       {/* The database's own type, always on screen. It is the thing you open a client
           to see, and hiding it behind a hover would be hiding the answer. */}
@@ -543,8 +593,7 @@ function Cell({ ctx, row, i, width, zone, selected, onSelect, onDrag, onMenu }) 
   if (s.editing) {
     return (
       <div className="relative shrink-0" style={{ width }}>
-        <CellEdit text={editText(ctx, row, i, zone)} nullable={ctx.stage.nullable(i)} className="absolute left-0 top-0 z-30 w-full min-w-[180px] bg-surface"
-          onCancel={() => ctx.setEditing(null)} onSave={(t) => { ctx.stage.edit(row, i, t); ctx.setEditing(null) }} />
+        <CellEditor ctx={ctx} row={row} i={i} zone={zone} className="absolute left-0 top-0 z-30 w-full min-w-[220px] bg-surface" />
       </div>
     )
   }
@@ -568,7 +617,7 @@ function Cell({ ctx, row, i, width, zone, selected, onSelect, onDrag, onMenu }) 
 
 function CellMenu({
   at, value, col, row, engine, editable, stage, link, onClose, onCopyCell, onCopyRow, onCopyVertical,
-  onRecord, onReferences, onSummary, onSort, onServerSort, onFilterByValue, onOpenValue, onEditRow, onEditCell, canEditCell,
+  onRecord, onReferences, onSummary, onSort, onServerSort, onFilterByValue, onOpenValue, onEditRow, onEditCell, canEditCell, onRemoveField,
 }) {
   useEffect(() => {
     const close = () => onClose()
@@ -618,8 +667,9 @@ function CellMenu({
         <>
           <div className="my-1 border-t" />
           {canEditCell && item('Edit this cell', onEditCell)}
-          {onEditRow && item('Edit row…', () => onEditRow(row))}
-          {stage.change(row)?.op === 'delete' ? item('Keep this row', () => stage.remove(row)) : item('Delete row', () => stage.remove(row), 'text-danger')}
+          {canEditCell && stage.removeField && item('Remove this field', () => onRemoveField())}
+          {onEditRow && item(stage.kind === 'mongo' ? 'Edit the document…' : 'Edit row…', () => onEditRow(row))}
+          {stage.remove && (stage.change(row)?.op === 'delete' ? item('Keep this row', () => stage.remove(row)) : item('Delete row', () => stage.remove(row), 'text-danger'))}
         </>
       )}
     </div>
@@ -631,9 +681,10 @@ function CellMenu({
 // long value is usually to take it somewhere else.
 export function ValueViewer({ open, onClose }) {
   const [copied, setCopied] = useState(false)
+  const zone = useZone()
   if (!open) return null
   const { value, col, json, engine } = open
-  const text = isNull(value) ? 'NULL' : engine ? clientText(value, col, engine) : cellText(value)
+  const text = isNull(value) ? 'NULL' : engine ? clientText(value, col, engine, zone) : cellText(value)
   const geometry = isGeometry(col) ? readGeometry(value) : null
   const shown = json ? prettyJson(text) : text
   const n = cellNumber(value)

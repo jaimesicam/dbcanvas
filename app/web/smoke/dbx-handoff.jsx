@@ -23,7 +23,7 @@ const step = (at, ms, sql, code) => ({ id: `${at}`, at, ms, sql, error: code ? {
 export const checks = [
   ['session bar: who, transaction, changes', () => {
     has(bar(tab({ session: ses({ tx: { state: 'open', statements: 2, ageMs: 42000 }, changes: [{ kind: 'set', name: 'sql_mode', setup: "SET sql_mode=''" }, { kind: 'temp', name: 'tt', setup: 'CREATE TEMPORARY TABLE tt (id int)' }] }) })),
-      'id 42', 'pxc-1:3306 as admin', 'transaction open for 0:42, 2 statements', 'Commit', 'Roll back', 'repeatable read', 'autocommit', 'sql_mode', 'temporary table tt', 'Reset', 'Split')
+      'id 42', 'on pxc-1:3306', 'as admin', 'transaction open for 0:42, 2 statements', 'Commit', 'Roll back', 'repeatable read', 'autocommit', 'sql_mode', 'temporary table tt', 'Reset', 'Split')
     const failed = bar(tab({ session: ses({ engine: 'postgres', tx: { state: 'failed', ageMs: 1000 } }) }), { ...conn, engine: 'postgres' })
     has(failed, 'failed transaction', 'Roll back', 'pid 42')
     if (failed.includes('Commit<')) throw new Error('a failed transaction offers Commit')
@@ -41,6 +41,7 @@ export const checks = [
     same(runnerNodeId({ id: '3~aio~n9~mysql84-1', nodeId: 'n9' }), 'n9#mysql84-1', 'All-in-One')
     same(runnerNodeId({ id: '3~k8s~f1~pxc-haproxy', nodeId: 'f1', kind: 'k8s-haproxy' }), 'k8s:f1/pxc-haproxy', 'Kubernetes')
     same(runnerNodeId({ id: '3~hap~n4~write', nodeId: 'n4', kind: 'haproxy-write' }), 'proxy:3~hap~n4~write', 'proxy')
+    same(runnerNodeId({ id: '3~aio~n9~ha01.read', nodeId: 'n9', kind: 'haproxy-read' }), 'proxy:3~aio~n9~ha01.read', 'a proxy inside an All-in-One node')
     same(connForRunner([conn, conn2], { stackId: '3', nodeId: 'n2' }), conn2, 'back')
     if (loopReason(conn)) throw new Error(loopReason(conn))
     for (const c of [{ ...conn, engine: 'mongodb' }, { ...conn, engine: 'valkey' }, { ...conn, engine: 'clickhouse' }, { ...conn, engine: 'postgres', transport: 'exec' }, { ...conn, policy: 'pmm-internal' }]) if (!loopReason(c)) throw new Error(`offered on ${JSON.stringify(c)}`)
@@ -67,7 +68,7 @@ export const checks = [
     same(fillParams('SELECT :a, :b', { a: 1, b: 2 }, { a: { kind: 'thread' }, b: { kind: 'iteration' } }), 'SELECT {{thread}}, {{iteration}}', 'placeholders')
     if (!paramProblem(['id'], {}) || !paramProblem(['id'], { id: 1 }, { id: { kind: 'rand', a: '9', b: '1' } }) || paramProblem(['id'], { id: 1 })) throw new Error('paramProblem')
     has(renderToString(<LoopDialog tab={t} conn={conn} sources={[{ id: 'all', label: 'The whole editor', text: 'SELECT :id' }]} onClose={() => {}} />),
-      'Nothing starts', ':id', 'a random number', 'SELECT 7', 'SET a=1', 'their rows are not carried over', 'The cards connect as', 'admin')
+      'Nothing starts', ':id', 'a random number', 'SELECT 7', 'SET a=1', 'their rows are not carried over', 'as admin')
   }],
   ['loop: two sessions, in the order they ran', () => {
     const a = tab({ session: ses({ changes: [{ kind: 'set', name: 'x', setup: 'SET x=1' }] }), steps: [step(500, 1, 'SELECT old'), step(1000, 5, 'SET x=1;'), step(2000, 5, 'BEGIN'), step(3000, 10, 'UPDATE t SET v=1'), step(33000, 5, 'ROLLBACK')] })
@@ -84,7 +85,7 @@ export const checks = [
     const f = splitCards({ tab: tab({ steps: [step(5000, 1, 'SELECT 1')] }), conn }, { tab: tab({ steps: [step(1000, 1, 'SELECT 2')] }), conn: conn2 })
     same(f.cards.map((c) => [c.label, c.start]), [['B', { kind: '' }], ['A', { kind: 'card', card: 'b', event: 'finishes' }]], 'B leads')
     const html = renderToString(<SplitView a={{ ...a, splitAt: 900 }} b={{ ...b, running: true, runningSince: Date.now() }} connA={conn} connB={conn2} focus="q1" render={(t) => <p>{t.key}</p>} />)
-    has(html, 'Session A', 'Session B', 'pxc-1 and pxc-2', 'What ran, in order', 'UPDATE t SET v=2', 'Close split', 'Wait until both sessions have finished.')
+    has(html, 'Session A', 'Session B', 'pxc-1 and pxc-2', 'What ran, in order', 'UPDATE t SET v=2', 'Close split', 'A statement that is still waiting goes too')
     if (html.includes('SELECT old')) throw new Error('a step from before the split is listed')
   }],
   ['loop: arriving in the Query Runner', () => {
@@ -110,7 +111,7 @@ export const checks = [
     has(t.note, 'serializable', 'rollback', 'first value', '@sleep')
     const s = statementToTab(card, { part: 'body', sql: '/* dbcanvas-qr-ab-c1 */ UPDATE t SET v=7', outcome: 'error', code: '1213', message: 'Deadlock found' })
     same(s.sql, 'UPDATE t SET v=7', 'statement')
-    has(s.note, '1213', 'Deadlock found')
+    same([s.error.code, s.error.message], ['1213', 'Deadlock found'], 'its error')
     if (readTab('{"v":2,"nodeId":"x"}') || readTab('nope')) throw new Error('readTab')
   }],
   ['the record of a tab\'s steps', () => {

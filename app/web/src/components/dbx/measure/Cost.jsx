@@ -2,15 +2,17 @@
 import { Badge } from '../../ui.jsx'
 import { fmtBytes, fmtDuration } from '../../../lib/dbxApi.js'
 import { Queries, n0 } from './parts.jsx'
+import { costCell } from '../../../lib/dbxKeep.js'
+import { KeepButton } from '../KeepButton.jsx'
 
-const amount = (i) => (i.unit === 'bytes' ? fmtBytes(i.value) : i.unit === 'us' ? fmtDuration(i.value / 1000) : `${n0(i.value)}${i.unit ? ` ${i.unit}` : ''}`)
+export const amount = (i) => (i.unit === 'bytes' ? fmtBytes(i.value) : i.unit === 'us' ? fmtDuration(i.value / 1000) : `${n0(i.value)}${i.unit ? ` ${i.unit}` : ''}`)
 
-export function CostView({ res }) {
+export function CostView({ res, tab, conn }) {
   const cost = res?.extra?.cost
   if (!cost) return <div className="p-6 text-sm text-muted">This run was not measured. Turn on Measure in the bar, then run it again.</div>
   return (
     <div className="h-full space-y-3 overflow-auto p-4 text-xs">
-      <p className="text-base font-semibold text-fg">{cost.headline}</p>
+      <div className="flex flex-wrap items-center gap-3"><p className="text-base font-semibold text-fg">{cost.headline}</p>{tab && conn && <KeepButton cell={() => costCell({ tab, conn, res, amount })} />}</div>
       <div className="flex flex-wrap gap-3">
         {(cost.groups || []).map((g) => (
           <section key={g.title} className="min-w-[240px] rounded-lg border p-2">

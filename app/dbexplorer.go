@@ -348,6 +348,8 @@ type dexObjectDetail struct {
 	// read-only rather than guessing at a WHERE clause — see dexRowIdentity.
 	Editable   bool   `json:"editable"`
 	EditReason string `json:"editReason,omitempty"`
+	// axisOrder: ST_GeomFromText takes 'axis-order=…' here (MySQL 8.0, not 5.7 or MariaDB).
+	axisOrder bool
 }
 
 type dexProp struct {
@@ -383,6 +385,9 @@ type dexColumn struct {
 	// Decimals is how many fractional digits a MySQL time has, so it can be written as the mysql
 	// client writes it.
 	Decimals int `json:"decimals,omitempty"`
+	// Zone is the session's time zone the server wrote a MySQL TIMESTAMP in: an offset (+02:00) or
+	// a name (Europe/Paris). "" when it is not known.
+	Zone string `json:"zone,omitempty"`
 }
 
 // Result-set kinds. A submission can produce more than one, and they are not all
@@ -444,15 +449,17 @@ type dexBigNum struct {
 // can contain a credential — the adapters build these from the driver's own
 // structured error, and the message is the server's.
 type dexError struct {
-	Engine    string  `json:"engine"`
-	Message   string  `json:"message"`
-	Code      string  `json:"code,omitempty"`     // MySQL 1146, ClickHouse 47, Mongo 13
-	Name      string  `json:"name,omitempty"`     // Mongo "Unauthorized", CH "UNKNOWN_TABLE"
-	SQLState  string  `json:"sqlState,omitempty"` // 42S02 / 42P01
-	Position  int     `json:"position,omitempty"` // 1-based character offset into the statement
-	Detail    string  `json:"detail,omitempty"`
-	Hint      string  `json:"hint,omitempty"`
-	ElapsedMs float64 `json:"elapsedMs"`
+	Engine   string `json:"engine"`
+	Message  string `json:"message"`
+	Code     string `json:"code,omitempty"`     // MySQL 1146, ClickHouse 47, Mongo 13
+	Name     string `json:"name,omitempty"`     // Mongo "Unauthorized", CH "UNKNOWN_TABLE"
+	SQLState string `json:"sqlState,omitempty"` // 42S02 / 42P01
+	Position int    `json:"position,omitempty"` // 1-based character offset into the statement
+	Detail   string `json:"detail,omitempty"`
+	Hint     string `json:"hint,omitempty"`
+	// KeyValue is the key of a MongoDB duplicate key error, as canonical extended JSON.
+	KeyValue  json.RawMessage `json:"keyValue,omitempty"`
+	ElapsedMs float64         `json:"elapsedMs"`
 	// Display is the one line a client would have printed, assembled from the parts
 	// above so the panel reads like a database client and not like a stack trace.
 	Display string `json:"display,omitempty"`
@@ -528,6 +535,15 @@ type dexQueryRequest struct {
 	AllowWrites bool `json:"allowWrites"`
 	// SessionID runs the submission on a session's held connection (dexsession.go).
 	SessionID string `json:"sessionId"`
+	// RunAs is another account DBCanvas holds, for a submission without a session (dexaccount.go).
+	// A session has its own.
+	RunAs string `json:"runAs,omitempty"`
+	// Passive marks a run nobody pressed a key for (Watch): it does not count as using the tab, so
+	// it cannot keep a transaction open past its limit.
+	Passive bool `json:"-"`
+	// Params is what the :name parameters were filled in with (the page puts them in the text),
+	// for them to be offered again (dexparams.go).
+	Params map[string]dexParamValue `json:"params,omitempty"`
 	// Tag is put in a comment at the end of each statement, so the Explorer's own statements can
 	// be told apart in a processlist, a blocker or a statement digest. Set by the server only.
 	Tag       string `json:"-"`

@@ -2,6 +2,7 @@
 // (app/dexaccess.go). Password hashes are never read, so none can be shown.
 //
 // Takes the props every page of the Explorer gets (see ChecksPane.jsx).
+import { Queries } from './Queries.jsx'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icons.jsx'
 import { Badge, Button, EmptyState, inputCls } from '../ui.jsx'
@@ -89,7 +90,7 @@ export function Accounts({ data, conn, tab, openTab }) {
         </div>
       </div>
       <div className="min-h-0 min-w-0 flex-1 space-y-3 overflow-auto p-3 text-xs">
-        {!acct && <RunAs held={data.held} conn={conn} tab={tab} openTab={openTab} />}
+        {!acct && <RunAs held={data.held} why={data.heldWhy} conn={conn} tab={tab} openTab={openTab} />}
         {!acct && <div className="text-muted">Pick an account to see its roles and grants. {data.note}</div>}
         {acct && (
           <>
@@ -107,20 +108,20 @@ export function Accounts({ data, conn, tab, openTab }) {
               {grants && grants.grants && (grants.grants.length
                 ? <pre className="overflow-auto whitespace-pre-wrap rounded-md bg-surface2 p-2 font-mono text-[11px] leading-relaxed">{grants.grants.join('\n')}</pre>
                 : <div className="text-muted">Nothing directly. What everyone may do still applies.</div>)}
-              {grants && grants.statement && <Queries list={[grants.statement]} />}
+              {grants && grants.statement && <Queries list={[grants.statement]} conn={conn} label="Show the query" />}
             </div>
           </>
         )}
-        <Queries list={data.statements} label="Show the queries behind the list" />
+        <Queries list={data.statements} conn={conn} label="Show the queries behind the list" />
       </div>
     </div>
   )
 }
 
 // RunAs opens a query tab that connects as another account DBCanvas made on this node.
-export function RunAs({ held, conn, tab, openTab }) {
+export function RunAs({ held, why, conn, tab, openTab }) {
   const others = (held || []).filter((h) => !h.current)
-  if (!others.length) return null
+  if (!others.length) return why ? <p className="text-muted"><b className="font-medium text-fg">Run as another account:</b> not offered here. {why}</p> : null
   const database = tab && tab.connectionId === conn.id ? tab.database : ''
   return (
     <div className="rounded-lg border p-3">
@@ -134,17 +135,6 @@ export function RunAs({ held, conn, tab, openTab }) {
           </Button>
         ))}
       </div>
-    </div>
-  )
-}
-
-function Queries({ list, label = 'Show the query' }) {
-  const [open, setOpen] = useState(false)
-  if (!list || !list.length) return null
-  return (
-    <div className="mt-1">
-      <button className="text-primary hover:underline" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{label}</button>
-      {open && <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-surface2 p-2 font-mono text-[11px]">{list.join(';\n\n')}</pre>}
     </div>
   )
 }
@@ -224,7 +214,7 @@ export function Matrix({ matrix, on, first }) {
         </table>
         {matrix.rows.some((r) => r.note) && <div className="mt-1 text-muted">* Something else decides as well: hover over the account.</div>}
       </div>
-      <Queries list={matrix.statements} label="Show the queries" />
+      <Queries list={matrix.statements} />
     </div>
   )
 }

@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// Trying an index: the same statement planned without it and with it, and the index gone again
-// before the answer is sent.
+// Trying an index: the same statement planned without it and with it. The index is gone again
+// before the answer is sent, or waits for Keep it or Drop it (dexindexkeep.go).
 //
 //	PostgreSQL + HypoPG   an index that is only a description, in this session
 //	PostgreSQL            a real index in a transaction that is rolled back
@@ -53,7 +53,11 @@ func (a *App) handleDexIndexSuggest(w http.ResponseWriter, r *http.Request) {
 		if ideas == nil {
 			ideas = []dexIndexIdea{}
 		}
-		return map[string]any{"ideas": ideas, "tables": tables}, nil, nil
+		out := map[string]any{"ideas": ideas, "tables": tables, "topology": c.indexTopo(ctx)}
+		if left := dexTriedLeft(refs, details); e == dexMySQL && len(left) > 0 {
+			out["leftovers"] = left
+		}
+		return out, nil, nil
 	})
 }
 
@@ -140,7 +144,11 @@ func (a *App) handleDexIndexTry(w http.ResponseWriter, r *http.Request) {
 			return nil, nil, dexErrf(e, "an index is tried with a SELECT, INSERT, UPDATE or DELETE")
 		}
 		measured := c.req.Measured
+		stand := ""
 		if measured && dexWrites(e, c.req.dexQueryRequest) {
+			st, stand = c.standIn(ctx, st)
+		}
+		if measured && stand == "" && dexWrites(e, c.req.dexQueryRequest) {
 			return nil, nil, dexErrf(e, "measuring runs the statement twice, and this one writes: try the index with estimates")
 		}
 		t := dexTableRef{Schema: c.req.TSchema, Name: strings.TrimSpace(c.req.Table)}
@@ -178,13 +186,16 @@ func (a *App) handleDexIndexTry(w http.ResponseWriter, r *http.Request) {
 		if size != "" {
 			size = " (" + size + ")"
 		}
-		name := "dbcanvas_try_" + randHex(4)
+		name := dexTriedPrefix + randHex(4)
 		keep := "CREATE INDEX " + dexQuoteIdent(e, "idx_"+dexIndexName(t.Name, c.req.Columns)) + " ON " + dexQualified(e, t) + " (" + cols + ");"
-		out := map[string]any{"table": t.Name, "columns": cols, "keep": keep}
+		out := map[string]any{"table": t.Name, "columns": cols, "keep": keep, "standIn": stand}
 		if e == dexPostgres {
 			derr = c.tryIndexPG(ctx, st, t, cols, name, size, measured, out)
 		} else {
 			derr = c.tryIndexMySQL(ctx, st, t, cols, name, size, measured, out)
+		}
+		if out["held"] == true && e == dexPostgres { // the session is told of its open transaction
+			return out, []dexResultSet{{Statement: "BEGIN"}}, derr
 		}
 		return out, nil, derr
 	})
@@ -253,9 +264,19 @@ func (c *dexMConn) tryIndexPG(ctx context.Context, st dexStmt, t dexTableRef, co
 		return nil
 	}
 	out["how"] = "rolled back"
+	hold := c.req.Hold && c.s != nil
 	if !c.req.Confirm {
-		out["ask"] = "This builds the index for real on " + t.Name + size + " in a transaction, plans the statement and rolls the index back. Until then writes to " + t.Name + " wait. It gives up if it cannot lock the table within 5 seconds."
+		ask := "This builds the index for real on " + t.Name + size + " in a transaction and plans the statement. "
+		if hold {
+			ask += "Then you keep it or drop it. Writes to " + t.Name + " wait until you do, or for 2 minutes at most, when it is rolled back."
+		} else {
+			ask += "Then the index is rolled back. Until then writes to " + t.Name + " wait."
+		}
+		out["ask"] = ask + dexIndexCost(dexPostgres, c.indexTopo(ctx), false) + " It gives up if it cannot lock the table within 5 seconds."
 		return nil
+	}
+	if hold {
+		name = c.freeIndexNamePG(ctx, t, "idx_"+dexIndexName(t.Name, c.req.Columns))
 	}
 	before, b, derr := c.plan(ctx, st, measured)
 	if derr != nil {
@@ -269,7 +290,7 @@ func (c *dexMConn) tryIndexPG(ctx context.Context, st dexStmt, t dexTableRef, co
 			return dexResultSet{}, 0, derr
 		}
 		start := time.Now()
-		if _, derr := c.q(ctx, "CREATE INDEX "+name+on); derr != nil {
+		if _, derr := c.q(ctx, "CREATE INDEX "+dexQuoteIdent(dexPostgres, name)+on); derr != nil {
 			return dexResultSet{}, 0, derr
 		}
 		out["buildMs"] = float64(time.Since(start).Microseconds()) / 1000
@@ -278,7 +299,10 @@ func (c *dexMConn) tryIndexPG(ctx context.Context, st dexStmt, t dexTableRef, co
 		}
 		return c.plan(ctx, st, measured)
 	}()
-	if _, rerr := c.q(context.WithoutCancel(ctx), "ROLLBACK"); rerr != nil && derr == nil {
+	if hold && derr == nil {
+		c.s.triedIndex = name
+		out["held"], out["name"] = true, name
+	} else if _, rerr := c.q(context.WithoutCancel(ctx), "ROLLBACK"); rerr != nil && derr == nil {
 		derr = rerr
 	}
 	if derr != nil {
@@ -300,34 +324,35 @@ func (c *dexMConn) tryIndexMySQL(ctx context.Context, st dexStmt, t dexTableRef,
 	case !v.atLeast(8, 0, 0):
 		return dexErrf(dexMySQL, "MySQL before 8.0 has no invisible index, so trying one here would change plans for every session")
 	}
-	galera := false
-	if r := c.one(ctx, "SHOW SESSION VARIABLES LIKE 'wsrep_on'"); r != nil {
-		galera = strings.EqualFold(dexStr(r[1]), "ON")
-	}
+	topo := c.indexTopo(ctx)
+	galera := topo.Galera
+	// Without a choice to come, the index comes and goes on this server only: replicas would build
+	// it for nothing. One that can be kept has to be on them too. Galera runs DDL on every member
+	// whatever the binary log says.
+	hold := c.req.Hold && !(c.req.Local && topo.others() && !galera)
+	local := !galera && (c.req.Local || !hold)
 	out["how"] = strings.ToLower(hidden)
 	if !c.req.Confirm {
-		ask := "This builds the index for real on " + t.Name + size + ", plans the statement and drops the index again. "
+		ask := "This builds the index for real on " + t.Name + size + " and plans the statement. "
+		if hold {
+			ask += "Then you keep it or drop it, and after 10 minutes it is dropped. "
+		} else {
+			ask += "Then the index is dropped again. "
+		}
 		if v.Maria {
-			ask += "It is made IGNORED, and every session can use it for the moment the plan is asked for. "
+			ask += "It is made IGNORED, and every session can use it for the moment the plan is asked for."
 		} else {
-			ask += "It is made INVISIBLE, so no other session uses it. "
+			ask += "It is made INVISIBLE, so no other session uses it, though every write maintains it."
 		}
-		if galera {
-			ask += "On this cluster an ALTER runs on every member at once, and writes to all of them wait while it does."
-		} else {
-			ask += "Writes to the table go on, except for a moment at the start and the end. It is not written to the binary log where this account may leave it out."
-		}
-		out["ask"] = ask
+		out["ask"] = ask + dexIndexCost(dexMySQL, topo, local)
 		return nil
 	}
 	before, b, derr := c.plan(ctx, st, measured)
 	if derr != nil {
 		return derr
 	}
-	// The index comes and goes on this server only: replicas would build it for nothing. Galera
-	// runs DDL on every member whatever the binary log says.
 	nolog := false
-	if !galera {
+	if local {
 		if r := c.one(ctx, "SELECT @@SESSION.sql_log_bin"); r != nil && dexStr(r[0]) == "1" {
 			_, err := c.q(ctx, "SET SESSION sql_log_bin = 0")
 			nolog = err == nil
@@ -358,7 +383,11 @@ func (c *dexMConn) tryIndexMySQL(ctx context.Context, st dexStmt, t dexTableRef,
 	out["buildMs"] = float64(time.Since(start).Microseconds()) / 1000
 	drop := "ALTER TABLE " + table + " DROP INDEX " + dexQuoteIdent(dexMySQL, name)
 	// A cancelled or lost ALTER may still have finished on the server, so the drop is always tried.
+	kept := false
 	defer func() {
+		if kept {
+			return
+		}
 		err := c.dropIndex(bg, drop, nolog)
 		if err != nil {
 			out["leftover"] = drop + ";"
@@ -390,6 +419,23 @@ func (c *dexMConn) tryIndexMySQL(ctx context.Context, st dexStmt, t dexTableRef,
 		return derr
 	}
 	dexPutPlans(out, before, after, b, a, name, measured)
+	if hold && v.Maria { // out of the other sessions' plans until it is kept
+		if _, derr = c.q(ctx, "ALTER TABLE "+table+" ALTER INDEX "+dexQuoteIdent(dexMySQL, name)+" IGNORED"); derr != nil {
+			return derr
+		}
+	}
+	if hold {
+		kept = true
+		final := "idx_" + dexIndexName(t.Name, c.req.Columns)
+		d, err := c.describe(ctx, t)
+		for _, ix := range d.Indexes {
+			if err == nil && strings.EqualFold(ix.Name, final) {
+				final = final[:min(len(final), 58)] + "_" + randHex(2)
+			}
+		}
+		x := &dexTriedIndex{t: c.t, table: table, name: name, final: final, maria: v.Maria, nolog: nolog}
+		out["held"], out["name"], out["tried"], out["notLogged"] = true, x.final, c.a.dexTriedPut(x), nolog && topo.LogBin
+	}
 	return nil
 }
 

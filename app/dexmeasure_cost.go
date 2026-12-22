@@ -204,7 +204,7 @@ func dexCostMySQL(ctx context.Context, ad *dexMySQLAdapter, req dexQueryRequest)
 	// The statement history has the server's own count of rows examined. It keeps ten statements
 	// a session, so it is read only when all of this submission is certain to be in it.
 	var mine [][]any
-	stmts := len(dexSplitSQL(req.SQL))
+	stmts := len(dexSplitFor(dexMySQL, req.SQL))
 	for _, r := range ask(histQ) {
 		id, _ := dexInt(r[0])
 		switch dexStr(r[6]) {
@@ -244,12 +244,17 @@ func dexCostMySQL(ctx context.Context, ad *dexMySQLAdapter, req dexQueryRequest)
 			cost.note("The server recorded that no index was used for at least one table.")
 		}
 	case maria:
-		if d["Rows_read"] > 0 {
+		if d["Rows_read"] > 0 || read == 0 {
 			read = d["Rows_read"]
 		}
 		if d["Rows_sent"] > 0 {
 			returned, more = d["Rows_sent"], false
 		}
+		groups = append([]dexCostGroup{{Title: "Statement", Items: []dexCostItem{
+			{Label: "rows read from tables", Value: read, Name: "Rows_read", Hot: read > 1000 && read > 100*dexMax(1, returned+d["Handler_update"]+d["Handler_delete"])},
+			{Label: "rows sent", Value: d["Rows_sent"], Name: "Rows_sent"},
+		}}}, groups...)
+		cost.note("From MariaDB's own counters for this session. Run and measure, on the Explain tab, has the rows and pages of each step.")
 	default:
 		cost.note("The statement history of performance_schema was not there to read, so the rows read are the sum of the handler counters. They count rows of internal temporary tables too.")
 	}
@@ -296,6 +301,13 @@ func dexCostPG(ctx context.Context, ad *dexPGAdapter, req dexQueryRequest) (dexR
 		}
 		return set.Rows
 	}
+	// The write-ahead log, for a server without pg_stat_statements: the whole server's.
+	walAt := func() int64 {
+		if r := ask("SELECT CASE WHEN pg_is_in_recovery() THEN NULL ELSE pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '0/0')::bigint END"); len(r) > 0 && r[0][0] != nil {
+			return dexIntOr(r[0][0])
+		}
+		return -1
+	}
 	schema := ""
 	if r := ask("SELECT n.nspname::text FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements' AND current_setting('pg_stat_statements.track', true) IS NOT NULL"); len(r) > 0 {
 		schema = dexStr(r[0][0])
@@ -317,7 +329,7 @@ func dexCostPG(ctx context.Context, ad *dexPGAdapter, req dexQueryRequest) (dexR
 		}
 		return out
 	}
-	stmts := dexSplitSQL(req.SQL)
+	stmts := dexSplitFor(dexPostgres, req.SQL)
 	plain := len(stmts) == 1
 	if plain {
 		switch stmts[0].Verb {
@@ -330,6 +342,10 @@ func dexCostPG(ctx context.Context, ad *dexPGAdapter, req dexQueryRequest) (dexR
 	// statement outside a transaction is given one, which is what the server does with it anyway.
 	opened := plain && !inTx
 	before := pgss()
+	wal0 := int64(-1)
+	if schema == "" {
+		wal0 = walAt()
+	}
 	if opened {
 		if _, err := n.exec(ctx, db, "BEGIN", 1); err != nil {
 			opened = false
@@ -363,6 +379,10 @@ func dexCostPG(ctx context.Context, ad *dexPGAdapter, req dexQueryRequest) (dexR
 		return res, err
 	}
 	after := pgss()
+	wal1 := int64(-1)
+	if wal0 >= 0 {
+		wal1 = walAt()
+	}
 	cost.Queries = []string{dexPGXactQ}
 	if schema != "" {
 		cost.Queries = append(cost.Queries, pgssQ)
@@ -428,7 +448,10 @@ func dexCostPG(ctx context.Context, ad *dexPGAdapter, req dexQueryRequest) (dexR
 			cost.note("%d runs of this statement finished in the meantime. The pages are for all of them.", hit[0])
 		}
 	} else {
-		cost.note("pg_stat_statements is not installed in this database, so pages and write-ahead log are not known. Measuring the plan shows them.")
+		if wal1 >= wal0 && wal0 >= 0 {
+			cost.Groups = append(cost.Groups, dexCostGroup{Title: "Write-ahead log, whole server", Items: []dexCostItem{{Label: "written meanwhile", Value: wal1 - wal0, Unit: "bytes", Name: "pg_current_wal_insert_lsn()"}}})
+		}
+		cost.note("pg_stat_statements is not installed in this database, so pages, temporary files and this statement's own share of the write-ahead log are not known. Measuring the plan shows them.")
 	}
 	if found {
 		pages = hit[2] + hit[3]
@@ -501,41 +524,64 @@ func dexMongoSum(v any, st *dexMongoStats) (found bool) {
 }
 
 func dexCostMongo(ctx context.Context, ad *dexMongoAdapter, req dexQueryRequest) (dexResult, error) {
+	q := req
+	q.Explain, q.Verbosity, q.Measure = true, "executionStats", false
+	why, writes := "", false
+	switch op := req.Mongo.Operation; {
+	case ad.inTx:
+		why = "The cost is not known: MongoDB takes no explain inside a transaction."
+	case strings.TrimSpace(req.Command) != "":
+		if q.Command, writes = dexMongoExplainText(req.Command); q.Command == "" {
+			why = "MongoDB counts what it examined for find, aggregate, count, distinct, update and delete only."
+		}
+	case op != "" && op != "find" && op != "aggregate":
+		why = "MongoDB counts what it examined for find and aggregate only."
+	case dexWrites(dexMongoDB, req):
+		why = "Not measured: this pipeline writes, and measuring would run it again."
+	}
+	var ex dexResult
+	var exErr error
+	if writes { // afterwards the documents it looked for may no longer match
+		ex, exErr = ad.Query(ctx, q)
+	}
 	res, err := ad.Query(ctx, req)
 	if err != nil || res.Error != nil {
 		return res, err
 	}
-	cost := &dexCost{}
-	op := req.Mongo.Operation
-	switch {
-	case op != "" && op != "find" && op != "aggregate":
-		cost.Headline = "MongoDB counts what it examined for find and aggregate only."
-	case dexWrites(dexMongoDB, req):
-		cost.Headline = "Not measured: this pipeline writes, and measuring would run it again."
-	default:
-		q := req
-		q.Explain, q.Verbosity = true, "executionStats"
-		ex, err := ad.Query(ctx, q)
-		if err != nil || ex.Error != nil || len(ex.Sets) == 0 {
-			cost.Headline = "The server did not return execution statistics for this operation."
-			break
-		}
+	if why != "" {
+		dexPutCost(&res, &dexCost{Headline: why})
+		return res, nil
+	}
+	if !writes {
+		ex, exErr = ad.Query(ctx, q)
+	}
+	if exErr != nil || ex.Error != nil || len(ex.Sets) == 0 {
+		dexPutCost(&res, &dexCost{Headline: "The server did not return execution statistics for this operation."})
+		return res, nil
+	}
+	var st dexMongoStats
+	found := false
+	for _, set := range ex.Sets {
 		var v any
-		var st dexMongoStats
-		if json.Unmarshal(ex.Sets[0].Payload, &v) != nil || !dexMongoSum(v, &st) {
-			cost.Headline = "The server's reply had no execution statistics in it."
-			break
+		if json.Unmarshal(set.Payload, &v) == nil {
+			found = dexMongoSum(v, &st) || found
 		}
-		n, more := dexReturned(res)
-		cost.Headline = dexCostHeadline(st.Docs, "document", n, more, 0)
-		cost.Groups = []dexCostGroup{{Title: "Examined", Items: []dexCostItem{
-			{Label: "documents", Value: st.Docs, Name: "totalDocsExamined", Hot: st.Docs > 1000 && st.Docs > 100*dexMax(1, st.Returned)},
-			{Label: "index keys", Value: st.Keys, Name: "totalKeysExamined"},
-			{Label: "returned by the plan", Value: st.Returned, Name: "nReturned"},
-			{Label: "time", Value: st.Ms * 1000, Unit: "us", Name: "executionTimeMillis"},
-		}}}
+	}
+	if !found {
+		dexPutCost(&res, &dexCost{Headline: "The server's reply had no execution statistics in it."})
+		return res, nil
+	}
+	n, more := dexReturned(res)
+	changed := int64(0)
+	for _, set := range res.Sets {
+		changed += set.AffectedRows
+	}
+	cost := dexMongoCost(st, n, more, changed)
+	if writes {
+		cost.note("Read from explain with executionStats, asked just before the write. It finds the documents and changes none.")
+	} else {
 		cost.note("Read from explain with executionStats, which ran the operation a second time.")
-		cost.Queries = []string{dexMongoStatement(req) + `.explain("executionStats")`}
+		cost.Queries = []string{dexStatementOf(req) + `.explain("executionStats")`}
 	}
 	dexPutCost(&res, cost)
 	return res, nil

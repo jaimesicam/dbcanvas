@@ -51,7 +51,7 @@ func dexMeasureRoutes() []apiRoute {
 		{Method: "POST", Path: "/api/dbexplorer/index/suggest", Group: gExplorer, Handler: m((*App).handleDexIndexSuggest), ReadOnly: true,
 			Summary: "Indexes worth trying for a statement, from its conditions and order."},
 		{Method: "POST", Path: "/api/dbexplorer/index/try", Group: gExplorer, Handler: m((*App).handleDexIndexTry),
-			Summary: "Plan a statement with and without an index that is always removed again. Without \"confirm\" it only says how the index would be made and what that costs."},
+			Summary: "Plan a statement with and without an index. The index is removed again, or with \"hold\" waits hidden for ten minutes for index/keep or index/drop. Without \"confirm\" it only says how the index would be made and what that costs on this topology."},
 	}
 }
 
@@ -65,6 +65,12 @@ type dexMeasureRequest struct {
 	Table    string   `json:"table"`
 	TSchema  string   `json:"tableSchema"`
 	Columns  []string `json:"columns"`
+	Hint     dexHint  `json:"hint"`  // plan/hint
+	Hold     bool     `json:"hold"`  // index/try: leave the index for index/keep or index/drop
+	Local    bool     `json:"local"` // index/try, MySQL: leave it out of the binary log
+	Tried    string   `json:"tried"` // index/keep, index/drop: what index/try answered
+	Build    bool     `json:"build"` // index/keep: make an index that was only described
+	Index    string   `json:"index"` // index/drop: one a try left behind
 }
 
 // dexMConn is the one connection a call here works on.
@@ -186,10 +192,10 @@ func (c *dexMConn) inTx() bool {
 }
 
 // catalog is the adapter that describes objects. A session's own pool is one connection, held by
-// this very call, so it is asked on the session's second one.
+// this very call, so it is asked on a second one of the same account.
 func (c *dexMConn) catalog(ctx context.Context) dexAdapter {
 	if c.s != nil {
-		if side, err := c.a.dexSessionSide(ctx, c.s); err == nil {
+		if side, err := c.a.dexSessionPeer(ctx, c.s); err == nil {
 			return side
 		}
 	}
@@ -199,7 +205,7 @@ func (c *dexMConn) catalog(ctx context.Context) dexAdapter {
 // dexMeasureOn is the shared preamble: the body, the session or a connection of its own, the
 // cancel registry, and the answer with the session's new state. fn returns the answer and the
 // sets the session's transaction state is read from.
-func (a *App) dexMeasureOn(w http.ResponseWriter, r *http.Request, extra time.Duration, fn func(context.Context, *dexMConn) (map[string]any, []dexResultSet, *dexError)) {
+func (a *App) dexMeasureOn(w http.ResponseWriter, r *http.Request, extra time.Duration, fn func(context.Context, *dexMConn) (map[string]any, []dexResultSet, *dexError), set ...func(*dexMeasureRequest)) {
 	if _, ok := a.currentUser(r); !ok {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
@@ -208,6 +214,9 @@ func (a *App) dexMeasureOn(w http.ResponseWriter, r *http.Request, extra time.Du
 	if err := decode(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	for _, f := range set {
+		f(&req)
 	}
 	req.Limit = dexClampLimit(req.Limit)
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(dexClampTimeout(req.TimeoutS))*time.Second+extra)
@@ -251,7 +260,7 @@ func (a *App) dexMeasureOn(w http.ResponseWriter, r *http.Request, extra time.Du
 		answer(out, c, res.Error)
 		return
 	}
-	a.dexWithConnRW(w, r, req.ConnectionID, dexMaxTimeoutS, req.AllowWrites, func(_ context.Context, ad dexAdapter, t dexTarget) {
+	a.dexWithConnRW(w, dexWithRunAs(r, req.RunAs), req.ConnectionID, dexMaxTimeoutS, req.AllowWrites, func(_ context.Context, ad dexAdapter, t dexTarget) {
 		release, _, err := dexPinOnce(ctx, ad, req.Database)
 		if err != nil {
 			answer(nil, nil, dexAsDexError(t.Conn.Engine, err))
@@ -273,7 +282,7 @@ func dexWrites(engine string, req dexQueryRequest) bool {
 		kind, _ := dexDoes(engine, req)
 		return kind != dexDoesRead
 	}
-	for _, st := range dexSplitSQL(req.SQL) {
+	for _, st := range dexSplitFor(engine, req.SQL) {
 		if !dexReadVerbs[st.Verb] {
 			return true
 		}
@@ -411,7 +420,7 @@ func (a *App) handleDexSample(w http.ResponseWriter, r *http.Request) {
 			res.Error = dexAsDexError(e, err)
 		}
 		return map[string]any{"result": res, "at": time.Now().UnixMilli()}, res.Sets, res.Error
-	})
+	}, func(q *dexMeasureRequest) { q.Passive = true })
 }
 
 // dexCount writes a count for a sentence: exact while it can be read at a glance.

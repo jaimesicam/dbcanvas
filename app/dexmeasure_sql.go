@@ -58,17 +58,11 @@ func dexBlank(engine, s string) string {
 			blank(i, i+j)
 			i += j
 		case strings.HasPrefix(s[i:], "/*"):
-			j := strings.Index(s[i+2:], "*/")
-			if j < 0 {
-				j = len(s)
-			} else {
-				j += i + 4
-			}
+			j := dexSplitComment(s, i, engine == dexPostgres)
 			blank(i, j)
 			i = j
 		case c == '$' && engine == dexPostgres:
-			if j := strings.IndexByte(s[i+1:], '$'); j >= 0 && dexIsDollarTag(s[i+1:i+1+j]) {
-				tag := s[i : i+j+2]
+			if tag := dexSplitTag.FindString(s[i:]); tag != "" {
 				if k := strings.Index(s[i+len(tag):], tag); k >= 0 {
 					blank(i, i+2*len(tag)+k)
 					i += 2*len(tag) + k

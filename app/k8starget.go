@@ -107,6 +107,8 @@ type k8sEndpoint struct {
 	Pass     string
 	Database string
 	AuthDB   string
+	// Accounts are the others the operator's Secrets hold that this endpoint takes, User among them.
+	Accounts []k8sCred
 }
 
 // Reachable reports whether this endpoint can be dialled over the network.
@@ -276,6 +278,7 @@ func (a *App) k8sDiscoverFrame(ctx context.Context, st Stack, doc designDoc, f d
 	eps := a.k8sEndpointsPods(ctx, serverID, ns)
 	nodeIP := a.k8sNodeAddr(ctx, st.ID, serverID)
 	creds := a.k8sCredentials(ctx, serverID, ns, cfg)
+	accounts := a.k8sAccounts(ctx, serverID, ns, cfg)
 
 	// The companion Services DBCanvas created for the load tools, by the Service each
 	// one mirrors. They are not endpoints of their own — they are an address the
@@ -326,6 +329,7 @@ func (a *App) k8sDiscoverFrame(ctx context.Context, st Stack, doc designDoc, f d
 
 		if c, ok := creds[e.credKey()]; ok {
 			e.User, e.Pass, e.Database, e.AuthDB = c.User, c.Pass, c.Database, c.AuthDB
+			e.Accounts = k8sAccountsFor(e, creds, accounts)
 		}
 		if e.User == "" && e.Engine != "" {
 			// No credentials means no usable endpoint. Reporting it anyway would put
@@ -723,6 +727,7 @@ func (e k8sEndpoint) credKey() string {
 // ---------------------------------------------------------------- credentials
 
 type k8sCred struct {
+	What     string // what the operator made it for
 	User     string
 	Pass     string
 	Database string
@@ -784,6 +789,64 @@ func (a *App) k8sCredentials(ctx context.Context, serverID, ns string, cfg k3dCo
 				break
 			}
 		}
+	}
+	return out
+}
+
+// k8sSystemUsers are the accounts in the MySQL and MongoDB operators' own Secret, by its keys, and
+// what each is for. Left out: ProxySQL's admin and PMM's, which are not accounts of the database.
+var k8sSystemUsers = map[string][]struct{ User, Pass, What string }{
+	"mysql": {{"root", "root", "administration"}, {"operator", "operator", "the operator itself"}, {"monitor", "monitor", "monitoring"},
+		{"xtrabackup", "xtrabackup", "backups"}, {"replication", "replication", "replication"}, {"clustercheck", "clustercheck", "health checks"}},
+	"mongodb": {{"MONGODB_DATABASE_ADMIN_USER", "MONGODB_DATABASE_ADMIN_PASSWORD", "administration of databases"}, {"MONGODB_USER_ADMIN_USER", "MONGODB_USER_ADMIN_PASSWORD", "administration of accounts"},
+		{"MONGODB_CLUSTER_ADMIN_USER", "MONGODB_CLUSTER_ADMIN_PASSWORD", "administration of the cluster"}, {"MONGODB_CLUSTER_MONITOR_USER", "MONGODB_CLUSTER_MONITOR_PASSWORD", "monitoring"},
+		{"MONGODB_BACKUP_USER", "MONGODB_BACKUP_PASSWORD", "backups"}},
+}
+
+// k8sAccounts are every account of that Secret, for Run as. The PostgreSQL operators publish one
+// Secret per role, which k8sCredentials has read already.
+func (a *App) k8sAccounts(ctx context.Context, serverID, ns string, cfg k3dConfig) []k8sCred {
+	switch cfg.Operator {
+	case "pxc", "ps", "psmdb":
+		if vals, ok := a.k8sSecretJSON(ctx, serverID, ns, cfg.ClusterName+"-secrets"); ok {
+			return k8sSecretAccounts(cfg.Operator, vals)
+		}
+	}
+	return nil
+}
+
+func k8sSecretAccounts(operator string, vals map[string]string) []k8sCred {
+	var out []k8sCred
+	if operator == "psmdb" {
+		for _, u := range k8sSystemUsers["mongodb"] {
+			if vals[u.User] != "" && vals[u.Pass] != "" {
+				out = append(out, k8sCred{User: vals[u.User], Pass: vals[u.Pass], AuthDB: "admin", What: u.What})
+			}
+		}
+		return out
+	}
+	for _, u := range k8sSystemUsers["mysql"] {
+		if vals[u.Pass] != "" {
+			out = append(out, k8sCred{User: u.User, Pass: vals[u.Pass], What: u.What})
+		}
+	}
+	return out
+}
+
+// k8sAccountsFor are the accounts one endpoint takes. A PostgreSQL pooler knows the application's
+// role alone; the server behind it knows both.
+func k8sAccountsFor(e k8sEndpoint, creds map[string]k8sCred, all []k8sCred) []k8sCred {
+	if e.Engine != dexPostgres {
+		return all
+	}
+	var out []k8sCred
+	for _, k := range []string{"admin", "app"} {
+		c, ok := creds[k]
+		if !ok || e.credKey() == "app" && k == "admin" || len(out) > 0 && out[0].User == c.User {
+			continue
+		}
+		c.What = map[string]string{"admin": "administration", "app": "the application"}[k]
+		out = append(out, c)
 	}
 	return out
 }

@@ -1,0 +1,24 @@
+# The health notebook for MongoDB: checks of dexchecks/mongodb.yaml, by id.
+title: Health checks, MongoDB
+note: |-
+  Checks that only read, in the order a person looks: can clients connect and what runs now, is
+  every member up, does the data in use fit the cache, how are the chunks spread, and which
+  indexes nothing uses.
+
+  A check that does not apply to this server says why, and Run all goes on to the next. Notes
+  beside a result name the rows worth a look.
+checks:
+- mongodb-connections
+- mongodb-running-now
+- mongodb-open-transactions
+- mongodb-cache
+- mongodb-replica-set
+- mongodb-oplog
+- mongodb-flow
+- mongodb-balancer
+- mongodb-chunks
+- mongodb-collections
+- mongodb-index-use
+- mongodb-profiler
+- mongodb-start-options
+- mongodb-config-file

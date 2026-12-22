@@ -8,12 +8,14 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html"
 	"math"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -27,8 +29,9 @@ type dexNbExport struct {
 	Timings   bool        `json:"timings"`
 	StackFile bool        `json:"stackFile"`
 
-	lab   []dexConnection   // every endpoint of the stacks it ran on that are still there
-	files map[string]string // stack name to its stack file
+	lab    []dexConnection // every endpoint of the stacks it ran on that are still there
+	stacks []Stack
+	files  map[string]string // stack name to its stack file
 }
 
 func (a *App) handleDexNotebookExport(w http.ResponseWriter, r *http.Request) {
@@ -57,25 +60,43 @@ func (a *App) handleDexNotebookExport(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	seen := map[int64]bool{}
-	for _, c := range in.Notebook.Cells {
-		ref, err := dexParseID(c.ConnectionID)
-		if err != nil || seen[ref.StackID] {
-			continue
+	for i := range in.Notebook.Cells {
+		c := &in.Notebook.Cells[i]
+		ids := []string{c.ConnectionID}
+		for _, s := range c.Servers {
+			ids = append(ids, s.ConnectionID)
 		}
-		seen[ref.StackID] = true
-		st, err := a.store.GetStack(ref.StackID)
-		if err != nil {
-			continue
-		}
-		for _, t := range a.dexStackTargets(ctx, st) {
-			in.lab = append(in.lab, t.Conn)
-		}
-		if in.StackFile {
-			if b, err := encodeStackFile(st); err == nil {
-				if in.files == nil {
-					in.files = map[string]string{}
+		for _, id := range ids {
+			ref, err := dexParseID(id)
+			if err != nil || seen[ref.StackID] {
+				continue
+			}
+			seen[ref.StackID] = true
+			st, err := a.store.GetStack(ref.StackID)
+			if err != nil {
+				continue
+			}
+			in.stacks = append(in.stacks, st)
+			exact := map[string]string{} // as the server printed it, where it was asked
+			deps, _ := a.store.ListDeployments(st.ID)
+			for _, d := range deps {
+				var cfg map[string]any
+				json.Unmarshal(d.Config, &cfg)
+				exact[d.NodeID] = cfgString(cfg, "serverVersion")
+			}
+			for _, t := range a.dexStackTargets(ctx, st) {
+				if v := exact[t.Conn.NodeID]; v != "" && !isProxyConnKind(t.Conn.Kind) {
+					t.Conn.Version = v
 				}
-				in.files[st.Name] = string(b)
+				in.lab = append(in.lab, t.Conn)
+			}
+			if in.StackFile {
+				if b, err := dexNbStackFile(st); err == nil {
+					if in.files == nil {
+						in.files = map[string]string{}
+					}
+					in.files[st.Name] = string(b)
+				}
 			}
 		}
 	}
@@ -107,6 +128,15 @@ func (x *dexNbExport) scrub() func(string) string {
 	for _, c := range x.lab {
 		add(c.Label)
 		add(c.Host)
+	}
+	for _, st := range x.stacks { // the nodes that are not databases too, and those not running
+		doc := buildDoc(st)
+		for _, n := range doc.Nodes {
+			add(n.Label)
+		}
+		for _, h := range stackHostnames(doc) {
+			add(h)
+		}
 	}
 	for _, c := range x.Notebook.Cells {
 		if i := strings.LastIndex(c.Connection, " · "); i >= 0 {
@@ -158,12 +188,16 @@ func (x *dexNbExport) scrub() func(string) string {
 
 // The export is built once as blocks, and written as Markdown or as HTML.
 type dexNbBlock struct {
-	kind  string // h1 h2 h3 p note code table chart
+	kind  string // h1 h2 h3 p note code table chart picture
 	text  string
 	lang  string
 	head  []string
 	rows  [][]string
 	chart *dexNbChart
+	// picture is an SVG drawing; text is the same in words.
+	picture string
+	marks   map[[2]int]bool // table: the cells that were marked as different
+	as      bool            // text is kept as it is: a stack file, whose addresses are the lab's own
 }
 
 // dexShownCell is dexCellText for a column: a time is written as the clients print it, not in the
@@ -221,7 +255,9 @@ func (x *dexNbExport) blocks() []dexNbBlock {
 	scrub := x.scrub()
 	var out []dexNbBlock
 	add := func(b dexNbBlock) {
-		b.text = scrub(b.text)
+		if !b.as {
+			b.text = scrub(b.text)
+		}
 		for _, r := range b.rows {
 			for i := range r {
 				r[i] = scrub(r[i])
@@ -231,6 +267,7 @@ func (x *dexNbExport) blocks() []dexNbBlock {
 	}
 	add(dexNbBlock{kind: "h1", text: nb.Title})
 	x.labBlocks(add)
+	x.settings(add)
 	byID := map[string]int{}
 	for i, c := range nb.Cells {
 		byID[c.ID] = i + 1
@@ -243,22 +280,38 @@ func (x *dexNbExport) blocks() []dexNbBlock {
 		title := c.Title
 		if title == "" {
 			title = map[string]string{dexCellQuery: "Statement", dexCellChart: "Chart", dexCellCheck: "Check " + c.Ref,
-				dexCellRun: "Query Runner run", dexCellKept: firstNonEmpty(c.From, "Kept")}[c.Kind]
+				dexCellRun: "Query Runner run", dexCellWatch: "Watch", dexCellKept: firstNonEmpty(c.From, "Kept")}[c.Kind]
 		}
 		add(dexNbBlock{kind: "h3", text: fmt.Sprintf("%d. %s", i+1, title)})
 		switch c.Kind {
-		case dexCellQuery, dexCellCheck, dexCellKept:
-			if c.Text != "" {
-				if c.Explain {
+		case dexCellQuery, dexCellCheck, dexCellKept, dexCellWatch:
+			if c.Picture != "" {
+				add(dexNbBlock{kind: "picture", lang: "mermaid", text: c.Text, picture: c.Picture})
+			} else if c.Text != "" {
+				if c.Measured {
+					add(dexNbBlock{kind: "p", text: "The plan, measured by running this (a write is rolled back):"})
+				} else if c.Explain {
 					add(dexNbBlock{kind: "p", text: "The plan of:"})
 				}
 				add(dexNbBlock{kind: "code", lang: dexNbLang(c), text: c.Text})
 			}
-			if c.Result == nil && c.Kind != dexCellKept {
+			if c.Kind == dexCellKept && c.Result == nil && c.Connection != "" {
+				add(dexNbBlock{kind: "p", text: "Seen" + dexNbOn(c.Connection, c.Database) + "."})
+			}
+			x.values(add, c)
+			x.locks(add, c)
+			for _, p := range c.Plans {
+				add(dexNbBlock{kind: "p", text: p.Label + ":"})
+				add(dexNbBlock{kind: "code", lang: "text", text: p.Text})
+			}
+			if c.Watch != nil {
+				x.watch(add, c.Watch)
+			}
+			if c.Result == nil && c.Watch == nil && c.Kind != dexCellKept {
 				add(dexNbBlock{kind: "p", text: "Not run" + dexNbOn(c.Connection, c.Database) + "."})
 			}
-			x.result(add, c.Result)
-			x.result(add, c.Other)
+			x.result(add, c.Engine, c.Result)
+			x.result(add, c.Engine, c.Other)
 		case dexCellChart:
 			if c.Chart == nil || len(c.Chart.Points) == 0 {
 				add(dexNbBlock{kind: "p", text: "Not drawn yet."})
@@ -295,15 +348,26 @@ func (x *dexNbExport) blocks() []dexNbBlock {
 			x.run(add, c)
 		}
 	}
-	for name, f := range x.files {
-		add(dexNbBlock{kind: "h2", text: "Make this lab"})
-		add(dexNbBlock{kind: "p", text: fmt.Sprintf("Save this as %s.yaml and run: dbcanvas up -f %s.yaml --wait", stackFileName(name), stackFileName(name))})
-		add(dexNbBlock{kind: "code", lang: "yaml", text: dexMaskText("", f)})
+	names := make([]string, 0, len(x.files))
+	for name := range x.files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for i, name := range names {
+		if i == 0 {
+			add(dexNbBlock{kind: "h2", text: "Make this lab"})
+		}
+		file := stackFileName(name) + ".yaml"
+		add(dexNbBlock{kind: "p", text: fmt.Sprintf("Save this as %s and run: dbcanvas up -f %s --wait", file, file)})
+		add(dexNbBlock{kind: "code", lang: "yaml", text: x.files[name], as: true})
 	}
 	return out
 }
 
 func dexNbLang(c dexNbCell) string {
+	if c.Lang != "" {
+		return c.Lang
+	}
 	switch c.Engine {
 	case dexMongoDB:
 		if strings.HasPrefix(strings.TrimSpace(c.Text), "{") {
@@ -336,7 +400,14 @@ func (x *dexNbExport) labBlocks(add func(dexNbBlock)) {
 		}
 	}
 	for _, c := range x.lab {
-		rows = append(rows, []string{c.StackName, c.Label, strings.TrimSpace(c.Product + " " + firstNonEmpty(version[c.ID], c.Version)), c.Role})
+		rows = append(rows, []string{c.StackName, c.Label, strings.TrimSpace(c.Product + " " + dexNbVersion(dexNbExact(c.Version, version[c.ID]))), c.Role})
+	}
+	if len(rows) > 0 && len(x.stacks) > 0 {
+		defer func() {
+			for _, l := range dexNbTopology(x.stacks) {
+				add(dexNbBlock{kind: "p", text: l})
+			}
+		}()
 	}
 	if len(rows) == 0 {
 		seen := map[string]bool{}
@@ -347,7 +418,7 @@ func (x *dexNbExport) labBlocks(add func(dexNbBlock)) {
 				}
 				seen[r.Connection] = true
 				stack, node, _ := strings.Cut(r.Connection, " · ")
-				rows = append(rows, []string{stack, node, strings.TrimSpace(r.Product + " " + r.Version), ""})
+				rows = append(rows, []string{stack, node, strings.TrimSpace(r.Product + " " + dexNbVersion(r.Version)), ""})
 			}
 		}
 	}
@@ -357,12 +428,12 @@ func (x *dexNbExport) labBlocks(add func(dexNbBlock)) {
 	}
 }
 
-func (x *dexNbExport) result(add func(dexNbBlock), r *dexNbResult) {
+func (x *dexNbExport) result(add func(dexNbBlock), engine string, r *dexNbResult) {
 	if r == nil {
 		return
 	}
 	line := "Ran" + dexNbOn(r.Connection, r.Database)
-	if v := strings.TrimSpace(r.Product + " " + r.Version); v != "" {
+	if v := strings.TrimSpace(r.Product + " " + dexNbVersion(r.Version)); v != "" {
 		line += " (" + v + ")"
 	}
 	if x.Timings {
@@ -374,7 +445,7 @@ func (x *dexNbExport) result(add func(dexNbBlock), r *dexNbResult) {
 	if r.Connection != "" {
 		add(dexNbBlock{kind: "p", text: line + "."})
 	}
-	for _, s := range r.Sets {
+	for si, s := range r.Sets {
 		if len(r.Sets) > 1 && s.Statement != "" {
 			add(dexNbBlock{kind: "code", lang: "sql", text: s.Statement})
 		}
@@ -395,7 +466,20 @@ func (x *dexNbExport) result(add func(dexNbBlock), r *dexNbResult) {
 			add(dexNbBlock{kind: "code", lang: "text", text: strings.Join(lines, "\n")})
 			continue
 		}
-		b := dexNbBlock{kind: "table"}
+		if dexNbWide(s) {
+			n := min(len(s.Rows), dexNbVerticalRows)
+			add(dexNbBlock{kind: "code", lang: "text", text: dexNbVertical(engine, s.Columns, s.Rows[:n])})
+			if all := max(s.RowCount, len(s.Rows)); all > n {
+				add(dexNbBlock{kind: "p", text: fmt.Sprintf("The first %d of %d rows.", n, all)})
+			}
+			continue
+		}
+		b := dexNbBlock{kind: "table", marks: map[[2]int]bool{}}
+		if si == 0 {
+			for _, m := range r.Marks {
+				b.marks[m] = true
+			}
+		}
 		for _, c := range s.Columns {
 			b.head = append(b.head, c.Name)
 		}
@@ -423,6 +507,9 @@ func (x *dexNbExport) result(add func(dexNbBlock), r *dexNbResult) {
 	if r.Error != nil {
 		add(dexNbBlock{kind: "code", lang: "text", text: firstNonEmpty(r.Error.Display, r.Error.Message)})
 	}
+	for _, w := range r.Warnings { // a check's notes beside its rows are here too
+		add(dexNbBlock{kind: "p", text: w})
+	}
 }
 
 func (x *dexNbExport) run(add func(dexNbBlock), c dexNbCell) {
@@ -432,6 +519,9 @@ func (x *dexNbExport) run(add func(dexNbBlock), c dexNbCell) {
 	}
 	r := c.Run
 	t := "Outcome: " + r.Outcome
+	if r.Message != "" {
+		t += ". " + strings.TrimSuffix(r.Message, ".")
+	}
 	if r.Scenario != "" {
 		t = "Scenario " + r.Scenario + ". " + t
 	}
@@ -440,13 +530,13 @@ func (x *dexNbExport) run(add func(dexNbBlock), c dexNbCell) {
 	if x.Timings {
 		b.head = append(b.head, "p50 ms", "p95 ms")
 	}
-	b.head = append(b.head, "Errors")
+	b.head = append(b.head, "Errors", "Waited for")
 	for _, k := range r.Cards {
 		row := []string{k.Label, k.Server, strconv.Itoa(k.Sessions), strconv.FormatInt(k.Completed, 10), strconv.FormatInt(k.Failed, 10)}
 		if x.Timings {
 			row = append(row, strconv.FormatFloat(k.P50Ms, 'f', 1, 64), strconv.FormatFloat(k.P95Ms, 'f', 1, 64))
 		}
-		b.rows = append(b.rows, append(row, k.Errors))
+		b.rows = append(b.rows, append(row, k.Errors, k.Waits))
 	}
 	add(b)
 	for _, k := range r.Cards {
@@ -475,7 +565,7 @@ func (x *dexNbExport) markdown() string {
 			b.WriteString("## " + k.text)
 		case "h3":
 			b.WriteString("### " + k.text)
-		case "code":
+		case "code", "picture":
 			fence := "```"
 			for strings.Contains(k.text, fence) {
 				fence += "`"
@@ -483,8 +573,14 @@ func (x *dexNbExport) markdown() string {
 			b.WriteString(fence + k.lang + "\n" + strings.TrimRight(k.text, "\n") + "\n" + fence)
 		case "table", "chart":
 			b.WriteString("| " + strings.Join(dexMap(k.head, cell), " | ") + " |\n|" + strings.Repeat(" --- |", len(k.head)))
-			for _, r := range k.rows {
-				b.WriteString("\n| " + strings.Join(dexMap(r, cell), " | ") + " |")
+			for i, r := range k.rows {
+				out := dexMap(r, cell)
+				for j := range out {
+					if k.marks[[2]int{i, j}] && strings.TrimSpace(out[j]) != "" {
+						out[j] = "**" + out[j] + "**"
+					}
+				}
+				b.WriteString("\n| " + strings.Join(out, " | ") + " |")
 			}
 		default:
 			b.WriteString(strings.TrimSpace(k.text))
@@ -510,7 +606,7 @@ body{font:15px/1.55 system-ui,sans-serif;color:var(--fg);background:var(--bg);ma
 h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}h3{font-size:1rem;margin-top:1.6rem}
 pre{background:var(--box);border:1px solid var(--line);border-radius:6px;padding:.7rem;overflow:auto;font-size:13px}
 code{font-family:ui-monospace,Menlo,Consolas,monospace}
-.t{overflow:auto}table{border-collapse:collapse;font-size:13px}th,td{border:1px solid var(--line);padding:.25rem .5rem;text-align:left;vertical-align:top;white-space:pre-wrap}th{background:var(--box)}
+.t{overflow:auto}table{border-collapse:collapse;font-size:13px}th,td{border:1px solid var(--line);padding:.25rem .5rem;text-align:left;vertical-align:top;white-space:pre-wrap}th{background:var(--box)}.m{background:color-mix(in srgb,#e0a100 22%,transparent);font-weight:600}
 svg text{fill:var(--fg);font-size:12px}svg .b{fill:var(--bar)}svg .l{stroke:var(--bar);fill:none;stroke-width:2}svg .a{stroke:var(--line)}`
 
 func (x *dexNbExport) html() string {
@@ -523,9 +619,13 @@ func (x *dexNbExport) html() string {
 			b.WriteString("<th>" + e(h) + "</th>")
 		}
 		b.WriteString("</tr>")
-		for _, r := range k.rows {
+		for i, r := range k.rows {
 			b.WriteString("<tr>")
-			for _, c := range r {
+			for j, c := range r {
+				if k.marks[[2]int{i, j}] {
+					b.WriteString(`<td class="m">` + e(c) + "</td>")
+					continue
+				}
 				b.WriteString("<td>" + e(c) + "</td>")
 			}
 			b.WriteString("</tr>")
@@ -542,6 +642,9 @@ func (x *dexNbExport) html() string {
 			table(k)
 		case "chart":
 			b.WriteString(dexNbSVG(k))
+		case "picture":
+			// As an image, so that nothing in the drawing can run or fetch anything.
+			fmt.Fprintf(&b, "<img alt=\"%s\" style=\"max-width:100%%\" src=\"data:image/svg+xml;base64,%s\">\n", e(dexCut(k.text, 60)), base64.StdEncoding.EncodeToString([]byte(k.picture)))
 		case "note":
 			b.WriteString(dexNbNote(k.text))
 		default:

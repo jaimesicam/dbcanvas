@@ -9,6 +9,7 @@
 // The rule they share: no claim without the lines it rests on, and every line one
 // click from what it means.
 
+import { StatementsHere } from '../components/dbx/OpenInExplorer.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
 import { Button } from '../components/ui.jsx'
@@ -323,7 +324,7 @@ function LineNotes({ id, src, line, notes, onNotes }) {
   )
 }
 
-function LineExplain({ note, pinned, bundle, src, lineText, onFinding }) {
+export function LineExplain({ note, pinned, bundle, src, lineText, onFinding }) {
   if (!note) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-center text-xs text-muted">
@@ -333,11 +334,14 @@ function LineExplain({ note, pinned, bundle, src, lineText, onFinding }) {
       </div>
     )
   }
-  const name = bundle.sources.find((s) => s.idx === src)?.node || ''
+  const source = bundle.sources.find((s) => s.idx === src)
+  const name = source?.node || ''
   const findings = (note.cited || [])
   const a = note.absent
   const lines = []
   for (let n = note.from; n <= Math.min(note.to, note.from + 40); n++) lines.push(lineText(n) ?? '')
+  const whole = []
+  for (let n = note.from; n <= Math.min(note.to, note.from + 400); n++) whole.push(lineText(n) ?? '')
   return (
     <div className="space-y-2 rounded-lg border bg-surface p-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
@@ -397,6 +401,7 @@ function LineExplain({ note, pinned, bundle, src, lineText, onFinding }) {
           {note.settle.map((c) => <CopyLine key={c} text={c} />)}
         </div>
       )}
+      <StatementsHere from="Log Summary" name={name} engine={source?.engine} stackId={source?.nodeId ? bundle.stackId : 0} nodeId={source?.nodeId} text={whole.join('\n')} />
       {findings.length > 0 && (
         <div>
           <div className="mb-0.5 font-semibold text-muted">Findings that rest on this record</div>

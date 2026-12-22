@@ -55,45 +55,53 @@ type dexSession struct {
 
 	run sync.Mutex // held while a statement runs
 
-	mu        sync.Mutex // everything below
-	ad        dexAdapter
-	side      dexAdapter // a second connection to the same endpoint, for watching and cancelling
-	closed    string     // why it ended, "" while it lives
-	created   time.Time
-	last      time.Time
-	extend    time.Time // "keep it open" moves the idle limit to here
-	running   bool
-	runSince  time.Time
-	stmt      string
-	serverID  string // CONNECTION_ID(), pg_backend_pid(), CLIENT ID
-	server    string // @@hostname:port, or the server's address
-	standing  string // "replica" (PostgreSQL in recovery) or "read only" (MySQL's read_only)
-	tx        dexTxState
-	txEnd     string // how the last transaction ended: commit | rollback
-	isolation string
-	autocommt string
-	changes   []dexSessChange
-	runs      int
-	unlocked  bool
-	runAs     string             // the account asked for (dexRunAs), "" for the connection's own
-	watch     *dexWatch          // the readings of the current or last run (dexwait.go)
-	limits    map[string]float64 // the server's time limits in force, in seconds
+	mu         sync.Mutex // everything below
+	ad         dexAdapter
+	side       dexAdapter // a second connection to the same endpoint, for watching and cancelling
+	peer       dexAdapter // the same as the session's own account, when that is another one (dexaccount.go)
+	closed     string     // why it ended, "" while it lives
+	created    time.Time
+	last       time.Time
+	extend     time.Time // "keep it open" moves the idle limit to here
+	running    bool
+	runSince   time.Time
+	stmt       string
+	ran        string // the last one, while it runs and after
+	serverID   string // CONNECTION_ID(), pg_backend_pid(), CLIENT ID
+	server     string // @@hostname:port, or the server's address
+	standing   string // "replica" (PostgreSQL in recovery) or "read only" (MySQL's read_only)
+	tx         dexTxState
+	vkDB       string // Valkey: the database selected now
+	triedIndex string // PostgreSQL: the index the open transaction was begun to try (dexindexkeep.go)
+	txLimit    int    // MongoDB: transactionLifetimeLimitSeconds
+	txEnd      string // how the last transaction ended: commit | rollback
+	isolation  string
+	autocommt  string
+	changes    []dexSessChange
+	runs       int
+	unlocked   bool
+	runAs      string             // the account asked for (dexRunAs), "" for the connection's own
+	watch      *dexWatch          // the readings of the current or last run (dexwait.go)
+	limits     map[string]float64 // the server's time limits in force, in seconds
+	more       *dexMore           // the result being read page by page (dexmore.go)
 }
 
 type dexTxState struct {
 	State      string    `json:"state"` // none | open | failed | multi (Valkey MULTI)
 	Since      time.Time `json:"since,omitzero"`
 	Statements int       `json:"statements,omitempty"`
-	AgeMs      int64     `json:"ageMs,omitempty"` // Since, by this clock: the browser's may differ
+	LimitS     int       `json:"limitS,omitempty"` // MongoDB ends it by itself after this long
+	AgeMs      int64     `json:"ageMs,omitempty"`  // Since, by this clock: the browser's may differ
 }
 
 // dexSessChange is something a statement left behind in the session: a setting, a temporary
 // table, the current database. Setup is the statement that makes it again (the Query Runner's
 // Setup script).
 type dexSessChange struct {
-	Kind  string `json:"kind"` // set | temp | use | prepare | var
+	Kind  string `json:"kind"` // set | temp | use | prepare | var | listen | cursor | lock | doc
 	Name  string `json:"name"`
 	Setup string `json:"setup"`
+	Count int64  `json:"count,omitempty"` // doc: documents changed in the open transaction
 }
 
 // dexSessInfo is a session as the page shows it.
@@ -106,6 +114,7 @@ type dexSessInfo struct {
 	Server       string          `json:"server,omitempty"`
 	User         string          `json:"user,omitempty"`
 	Standing     string          `json:"standing,omitempty"`
+	StandingNote string          `json:"standingNote,omitempty"`
 	Unlocked     bool            `json:"unlocked,omitempty"` // opened with writes armed
 	RunAs        string          `json:"runAs,omitempty"`
 	Tx           dexTxState      `json:"tx"`
@@ -142,7 +151,11 @@ var dexSessions = struct {
 // dexSessionable says whether a target can hold a session, and why not.
 func dexSessionable(t dexTarget) string {
 	if t.Conn.Transport == "exec" {
-		return "This database is reached by running its client inside the container, so no connection can be held. Each run is a connection of its own."
+		why := "This database is reached by running its client inside the container, so no connection can be held. Each run is a connection of its own."
+		if t.Conn.Exposable {
+			why += " Expose it for the tools to give it an address, and it can hold one."
+		}
+		return why
 	}
 	if t.Conn.Engine == dexClickHouse {
 		return "ClickHouse is reached over HTTP here: each run is a request of its own."
@@ -185,6 +198,9 @@ func (a *App) dexSessionOpen(ctx context.Context, t dexTarget, database string, 
 	now := time.Now()
 	s := &dexSession{ID: randHex(8), Target: t, Engine: t.Conn.Engine, DB: database, ad: ad,
 		created: now, last: now, tx: dexTxState{State: "none"}, unlocked: unlocked}
+	if m, ok := ad.(*dexMongoAdapter); ok && m.user != "" {
+		s.Target.User = m.user
+	}
 	if err := s.pin(ctx, database); err != nil {
 		ad.Close()
 		return nil, err
@@ -244,6 +260,7 @@ func (s *dexSession) pin(ctx context.Context, database string) error {
 		if derr != nil {
 			return derr
 		}
+		c.name(ctx, s.tag())
 		ad.pin, ad.pinDB = c, n
 	case *dexMongoAdapter:
 		sess, err := ad.client.StartSession()
@@ -277,28 +294,39 @@ func (s *dexSession) readServer(ctx context.Context) {
 	var id, host, iso, ac, stand sql.NullString
 	switch s.Engine {
 	case dexMySQL:
+		s.ad.(*dexMySQLAdapter).zone = dexMySQLZone(ctx, c)
 		_ = c.QueryRowContext(ctx, "SELECT CONNECTION_ID(), @@autocommit").Scan(&id, &ac)
 		_ = c.QueryRowContext(ctx, dexServerMySQL).Scan(&host)
-		_ = c.QueryRowContext(ctx, "SELECT IF(@@global.read_only, 'read only', '')").Scan(&stand)
+		stand = dexStandingMySQL(ctx, c)
 		// transaction_isolation is MySQL 5.7.20+ and MariaDB 11.1+; tx_isolation before.
 		if c.QueryRowContext(ctx, "SELECT @@transaction_isolation").Scan(&iso) != nil {
 			_ = c.QueryRowContext(ctx, "SELECT @@tx_isolation").Scan(&iso)
 		}
 	case dexPostgres:
-		_ = c.QueryRowContext(ctx, "SELECT pg_backend_pid()::text, current_setting('transaction_isolation')").Scan(&id, &iso)
-		_ = c.QueryRowContext(ctx, dexServerPG).Scan(&host)
-		_ = c.QueryRowContext(ctx, "SELECT CASE WHEN pg_is_in_recovery() THEN 'replica' ELSE '' END").Scan(&stand)
+		// Two questions: ProxySQL answers one that starts with pg_backend_pid() itself, with its own
+		// id for this connection and nothing else.
+		_ = c.QueryRowContext(ctx, dexOwn("SELECT pg_backend_pid()::text")).Scan(&id)
+		_ = c.QueryRowContext(ctx, dexOwn("SELECT current_setting('transaction_isolation')")).Scan(&iso)
+		_ = c.QueryRowContext(ctx, dexOwn(dexServerPG)).Scan(&host)
+		_ = c.QueryRowContext(ctx, dexOwn("SELECT CASE WHEN pg_is_in_recovery() THEN 'replica' ELSE '' END")).Scan(&stand)
 	case dexValkey:
 		if p := s.ad.(*dexValkeyAdapter).pin; p != nil {
 			if v, err := p.do(ctx, "CLIENT", "ID"); err == nil {
 				id.String = v.text()
 			}
+			if v, err := p.do(ctx, "ROLE"); err == nil && v.Kind != dexRESPError && len(v.Items) > 0 {
+				stand = sql.NullString{String: map[bool]string{true: "replica"}[v.Items[0].text() == "slave"], Valid: true}
+			}
+			s.readValkeyClient(ctx)
 		}
 	case dexMongoDB:
 		if ms := s.ad.(*dexMongoAdapter).sess; ms != nil {
 			if _, b, ok := ms.ID().Lookup("id").BinaryOK(); ok {
 				id.String = fmt.Sprintf("%x", b)
 			}
+		}
+		if h, err := dexMongoSays(ctx, s.ad.(*dexMongoAdapter).client); err == nil {
+			stand = sql.NullString{String: map[bool]string{true: "secondary"}[h.Secondary], Valid: true}
 		}
 	}
 	s.mu.Lock()
@@ -326,14 +354,24 @@ func (s *dexSession) readServer(ctx context.Context) {
 // member, where the same connection id is somebody else's, so it is opened on the member itself
 // and given out only when that server says it is the same one.
 func (a *App) dexSessionSide(ctx context.Context, s *dexSession) (dexAdapter, error) {
+	return a.dexSessionSecond(ctx, s, false)
+}
+
+// dexSessionSecond opens and keeps that connection: as the usual account, or as the session's own
+// (dexSessionPeer).
+func (a *App) dexSessionSecond(ctx context.Context, s *dexSession, own bool) (dexAdapter, error) {
+	slot := &s.side
+	if own {
+		slot = &s.peer
+	}
 	s.mu.Lock()
-	side, server := s.side, s.server
+	have, server, as := *slot, s.server, s.runAs
 	s.mu.Unlock()
-	if side != nil {
-		return side, nil
+	if have != nil {
+		return have, nil
 	}
 	t := s.Target
-	if s.runAs != "" { // what watches and ends its statements needs the usual account's privileges
+	if as != "" && !own { // what watches and ends its statements needs the usual account's privileges
 		own, err := a.dexResolve(ctx, t.Conn.ID)
 		if err != nil {
 			return nil, err
@@ -341,9 +379,12 @@ func (a *App) dexSessionSide(ctx context.Context, s *dexSession) (dexAdapter, er
 		t = own
 	}
 	if dexThroughProxy(t) {
-		m, ok := a.dexMemberByServer(ctx, t, server)
+		m, ok := a.dexOnServer(ctx, t, server)
 		if !ok {
 			return nil, fmt.Errorf("the server behind this connection (%s) is not a node DBCanvas can reach directly", server)
+		}
+		if own {
+			m.User, m.Pass, m.Conn.User = t.User, t.Pass, t.User
 		}
 		t = m
 	}
@@ -353,7 +394,7 @@ func (a *App) dexSessionSide(ctx context.Context, s *dexSession) (dexAdapter, er
 		if err != nil {
 			return nil, err
 		}
-		if at := dexServerOf(ctx, c); at == "" || server == "" || at == server {
+		if at := dexServerOf(ctx, c); at == "" || server == "" || dexSameServer(at, server) {
 			ad = c
 			break
 		}
@@ -364,21 +405,15 @@ func (a *App) dexSessionSide(ctx context.Context, s *dexSession) (dexAdapter, er
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.side != nil || s.closed != "" {
+	if *slot != nil || s.closed != "" {
 		ad.Close()
-		if s.side == nil {
+		if *slot == nil {
 			return nil, fmt.Errorf("this session has ended")
 		}
-		return s.side, nil
+		return *slot, nil
 	}
-	s.side = ad
+	*slot = ad
 	return ad, nil
-}
-
-// dexThroughProxy says the server that answers is not the node that is dialled.
-func dexThroughProxy(t dexTarget) bool {
-	k := t.Conn.Kind
-	return k == "proxysql" || k == "pgbouncer" || strings.HasPrefix(k, "haproxy") || strings.HasPrefix(k, "router")
 }
 
 const (
@@ -394,36 +429,11 @@ func dexServerOf(ctx context.Context, ad dexAdapter) string {
 		_ = ad.db.QueryRowContext(ctx, dexServerMySQL).Scan(&at)
 		return at.String
 	case *dexPGAdapter:
-		if set, derr := ad.t.exec(ctx, ad.defaultDB, dexServerPG, 1); derr == nil && len(set.Rows) == 1 {
+		if set, derr := ad.t.exec(ctx, ad.defaultDB, dexOwn(dexServerPG), 1); derr == nil && len(set.Rows) == 1 {
 			return dexStr(set.Rows[0][0])
 		}
 	}
 	return ""
-}
-
-// dexMemberByServer finds the node in t's stack that calls itself server (dexServerOf's answer):
-// a MySQL server by its host name, a PostgreSQL server by its address.
-func (a *App) dexMemberByServer(ctx context.Context, t dexTarget, server string) (dexTarget, bool) {
-	i := strings.LastIndexByte(server, ':')
-	if i < 0 {
-		return dexTarget{}, false
-	}
-	host, _, _ := strings.Cut(server[:i], ".")
-	for _, m := range a.dexStackTargets(ctx, t.Stack) {
-		if m.Conn.Engine != t.Conn.Engine || dexThroughProxy(m) || m.K8s != nil || m.Conn.Transport == "exec" || strconv.Itoa(m.Port) != server[i+1:] {
-			continue
-		}
-		if t.Conn.Engine == dexMySQL {
-			if h, _, _ := strings.Cut(m.Conn.Host, "."); strings.EqualFold(h, host) {
-				return m, true
-			}
-			continue
-		}
-		if addr, err := a.dexNodeAddr(ctx, m); err == nil && addr == server {
-			return m, true
-		}
-	}
-	return dexTarget{}, false
 }
 
 func (s *dexSession) setRunAs(user string) {
@@ -448,12 +458,18 @@ func (s *dexSession) end(why string) {
 		return
 	}
 	s.closed = why
-	ad, side := s.ad, s.side
-	s.side = nil
+	ad, side, peer, more := s.ad, s.side, s.peer, s.more
+	s.side, s.peer, s.more = nil, nil, nil
 	s.mu.Unlock()
 	go func() { // Close can wait on a statement still in flight.
+		if more != nil {
+			more.drop(true)
+		}
 		if side != nil {
 			side.Close()
+		}
+		if peer != nil {
+			peer.Close()
 		}
 		switch x := ad.(type) {
 		case *dexMySQLAdapter:
@@ -490,6 +506,15 @@ func (s *dexSession) limit() time.Time {
 	return at
 }
 
+func (s *dexSession) idleWhy() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tx.State != "none" {
+		return "it was idle for 2 minutes with a transaction open, which was rolled back"
+	}
+	return "it was idle for 15 minutes"
+}
+
 func dexSessionJanitor() {
 	for range time.Tick(5 * time.Second) {
 		now := time.Now()
@@ -509,13 +534,7 @@ func dexSessionJanitor() {
 		}
 		dexSessions.Unlock()
 		for _, s := range idle {
-			s.mu.Lock()
-			why := "it was idle for 15 minutes"
-			if s.tx.State != "none" {
-				why = "it was idle for 2 minutes with a transaction open, which was rolled back"
-			}
-			s.mu.Unlock()
-			s.end(why)
+			s.end(s.idleWhy())
 		}
 	}
 }
@@ -525,22 +544,31 @@ func (s *dexSession) info() dexSessInfo {
 	defer s.mu.Unlock()
 	now := time.Now()
 	in := dexSessInfo{ID: s.ID, ConnectionID: s.Target.Conn.ID, Engine: s.Engine, Database: s.DB,
-		ServerID: s.serverID, Server: s.server, User: s.Target.User, RunAs: s.runAs, Standing: s.standing, Unlocked: s.unlocked, Tx: s.tx, TxEnd: s.txEnd, Isolation: s.isolation,
+		ServerID: s.serverID, Server: s.server, User: s.Target.User, RunAs: s.runAs, Standing: s.standing, StandingNote: dexStandingNote(s.Engine, s.standing), Unlocked: s.unlocked, Tx: s.tx, TxEnd: s.txEnd, Isolation: s.isolation,
 		Autocommit: s.autocommt, Changes: append([]dexSessChange{}, s.changes...), Runs: s.runs,
 		Running: s.running, Created: s.created, IdleMs: now.Sub(s.last).Milliseconds(),
 		ClosesInMs: max(0, int(s.limit().Sub(now).Milliseconds())), Closed: s.closed}
 	if s.tx.State != "none" {
 		in.Tx.AgeMs = now.Sub(s.tx.Since).Milliseconds()
+		if s.tx.LimitS > 0 && s.tx.State == "open" && in.Tx.AgeMs > int64(s.tx.LimitS)*1000 {
+			in.Tx.State = "failed" // the server has ended it, and says so to the next operation
+		}
 	}
 	if s.running {
 		in.RunningMs, in.Statement, in.IdleMs = now.Sub(s.runSince).Milliseconds(), s.stmt, 0
 	}
 	in.Warn = !s.running && in.ClosesInMs < int(dexSessWarn.Milliseconds())
-	switch s.Target.Conn.Kind {
-	case "proxysql":
+	if s.Engine == dexValkey && s.vkDB != "" {
+		in.Database = s.vkDB
+	}
+	switch kind := s.Target.proxy(); {
+	case kind == "haproxy" || kind == "router" || s.Target.service():
+		in.Note = "Through " + firstNonEmpty(dexProxyNames[kind], "a Kubernetes Service") + ", which put this session on " + firstNonEmpty(s.server, "one server") + ". It stays there for as long as it is open."
+	case kind == "proxysql":
 		in.Pooled = true
+		in.Standing, in.StandingNote = "", "" // each question about it may have gone to another member
 		in.Note = "Through ProxySQL. Its rules can send each statement outside a transaction to a different member, so temporary tables and variables may not be there for the next one."
-	case "pgbouncer":
+	case kind == "pgbouncer":
 		in.Pooled = true
 		in.Note = "Through PgBouncer. In transaction pooling each transaction may run on a different server connection, so settings and temporary tables do not last between statements."
 	}
@@ -578,8 +606,19 @@ func (a *App) dexSessionHold(ctx context.Context, s *dexSession, req dexQueryReq
 		s.mu.Unlock()
 		return fail("DBX_SESSION", "this session has ended: "+s.closed)
 	}
-	s.running, s.runSince, s.stmt = true, time.Now(), text
+	// A run nobody asked for just now does not count as use while a transaction is open: Watch
+	// would otherwise hold its locks and its snapshot for as long as it watches.
+	idle := req.Passive && s.tx.State != "none"
+	last := s.last
+	if idle && time.Now().After(s.limit()) {
+		s.mu.Unlock()
+		why := s.idleWhy()
+		s.end(why)
+		return fail("DBX_SESSION", "this session has ended: "+why)
+	}
+	s.running, s.runSince, s.stmt, s.ran = true, time.Now(), text, text
 	s.mu.Unlock()
+	s.dropMore(ctx)
 
 	// The statement's own context outlives the request's by the time the server needs to end it.
 	run, hard := context.WithCancel(context.WithoutCancel(ctx))
@@ -626,6 +665,11 @@ func (a *App) dexSessionHold(ctx context.Context, s *dexSession, req dexQueryReq
 		res.Error = &dexError{Engine: s.Engine, Code: code, Message: msg, Display: msg, ElapsedMs: res.DurationMs}
 	}
 	s.after(run, req, &res)
+	if idle {
+		s.mu.Lock()
+		s.last = last
+		s.mu.Unlock()
+	}
 	watched(&res)
 	if lost || s.dead(run, res.Error) {
 		why := "the connection was lost"
@@ -734,6 +778,56 @@ func dexSessNote(engine, stmt string, tx dexTxState, autocommit string, now time
 	return tx, ch
 }
 
+var (
+	dexReAssigned = regexp.MustCompile("@((?:[\\w.$]|[^\\x00-\\x7f])+|`[^`]+`)\\s*:=")
+	dexReIntoVars = regexp.MustCompile("(?i)\\bINTO\\s+(@[^;()]+?)(?:\\s+FROM\\b|\\s+FOR\\b|\\s+LOCK\\b|\\s+WHERE\\b|\\s*;?\\s*$)")
+	dexReSetVars  = regexp.MustCompile("(?i)(?:^\\s*SET\\s+|,\\s*)@((?:[\\w.$]|[^\\x00-\\x7f])+|`[^`]+`)\\s*:?=")
+)
+
+// dexSessVars is the user variables a MySQL statement gives a value: with := anywhere in it, with
+// SELECT … INTO @x, and every one of a SET. A read is its own Setup; a write is not, since making
+// the session again must not write twice.
+func dexSessVars(stmt string) []dexSessChange {
+	bare := strings.TrimSpace(strings.TrimRight(dexStripLeadingComments(stmt), "; \n\t"))
+	text, setup := dexBlank(dexMySQL, bare), ""
+	switch dexVerbOf(bare) {
+	case "SET":
+		setup = bare
+	case "SELECT", "WITH", "DO", "TABLE", "VALUES":
+		setup = bare
+	case "INSERT", "UPDATE", "DELETE", "REPLACE", "CALL":
+	default:
+		return nil // PREPARE and CREATE only carry the text
+	}
+	var out []dexSessChange
+	seen := map[string]bool{}
+	add := func(name string) {
+		name = "@" + strings.Trim(strings.TrimSpace(name), "`")
+		if k := strings.ToLower(name); !seen[k] {
+			seen[k] = true
+			out = append(out, dexSessChange{Kind: "var", Name: name, Setup: setup})
+		}
+	}
+	for _, m := range dexReAssigned.FindAllStringSubmatchIndex(text, -1) {
+		if m[0] == 0 || text[m[0]-1] != '@' { // @@x is a setting
+			add(text[m[2]:m[3]])
+		}
+	}
+	for _, m := range dexReIntoVars.FindAllStringSubmatch(text, -1) {
+		for _, v := range strings.Split(m[1], ",") {
+			if v = strings.TrimSpace(v); strings.HasPrefix(v, "@") && !strings.HasPrefix(v, "@@") {
+				add(v[1:])
+			}
+		}
+	}
+	if setup != "" && strings.EqualFold(dexFirstWord(bare), "SET") {
+		for _, m := range dexReSetVars.FindAllStringSubmatch(text, -1) {
+			add(m[1])
+		}
+	}
+	return out
+}
+
 // dexSetsAutocommit is what a statement sets autocommit to, "" when it does not.
 func dexSetsAutocommit(stmt string) string {
 	m := dexReAuto.FindStringSubmatch(strings.TrimSpace(strings.TrimRight(dexStripLeadingComments(stmt), "; \n\t")))
@@ -782,6 +876,7 @@ func (s *dexSession) after(ctx context.Context, req dexQueryRequest, res *dexRes
 	tx, ac, changes, txEnd := s.tx, s.autocommt, s.changes, s.txEnd
 	s.mu.Unlock()
 	reread := false
+	defer func() { s.truth(ctx, res) }()
 	if !req.Explain && (s.Engine == dexMySQL || s.Engine == dexPostgres) {
 		for _, set := range res.Sets {
 			var ch *dexSessChange
@@ -793,6 +888,11 @@ func (s *dexSession) after(ctx context.Context, req dexQueryRequest, res *dexRes
 				txEnd = map[bool]string{true: "rollback", false: "commit"}[strings.EqualFold(m[1], "ROLLBACK")]
 			}
 			changes = dexSessForget(changes, set.Statement)
+			if s.Engine == dexMySQL {
+				for _, v := range dexSessVars(set.Statement) {
+					changes = dexSessAddChange(changes, v)
+				}
+			}
 			if ch != nil {
 				changes = dexSessAddChange(changes, *ch)
 				reread = reread || ch.Kind == "set"
@@ -810,6 +910,7 @@ func (s *dexSession) after(ctx context.Context, req dexQueryRequest, res *dexRes
 			state := map[byte]string{'I': "none", 'T': "open", 'E': "failed"}[st]
 			if state == "none" {
 				tx = dexTxState{State: "none"}
+				s.triedIndex = ""
 			} else {
 				if tx.State == "none" {
 					tx = dexTxState{Since: now}
@@ -817,6 +918,13 @@ func (s *dexSession) after(ctx context.Context, req dexQueryRequest, res *dexRes
 				tx.State = state
 				tx.Statements += len(res.Sets)
 			}
+		}
+	case dexMongoDB:
+		if m, ok := s.ad.(*dexMongoAdapter); ok {
+			tx, changes = dexMongoTxAfter(tx, m.inTx, s.txLimit, changes, res, now)
+			s.mu.Lock()
+			txEnd = s.txEnd // mongoTx sets it
+			s.mu.Unlock()
 		}
 	case dexValkey:
 		// One submission can hold several commands; each that was answered left a set. A failed
@@ -888,22 +996,29 @@ func (a *App) dexSessionBackend(ctx context.Context, s *dexSession) (ad dexAdapt
 	s.mu.Lock()
 	id = s.serverID
 	s.mu.Unlock()
-	if s.Target.Conn.Kind != "proxysql" {
+	if s.Target.proxy() != "proxysql" {
 		if _, err := strconv.ParseInt(id, 10, 64); err != nil {
 			return nil, "", nil, fmt.Errorf("the server's id for this session is not known")
 		}
 		ad, err = a.dexSessionSide(ctx, s)
 		return ad, id, func() {}, err
 	}
-	for _, t := range a.dexStackTargets(ctx, s.Target.Stack) {
-		if t.Conn.Engine != dexMySQL || dexThroughProxy(t) || t.Conn.Transport == "exec" {
-			continue
-		}
+	return a.dexByTag(ctx, s)
+}
+
+// dexByTag finds the statement a session is running on the servers behind its proxy, by its tag.
+func (a *App) dexByTag(ctx context.Context, s *dexSession) (ad dexAdapter, id string, release func(), err error) {
+	// The tag is put together on the server, or this would find another search for it.
+	find := "SELECT ID FROM information_schema.PROCESSLIST WHERE ID <> CONNECTION_ID() AND INFO LIKE CONCAT('%dbcanvas-dex-', '" + s.ID + "%')"
+	if s.Engine == dexPostgres {
+		find = "SELECT pid FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND state = 'active' AND query LIKE '%dbcanvas-dex-' || '" + s.ID + "%'"
+	}
+	for _, t := range a.dexServersBehind(ctx, s.Target) {
 		c, err := a.dexOpen(ctx, t)
 		if err != nil {
 			continue
 		}
-		set, _ := c.Query(ctx, dexQueryRequest{SQL: "SELECT ID FROM information_schema.PROCESSLIST WHERE ID <> CONNECTION_ID() AND INFO LIKE '%" + s.tag() + "%'", Limit: 1})
+		set, _ := c.Query(ctx, dexQueryRequest{SQL: find, Limit: 1})
 		if set.Error == nil && len(set.Sets) == 1 && len(set.Sets[0].Rows) == 1 {
 			return c, dexStr(set.Sets[0].Rows[0][0]), func() { c.Close() }, nil
 		}
@@ -920,12 +1035,19 @@ func (a *App) dexSessionKill(ctx context.Context, s *dexSession) error {
 	switch {
 	case s.Engine == dexMongoDB:
 		return a.dexMongoKillOwn(ctx, s)
-	case s.Target.Conn.Kind == "pgbouncer":
+	case s.Target.proxy() == "pgbouncer":
 		// The protocol's own cancel: the pooler passes it on to the backend it lent this client,
-		// which need not be the one it had when the session opened.
-		return s.pg.CancelRequest(ctx)
+		// which need not be the one it had when the session opened. An operator runs several poolers
+		// behind one address, and the request can reach another than the session's, which drops it.
+		if s.Target.K8s == nil {
+			return s.pg.CancelRequest(ctx)
+		}
 	}
-	ad, id, release, err := a.dexSessionBackend(ctx, s)
+	find := a.dexSessionBackend
+	if s.Target.proxy() == "pgbouncer" {
+		find = a.dexByTag
+	}
+	ad, id, release, err := find(ctx, s)
 	if err != nil {
 		if s.pg != nil { // On the wrong server this does nothing: it carries a secret key.
 			return s.pg.CancelRequest(ctx)
@@ -935,12 +1057,13 @@ func (a *App) dexSessionKill(ctx context.Context, s *dexSession) error {
 	defer release()
 	switch ad := ad.(type) {
 	case *dexPGAdapter:
-		if _, derr := ad.t.exec(ctx, ad.defaultDB, "SELECT pg_cancel_backend("+id+")", 1); derr != nil {
+		if _, derr := ad.t.exec(ctx, ad.defaultDB, dexOwn("SELECT pg_cancel_backend("+id+")"), 1); derr != nil {
 			err = derr
 		}
 	case *dexMySQLAdapter:
 		_, err = ad.db.ExecContext(ctx, "KILL QUERY "+id)
 	case *dexValkeyAdapter:
+		ad, id = dexVkAt(s, ad, id)
 		c, derr := ad.conn(ctx, 0)
 		if derr != nil {
 			return derr
@@ -965,6 +1088,8 @@ func dexSessRoutes() []apiRoute {
 			Summary: "Close a session. An open transaction is rolled back by the server."},
 		{Method: "POST", Path: "/api/dbexplorer/sessions/{ses}/keep", Group: gExplorer, Handler: m((*App).handleDexSessionKeep),
 			Summary: "Keep an idle session open for another 15 minutes."},
+		{Method: "POST", Path: "/api/dbexplorer/sessions/{ses}/tx", Group: gExplorer, Handler: m((*App).handleDexMongoTx),
+			Summary: "Begin, commit or roll back a transaction on a MongoDB session: {\"action\": \"begin\", \"commit\" or \"rollback\"}. On a replica set's primary or through mongos. On the other engines a transaction is a statement."},
 		{Method: "POST", Path: "/api/dbexplorer/sessions/{ses}/reset", Group: gExplorer, Handler: m((*App).handleDexSessionReset),
 			Summary: "Start the session over: the connection is replaced, so its transaction, settings and temporary tables are gone."},
 	}
@@ -1015,7 +1140,7 @@ func (a *App) handleDexSessionOpen(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"unavailable": why})
 		return
 	}
-	if t, err = a.dexRunAs(t, in.RunAs); err != nil {
+	if t, err = a.dexRunAs(ctx, t, in.RunAs); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -1077,7 +1202,7 @@ func (a *App) handleDexSessionReset(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	if t, err = a.dexRunAs(t, s.runAs); err != nil {
+	if t, err = a.dexRunAs(ctx, t, s.runAs); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}

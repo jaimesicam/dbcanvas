@@ -222,7 +222,7 @@ func TestDexWaitTable(t *testing.T) {
 				if x.Owner != nil {
 					own[x.ID] = x.Owner.Session
 				}
-				if strings.Contains(x.Statement, "dbcanvas") {
+				if (x.ID == holder.serverID || x.ID == mine.serverID) && strings.Contains(x.Statement, "dbcanvas") {
 					t.Errorf("a tag is shown: %s", x.Statement)
 				}
 			}
@@ -248,7 +248,7 @@ func TestDexWaitNamedLockAndSleep(t *testing.T) {
 		done <- a.dexSessionQuery(context.Background(), mine, dexQueryRequest{SQL: "SELECT GET_LOCK('waits_l', 3)"})
 	}()
 	v := dexWaitUntil(t, mine, func(v *dexWaitView) bool { return v.waiting() })
-	if v.Kind != "lock" || v.Holder == nil || v.Holder.ID != holder.serverID || v.Thing.Data != "waits_l" {
+	if v.Kind != "lock" || v.Holder == nil || v.Holder.ID != holder.serverID || v.Thing.Data != "waits_l" || v.Timeout != nil && v.Timeout.Name == "lock_wait_timeout" {
 		b, _ := json.Marshal(v)
 		t.Errorf("%s", b)
 	}

@@ -26,7 +26,11 @@ func dexMongoRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 		return fmt.Errorf("this connection cannot be compared")
 	}
 	db := m.client.Database(s.Database)
-	cur, err := db.ListCollections(ctx, bson.D{})
+	filter := bson.D{}
+	if s.only != "" {
+		filter = bson.D{{Key: "name", Value: s.only}}
+	}
+	cur, err := db.ListCollections(ctx, filter)
 	if err != nil {
 		return dexMongoError(err, ctx)
 	}
@@ -43,8 +47,8 @@ func dexMongoRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 		if strings.HasPrefix(spec.Name, "system.") {
 			continue
 		}
-		if len(s.objs) >= dexCmpMaxTables {
-			return fmt.Errorf("%s has more collections than the %d that are compared", s.Database, dexCmpMaxTables)
+		if len(s.objs) >= s.most() {
+			return fmt.Errorf("%s has more collections than the %d that are compared", s.Database, s.most())
 		}
 		def := "db.createCollection(" + strconv.Quote(spec.Name)
 		if len(spec.Options) > 0 {
@@ -64,6 +68,7 @@ func dexMongoRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 		ix, err := db.Collection(spec.Name).Indexes().List(ctx)
 		if err != nil {
 			s.notes = append(s.notes, "On "+s.Connection+", the indexes of "+spec.Name+" could not be read: "+dexMongoError(err, ctx).Error())
+			s.skip("index", spec.Name)
 			s.objs = append(s.objs, o)
 			continue
 		}

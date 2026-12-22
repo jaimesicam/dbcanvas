@@ -1,0 +1,350 @@
+# The built-in checks for MongoDB, each a database command as JSON.
+#
+# "verified" lists the versions the statement has been run on. A check that fails on another one is
+# reported as not verified there. {db} is the chosen database; {id:x}, {json:x} and {arg:x} in a fix
+# are the row's value quoted as a name, a JSON string and a Valkey argument.
+
+# ---- Operations and locks
+- id: mongodb-running-now
+  title: Operations running now
+  category: Operations and locks
+  answers: What is the server working on, longest first?
+  database: admin
+  statements:
+  - text: |-
+      {"aggregate": 1, "pipeline": [{"$currentOp": {"allUsers": true}}, {"$match": {"active": true, "op": {"$ne": "none"}, "ns": {"$nin": ["", "admin.$cmd.aggregate", "local.oplog.rs"]}, "command.currentOp": {"$exists": false}, "command.hello": {"$exists": false}, "command.isMaster": {"$exists": false}, "command.comment": "{not_tools}"}},
+        {"$project": {"_id": 0, "opid": 1, "seconds": "$secs_running", "op": 1, "ns": 1, "planSummary": 1, "waitingForLock": 1, "numYields": 1, "client": 1, "appName": 1, "command": 1}}, {"$sort": {"seconds": -1}}, {"$limit": 100}], "cursor": {}}
+    verified: [MongoDB 8.0, MongoDB 8.3]
+  columns:
+  - name: planSummary
+    means: COLLSCAN reads the whole collection; IXSCAN uses the index named after it.
+  - name: waitingForLock
+    means: 'true: it is held up by another operation.'
+  look:
+  - when: seconds > 30
+    note: Running for {seconds} s.
+  - when: waitingForLock = true
+    note: Waiting for a lock.
+  - when: planSummary ~ COLLSCAN
+    note: 'Reads all of {ns}: no index fits its filter.'
+- id: mongodb-open-transactions
+  title: Open transactions
+  category: Operations and locks
+  answers: Which multi-document transactions are open, and for how long?
+  database: admin
+  statements:
+  - text: |-
+      {"aggregate": 1, "pipeline": [{"$currentOp": {"allUsers": true, "idleSessions": true}}, {"$match": {"transaction.timeOpenMicros": {"$exists": true}}},
+        {"$project": {"_id": 0, "seconds": {"$divide": ["$transaction.timeOpenMicros", 1000000]}, "idle_seconds": {"$divide": ["$transaction.timeInactiveMicros", 1000000]}, "active": 1, "client": 1, "appName": 1, "started": "$transaction.startWallClockTime"}}, {"$sort": {"seconds": -1}}], "cursor": {}}
+    verified: [MongoDB 8.0, MongoDB 8.3]
+  columns:
+  - name: idle_seconds
+    means: Time in which it ran nothing.
+  look:
+  - when: seconds > 10
+    note: Open for {seconds} s. The server ends it at transactionLifetimeLimitSeconds (60 unless changed).
+- id: mongodb-connections
+  title: Connections and queues
+  category: Operations and locks
+  answers: How many clients are connected, and do operations queue?
+  database: admin
+  statements:
+  - text: '{"serverStatus": 1}'
+    verified: [MongoDB 8.0, MongoDB 8.3]
+  fields:
+  - connected=connections.current
+  - available=connections.available
+  - active=connections.active
+  - readers_waiting=globalLock.currentQueue.readers
+  - writers_waiting=globalLock.currentQueue.writers
+  - uptime_seconds=uptime
+  columns:
+  - name: available
+    means: How many more it would accept.
+  - name: readers_waiting
+    means: Operations that wait for a lock.
+  look:
+  - when: available < 100
+    note: Only {available} more connections fit.
+  - when: writers_waiting > 0
+    note: '{writers_waiting} writes are queued.'
+
+# ---- Memory
+- id: mongodb-cache
+  title: WiredTiger cache
+  category: Memory
+  answers: Does the data in use fit in the cache, and can writes keep up?
+  database: admin
+  statements:
+  - text: '{"serverStatus": 1}'
+    verified: [MongoDB 8.0]
+  fields:
+  - used_bytes=wiredTiger.cache.bytes currently in the cache
+  - allowed_bytes=wiredTiger.cache.maximum bytes configured
+  - dirty_bytes=wiredTiger.cache.tracked dirty bytes in the cache
+  - pages_read=wiredTiger.cache.pages read into cache
+  - pages_written=wiredTiger.cache.pages written from cache
+  - evicted_by_clients=wiredTiger.cache.pages evicted by application threads
+  columns:
+  - name: dirty_bytes
+    means: Changed and not yet written. Clients are made to help from 20 % of the cache.
+  - name: evicted_by_clients
+    means: Pages an operation had to clear itself before it could go on.
+  look:
+  - when: evicted_by_clients > 0
+    note: 'Operations had to clear {evicted_by_clients} pages themselves: the cache is under pressure, or was.'
+
+# ---- Replication and sharding
+- id: mongodb-replica-set
+  title: Replica set members
+  category: Replication and sharding
+  answers: Is every member up, and how far behind is each?
+  database: admin
+  statements:
+  - text: '{"replSetGetStatus": 1}'
+    verified: [MongoDB 8.0]
+  path: members
+  fields:
+  - member=name
+  - state=stateStr
+  - health=health
+  - applied_at=optimeDate
+  - syncs_from=syncSourceHost
+  - ping_ms=pingMs
+  - uptime_seconds=uptime
+  - message=lastHeartbeatMessage
+  refusals:
+  - says: not supported through mongos
+    means: "A mongos is a router and has no replica set of its own. Ask a member of a shard."
+  - says: not running with --replSet
+    means: This server is not a member of a replica set.
+  columns:
+  - name: applied_at
+    means: The time of the newest change it has. The difference to the primary's is its lag.
+  look:
+  - when: health = 0
+    note: '{member} cannot be reached: {message}'
+  - when: state = RECOVERING
+    note: '{member} is catching up and answers no reads.'
+  - when: state = STARTUP2
+    note: '{member} is copying the data.'
+- id: mongodb-oplog
+  title: Oplog window
+  category: Replication and sharding
+  answers: How long can a member be away and still catch up?
+  database: local
+  statements:
+  - text: '{"find": "oplog.rs", "sort": {"$natural": 1}, "limit": 1, "projection": {"ts": 1}}'
+    verified: [MongoDB 8.0]
+  refusals:
+  - says: through mongos
+    means: "A mongos has no oplog. Ask a member of a shard."
+  read: mongo-oplog
+  columns:
+  - name: hours
+    means: From the oldest change kept to the newest. A member away for longer has to copy everything again.
+  look:
+  - when: hours < 24
+    note: The oplog holds {hours} hours.
+- id: mongodb-flow
+  title: Flow control
+  category: Replication and sharding
+  answers: Is the primary slowing writes down for a member that lags?
+  database: admin
+  statements:
+  - text: '{"serverStatus": 1}'
+    verified: [MongoDB 8.0]
+  fields:
+  - enabled=flowControl.enabled
+  - lagged_now=flowControl.isLagged
+  - times_lagged=flowControl.isLaggedCount
+  - target_rate=flowControl.targetRateLimit
+  - waited_microseconds=flowControl.timeAcquiringMicros
+  look:
+  - when: lagged_now = true
+    note: 'Writes are being slowed down: the majority is behind.'
+- id: mongodb-balancer
+  title: Balancer
+  category: Replication and sharding
+  answers: Is the balancer on, and is it moving data?
+  database: admin
+  statements:
+  - text: '{"balancerStatus": 1}'
+    verified: [MongoDB 8.3]
+  refusals:
+  - says: "no such command: 'balancerStatus'"
+    means: "Only a sharded cluster has a balancer, and only its mongos answers for it."
+  fields:
+  - mode=mode
+  - running=inBalancerRound
+  - rounds=numBalancerRounds
+  columns:
+  - name: mode
+    means: full is on. Only a mongos can answer.
+  look:
+  - when: mode = off
+    note: 'The balancer is off: data stays where it is.'
+- id: mongodb-chunks
+  title: Chunks by shard
+  category: Replication and sharding
+  answers: How are the ranges spread over the shards?
+  database: config
+  statements:
+  - text: '{"aggregate": "chunks", "pipeline": [{"$group": {"_id": "$shard", "chunks": {"$sum": 1}, "jumbo": {"$sum":
+      {"$cond": ["$jumbo", 1, 0]}}}}, {"$project": {"_id": 0, "shard": "$_id", "chunks": 1, "jumbo": 1}}, {"$sort":
+      {"chunks": -1}}], "cursor": {}}'
+    verified: [MongoDB 8.3]
+  columns:
+  - name: chunks
+    means: Ranges of the shard key. From 6.0 the balancer goes by data size, so equal counts are not the aim.
+  - name: jumbo
+    means: Ranges too large to move.
+  look:
+  - when: jumbo > 0
+    note: '{jumbo} chunks on {shard} cannot be moved: too many documents have the same shard key.'
+
+# ---- Collections and indexes
+- id: mongodb-collections
+  title: Collections by size
+  category: Collections and indexes
+  answers: What takes the space in this database?
+  statements:
+  - text: '{"aggregate": "<each collection>", "pipeline": [{"$collStats": {"storageStats": {}}}], "cursor": {}}'
+    verified: [MongoDB 8.0, MongoDB 8.3]
+  read: mongo-collections
+  columns:
+  - name: data_mb
+    means: Before compression.
+  - name: storage_mb
+    means: On disk, compressed.
+  - name: reusable_mb
+    means: Free room inside the file.
+  look:
+  - when: average_kb > 1024
+    note: Documents of {collection} average {average_kb} kB.
+- id: mongodb-index-use
+  title: Index use
+  category: Collections and indexes
+  answers: Which indexes has nothing used since the server started?
+  statements:
+  - text: '{"aggregate": "<each collection>", "pipeline": [{"$indexStats": {}}], "cursor": {}}'
+    verified: [MongoDB 8.0, MongoDB 8.3]
+  read: mongo-index-use
+  columns:
+  - name: uses
+    means: On this member only, since it started or the index was made.
+  look:
+  - when: uses = 0 and index_name != _id_
+    note: '{index_name} on {collection} has not been used since {since}.'
+  note:
+    heading: Unused index
+    why: 'Every write keeps every index, and each takes room in the cache. The count is this member''s only: look
+      at the others before you act. A TTL or a unique index does its work without being counted.'
+    fix: db.getCollection({json:collection}).hideIndex({json:index_name})
+    beside: Hiding it first shows what misses it, and unhideIndex brings it back at once. When nothing does, dropIndex.
+- id: mongodb-large-documents
+  title: Largest documents, sampled
+  category: Collections and indexes
+  answers: Do documents get near the 16 MB limit?
+  statements:
+  - text: '{"aggregate": "<each collection>", "pipeline": [{"$sample": {"size": 500}}, {"$project": {"kb": {"$divide":
+      [{"$bsonSize": "$$ROOT"}, 1024]}}}, {"$sort": {"kb": -1}}, {"$limit": 1}], "cursor": {}}'
+    verified: [MongoDB 8.0, MongoDB 8.3]
+  read: mongo-large-documents
+  columns:
+  - name: kb
+    means: The largest of 500 documents picked at random. A larger one may exist.
+  look:
+  - when: kb > 1024
+    note: A document of {collection} takes {kb} kB.
+  note:
+    heading: Large document
+    why: A document is read, sent and written whole, and cannot pass 16 MB. The usual reason is an array that only
+      grows.
+    fix: 'db.getCollection({json:collection}).find({ $expr: { $gt: [{ $bsonSize: "$$ROOT" }, 1048576] } }, { _id:
+      1 })'
+    beside: 'This only lists them, and reads the whole collection. The change itself belongs in the application:
+      move the growing part to documents of its own.'
+- id: mongodb-profiler
+  title: Slowest operations, from the profiler
+  category: Collections and indexes
+  answers: Which recorded operations took the most time?
+  statements:
+  - text: |-
+      {"aggregate": "system.profile", "pipeline": [{"$match": {"op": {"$in": ["query", "command", "update", "remove", "insert", "getmore"]}, "command.comment": "{not_tools}", "originatingCommand.comment": "{not_tools}"}}, {"$group": {"_id": {"ns": "$ns", "op": "$op", "plan": "$planSummary"}, "runs": {"$sum": 1}, "total_ms": {"$sum": "$millis"}, "longest_ms": {"$max": "$millis"}, "examined": {"$sum": "$docsExamined"}, "returned": {"$sum": "$nreturned"}}},
+        {"$project": {"_id": 0, "ns": "$_id.ns", "op": "$_id.op", "plan": "$_id.plan", "runs": 1, "total_ms": 1, "longest_ms": 1, "examined": 1, "returned": 1}}, {"$sort": {"total_ms": -1}}, {"$limit": 50}], "cursor": {}}
+    verified: [MongoDB 8.0, MongoDB 8.3]
+  columns:
+  - name: plan
+    means: COLLSCAN reads the whole collection.
+  - name: runs
+    means: Recorded ones. Nothing is recorded in a database whose profiler is off, which it is unless turned on.
+  look:
+  - when: plan ~ COLLSCAN
+    note: '{runs} recorded runs read all of {ns}.'
+- id: mongodb-no-index
+  title: Collections without the index their queries use
+  category: Collections and indexes
+  answers: Which collections are read whole because no index fits, and which index would?
+  statements:
+  - text: '{"aggregate": "<each collection>", "pipeline": [{"$collStats": {"count": {}, "queryExecStats": {}}}], "cursor": {}},
+      with $indexStats, system.profile, $queryStats and {"getLog": "global"}'
+    verified: [MongoDB 8.0]
+  read: mongo-no-index
+  columns:
+  - name: scans
+    means: Recorded ones, or every one since the server started when seen_in is counter.
+  - name: seen_in
+    means: The profiler, the query statistics (where they are on), the slow queries in the log, or only a counter.
+  - name: indexes
+    means: The indexes there are, and how often this member used each.
+  look:
+  - when: documents >= 1000
+    note: '{finding}'
+  note:
+    heading: No index for its queries
+    why: Without an index that fits, every such query reads the whole collection, and takes longer as it grows. Collections
+      under 1,000 documents are left out, as a scan of those costs little.
+    fix: '{fix}'
+    beside: The index is written with the fields compared for equality first, then the order, then ranges. Building
+      it reads the collection and holds its locks only briefly at the start and end. setProfilingLevel records
+      operations slower than 20 ms, so that the next look can name them.
+
+# ---- Settings
+- id: mongodb-start-options
+  title: Settings given at start
+  category: Settings
+  answers: What was set in the configuration file or on the command line?
+  database: admin
+  statements:
+  - text: '{"getCmdLineOpts": 1}'
+    verified: [MongoDB 8.0, MongoDB 8.3]
+  fields:
+  - net=parsed.net
+  - storage=parsed.storage
+  - replication=parsed.replication
+  - sharding=parsed.sharding
+  - security=parsed.security
+  - operationProfiling=parsed.operationProfiling
+  - systemLog=parsed.systemLog
+  - setParameter=parsed.setParameter
+  columns:
+  - name: setParameter
+    means: Server parameters set at start. What was changed since is not here.
+- id: mongodb-config-file
+  title: Settings that differ from the configuration file
+  category: Settings
+  answers: What is running that the configuration file does not say, and what in the file is not running?
+  statements:
+  - text: '{"getCmdLineOpts": 1} and {"getParameter": "*"}, against the configuration file the server was started with'
+    verified: [MongoDB 8.0, MongoDB 8.3]
+  read: config-file
+  columns:
+  - name: value
+    means: Running now. A password is not shown.
+  - name: finding
+    means: Whether the file was changed since the start, or a parameter was set while the server ran.
+  - name: files
+    means: The files that were read, in the server's own container or pod.
+  look:
+  - note: '{name}: {finding}.'

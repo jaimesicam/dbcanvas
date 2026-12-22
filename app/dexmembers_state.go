@@ -36,16 +36,10 @@ type dexRow struct {
 	Odd []int `json:"odd,omitempty"`
 	// Expected says why this value is meant to differ between members, "" when it is not.
 	Expected string `json:"expected,omitempty"`
+	// Reading is what a difference in this row means.
+	Reading string `json:"reading,omitempty"`
 	// Notes are remarks on one member's cell, by the member's position.
 	Notes map[int]string `json:"notes,omitempty"`
-}
-
-// dexReading is a remark on a row of the state table: what one value means, and for which member.
-type dexReading struct {
-	Member int    `json:"member"` // position, -1 for the cluster as a whole
-	Row    string `json:"row"`
-	Text   string `json:"text"`
-	Tone   string `json:"tone"` // warning | danger | info
 }
 
 // dexLineUp makes rows of the members' facts. Names keep the order the members give them in. A
@@ -176,7 +170,7 @@ func dexFirst(m map[string]string, names ...string) string {
 }
 
 func (s *dexMemberState) mysql(ctx context.Context, ad dexAdapter) error {
-	vars, err := dexPairs(ctx, ad, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ("+dexNames("version", "read_only", "super_read_only",
+	vars, err := dexPairs(ctx, ad, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ("+dexNames("version", "read_only", "super_read_only", "server_uuid",
 		"gtid_executed", "gtid_current_pos", "replica_parallel_workers", "slave_parallel_workers", "slave_parallel_threads",
 		"wsrep_on", "wsrep_slave_threads", "wsrep_applier_threads", "group_replication_group_name")+")")
 	if err != nil {
@@ -193,6 +187,7 @@ func (s *dexMemberState) mysql(ctx context.Context, ad dexAdapter) error {
 	s.add("Server", "version", vars["version"])
 	s.add("Server", "read_only", vars["read_only"])
 	s.add("Server", "super_read_only", vars["super_read_only"])
+	s.v["server_uuid"] = strings.ToLower(vars["server_uuid"])
 	s.Writer = strings.EqualFold(vars["read_only"], "OFF")
 	s.Role = "standalone"
 
@@ -583,7 +578,7 @@ func dexSettle(engine string, c dexCluster, st []dexMemberState, ok []bool) {
 	switch engine {
 	case dexPostgres:
 		var head uint64
-		if c.MultiWriter {
+		if c.MultiWriter || c.Mixed && head == 0 {
 			return // each has a WAL of its own
 		}
 		for i := range st {
@@ -641,111 +636,10 @@ var dexOwnState = map[string]bool{"read_only": true, "super_read_only": true, "i
 	"replicates from": true, "receiving": true, "applying": true, "seconds behind": true, "applier workers": true, "replicas connected": true,
 	"WAL written": true, "WAL received": true, "WAL replayed": true, "WAL receiver": true, "slot": true, "sends to": true, "slots (unused)": true,
 	"timeline at the last checkpoint": true, "state": true, "syncs from": true, "last applied": true, "last applied at": true,
-	"replication offset": true, "link to its primary": true, "seconds since it heard from it": true, "slots it holds": true, "replica of": true}
+	"replication offset": true, "link to its primary": true, "seconds since it heard from it": true, "slots it holds": true, "replica of": true,
+	"Patroni role": true, "Patroni state": true, "Patroni tags": true}
 
 var dexReLeadNum = regexp.MustCompile(`^\d+`)
-
-// dexReadings are the remarks on a cluster's state. Each names the row it rests on.
-func dexReadings(c dexCluster, st []dexMemberState, ok []bool) []dexReading {
-	out := []dexReading{}
-	say := func(i int, row, tone, f string, args ...any) {
-		out = append(out, dexReading{Member: i, Row: row, Tone: tone, Text: fmt.Sprintf(f, args...)})
-	}
-	writers, read, primaries := []string{}, 0, map[string]bool{}
-	uuids := map[string]bool{}
-	for i, s := range st {
-		if !ok[i] {
-			continue
-		}
-		read++
-		if s.Writer {
-			writers = append(writers, c.Members[i].Label)
-		}
-		if u := s.v["wsrep_cluster_state_uuid"]; u != "" {
-			uuids[u] = true
-		}
-		if p := s.v["primary it sees"]; p != "" {
-			primaries[s.v["set"]+" "+p] = true
-			if p == "none" {
-				say(i, "primary it sees", "danger", "It sees no primary, so its set takes no writes.")
-			}
-		}
-		if v := s.v["wsrep_cluster_status"]; v != "" && v != "Primary" {
-			say(i, "wsrep_cluster_status", "danger", "%s: it is outside the part of the cluster that has a majority, and refuses statements.", v)
-		}
-		if v := s.v["wsrep_local_state_comment"]; v != "" && v != "Synced" {
-			say(i, "wsrep_local_state_comment", "warning", "%s, not Synced: it is not up to date with the cluster.", v)
-		}
-		if n, _ := strconv.Atoi(s.v["wsrep_cluster_size"]); n > 0 && n < len(c.Members) {
-			say(i, "wsrep_cluster_size", "warning", "It counts %d members, and the stack has %d running.", n, len(c.Members))
-		}
-		if f, _ := strconv.ParseFloat(s.v["wsrep_flow_control_paused"], 64); f >= 0.1 {
-			say(i, "wsrep_flow_control_paused", "warning", "Writes were paused %.0f%% of the time since the status was last reset, waiting for a member to catch up.", f*100)
-		}
-		if n, _ := strconv.Atoi(s.v["wsrep_local_recv_queue"]); n > 0 {
-			t := "write sets are waiting to be applied here."
-			if s.v["applier threads"] == "1" {
-				t = "write sets are waiting, and one thread applies them (applier threads = 1)."
-			}
-			say(i, "wsrep_local_recv_queue", "warning", "%d %s", n, t)
-		}
-		for _, f := range s.Facts {
-			name, v := f.Name, f.Val
-			switch {
-			case strings.HasPrefix(name, "applying") && v != "Yes":
-				say(i, name, "danger", "The applier is stopped, so this replica falls further behind. The error is in the row apply error, when there is one.")
-			case strings.HasPrefix(name, "receiving") && v != "Yes":
-				say(i, name, "danger", "It is not connected to its source (%s).", v)
-			case strings.HasPrefix(name, "seconds behind"):
-				if n, _ := strconv.Atoi(v); n >= 5 {
-					if w := s.v["applier workers"]; w == "0" || w == "1" {
-						say(i, name, "warning", "%d s behind, with one applier thread (applier workers = %s): a likely reason it lags.", n, w)
-					} else {
-						say(i, name, "warning", "%d s behind, with %s applier workers.", n, w)
-					}
-				}
-			}
-		}
-		if s.v["replay paused"] == "yes" {
-			say(i, "replay paused", "warning", "Replay is paused, so it does not move until pg_wal_replay_resume() is called.")
-		}
-		if s.v["WAL receiver"] == "not running" {
-			say(i, "WAL receiver", "danger", "It is not receiving WAL from a primary.")
-		}
-		if v := s.v["cluster_state"]; v != "" && v != "ok" {
-			say(i, "cluster_state", "danger", "%s: this node refuses commands for keys.", v)
-		}
-		if v := s.v["cluster_slots_assigned"]; v != "" && v != "16384" {
-			say(i, "cluster_slots_assigned", "danger", "%s of 16384 slots are assigned. Keys in the others cannot be used.", v)
-		}
-		if v := s.v["link to its primary"]; v != "" && v != "up" {
-			say(i, "link to its primary", "danger", "The link to its primary is %s.", v)
-		}
-	}
-	if len(uuids) > 1 {
-		say(-1, "wsrep_cluster_state_uuid", "danger", "The members report different cluster ids: they are not one cluster.")
-	}
-	if c.Engine == dexPostgres && !c.MultiWriter && read > 1 {
-		if len(writers) > 1 {
-			say(-1, "in recovery", "danger", "%s all accept writes. A streaming cluster has one primary, so their data can part ways.", strings.Join(writers, " and "))
-		} else if len(writers) == 0 {
-			say(-1, "in recovery", "danger", "Every member read is in recovery: none accepts writes.")
-		}
-	}
-	if c.Kind == "psmrs" && len(primaries) > 1 {
-		say(-1, "primary it sees", "warning", "The members do not agree on which is the primary.")
-	}
-	vers := map[string]bool{}
-	for i := range st {
-		if v := dexReLeadNum.FindString(st[i].v["version"]); ok[i] && v != "" {
-			vers[v] = true
-		}
-	}
-	if len(vers) > 1 {
-		say(-1, "version", "info", "The members run different major versions.")
-	}
-	return out
-}
 
 // GET /api/dbexplorer/connections/{cid}/members
 func (a *App) handleDexMembers(w http.ResponseWriter, r *http.Request) {
@@ -764,7 +658,11 @@ func (a *App) handleDexMembers(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) dexClusterState(ctx context.Context, c dexCluster) map[string]any {
 	fan := dexFan(ctx, a, c.Members, dexFanReadTime, func(ctx context.Context, _ int, t dexTarget, ad dexAdapter) (dexMemberState, error) {
-		return dexReadState(ctx, ad, t.Conn.Engine)
+		s, err := dexReadState(ctx, ad, t.Conn.Engine)
+		if err == nil {
+			a.dexManagerState(ctx, c.Kind, t, ad, &s)
+		}
+		return s, err
 	})
 	st, oks, facts := make([]dexMemberState, len(fan)), make([]bool, len(fan)), make([][]dexFact, len(fan))
 	for i, f := range fan {

@@ -40,6 +40,8 @@ export const queryrunApi = {
     return request('GET', `/api/queryrun/runs/${id}/statements?${q}`)
   },
   gateTest: (stackId, nodeId, gate) => request('POST', '/api/queryrun/gate-test', { stackId, nodeId, gate }),
+  // The accounts a card can connect as on a server: names, never passwords.
+  accounts: (stackId, nodeId) => request('GET', `/api/queryrun/accounts?${new URLSearchParams({ stackId, nodeId })}`),
   history: () => request('GET', '/api/queryrun/history'),
   scenarios: () => request('GET', '/api/queryrun/scenarios'),
   scenario: (name) => request('GET', `/api/queryrun/scenarios/${enc(name)}`),

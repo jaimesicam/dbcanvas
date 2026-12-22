@@ -68,12 +68,16 @@ type dexTarget struct {
 	// refuses a TLS connection outright, so demanding verification of it would not be
 	// stricter, it would be broken. Same reading as scDeriveTLS.
 	TLSVerify bool
+	// NoTLS leaves encryption out, so that a capture of the connection can be read (dexoutcapture.go).
+	NoTLS bool
 	// Exec names the container a client is run inside when Transport is "exec".
 	ExecContainer string
 	// K8s is the operator endpoint this target came from, empty for everything else.
 	// It carries the pod to exec a client in and the kubectl host to do it through,
 	// which is what makes a ClusterIP-only database reachable at all.
 	K8s *k8sEndpoint
+	// PodVia is the k3s server container a pod is dialled through (dexPodDial), "" for the rest.
+	PodVia string
 	// CHUser/CHPass are ClickHouse's own credentials, read off the PMM container.
 	CHUser string
 	CHPass string
@@ -161,6 +165,10 @@ func (a *App) dexStackConnections(ctx context.Context, st Stack) []dexConnection
 	for _, t := range a.dexStackTargets(ctx, st) {
 		out = append(out, t.Conn)
 	}
+	// Listed for people only: the tools that write to a stack's databases do not see them.
+	for _, t := range a.dexConfigTargets(st) {
+		out = append(out, t.Conn)
+	}
 	return out
 }
 
@@ -190,6 +198,7 @@ func (a *App) dexStackTargets(ctx context.Context, st Stack) []dexTarget {
 		switch {
 		case n.Type == "aio":
 			out = append(out, a.dexAIOTargets(st, n, dep, domain)...)
+			out = append(out, a.dexAIOProxyTargets(st, n, dep, domain)...)
 			continue
 		case n.Type == "pmm":
 			out = append(out, a.dexPMMTargets(ctx, st, n, dep, hosts, domain)...)
@@ -237,11 +246,14 @@ func (a *App) dexStackTargets(ctx context.Context, st Stack) []dexTarget {
 			t.Conn.Note = "a mongos router — the entry point to the sharded cluster"
 		case engine == dexMongoDB && p.ReplSet != "":
 			t.Conn.Note = "one replica-set member; the set as a whole is offered above"
+		case n.Type == "valkeycluster" && frameByID(doc, n.FrameID).ValkeyMode == "sentinel":
+			t.Conn.Note = "one server of the group; the group's own entry always goes to its primary"
 		case n.Type == "valkeycluster":
 			t.Conn.Note = "one shard of a Valkey cluster; the cluster as a whole is offered above"
 		case p.Role == "secondary" || n.Role == "replica":
 			t.Conn.Role, t.Conn.Note = "replica", "a replica — writes will be refused here"
 		}
+		t = dexShardTarget(t, dep)
 		out = append(out, t)
 	}
 
@@ -423,17 +435,24 @@ func (a *App) dexValkeyClusterTarget(st Stack, doc designDoc, f designFrame, hos
 	for _, m := range members {
 		addrs = append(addrs, fqdnOf(hosts[m.ID], domain))
 	}
+	kind, label := "valkeycluster", f.Label+" (cluster)"
+	note := "seeded from the first shard — a cluster's keyspace is per-node, so each shard is browsed separately"
+	if f.ValkeyMode == "sentinel" {
+		// The member dialled is only a start: dexResolve asks Sentinel who the primary is.
+		kind, label = dexSentinelKind, f.Label+" · primary, through Sentinel"
+		note = "one primary and its replicas, watched by Sentinel: this goes to whichever server is the primary now, also after a failover"
+	}
 	return dexTarget{
 		Stack: st, DialNodeID: members[0].ID, ContainerID: dep.ContainerID,
 		Port: valkeyPort, User: "default", Pass: valkeyPasswordFor(dep),
 		Conn: dexConnection{
 			ID:      dexRef{StackID: st.ID, Shape: dexShapeVKC, Target: f.ID}.String(),
 			StackID: st.ID, StackName: st.Name, NodeID: members[0].ID,
-			Label: f.Label + " (cluster)", Engine: dexValkey, Kind: "valkeycluster",
+			Label: label, Engine: dexValkey, Kind: kind,
 			Product: scProductLabel("valkeycluster"), Group: dexGroupValkey,
 			Role: "primary", Preferred: true, Host: addrs[0], Port: valkeyPort, Hosts: addrs,
 			Status: "running", User: "default", Transport: "network",
-			Note: "seeded from the first shard — a cluster's keyspace is per-node, so each shard is browsed separately",
+			Note: note,
 			Caps: dexCapsFor(dexValkey, false),
 		},
 	}, true
@@ -528,26 +547,10 @@ func (a *App) dexHAProxyTargets(st Stack, doc designDoc, n designNode, dep Deplo
 // that tree would fail to open. The wildcard pool takes any database name at all,
 // which is what makes it behave like the server it fronts.
 func (a *App) dexPgBouncerTarget(st Stack, doc designDoc, n designNode, dep Deployment, hosts map[string]string, domain string, running func(string) (Deployment, bool)) (dexTarget, bool) {
-	kind, frame, backNode, ok := pgBouncerBackend(doc, n.ID)
+	// The account is the backend's; the container dialled is the pool's.
+	kind, srcNodeID, mdep, ok := dexPGBehind(doc, n.ID, running)
 	if !ok {
 		return dexTarget{}, false
-	}
-	// The account is the backend's; the container dialled is the pool's.
-	var mdep Deployment
-	var srcNodeID string
-	if kind == "pg" {
-		d, up := running(backNode.ID)
-		if !up {
-			return dexTarget{}, false
-		}
-		mdep, srcNodeID = d, backNode.ID
-	} else {
-		members := scFrameMembers(doc, frame.ID, running)
-		if len(members) == 0 {
-			return dexTarget{}, false
-		}
-		mdep, _ = running(members[0].ID)
-		srcNodeID = members[0].ID
 	}
 	user, pass, ok := a.dexCredentials(dexPostgres, mdep)
 	if !ok {
@@ -570,10 +573,59 @@ func (a *App) dexPgBouncerTarget(st Stack, doc designDoc, n designNode, dep Depl
 	}, true
 }
 
+// dexPGBehind is the PostgreSQL backend linked to a PgBouncer or ProxySQL node: what it is, and a
+// running server of it, whose account both proxies are set up with.
+func dexPGBehind(doc designDoc, id string, running func(string) (Deployment, bool)) (kind, nodeID string, dep Deployment, ok bool) {
+	kind, frame, node, ok := pgBouncerBackend(doc, id)
+	if !ok {
+		return "", "", dep, false
+	}
+	if kind != "pg" {
+		members := scFrameMembers(doc, frame.ID, running)
+		if len(members) == 0 {
+			return "", "", dep, false
+		}
+		node = members[0]
+	}
+	dep, ok = running(node.ID)
+	return kind, node.ID, dep, ok
+}
+
+// dexProxySQLPGTarget is ProxySQL 3's PostgreSQL port (proxysqlpg.go). It lets through the
+// backend's superuser, which the provisioner puts in its pgsql_users.
+func (a *App) dexProxySQLPGTarget(st Stack, doc designDoc, n designNode, dep Deployment, hosts map[string]string, domain string, running func(string) (Deployment, bool)) (dexTarget, bool) {
+	kind, _, mdep, ok := dexPGBehind(doc, n.ID, running)
+	if !ok {
+		return dexTarget{}, false
+	}
+	user, pass, ok := a.dexCredentials(dexPostgres, mdep)
+	if !ok {
+		return dexTarget{}, false
+	}
+	note := "ProxySQL sends each SELECT to a server that reads and everything else to the one that takes writes, so this one port takes both"
+	if mysqlProxyMode(n.Mode) != "rwsplit" {
+		note = "ProxySQL sends every statement to the server that takes writes"
+	}
+	p := scProbe(mdep)
+	return dexTarget{
+		Stack: st, DialNodeID: n.ID, ContainerID: dep.ContainerID, Port: proxysqlPGPort, User: user, Pass: pass,
+		Conn: dexConnection{
+			ID:      dexRef{StackID: st.ID, Shape: dexShapeProxySQL, Target: n.ID}.String(),
+			StackID: st.ID, StackName: st.Name, NodeID: n.ID, Label: n.Label + " · client port", Engine: dexPostgres, Kind: "proxysql",
+			Product: "ProxySQL → " + scProductLabel(kind), Version: p.major(), Group: dexGroupPostgres, Role: "proxy", Preferred: true,
+			Host: fqdnOf(hosts[n.ID], domain), Port: proxysqlPGPort, Status: "running", User: user, Note: note,
+			Transport: "network", Caps: dexCapsFor(dexPostgres, false),
+		},
+	}, true
+}
+
 // dexProxySQLTarget is ProxySQL's client port; the read/write split happens inside
 // it, so unlike HAProxy it is one endpoint.
 func (a *App) dexProxySQLTarget(st Stack, doc designDoc, n designNode, dep Deployment, hosts map[string]string, domain string, running func(string) (Deployment, bool)) (dexTarget, bool) {
 	back, _, ok := backendFrameForProxySQL(doc, n.ID)
+	if !ok && n.FrameID == "" {
+		return a.dexProxySQLPGTarget(st, doc, n, dep, hosts, domain, running)
+	}
 	if !ok {
 		return dexTarget{}, false
 	}
@@ -696,10 +748,13 @@ func (a *App) dexResolve(ctx context.Context, id string) (dexTarget, error) {
 	}
 	for _, t := range a.dexStackTargets(ctx, st) {
 		if t.Conn.ID == id {
+			if t.Conn.Kind == dexSentinelKind {
+				t = a.dexSentinelPrimary(ctx, t)
+			}
 			return t, nil
 		}
 	}
-	return dexTarget{}, fmt.Errorf("connection not found — the node may have been stopped or removed")
+	return a.dexHiddenTarget(ctx, st, ref)
 }
 
 // dexSummaryLine is the one-line description of a connection used in history and in

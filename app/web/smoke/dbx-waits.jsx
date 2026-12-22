@@ -2,6 +2,9 @@
 import { renderToString } from 'react-dom/server'
 import { WaitView, WaitSummary, HelpView, excerptAt, secs } from '../src/components/dbx/WaitPanel.jsx'
 import { ActivityView, ActivityPane } from '../src/components/dbx/ActivityPane.jsx'
+import { RunningPlan } from '../src/components/Activity.jsx'
+import { canExplain, explainAsk, openable, runningPlan } from '../src/lib/dbxRunning.js'
+import { tryQuestion } from '../src/components/dbx/measure/Try.jsx'
 
 const text = (el) => renderToString(el).replace(/<!-- -->/g, '').replace(/&#x27;/g, "'").replace(/&quot;/g, '"')
 const has = (html, ...want) => { for (const w of want) if (!html.includes(w)) throw new Error(`missing ${JSON.stringify(w)}`) }
@@ -26,7 +29,42 @@ const act = {
 }
 const a = { kill: noop, explain: noop, open: noop, killable: true, explainable: true, busy: '', highlight: '', mark: () => null }
 
+const op = { id: '101', command: 'command', db: 'shop.orders', timeSec: 4, statement: 'find orders {…}', planSummary: 'COLLSCAN', docsExamined: 5000, keysExamined: 0,
+  commandDoc: '{"find":"orders","filter":{"z":1},"sort":{"z":1,"b":-1,"a":1},"limit":5}' }
+
 export const checks = [
+  ['a running MongoDB operation: its plan, its text, and what is explained', () => {
+    const o = openable(op, 'mongodb')
+    if (o.text !== 'db.orders.find({ z: 1 }).sort({ z: 1, b: -1, a: 1 }).limit(5)' || o.database !== 'shop') throw new Error(JSON.stringify(o))
+    const u = openable({ ...op, commandDoc: '{"update":"orders","updates":[{"q":{"s":"x"},"u":{"$set":{"n":1}},"multi":true}]}' }, 'mongodb')
+    if (!u.text.startsWith('db.runCommand({ update: "orders", updates: [{ q: { s: "x" }')) throw new Error(u.text)
+    if (!openable({ ...op, commandDoc: '' }, 'mongodb').why || explainAsk(op, 'mongodb').statement !== op.commandDoc) throw new Error('the document is what counts')
+    if (runningPlan(op) !== 'COLLSCAN, 0 keys and 5,000 documents read so far') throw new Error(runningPlan(op))
+    const on = { explainable: true }
+    if (!canExplain(on, op) || canExplain(on, { ...op, commandDoc: '{"insert":"orders"}' }) || canExplain({}, op)) throw new Error('canExplain')
+    const mongo = { ...conn, engine: 'mongodb' }
+    for (const v of ['sessions', 'blocking']) {
+      const h = text(<ActivityView d={{ ...act, engine: 'mongodb', sessions: [op], waits: [{ waiter: '101', kind: 'lock', object: 'shop.orders' }] }} conn={mongo} view={v} setView={noop} a={{ ...a, noOpen: (s) => openable(s, 'mongodb').why }} setFrozen={noop} />)
+      has(h, 'COLLSCAN, 0 keys and 5,000 documents read so far', 'EXPLAIN', '>open')
+    }
+    has(text(<RunningPlan s={op} text='{"queryPlanner":{"namespace":"shop.orders","winningPlan":{"stage":"SORT","inputStage":{"stage":"COLLSCAN","filter":{"z":1}}}}}' />), 'The server runs it with', 'SORT', 'COLLSCAN', 'if it started now')
+    has(text(<RunningPlan s={op} text="that operation has ended" />), 'that operation has ended')
+  }],
+  ['a Valkey client: its command by name, or an own tab by its text', () => {
+    const c = { id: '9', command: 'blocked', waiting: true, timeSec: 3, statement: 'blpop', nameOnly: true, db: '0' }
+    const mine = { ...c, id: '8', statement: 'BLPOP jobs 0', nameOnly: false }
+    if (!openable(c, 'valkey').why || openable(mine, 'valkey').text !== 'BLPOP jobs 0') throw new Error('openable')
+    const waits = [{ waiter: '9', kind: 'key', waitSec: 3, object: 'a key another client has to write (BLPOP). The server does not tell which key' }, { waiter: '8', kind: 'key', waitSec: 3, object: 'jobs, which another client has to write (BLPOP)' }]
+    const h = text(<ActivityView d={{ ...act, engine: 'valkey', sessions: [c, mine], waits }} conn={{ ...conn, engine: 'valkey' }} view="blocking" setView={noop} a={{ ...a, explainable: false, noOpen: (s) => openable(s, 'valkey').why }} setFrozen={noop} />)
+    has(h, 'for jobs, which another client', 'The server does not tell which key', 'name only', 'not its arguments', 'open in a tab', 'Waiting for a key, as their command asks')
+    hasNot(h, 'EXPLAIN', 'key lock')
+  }],
+  ['the question before a write is tried names its triggers', () => {
+    const q = tryQuestion({ known: true, text: 'about 3 rows: the whole of t', triggers: 't has the trigger audit: what it does outside the database is not undone.' }, 'mysql')
+    has(q, 'changes about 3 rows', 'stay locked', 'the trigger audit')
+    hasNot(tryQuestion(null, 'postgres'), 'trigger', 'undefined')
+    has(tryQuestion({ known: false, triggers: 'T.' }, 'mysql'), 'T.')
+  }],
   ['a row wait draws you, the row and its holder', () => {
     const h = text(<WaitView d={{ view, server: 'pxc-1:3306' }} tab={tab} conn={conn} elapsed={6400} onCancel={noop} onEnd={noop} onActivity={noop} />)
     has(h, view.sentence, 'a row in shop.orders', 'another Explorer tab', 'innodb_lock_wait_timeout', '44 s', 'End the session that holds it', 'Open in Activity', 'Cancel my statement', 'Runs nothing for 40 s')

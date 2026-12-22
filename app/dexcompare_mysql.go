@@ -53,6 +53,11 @@ func dexMyShow(ctx context.Context, ad dexAdapter, s *dexCmpSide, what string, n
 			break
 		}
 	}
+	for _, n := range names {
+		if out[n] == "" {
+			s.skip(strings.ToLower(what), n)
+		}
+	}
 	if len(failed) > 0 {
 		n := len(failed)
 		if n > 5 {
@@ -70,7 +75,9 @@ var (
 	dexMyNumDef     = regexp.MustCompile(`DEFAULT '(-?\d+(?:\.\d+)?)'`)
 	dexMyCharset    = regexp.MustCompile(` (?:CHARACTER SET|COLLATE) [A-Za-z0-9_]+`)
 	dexMyDefiner    = regexp.MustCompile("(?i)\\bDEFINER\\s*=\\s*(?:`(?:[^`]|``)*`|'[^']*'|[^\\s@]+)(?:@(?:`(?:[^`]|``)*`|'[^']*'|\\S+))? ?")
-	dexMyOption     = regexp.MustCompile("(?:DEFAULT )?([A-Z_]+)=((?:'(?:[^'\\\\]|''|\\\\.)*')|\\((?:[^)]*)\\)|[^\\s,]+)")
+	dexMyString     = regexp.MustCompile(`'(?:[^'\\]|''|\\.)*'`)
+	dexMyTablespace = regexp.MustCompile("TABLESPACE (?:`(?:[^`]|``)+`|\\w+)")
+	dexMyOption     = regexp.MustCompile("(?:DEFAULT )?`?([A-Za-z_]+)`?=((?:'(?:[^'\\\\]|''|\\\\.)*')|\\((?:[^)]*)\\)|[^\\s,]+)")
 	dexMyColName    = regexp.MustCompile("^`((?:[^`]|``)+)` ")
 	dexMyKeyName    = regexp.MustCompile("^((?:UNIQUE |FULLTEXT |SPATIAL |VECTOR )?KEY|CONSTRAINT) `((?:[^`]|``)+)` ")
 	dexMyColType    = regexp.MustCompile("^[a-zA-Z]+(?: precision)?(?:\\((?:[^()']|'(?:[^'\\\\]|''|\\\\.)*')*\\))?(?: unsigned)?(?: zerofill)?")
@@ -153,13 +160,17 @@ func dexMyParseTable(ddl, tableCollation string, collate map[string]string) ([]d
 	if strings.Contains(opts, "WITH SYSTEM VERSIONING") {
 		items = append(items, dexCmpItem{Kind: "option", Name: "SYSTEM VERSIONING", Def: "WITH SYSTEM VERSIONING", Norm: "on"})
 	}
+	if t := dexMyTablespace.FindString(dexMyString.ReplaceAllString(opts, "''")); t != "" {
+		items = append(items, dexCmpItem{Kind: "option", Name: "TABLESPACE", Def: t, Norm: strings.ReplaceAll(t, "`", "")})
+	}
 	for _, m := range dexMyOption.FindAllStringSubmatch(opts, -1) {
+		m[1] = strings.ToUpper(m[1])
 		switch m[1] {
 		case "AUTO_INCREMENT", "CHARSET", "COLLATE":
 			// The next value is data, and the character set comes with its collation below.
 			continue
 		}
-		items = append(items, dexCmpItem{Kind: "option", Name: m[1], Def: m[1] + "=" + m[2], Norm: strings.ToUpper(m[1]) + "=" + m[2]})
+		items = append(items, dexCmpItem{Kind: "option", Name: m[1], Def: m[1] + "=" + m[2], Norm: m[1] + "=" + m[2]})
 	}
 	if tableCollation != "" {
 		d := "DEFAULT CHARACTER SET " + dexMyCharsetOf(tableCollation) + " COLLATE " + tableCollation
@@ -175,6 +186,11 @@ func dexMyParseTable(ddl, tableCollation string, collate map[string]string) ([]d
 
 func dexMyRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 	db := dexQuoteLiteral(dexMySQL, s.Database)
+	one, on := "", "" // the table alone, and its triggers
+	if s.only != "" {
+		one = " AND TABLE_NAME = " + dexQuoteLiteral(dexMySQL, s.only)
+		on = " AND EVENT_OBJECT_TABLE = " + dexQuoteLiteral(dexMySQL, s.only)
+	}
 	rows, _, err := dexCatRead(ctx, ad, "", `SELECT DEFAULT_CHARACTER_SET_NAME cs, DEFAULT_COLLATION_NAME co FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = `+db)
 	if err != nil {
 		return err
@@ -183,25 +199,29 @@ func dexMyRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 		return fmt.Errorf("there is no database %s here", s.Database)
 	}
 	d := "DEFAULT CHARACTER SET " + dexCatStr(rows[0]["cs"]) + " COLLATE " + dexCatStr(rows[0]["co"])
-	s.options = append(s.options, dexCmpItem{Kind: "option", Name: "COLLATE", Def: d, Norm: dexMyNorm(d)})
+	if s.only == "" {
+		s.options = append(s.options, dexCmpItem{Kind: "option", Name: "COLLATE", Def: d, Norm: dexMyNorm(d)})
+	}
 
-	rows, _, err = dexCatRead(ctx, ad, "", `SELECT TABLE_NAME n, TABLE_TYPE k, TABLE_COLLATION c FROM information_schema.TABLES WHERE TABLE_SCHEMA = `+db+` ORDER BY TABLE_NAME`)
+	rows, _, err = dexCatRead(ctx, ad, "", `SELECT TABLE_NAME n, TABLE_TYPE k, TABLE_COLLATION c FROM information_schema.TABLES WHERE TABLE_SCHEMA = `+db+one+` ORDER BY TABLE_NAME`)
 	if err != nil {
 		return err
 	}
-	var tables []string
+	var tables, sequences []string
 	coll := map[string]string{}
 	for _, r := range rows {
-		if k := dexCatStr(r["k"]); !strings.Contains(k, "VIEW") && k != "SEQUENCE" {
+		if k := dexCatStr(r["k"]); k == "SEQUENCE" { // MariaDB
+			sequences = append(sequences, dexCatStr(r["n"]))
+		} else if !strings.Contains(k, "VIEW") {
 			tables = append(tables, dexCatStr(r["n"]))
 			coll[dexCatStr(r["n"])] = dexCatStr(r["c"])
 		}
 	}
-	if len(tables) > dexCmpMaxTables {
-		return fmt.Errorf("%s has %d tables; up to %d are compared", s.Database, len(tables), dexCmpMaxTables)
+	if len(tables) > s.most() {
+		return fmt.Errorf("%s has %d tables; up to %d are compared", s.Database, len(tables), s.most())
 	}
 	colls := map[string]map[string]string{}
-	rows, cut, err := dexCatRead(ctx, ad, "", `SELECT TABLE_NAME t, COLUMN_NAME c, COLLATION_NAME co FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = `+db+` AND COLLATION_NAME IS NOT NULL`)
+	rows, cut, err := dexCatRead(ctx, ad, "", `SELECT TABLE_NAME t, COLUMN_NAME c, COLLATION_NAME co FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = `+db+one+` AND COLLATION_NAME IS NOT NULL`)
 	if err != nil {
 		return err
 	}
@@ -215,21 +235,29 @@ func dexMyRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 		}
 		colls[t][dexCatStr(r["c"])] = dexCatStr(r["co"])
 	}
+	// The database's own name is in a view's text and in any qualified name, such as that of the
+	// sequence a default reads; it is not a difference.
+	self := func(x string) string { return strings.ReplaceAll(x, dexQuoteIdent(dexMySQL, s.Database)+".", "") }
+	text := dexMyShow(ctx, ad, s, "SEQUENCE", sequences)
+	for _, n := range sequences {
+		if text[n] != "" {
+			s.objs = append(s.objs, dexCmpObj{Kind: "sequence", Name: n, Base: n, Def: self(text[n]), Norm: self(text[n])})
+		}
+	}
 	ddl := dexMyShow(ctx, ad, s, "TABLE", tables)
 	for _, t := range tables {
-		text, ok := ddl[t]
-		if !ok {
+		if ddl[t] == "" {
 			continue
 		}
+		text := self(ddl[t])
 		o := dexCmpObj{Kind: "table", Name: t, Base: t, Def: text}
 		o.Items, _ = dexMyParseTable(text, coll[t], colls[t])
 		s.objs = append(s.objs, o)
 	}
 
-	// The database's own name is in a view's text and in any qualified name; it is not a difference.
-	self := func(x string) string { return strings.ReplaceAll(x, dexQuoteIdent(dexMySQL, s.Database)+".", "") }
-	rows, _, err = dexCatRead(ctx, ad, "", `SELECT TABLE_NAME n, VIEW_DEFINITION d, CHECK_OPTION k, SECURITY_TYPE se FROM information_schema.VIEWS WHERE TABLE_SCHEMA = `+db+` ORDER BY TABLE_NAME`)
+	rows, _, err = dexCatRead(ctx, ad, "", `SELECT TABLE_NAME n, VIEW_DEFINITION d, CHECK_OPTION k, SECURITY_TYPE se FROM information_schema.VIEWS WHERE TABLE_SCHEMA = `+db+one+` ORDER BY TABLE_NAME`)
 	if err != nil {
+		s.skip("view", "")
 		s.notes = append(s.notes, "Views could not be read: "+err.Error())
 	}
 	for _, r := range rows {
@@ -237,6 +265,7 @@ func dexMyRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 		body := self(dexCatStr(r["d"]))
 		if body == "" {
 			s.notes = append(s.notes, "On "+s.Connection+", the account may not see the definition of view "+n+".")
+			s.skip("view", n)
 			continue
 		}
 		def := "CREATE OR REPLACE SQL SECURITY " + dexCatStr(r["se"]) + " VIEW " + dexQuoteIdent(dexMySQL, n) + " AS " + body
@@ -249,11 +278,15 @@ func dexMyRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 	for _, q := range []struct{ kind, what, sql string }{
 		{"function", "FUNCTION", `SELECT ROUTINE_NAME n FROM information_schema.ROUTINES WHERE ROUTINE_TYPE = 'FUNCTION' AND ROUTINE_SCHEMA = ` + db},
 		{"procedure", "PROCEDURE", `SELECT ROUTINE_NAME n FROM information_schema.ROUTINES WHERE ROUTINE_TYPE = 'PROCEDURE' AND ROUTINE_SCHEMA = ` + db},
-		{"trigger", "TRIGGER", `SELECT TRIGGER_NAME n, EVENT_OBJECT_TABLE t FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ` + db},
+		{"trigger", "TRIGGER", `SELECT TRIGGER_NAME n, EVENT_OBJECT_TABLE t FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ` + db + on},
 		{"event", "EVENT", `SELECT EVENT_NAME n FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ` + db},
 	} {
+		if s.only != "" && q.kind != "trigger" {
+			continue
+		}
 		rows, _, err := dexCatRead(ctx, ad, "", q.sql+" ORDER BY 1")
 		if err != nil {
+			s.skip(q.kind, "")
 			s.notes = append(s.notes, q.what+" definitions could not be read: "+err.Error())
 			continue
 		}
@@ -275,7 +308,57 @@ func dexMyRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 			s.objs = append(s.objs, dexCmpObj{Kind: q.kind, Name: n, Base: n, Table: on[n], Def: def, Norm: norm})
 		}
 	}
+	s.notes = append(s.notes, dexMyNotCompared(s.Version, s.only != ""))
 	return nil
+}
+
+// dexMyNotCompared names what the reader above leaves out.
+func dexMyNotCompared(version string, table bool) string {
+	if table {
+		return "Not compared: the account a trigger is defined by (DEFINER), the SQL mode it was made with, and the next AUTO_INCREMENT value."
+	}
+	n := "Not compared: the account a view, routine, trigger or event is defined by (DEFINER), the SQL mode it was made with, the next AUTO_INCREMENT value"
+	major := 0
+	fmt.Sscanf(version, "%d", &major)
+	if strings.Contains(strings.ToLower(version), "mariadb") {
+		n += ", the position of a sequence, packages"
+	} else if major >= 9 {
+		n += ", JavaScript libraries"
+	}
+	return n + "."
+}
+
+var (
+	dexMySeqTail    = regexp.MustCompile(`(?i) ENGINE=(\w+)`)
+	dexMySeqComment = regexp.MustCompile(`(?i) COMMENT=('(?:[^'\\]|''|\\.)*')`)
+)
+
+// dexMySequence changes a sequence in place. Its engine and comment are a table's, to MariaDB.
+func dexMySequence(o, p *dexCmpObj) []dexCmpStmt {
+	n := dexQuoteIdent(dexMySQL, o.Name)
+	split := func(def string) (seq, engine, comment string) {
+		if m := dexMySeqTail.FindStringSubmatchIndex(def); m != nil {
+			seq, engine = def[:m[0]], def[m[2]:m[3]]
+			if c := dexMySeqComment.FindStringSubmatch(def[m[1]:]); c != nil {
+				comment = c[1]
+			}
+			return seq, engine, comment
+		}
+		return def, "", ""
+	}
+	a, ae, ac := split(o.Def)
+	b, be, bc := split(p.Def)
+	var out []dexCmpStmt
+	if a != b {
+		out = append(out, dexCmpStmt{Object: o.Name, SQL: "ALTER" + strings.TrimPrefix(a, "CREATE") + ";"})
+	}
+	if ae != be && ae != "" {
+		out = append(out, dexCmpStmt{Object: o.Name, SQL: "ALTER TABLE " + n + " ENGINE=" + ae + ";"})
+	}
+	if ac != bc {
+		out = append(out, dexCmpStmt{Object: o.Name, SQL: "ALTER TABLE " + n + " COMMENT=" + firstNonEmpty(ac, "''") + ";"})
+	}
+	return out
 }
 
 // dexMyDropCheck is how a check constraint goes: DROP CHECK until 8.0.19, DROP CONSTRAINT after
@@ -309,7 +392,7 @@ func dexMyUnset(name string) string {
 // dexMyScript is what to run on `to` so that it becomes like `from`.
 func dexMyScript(from, to *dexCmpSide) []dexCmpStmt {
 	q := func(n string) string { return dexQuoteIdent(dexMySQL, n) }
-	var fkDrop, pre, tables, fks, code, drops, tableDrops []dexCmpStmt
+	var fkDrop, pre, tables, fks, code, drops, tableDrops, seqDrops []dexCmpStmt
 	add := func(l *[]dexCmpStmt, obj, sql, loses string) {
 		*l = append(*l, dexCmpStmt{Object: obj, SQL: sql, Loses: loses})
 	}
@@ -356,6 +439,14 @@ func dexMyScript(from, to *dexCmpSide) []dexCmpStmt {
 			views = append(views, o)
 			continue
 		}
+		if o.Kind == "sequence" { // before the tables whose defaults read it
+			if p == nil {
+				add(&pre, o.Name, o.Def+";", "")
+			} else {
+				pre = append(pre, dexMySequence(o, p)...)
+			}
+			continue
+		}
 		sql := ""
 		if p != nil {
 			sql = "DROP " + strings.ToUpper(o.Kind) + " IF EXISTS " + q(o.Name) + ";\n"
@@ -393,10 +484,14 @@ func dexMyScript(from, to *dexCmpSide) []dexCmpStmt {
 			add(&tableDrops, o.Name, "DROP TABLE "+q(o.Name)+";", "the table and its rows")
 			continue
 		}
+		if o.Kind == "sequence" {
+			add(&seqDrops, o.Name, "DROP SEQUENCE "+q(o.Name)+";", "the sequence's position")
+			continue
+		}
 		add(&drops, o.Name, "DROP "+strings.ToUpper(o.Kind)+" "+q(o.Name)+";", "")
 	}
 	var out []dexCmpStmt
-	for _, l := range [][]dexCmpStmt{pre, fkDrop, tables, fks, code, drops, tableDrops} {
+	for _, l := range [][]dexCmpStmt{pre, fkDrop, tables, fks, code, drops, tableDrops, seqDrops} {
 		out = append(out, l...)
 	}
 	if len(out) > 0 {

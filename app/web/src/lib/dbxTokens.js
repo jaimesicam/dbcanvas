@@ -62,7 +62,7 @@ function sqlTokens(s, engine) {
     }
     if (c === "'") { i = add('str', i, quoted(s, i, { backslash: !pg })); continue }
     if (pg && (c === 'e' || c === 'E') && d === "'") { i = add('str', i, quoted(s, i + 1, { backslash: true })); continue }
-    if (c === '"') { i = add(my ? 'str' : 'id', i, quoted(s, i, { backslash: my })); continue }
+    if (c === '"') { i = add(my ? 'str' : 'id', i, quoted(s, i, { backslash: !pg })); continue }
     if (c === '`' && !pg) { i = add('id', i, quoted(s, i, {})); continue }
     if (c === '$' && !my) {
       const m = /^\$[A-Za-z0-9_]*\$/.exec(s.slice(i, i + 70))
@@ -100,6 +100,7 @@ function sqlTokens(s, engine) {
   return out
 }
 
+const PARAM = /^:[A-Za-z_][A-Za-z0-9_]*/
 const JS_WORDS = new Set(['true', 'false', 'null', 'undefined', 'new', 'use', 'show'])
 function mongoTokens(s) {
   const out = []
@@ -115,6 +116,12 @@ function mongoTokens(s) {
     if (c === '/' && (!last || (last.t === 'punct' && '([{,'.includes(s[last.s])) || (last.t === 'op' && s[last.s] === ':'))) {
       const m = /^\/(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\n\\[])+\/[a-z]*/.exec(s.slice(i))
       if (m) { i = add('regex', i, i + m[0].length); continue }
+    }
+    if (c === ':' && isStart(s[i + 1])) {
+      // :name where a value stands. After a word it is the colon of {a:b}.
+      const before = out.findLast((k) => k.t !== 'com')
+      const m = before && ':,[('.includes(s[before.s]) && before.e - before.s === 1 ? PARAM.exec(s.slice(i, i + 200)) : null
+      if (m) { i = add('param', i, i + m[0].length); continue }
     }
     if (isDigit(c)) { i = add('num', i, numberEnd(s, i)); continue }
     if (isStart(c) || c === '$') {
@@ -146,7 +153,9 @@ function valkeyTokens(s) {
     while (j < s.length && !/[\s"']/.test(s[j])) j += 1
     const w = s.slice(i, j)
     if (n === 0) first = w.toUpperCase()
-    add(n === 0 || (n === 1 && CONTAINERS.has(first)) ? 'kw' : /^-?\d+(\.\d+)?$/.test(w) ? 'num' : 'word', i, j)
+    const whole = (i === 0 || /\s/.test(s[i - 1])) && (j === s.length || /\s/.test(s[j]))
+    // :name is a parameter when it is a whole argument: user:1 and "x":a are not.
+    add(n > 0 && whole && /^:[A-Za-z_][A-Za-z0-9_]*$/.test(w) ? 'param' : n === 0 || (n === 1 && CONTAINERS.has(first)) ? 'kw' : /^-?\d+(\.\d+)?$/.test(w) ? 'num' : 'word', i, j)
     n += 1
     i = j
   }

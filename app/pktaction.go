@@ -223,6 +223,9 @@ exec bash -c "$CMD"
 func pktActionEngineOf(doc designDoc, n designNode) string {
 	switch n.Type {
 	case "proxysql":
+		if back := pktProxyBackends(doc, n); len(back) > 0 && engineForType(back[0].Type) == "postgres" {
+			return pktEnginePostgres
+		}
 		return pktEngineMySQL
 	case "pgbouncer":
 		return pktEnginePostgres

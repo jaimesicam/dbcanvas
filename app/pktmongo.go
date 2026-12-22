@@ -606,6 +606,7 @@ func pktMongoMsg(p *pktPacket, c *pktConn, dir *pktDirState, h mongoHeader, body
 		rest = rest[:len(rest)-4]
 	}
 	var cmdDoc []bsonElem
+	st := &dexInStmt{engine: dexMongoDB}
 	seqCount, seqName, seqBytes := 0, "", 0
 	for len(rest) > 0 {
 		kind := rest[0]
@@ -619,6 +620,7 @@ func pktMongoMsg(p *pktPacket, c *pktConn, dir *pktDirState, h mongoHeader, body
 			n := int(int32(binary.LittleEndian.Uint32(rest)))
 			elems, _ := bsonElems(rest[:n])
 			cmdDoc = elems
+			st.doc = rest[:n]
 			rest = rest[n:]
 			continue
 		}
@@ -633,6 +635,7 @@ func pktMongoMsg(p *pktPacket, c *pktConn, dir *pktDirState, h mongoHeader, body
 			seg := rest[4:n]
 			name, docs, _ := bsonCString(seg)
 			seqName, seqBytes = name, len(seg)
+			st.seqs = append(st.seqs, dexInSeq{name, docs})
 			// Count the documents without decoding them.
 			for len(docs) >= 4 {
 				dn := int(int32(binary.LittleEndian.Uint32(docs)))
@@ -657,6 +660,9 @@ func pktMongoMsg(p *pktPacket, c *pktConn, dir *pktDirState, h mongoHeader, body
 	// say which end is the server. Trusting the header makes the decode correct for
 	// every topology, including a capture taken on the router.
 	if h.ResponseTo == 0 {
+		if st.keep() && !mongoIsChatter(cmdDoc[0].Key) {
+			p.stmt = st
+		}
 		return pktMongoCommand(p, c, h, cmdDoc, seqName, seqCount, seqBytes, ts)
 	}
 	// moreToCome (flag bit 1) on a reply is an exhaust stream: the oplog fetcher and the

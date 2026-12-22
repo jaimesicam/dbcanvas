@@ -32,6 +32,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -73,9 +74,12 @@ const (
 type dexRESPConn struct {
 	// redial opens a connection to another shard, on a cluster's connection (dexvalkeyfollow.go).
 	redial func(ctx context.Context, addr string) (*dexRESPConn, error)
+	tag    string                    // the name it was given
+	away   atomic.Pointer[dexVkAway] // where a session's command is running, when not here
 
 	c  net.Conn
 	br *bufio.Reader
+	db string // the database selected, "" for the first
 }
 
 func dexRESPDial(ctx context.Context, dial dialFunc, addr, password string, db int) (*dexRESPConn, error) {
@@ -106,6 +110,7 @@ func dexRESPDial(ctx context.Context, dial dialFunc, addr, password string, db i
 			rc.Close()
 			return nil, fmt.Errorf("%s", v.Str)
 		}
+		rc.db = strconv.Itoa(db)
 	}
 	return rc, nil
 }
@@ -116,6 +121,7 @@ func (r *dexRESPConn) Close() error { return r.c.Close() }
 // a cancelled request closes the socket rather than leaving a goroutine blocked on a
 // server that is not answering.
 func (r *dexRESPConn) do(ctx context.Context, args ...string) (dexRESPValue, error) {
+	dexAskedValkey(ctx, r.db, args)
 	if dl, ok := ctx.Deadline(); ok {
 		r.c.SetDeadline(dl)
 	} else {
@@ -269,6 +275,7 @@ func (v dexRESPValue) text() string {
 
 type dexValkeyAdapter struct {
 	addr string
+	user string // "" or "default": AUTH with the password alone
 	pass string
 	caps dexCaps
 	dial dialFunc     // nil: a plain TCP dial
@@ -283,20 +290,59 @@ type dexValkeyAdapter struct {
 func (v *dexValkeyAdapter) Capabilities() dexCaps { return v.caps }
 func (v *dexValkeyAdapter) Close() error          { return nil }
 
+// dialAs dials one server as the adapter's account.
+func (v *dexValkeyAdapter) dialAs(ctx context.Context, addr string, db int) (*dexRESPConn, error) {
+	if v.user == "" || v.user == "default" {
+		return dexRESPDial(ctx, v.dial, addr, v.pass, db)
+	}
+	c, err := dexRESPDial(ctx, v.dial, addr, "", 0)
+	if err != nil {
+		return nil, err
+	}
+	cmds := [][]string{{"AUTH", v.user, v.pass}}
+	if db > 0 {
+		cmds = append(cmds, []string{"SELECT", strconv.Itoa(db)})
+	}
+	for _, cmd := range cmds {
+		r, err := c.do(ctx, cmd...)
+		if err == nil && r.Kind == dexRESPError {
+			err = fmt.Errorf("%s", r.Str) // the server's refusal, which does not repeat the password
+		}
+		if err != nil {
+			c.Close()
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
 // conn opens a connection for one operation. Valkey connections are cheap and
 // stateful (SELECT picks a database), so one per request is simpler and safer than a
 // pool whose state depends on which request touched it last.
 func (v *dexValkeyAdapter) conn(ctx context.Context, db int) (*dexRESPConn, *dexError) {
-	c, err := dexRESPDial(ctx, v.dial, v.addr, v.pass, db)
+	c, err := v.dialAs(ctx, v.addr, db)
 	if err != nil {
 		return nil, dexValkeyError(err.Error(), ctx)
 	}
+	c.name(ctx, dexOwnTag)
 	if v.cluster {
 		c.redial = func(ctx context.Context, addr string) (*dexRESPConn, error) {
-			return dexRESPDial(ctx, v.dial, addr, v.pass, 0)
+			n, err := v.dialAs(ctx, addr, 0)
+			if err == nil {
+				n.name(ctx, c.tag) // so a tab's command is known as its own there too
+			}
+			return n, err
 		}
 	}
 	return c, nil
+}
+
+// name is a connection's tag: a command has no comment, so CLIENT LIST and the slow log tell the
+// Explorer's connections by their name. An account that may not set one stays without.
+func (r *dexRESPConn) name(ctx context.Context, tag string) {
+	ctx = context.WithValue(ctx, dexAskedKey{}, (*dexAskedLog)(nil)) // not one of the statements behind an answer
+	r.tag = tag
+	_, _ = r.do(ctx, "CLIENT", "SETNAME", tag)
 }
 
 func (v *dexValkeyAdapter) TestConnection(ctx context.Context) error {
@@ -319,12 +365,17 @@ func (v *dexValkeyAdapter) Version(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Valkey also reports a redis_version, the one old clients take it for.
+	redis := ""
 	for _, ln := range strings.Split(r.Str, "\n") {
-		if strings.HasPrefix(ln, "valkey_version:") || strings.HasPrefix(ln, "redis_version:") {
-			return strings.TrimSpace(strings.SplitN(ln, ":", 2)[1]), nil
+		if v, ok := strings.CutPrefix(ln, "valkey_version:"); ok {
+			return strings.TrimSpace(v), nil
+		}
+		if v, ok := strings.CutPrefix(ln, "redis_version:"); ok {
+			redis = strings.TrimSpace(v)
 		}
 	}
-	return "", nil
+	return redis, nil
 }
 
 // ListDatabases returns the logical databases (SELECT 0..N-1) and how many keys are
@@ -349,28 +400,12 @@ func (v *dexValkeyAdapter) ListDatabases(ctx context.Context) ([]dexTreeNode, er
 		n = 1
 	}
 	counts := map[int]int64{}
-	if r, err := c.do(ctx, "INFO", "keyspace"); err == nil {
-		for _, ln := range strings.Split(r.Str, "\n") {
-			ln = strings.TrimSpace(ln)
-			if !strings.HasPrefix(ln, "db") {
-				continue
-			}
-			head, rest, ok := strings.Cut(ln, ":")
-			if !ok {
-				continue
-			}
-			idx, err := strconv.Atoi(strings.TrimPrefix(head, "db"))
-			if err != nil {
-				continue
-			}
-			for _, f := range strings.Split(rest, ",") {
-				if k, vv, ok := strings.Cut(f, "="); ok && k == "keys" {
-					cnt, _ := strconv.ParseInt(vv, 10, 64)
-					counts[idx] = cnt
-				}
-			}
+	_ = dexVKEach(ctx, c, func(c *dexRESPConn, _, _ int) error {
+		if r, err := c.do(ctx, "INFO", "keyspace"); err == nil {
+			dexVKKeyspace(r.Str, counts)
 		}
-	}
+		return nil
+	})
 	out := make([]dexTreeNode, 0, n)
 	for i := 0; i < n; i++ {
 		node := dexTreeNode{ID: strconv.Itoa(i), Name: "db" + strconv.Itoa(i), Kind: dexKindKeyspace, HasChild: true}
@@ -383,6 +418,26 @@ func (v *dexValkeyAdapter) ListDatabases(ctx context.Context) ([]dexTreeNode, er
 		out = append(out, node)
 	}
 	return out, nil
+}
+
+// dexVKKeyspace adds INFO keyspace's counts (db0:keys=12,expires=0) to counts.
+func dexVKKeyspace(info string, counts map[int]int64) {
+	for _, ln := range strings.Split(info, "\n") {
+		head, rest, ok := strings.Cut(strings.TrimSpace(ln), ":")
+		if !ok || !strings.HasPrefix(head, "db") {
+			continue
+		}
+		idx, err := strconv.Atoi(strings.TrimPrefix(head, "db"))
+		if err != nil {
+			continue
+		}
+		for _, f := range strings.Split(rest, ",") {
+			if k, n, ok := strings.Cut(f, "="); ok && k == "keys" {
+				cnt, _ := strconv.ParseInt(n, 10, 64)
+				counts[idx] += cnt
+			}
+		}
+	}
 }
 
 func (v *dexValkeyAdapter) ListSchemas(ctx context.Context, database string) ([]dexTreeNode, error) {
@@ -409,9 +464,6 @@ func (v *dexValkeyAdapter) ListObjects(ctx context.Context, database, schema, fo
 	}
 	defer c.Close()
 
-	if cursor == "" {
-		cursor = "0"
-	}
 	match := strings.TrimSpace(filter)
 	if match == "" {
 		match = "*"
@@ -422,52 +474,80 @@ func (v *dexValkeyAdapter) ListObjects(ctx context.Context, database, schema, fo
 	}
 
 	page := dexObjectPage{Nodes: []dexTreeNode{}, Folders: dexValkeyTypes}
-	rounds := 0
-	for len(page.Nodes) < dexValkeyPage {
-		args := []string{"SCAN", cursor, "MATCH", match, "COUNT", strconv.Itoa(dexValkeyScanCount)}
-		if folder != "" && folder != "all" {
-			args = append(args, "TYPE", folder)
-		}
-		r, err := c.do(ctx, args...)
-		if err != nil {
-			return page, dexValkeyError(err.Error(), ctx)
-		}
-		if r.Kind == dexRESPError {
-			return page, dexValkeyError(r.Str, ctx)
-		}
-		if len(r.Items) != 2 {
-			return page, dexValkeyError("unexpected SCAN reply", ctx)
-		}
-		cursor = r.Items[0].text()
-		for _, k := range r.Items[1].strs() {
-			page.Nodes = append(page.Nodes, dexTreeNode{ID: k, Name: k, Kind: dexKindKey, Folder: folder})
-		}
-		rounds++
-		// SCAN may return an empty page with a live cursor. Looping forever on a
-		// sparse keyspace would hang the request, so the round count is bounded and
-		// the cursor is handed back for the user to continue.
-		if cursor == "0" || rounds >= 20 {
-			break
-		}
+	// On a cluster each shard is scanned in turn, and the cursor says which: "2:17".
+	shard, at := 0, "0"
+	if n, rest, ok := strings.Cut(cursor, ":"); ok {
+		shard, _ = strconv.Atoi(n)
+		at = rest
+	} else if cursor != "" {
+		at = cursor
 	}
-	// Type, TTL and size per key, which is what makes the list readable. One
-	// pipeline's worth of round trips per page, not per keyspace.
-	for i := range page.Nodes {
-		k := page.Nodes[i].Name
+	rounds := 0
+	err := dexVKEach(ctx, c, func(c *dexRESPConn, i, n int) error {
+		if i < shard || page.Cursor != "" {
+			return nil
+		}
+		from := len(page.Nodes)
+		for len(page.Nodes) < dexValkeyPage {
+			args := []string{"SCAN", at, "MATCH", match, "COUNT", strconv.Itoa(dexValkeyScanCount)}
+			if folder != "" && folder != "all" {
+				args = append(args, "TYPE", folder)
+			}
+			r, err := c.do(ctx, args...)
+			if err != nil {
+				return dexValkeyError(err.Error(), ctx)
+			}
+			if r.Kind == dexRESPError {
+				return dexValkeyError(r.Str, ctx)
+			}
+			if len(r.Items) != 2 {
+				return dexValkeyError("unexpected SCAN reply", ctx)
+			}
+			at = r.Items[0].text()
+			for _, k := range r.Items[1].strs() {
+				page.Nodes = append(page.Nodes, dexTreeNode{ID: k, Name: k, Kind: dexKindKey, Folder: folder})
+			}
+			rounds++
+			// SCAN may return an empty page with a live cursor. Looping forever on a
+			// sparse keyspace would hang the request, so the round count is bounded and
+			// the cursor is handed back for the user to continue.
+			if at == "0" || rounds >= 20 {
+				break
+			}
+		}
+		dexVKDescribe(ctx, c, page.Nodes[from:])
+		full := len(page.Nodes) >= dexValkeyPage || rounds >= 20
+		switch {
+		case at != "0" && n == 1:
+			page.Cursor = at
+		case at != "0":
+			page.Cursor = strconv.Itoa(i) + ":" + at
+		case i+1 < n && full:
+			page.Cursor = strconv.Itoa(i+1) + ":0"
+		}
+		at = "0"
+		return nil
+	})
+	page.More = page.Cursor != ""
+	return page, err
+}
+
+// dexVKDescribe adds type, expiry and size to each key, which is what makes the list readable: a
+// few round trips per page, not per keyspace.
+func dexVKDescribe(ctx context.Context, c *dexRESPConn, nodes []dexTreeNode) {
+	for i := range nodes {
+		k := nodes[i].Name
 		if t, err := c.do(ctx, "TYPE", k); err == nil {
-			page.Nodes[i].Badge = t.text()
-			page.Nodes[i].Folder = t.text()
+			nodes[i].Badge = t.text()
+			nodes[i].Folder = t.text()
 		}
 		if ttl, err := c.do(ctx, "TTL", k); err == nil && ttl.Int > 0 {
-			page.Nodes[i].Detail = "TTL " + (time.Duration(ttl.Int) * time.Second).String()
+			nodes[i].Detail = "TTL " + (time.Duration(ttl.Int) * time.Second).String()
 		}
-		if n, ok := dexValkeyLength(ctx, c, k, page.Nodes[i].Badge); ok {
-			page.Nodes[i].Rows = &n
+		if n, ok := dexValkeyLength(ctx, c, k, nodes[i].Badge); ok {
+			nodes[i].Rows = &n
 		}
 	}
-	page.Cursor = cursor
-	page.More = cursor != "0"
-	return page, nil
 }
 
 // dexValkeyTypes are the key types the browser filters by.
@@ -484,7 +564,7 @@ func dexValkeyLength(ctx context.Context, c *dexRESPConn, key, typ string) (int6
 	if cmd == "" {
 		return 0, false
 	}
-	r, err := c.do(ctx, cmd, key)
+	r, err := c.ask(ctx, cmd, key)
 	if err != nil || r.Kind != dexRESPInt {
 		return 0, false
 	}
@@ -502,7 +582,7 @@ func (v *dexValkeyAdapter) DescribeObject(ctx context.Context, database string, 
 	defer c.Close()
 
 	d := dexObjectDetail{Ref: ref, Kind: dexKindKey}
-	t, err := c.do(ctx, "TYPE", ref.Name)
+	t, err := c.ask(ctx, "TYPE", ref.Name)
 	if err != nil {
 		return d, dexValkeyError(err.Error(), ctx)
 	}
@@ -518,7 +598,7 @@ func (v *dexValkeyAdapter) DescribeObject(ctx context.Context, database string, 
 		}
 	}
 	add("Type", typ)
-	if ttl, err := c.do(ctx, "TTL", ref.Name); err == nil {
+	if ttl, err := c.ask(ctx, "TTL", ref.Name); err == nil {
 		switch {
 		case ttl.Int == -1:
 			add("TTL", "no expiry")
@@ -532,12 +612,12 @@ func (v *dexValkeyAdapter) DescribeObject(ctx context.Context, database string, 
 		d.RowEstimate = &n
 		add("Elements", strconv.FormatInt(n, 10))
 	}
-	if mem, err := c.do(ctx, "MEMORY", "USAGE", ref.Name); err == nil && mem.Kind == dexRESPInt {
+	if mem, err := c.ask(ctx, "MEMORY", "USAGE", ref.Name); err == nil && mem.Kind == dexRESPInt {
 		b := mem.Int
 		d.Bytes = &b
 		add("Memory", byteSizeLabel(b))
 	}
-	if enc, err := c.do(ctx, "OBJECT", "ENCODING", ref.Name); err == nil {
+	if enc, err := c.ask(ctx, "OBJECT", "ENCODING", ref.Name); err == nil {
 		add("Encoding", enc.text())
 	}
 	d.Editable = v.caps.EditableRows
@@ -562,6 +642,9 @@ func (v *dexValkeyAdapter) Query(ctx context.Context, req dexQueryRequest) (dexR
 			return res, nil
 		}
 		defer c.Close()
+		if !dexObserves(req.Tag) {
+			c.name(ctx, dexOwnTag+"-run") // a person's command, without a session
+		}
 	} else if db != v.pinDB && strings.TrimSpace(req.Database) != "" {
 		r, err := c.do(ctx, "SELECT", strconv.Itoa(db))
 		if err == nil && r.Kind == dexRESPError {
@@ -859,7 +942,7 @@ func dexValkeyInfoSet(text string) dexResultSet {
 // field/value table, a sorted set is member and score, a stream is id/field/value,
 // a list is indexed. Each is read incrementally where the type allows it.
 func dexValkeyOpenKey(ctx context.Context, c *dexRESPConn, key string, limit int) (dexResultSet, *dexError) {
-	t, err := c.do(ctx, "TYPE", key)
+	t, err := c.ask(ctx, "TYPE", key)
 	if err != nil {
 		return dexResultSet{}, dexValkeyError(err.Error(), ctx)
 	}
@@ -874,7 +957,7 @@ func dexValkeyOpenKey(ctx context.Context, c *dexRESPConn, key string, limit int
 	set := dexResultSet{Kind: dexSetRows, Rows: [][]any{}}
 	switch typ {
 	case "string":
-		r, err := c.do(ctx, "GET", key)
+		r, err := c.ask(ctx, "GET", key)
 		if err != nil {
 			return set, dexValkeyError(err.Error(), ctx)
 		}
@@ -892,7 +975,7 @@ func dexValkeyOpenKey(ctx context.Context, c *dexRESPConn, key string, limit int
 		set.Columns = cols("field", "value")
 		cursor := "0"
 		for {
-			r, err := c.do(ctx, "HSCAN", key, cursor, "COUNT", strconv.Itoa(dexValkeyScanCount))
+			r, err := c.ask(ctx, "HSCAN", key, cursor, "COUNT", strconv.Itoa(dexValkeyScanCount))
 			if err != nil {
 				return set, dexValkeyError(err.Error(), ctx)
 			}
@@ -914,7 +997,7 @@ func dexValkeyOpenKey(ctx context.Context, c *dexRESPConn, key string, limit int
 		}
 	case "list":
 		set.Columns = []dexColumn{{Name: "index", SemanticType: dexSemInteger}, {Name: "value", SemanticType: dexSemString}}
-		r, err := c.do(ctx, "LRANGE", key, "0", strconv.Itoa(limit))
+		r, err := c.ask(ctx, "LRANGE", key, "0", strconv.Itoa(limit))
 		if err != nil {
 			return set, dexValkeyError(err.Error(), ctx)
 		}
@@ -929,7 +1012,7 @@ func dexValkeyOpenKey(ctx context.Context, c *dexRESPConn, key string, limit int
 		set.Columns = cols("member")
 		cursor := "0"
 		for {
-			r, err := c.do(ctx, "SSCAN", key, cursor, "COUNT", strconv.Itoa(dexValkeyScanCount))
+			r, err := c.ask(ctx, "SSCAN", key, cursor, "COUNT", strconv.Itoa(dexValkeyScanCount))
 			if err != nil {
 				return set, dexValkeyError(err.Error(), ctx)
 			}
@@ -950,7 +1033,7 @@ func dexValkeyOpenKey(ctx context.Context, c *dexRESPConn, key string, limit int
 		}
 	case "zset":
 		set.Columns = []dexColumn{{Name: "member", SemanticType: dexSemString}, {Name: "score", SemanticType: dexSemNumber}}
-		r, err := c.do(ctx, "ZRANGE", key, "0", strconv.Itoa(limit), "WITHSCORES")
+		r, err := c.ask(ctx, "ZRANGE", key, "0", strconv.Itoa(limit), "WITHSCORES")
 		if err != nil {
 			return set, dexValkeyError(err.Error(), ctx)
 		}
@@ -964,7 +1047,7 @@ func dexValkeyOpenKey(ctx context.Context, c *dexRESPConn, key string, limit int
 		}
 	case "stream":
 		set.Columns = cols("id", "field", "value")
-		r, err := c.do(ctx, "XRANGE", key, "-", "+", "COUNT", strconv.Itoa(limit))
+		r, err := c.ask(ctx, "XRANGE", key, "-", "+", "COUNT", strconv.Itoa(limit))
 		if err != nil {
 			return set, dexValkeyError(err.Error(), ctx)
 		}

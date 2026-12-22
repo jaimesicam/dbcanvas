@@ -4,7 +4,7 @@ package main
 //
 // A check is a statement with what a person needs beside it: the question it answers, what each
 // column means, when a value is worth a look, and the versions it has been run on. The built-in
-// ones are in dexchecks_catalog_<engine>.go; a person's own are YAML files in <data>/checks.
+// ones are in dexchecks/<engine>.yaml; a person's own are YAML files in <data>/checks.
 //
 // "Verified" is only ever a version somebody ran the statement on (the live tests do, for the
 // servers they have). A check that fails on a version outside that list is reported as not
@@ -17,11 +17,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,6 +69,7 @@ type dexCheck struct {
 	DB       string // the database to run in; "" is the tab's
 	Own      bool
 	Problem  string // an own check's file that cannot be used
+	Refusals []dexCheckRefusal
 
 	// Shape turns a reply that is not a table into one (dexCheckShapes). Path and Fields do it for
 	// MongoDB: the array to unwind, and "column=dotted.path".
@@ -84,34 +87,14 @@ type dexCheck struct {
 	Group   string // the note's heading
 }
 
+// dexCheckRefusal is an error that means the question does not apply here, not that something is
+// wrong: Says is in the server's message.
+type dexCheckRefusal struct {
+	Says  string `json:"says"`
+	Means string `json:"means"`
+}
+
 type dexCheckRow map[string]string
-
-// dexCheckCols reads "name", "meaning" pairs.
-func dexCheckCols(kv ...string) []dexCheckCol {
-	out := make([]dexCheckCol, 0, len(kv)/2)
-	for i := 0; i+1 < len(kv); i += 2 {
-		out = append(out, dexCheckCol{kv[i], kv[i+1]})
-	}
-	return out
-}
-
-// dexCheckLooks reads "when", "note" pairs.
-func dexCheckLooks(kv ...string) []dexCheckLook {
-	out := make([]dexCheckLook, 0, len(kv)/2)
-	for i := 0; i+1 < len(kv); i += 2 {
-		out = append(out, dexCheckLook{kv[i], kv[i+1]})
-	}
-	return out
-}
-
-func dexCheckCatalog() []dexCheck {
-	var out []dexCheck
-	out = append(out, dexChecksMySQL...)
-	out = append(out, dexChecksPostgres...)
-	out = append(out, dexChecksMongoDB...)
-	out = append(out, dexChecksValkey...)
-	return out
-}
 
 // ---------------------------------------------------------------- the server
 
@@ -264,7 +247,9 @@ func dexVerified(st dexCheckStmt, s dexCheckServer) bool {
 // dexCheckText fills the statement's placeholders. {db} is the condition on a database (MySQL) or
 // schema (PostgreSQL) name: one of them, or every one that is not the server's own. {status} and
 // {variables} are where a MySQL or a MariaDB keeps its global status and variables.
+// {not_tools:column} and {not_tools_digest} leave DBCanvas's own reads out (dexobserve.go).
 func dexCheckText(text string, s dexCheckServer, scope string) string {
+	text = dexObserverText(text, s)
 	if s.Engine == dexMongoDB {
 		return text
 	}
@@ -320,14 +305,24 @@ func dexRunCheck(ctx context.Context, ad dexAdapter, s dexCheckServer, c *dexChe
 	} else {
 		set, out.Result.DurationMs, err = dexCheckExec(ctx, ad, s, c, out.Statement, db)
 	}
+	if errors.Is(err, errDexCheckSilent) {
+		out.Reason = "This server does not report it. If it is a mongos, ask a member of a shard: a router keeps no data of its own."
+		return out
+	}
+	if why := dexCheckWhy(""); errors.As(err, &why) {
+		out.Reason = string(why)
+		return out
+	}
 	if err != nil {
 		e := dexAsDexError(s.Engine, err)
 		out.Result.Error = e
 		if !out.Verified && !strings.HasPrefix(e.Code, "DBX_") {
 			out.Reason = "Not verified here: this check has not been run on " + s.Label + " before, and the server refused it. That says nothing about the server."
 		}
-		if s.Engine == dexMongoDB && strings.Contains(e.Message, "no such command: 'balancerStatus'") {
-			out.Reason = "Only a sharded cluster has a balancer, and only its mongos answers for it."
+		for _, no := range c.Refusals {
+			if strings.Contains(e.Message, no.Says) {
+				out.Result.Error, out.Reason = nil, no.Means
+			}
 		}
 		if s.Engine == dexMySQL && e.Code == "1235" {
 			out.Reason = "This server does not have it: " + e.Message + "."
@@ -384,6 +379,8 @@ func dexCheckExec(ctx context.Context, ad dexAdapter, s dexCheckServer, c *dexCh
 
 // dexCheckMongoSet reads the part of a command's reply a check is about. Without a path, a cursor's
 // first batch is it.
+var errDexCheckSilent = errors.New("the reply has none of what this check reads")
+
 func dexCheckMongoSet(set dexResultSet, path string, fields []string) (dexResultSet, error) {
 	if len(set.Documents) == 0 {
 		return set, nil
@@ -407,7 +404,7 @@ func dexCheckMongoSet(set dexResultSet, path string, fields []string) (dexResult
 			}
 		}
 	}
-	if len(fields) > 0 {
+	if had := len(docs) > 0; len(fields) > 0 {
 		for i, d := range docs {
 			row := bson.D{}
 			for _, f := range fields {
@@ -417,6 +414,10 @@ func dexCheckMongoSet(set dexResultSet, path string, fields []string) (dexResult
 				}
 			}
 			docs[i] = row
+		}
+		// A mongos has no storage engine or oplog, and answers without them.
+		if docs = slices.DeleteFunc(docs, func(d bson.D) bool { return len(d) == 0 }); had && len(docs) == 0 {
+			return set, errDexCheckSilent
 		}
 	}
 	out, derr := dexMongoDocsSet(docs, dexDefaultLimit)
@@ -650,7 +651,7 @@ func dexOwnCheckProblem(o dexOwnCheck) error {
 func dexCheckReads(engine, text string) error {
 	switch engine {
 	case dexMySQL, dexPostgres:
-		stmts := dexSplitSQL(text)
+		stmts := dexSplitFor(engine, text)
 		if len(stmts) != 1 {
 			return fmt.Errorf("a check is one statement")
 		}
@@ -881,7 +882,7 @@ func (a *App) handleDexCheckRun(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"error": dexAsDexError(t.Conn.Engine, err)})
 			return
 		}
-		writeJSON(w, http.StatusOK, dexRunCheck(ctx, ad, s, &c, in.Database, in.Scope))
+		writeJSON(w, http.StatusOK, dexRunCheck(a.dexCheckOn(ctx, t), ad, s, &c, in.Database, in.Scope))
 	})
 }
 
@@ -899,6 +900,14 @@ func (a *App) handleDexCheckSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Title, in.Statement = strings.TrimSpace(in.Title), strings.TrimSpace(in.Statement)
+	if in.Engine == dexMongoDB && !strings.HasPrefix(in.Statement, "{") {
+		text, db, err := dexNbCheckText(in.Statement)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "a check takes one database command, and this could not be read as one: "+err.Error())
+			return
+		}
+		in.Statement, in.Database = text, firstNonEmpty(in.Database, db)
+	}
 	if err := dexOwnCheckProblem(in.dexOwnCheck); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

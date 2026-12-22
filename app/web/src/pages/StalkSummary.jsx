@@ -1,3 +1,4 @@
+import { OpenInExplorer, StatementsHere } from '../components/dbx/OpenInExplorer.jsx'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Card, Button, Badge } from '../components/ui.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
@@ -747,6 +748,7 @@ function Report({ model, src, baseline }) {
   const [pinned, setPinned] = useState([])
   const tabsRef = useRef(null)
   const openStatus = model.statusTable ? (f) => { setFocus({ ...f }); setTab('status'); setTimeout(() => tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) } : null
+  const opens = { from: 'Stalk Summary', engine: 'mysql', name: model.source?.host || '', stackId: model.source?.stackId, nodeId: model.source?.nodeId }
   const source = src || (model.source?.archiveId ? { archiveId: model.source.archiveId } : null)
   const readSet = new Set([...(model.capture?.filesRead || [])])
   const openFile = source ? (t) => { setFileOpen(t); setTimeout(() => filesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) } : null
@@ -1109,11 +1111,11 @@ function Report({ model, src, baseline }) {
           "126k rows/s scanned" — and this is the only thing in the archive that
           can say by what. */}
       {has('digests') && (
-        <DigestCard digests={model.digests} window={model.digestsWindow} />
+        <DigestCard digests={model.digests} window={model.digestsWindow} open={opens} />
       )}
       {has('processlist') && (
         <Card title="MySQL processlist" subtitle="consolidated per thread + query — a query recurring across captures is one row (Time = longest observed, Seen = captures). Click a column to sort.">
-          <div className="p-3"><SortableTable columns={PL_COLS} rows={model.processlist} initial={{ key: 'time', dir: 'desc' }} /></div>
+          <div className="p-3"><SortableTable columns={PL_COLS} open={opens} rows={model.processlist} initial={{ key: 'time', dir: 'desc' }} /></div>
         </Card>
       )}
       {/* Lock waits come first: a transaction blocking others is an outage in
@@ -1124,7 +1126,7 @@ function Report({ model, src, baseline }) {
       {has('lockWaits') && (
         <Card title="Lock waits — who is blocking whom"
           subtitle="from pt-stalk's INFORMATION_SCHEMA.INNODB_TRX join, consolidated per blocking thread (worst value seen). “Idle in trx” is seconds the blocker sat idle inside its transaction — the “idle in transaction” signal. Click a column to sort.">
-          <div className="p-3"><SortableTable columns={LOCKWAIT_COLS} rows={model.lockWaits} initial={{ key: 'waitSeconds', dir: 'desc' }} /></div>
+          <div className="p-3"><SortableTable columns={LOCKWAIT_COLS} open={opens} rows={model.lockWaits} initial={{ key: 'waitSeconds', dir: 'desc' }} /></div>
           <Advisor a={adv('innodbTrx')} />
         </Card>
       )}
@@ -1168,13 +1170,13 @@ function Report({ model, src, baseline }) {
       {has('trxCensus') && (
         <Card title="Open transactions"
           subtitle="from pt-stalk's unfiltered INFORMATION_SCHEMA.INNODB_TRX dump, consolidated per transaction. Age is measured from the transaction's own start time, so it is not capped by the capture window. Click a column to sort.">
-          <div className="p-3"><SortableTable columns={TRXCENSUS_COLS} rows={model.trxCensus} initial={{ key: 'ageSec', dir: 'desc' }} /></div>
+          <div className="p-3"><SortableTable columns={TRXCENSUS_COLS} open={opens} rows={model.trxCensus} initial={{ key: 'ageSec', dir: 'desc' }} /></div>
           {!has('lockWaits') && <Advisor a={adv('innodbTrx')} />}
         </Card>
       )}
       {has('innodbTrx') && !has('trxCensus') && (
         <Card title="InnoDB transactions per session" subtitle="from SHOW ENGINE INNODB STATUS, consolidated per session (Active = longest observed). Sessions holding no transaction are omitted. Click a column to sort.">
-          <div className="p-3"><SortableTable columns={TRX_COLS} rows={model.innodbTrx} initial={{ key: 'active', dir: 'desc' }} /></div>
+          <div className="p-3"><SortableTable columns={TRX_COLS} open={opens} rows={model.innodbTrx} initial={{ key: 'active', dir: 'desc' }} /></div>
           {!has('lockWaits') && <Advisor a={adv('innodbTrx')} />}
         </Card>
       )}
@@ -1186,6 +1188,7 @@ function Report({ model, src, baseline }) {
       {model.deadlock?.detected && (
         <Card title="Latest detected deadlock" subtitle={deadlockWhen(model.deadlock)}>
           <pre className="max-h-72 overflow-auto whitespace-pre-wrap p-3 font-mono text-[11px] text-fg">{model.deadlock.text}</pre>
+          <div className="px-3 pb-3"><StatementsHere {...opens} text={model.deadlock.text} title="Its statements" /></div>
         </Card>
       )}
       </>)}
@@ -1368,10 +1371,10 @@ function fmtUptime(s) {
 // The capture's own statements (SHOW GLOBAL STATUS and the performance_schema reads it
 // runs every second) sit at the top of a quiet server's table; they are hidden by default
 // so the first row is something the application ran.
-function DigestCard({ digests, window }) {
+function DigestCard({ digests, window, open }) {
   const [showOwn, setShowOwn] = useState(false)
   const own = digests.filter((d) => d.own).length
-  const rows = (showOwn ? digests : digests.filter((d) => !d.own)).map((d) => ({ ...d, digest: (d.partial ? '† ' : '') + d.digest }))
+  const rows = (showOwn ? digests : digests.filter((d) => !d.own)).map((d) => ({ ...d, digestFull: d.digest, digest: (d.partial ? '† ' : '') + d.digest }))
   const sub = window === 'capture'
     ? 'performance_schema digest summary, during the capture only (end snapshot minus start snapshot). † = not in the start snapshot\'s top 30, so its numbers may include work from before the capture.'
     : 'performance_schema digest summary, cumulative since the server started — this capture has no start snapshot, so a statement here may be expensive from long before it.'
@@ -1385,7 +1388,7 @@ function DigestCard({ digests, window }) {
           </label>
         )}
         {rows.length > 0
-          ? <SortableTable columns={DIGEST_COLS} rows={rows} initial={{ key: 'rowsExamined', dir: 'desc' }} />
+          ? <SortableTable columns={DIGEST_COLS} open={open} rows={rows} initial={{ key: 'rowsExamined', dir: 'desc' }} />
           : <div className="py-4 text-center text-xs text-muted">Nothing but the capture's own statements ran during the window.</div>}
       </div>
     </Card>
@@ -1440,7 +1443,9 @@ function SectionHead({ children }) {
 
 // SortableTable renders rows (array of string maps) with click-to-sort columns.
 // columns: [{ key, label, numeric?, mono?, muted?, wide? }].
-function SortableTable({ columns, rows, initial }) {
+// open is where the statements of the columns marked stmt came from; each then opens in the
+// Database Explorer, whole when the table shortened it (vsWhole in app/stalksummary.go).
+export function SortableTable({ columns, rows, initial, open }) {
   const [sortKey, setSortKey] = useState(initial?.key || columns[0].key)
   const [dir, setDir] = useState(initial?.dir || 'asc')
   const col = columns.find((c) => c.key === sortKey) || columns[0]
@@ -1468,6 +1473,7 @@ function SortableTable({ columns, rows, initial }) {
               {columns.map((c) => (
                 <td key={c.key} className={`px-2 py-1 ${c.mono ? 'font-mono' : ''} ${c.wide ? 'min-w-[16rem] break-all text-[11px]' : 'whitespace-nowrap'} ${c.muted ? 'text-muted' : 'text-fg'}`}>
                   {r[c.key] === '' ? '—' : r[c.key]}
+                  {open && c.stmt && r[c.key] && <> <OpenInExplorer {...open} className="font-sans" text={r[`${c.key}Full`] || r[c.key]} database={r.db || r.schema} title={r.id || r.thread ? `Session ${r.id || r.thread}` : 'Statement'} /></>}
                 </td>
               ))}
             </tr>
@@ -1486,7 +1492,7 @@ const DIGEST_COLS = [
   { key: 'noIndexUsed', label: 'No index', numeric: true, mono: true },
   { key: 'totalSec', label: 'Total (s)', numeric: true, mono: true },
   { key: 'avgMs', label: 'Avg (ms)', numeric: true, mono: true },
-  { key: 'digest', label: 'Statement', mono: true, wide: true },
+  { key: 'digest', label: 'Statement', mono: true, wide: true, stmt: true },
 ]
 
 const PL_COLS = [
@@ -1497,7 +1503,7 @@ const PL_COLS = [
   { key: 'state', label: 'State', muted: true },
   { key: 'time', label: 'Time (s)', numeric: true, mono: true },
   { key: 'seen', label: 'Seen', numeric: true, mono: true },
-  { key: 'info', label: 'Query', mono: true, wide: true },
+  { key: 'info', label: 'Query', mono: true, wide: true, stmt: true },
 ]
 const TRX_COLS = [
   { key: 'thread', label: 'Thread', numeric: true, mono: true },
@@ -1507,7 +1513,7 @@ const TRX_COLS = [
   { key: 'rowLocks', label: 'Row locks', numeric: true, mono: true },
   { key: 'lockWait', label: 'Lock wait', muted: true },
   { key: 'seen', label: 'Seen', numeric: true, mono: true },
-  { key: 'query', label: 'Query', mono: true, wide: true },
+  { key: 'query', label: 'Query', mono: true, wide: true, stmt: true },
 ]
 const MDL_COLS = [
   { key: 'status', label: 'Status' },
@@ -1533,7 +1539,7 @@ const TRXCENSUS_COLS = [
   { key: 'rowsModified', label: 'Rows modified', numeric: true, mono: true },
   { key: 'isolation', label: 'Isolation', muted: true },
   { key: 'waited', label: 'Waited', muted: true },
-  { key: 'query', label: 'Query', mono: true, wide: true },
+  { key: 'query', label: 'Query', mono: true, wide: true, stmt: true },
 ]
 const LOCKWAIT_COLS = [
   { key: 'blockingThread', label: 'Blocker', numeric: true, mono: true },
@@ -1541,8 +1547,8 @@ const LOCKWAIT_COLS = [
   { key: 'waitSeconds', label: 'Waited (s)', numeric: true, mono: true },
   { key: 'idleInTrx', label: 'Idle in trx (s)', numeric: true, mono: true },
   { key: 'table', label: 'Table', mono: true },
-  { key: 'blockingQuery', label: 'Blocking query', mono: true, wide: true },
-  { key: 'waitingQuery', label: 'Waiting query', mono: true, wide: true, muted: true },
+  { key: 'blockingQuery', label: 'Blocking query', mono: true, wide: true, stmt: true },
+  { key: 'waitingQuery', label: 'Waiting query', mono: true, wide: true, muted: true, stmt: true },
   { key: 'seen', label: 'Seen', numeric: true, mono: true, muted: true },
 ]
 const NETQ_COLS = [

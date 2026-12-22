@@ -367,6 +367,16 @@ export function sessionList(envs, graph, { now = null } = {}) {
   return out.sort((a, b) => key(b) - key(a) || (b.behind - a.behind) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }))
 }
 
+// sessionStatement is a session's statement as lib/dbxOpen.js takes it. The MySQL reader keeps the
+// first 1,000 characters; a MongoDB operation is its command document.
+export function sessionStatement(s) {
+  const r = s.row || {}
+  const st = cellOf(s.statement)
+  const guess = st.state === 'inferred' && s.engine !== 'valkey' // Valkey's is the command's name alone
+  const text = s.engine === 'mongodb' ? str(r.command) : st.state === 'read' || guess ? String(st.value || '') : ''
+  return { engine: s.engine, text, database: str(r.db), ns: str(r.ns), ...(s.engine === 'mysql' && text.length >= 1000 ? { cut: true } : {}), ...(guess ? { note: `It was worked out and not read from the core${st.why ? `: ${st.why}` : ''}.` } : {}) }
+}
+
 const KIND_WORD = {
   'metadata lock': 'a metadata lock', 'table lock': 'a table lock', 'user lock': 'a user lock', 'row lock': 'a row lock', lock: 'a lock',
   latch: 'a latch', mutex: 'a mutex', rwlock: 'a read-write lock', condvar: 'a condition', disk: 'the disk', syscall: 'a system call',

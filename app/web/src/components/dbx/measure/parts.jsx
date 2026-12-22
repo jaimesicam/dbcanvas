@@ -1,20 +1,8 @@
 // Small pieces the measuring views share.
-import { copyText } from '../../../lib/dbxApi.js'
 
 export const n0 = (v) => (v === null || v === undefined ? '' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }))
 
-// Queries lists the statements behind a reading, to copy and run by hand.
-export function Queries({ list, say }) {
-  const all = [...new Set(list || [])]
-  if (!all.length) return null
-  return (
-    <details className="text-xs text-muted">
-      <summary className="cursor-pointer select-none hover:text-fg">Show the queries</summary>
-      <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border bg-bg p-2 font-mono text-[11px]">{all.map((q) => `${q.replace(/;\s*$/, '')};`).join('\n')}</pre>
-      <button type="button" className="mt-1 underline" onClick={async () => { const ok = await copyText(all.map((q) => `${q.replace(/;\s*$/, '')};`).join('\n')); if (say) say(ok ? 'Copied.' : 'The browser did not allow the copy.') }}>Copy</button>
-    </details>
-  )
-}
+export { Queries } from '../Queries.jsx'
 
 // Panel is a block under the query bar: a title, what it holds, and a way to close it.
 export function Panel({ title, note, onClose, closeLabel = 'Close', children }) {

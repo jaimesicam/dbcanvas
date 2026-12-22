@@ -1,3 +1,4 @@
+import { OpenInExplorer } from '../components/dbx/OpenInExplorer.jsx'
 import { useStacksGone } from '../lib/stackGone.js'
 import { useHandoff } from '../lib/handoff.js'
 import { PathForm, emptyPathOpts, tapHint } from '../components/packets/PathForm.jsx'
@@ -294,16 +295,30 @@ export default function PacketInspector() {
     try { setCap(await pktApi.stop(cap.id)) } catch (e) { setErr(e.message) }
   }
 
-  async function openCapture(id) {
+  // at is what to show in it, from the page that made it: { chain, frame }. The chain is set once the
+  // capture is on screen, since another capture closes the chain panel.
+  const openAt = useRef(null)
+  async function openCapture(id, at = null) {
+    openAt.current = at
     setErr(''); setSelected(null); setTimeline(null); setRange(emptyRange()); setChainId(null)
     setCapId(id)
     try { setCap(await pktApi.get(id)) } catch (e) { setErr(e.message) }
   }
   // Another capture on screen closes the chain panel: its chain ids are the other one's.
-  useEffect(() => { setChainId(null) }, [cap?.id])
+  useEffect(() => {
+    const at = openAt.current
+    openAt.current = null
+    setChainId(cap?.id && at && at.chain >= 0 ? at.chain : null)
+    if (cap?.id && at?.frame) { setView('ladder'); setLadderFocus({ capId: cap.id, frame: at.frame, ts: 0, n: Date.now() }) }
+  }, [cap?.id])
 
   // A Kanban card's capture chip (lib/kanbanLinks.js) opens its capture here.
-  useHandoff('pkt.open', (id) => { if (id) openCapture(id) })
+  // So does the Database Explorer, on the statement it ran: {id, chain, frame}.
+  useHandoff('pkt.open', (raw) => {
+    let h = { id: raw }
+    if (String(raw).startsWith('{')) { try { h = JSON.parse(raw) } catch { return } }
+    if (h.id) openCapture(h.id, h)
+  })
 
 
   async function upload() {
@@ -817,7 +832,7 @@ export default function PacketInspector() {
               <div id="pkt-inspection">
               <Card title="Packet Inspection" subtitle={selected ? `Frame #${selected.packet.no}` : 'Select a packet'}>
                 {selected
-                  ? <PacketDetails d={selected} first={s.firstTs} hosts={hostMap} tapLabels={multi ? tapLabels : null} />
+                  ? <PacketDetails d={selected} cap={cap} first={s.firstTs} hosts={hostMap} tapLabels={multi ? tapLabels : null} />
                   : (
                     <div className="flex flex-col items-center justify-center gap-3 py-16 text-muted">
                       <Icon.Monitor size={40} className="opacity-40" />
@@ -1564,7 +1579,24 @@ export function Pager({ page, onPage }) {
 
 // ---------------------------------------------------------------- detail
 
-export function PacketDetails({ d, first, hosts = null, tapLabels = null }) {
+// packetSource is where a packet's statement opens in the Database Explorer: the server of its
+// connection, by its address, or else the one node a capture was taken on. An uploaded capture has
+// addresses only, and the tab asks which server to use.
+export function packetSource(d, cap) {
+  const st = d.statement
+  const at = String(d.stream?.server || '')
+  const ip = at.replace(/:\d+$/, '').replace(/^\[|\]$/g, '')
+  const h = (cap?.hosts || []).find((x) => x.ip === ip)
+  const own = cap && cap.source !== 'upload' && !(cap.taps || []).length ? cap : null
+  const node = h ? h.nodeId && h : own
+  return {
+    from: 'Packets', engine: st.engine, text: st.text, database: st.database, params: st.params, cut: st.cut, masked: st.masked, binary: st.binary,
+    name: h?.name || (node && node.label) || at, stackId: node?.stackId, nodeId: node?.nodeId, title: `Frame #${d.packet.no}`,
+    note: (st.params || []).some((p) => p.value == null && !p.type) ? 'A value sent in binary or too long is left out.' : '',
+  }
+}
+
+export function PacketDetails({ d, cap = null, first, hosts = null, tapLabels = null }) {
   const p = d.packet
   const lagTone = p.lagMs >= 100 ? 'text-danger' : p.lagMs >= 20 ? 'text-warning' : 'text-success'
   const bad = (p.status || '').startsWith('Error') || p.issues?.some(isSevereIssue)
@@ -1615,7 +1647,10 @@ export function PacketDetails({ d, first, hosts = null, tapLabels = null }) {
           <h4 className="text-xs font-semibold text-muted">
             {p.command ? `${p.command} — query / command` : 'Payload summary'}
           </h4>
-          {p.rows > 0 && <span className="text-[10px] text-muted">{p.rows} row(s)</span>}
+          <span className="flex items-baseline gap-2 text-[11px]">
+            {p.rows > 0 && <span className="text-[10px] text-muted">{p.rows} row(s)</span>}
+            {d.statement && <OpenInExplorer {...packetSource(d, cap)} />}
+          </span>
         </div>
         <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface2 p-2 font-mono text-[11px]">
           {sqlHighlight(p.query || p.info)}

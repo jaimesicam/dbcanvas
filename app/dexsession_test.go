@@ -65,6 +65,39 @@ func TestDexSessNote(t *testing.T) {
 	}
 }
 
+func TestDexSessVars(t *testing.T) {
+	for stmt, want := range map[string]string{
+		"SELECT @x := 5": "@x",
+		"SELECT @n := @n + 1 AS n, @`my var` := a FROM t": "@n @my var",
+		"SELECT ':=', '@y := 1', @@sql_mode":              "",
+		"SELECT /* @z := 1 */ 1":                          "",
+		"SELECT id, a INTO @i, @a FROM t WHERE id = 1":    "@i @a",
+		"SELECT id FROM t LIMIT 1 INTO @i":                "@i",
+		"SET @a = 1, @b := 2":                             "@b @a",
+		"SET @@session.sort_buffer_size := 4":             "",
+		"UPDATE t SET a = (@last := id)":                  "@last",
+		"PREPARE p FROM 'SELECT @x := 1'":                 "",
+		"CREATE VIEW v AS SELECT 1":                       "",
+	} {
+		var got []string
+		for _, c := range dexSessVars(stmt) {
+			got = append(got, c.Name)
+			if c.Kind != "var" || (c.Setup == "") != strings.HasPrefix(stmt, "UPDATE") {
+				t.Errorf("%q: %+v", stmt, c)
+			}
+		}
+		if g := strings.Join(got, " "); g != want {
+			t.Errorf("%q: %q, want %q", stmt, g, want)
+		}
+	}
+	a, tg := dexLive(t, dexMySQL)
+	s := dexLiveSession(t, a, tg, "shop")
+	dexSay(t, a, s, "SELECT @close1 := 41")
+	if in := s.info(); len(in.Changes) != 1 || in.Changes[0].Kind != "var" || in.Changes[0].Name != "@close1" {
+		t.Fatalf("%+v", in.Changes)
+	}
+}
+
 func TestDexSessionLive(t *testing.T) {
 	for _, eng := range []string{dexMySQL, dexPostgres} {
 		t.Run(eng, func(t *testing.T) {

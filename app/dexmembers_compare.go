@@ -8,12 +8,15 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,6 +28,8 @@ type dexTable struct {
 	Same     int     `json:"same,omitempty"`
 	SpreadMs float64 `json:"spreadMs"`
 	Note     string  `json:"note,omitempty"`
+	// Files are where each member's configuration was read, for the settings.
+	Files []dexFilesRead `json:"files,omitempty"`
 }
 
 // dexCompare reads every member with fn and lines the answers up.
@@ -92,7 +97,7 @@ func dexHideIn(v string) string {
 // differ between members.
 var dexExpectedSettings = map[string]map[string]string{
 	dexMySQL: dexWhy(
-		"identifies the server", "server_id", "server_uuid", "hostname", "wsrep_node_name", "wsrep_node_address", "wsrep_node_incoming_address",
+		"identifies the server", "server_id", "server_uuid", "server_uid", "hostname", "wsrep_node_name", "wsrep_node_address", "wsrep_node_incoming_address",
 		"wsrep_sst_receive_address", "report_host", "report_port", "bind_address", "admin_address", "port", "mysqlx_port", "socket", "mysqlx_socket",
 		"group_replication_local_address", "group_replication_group_seeds", "wsrep_cluster_address", "server_id_bits", "admin_port",
 		"|names a file on the server", "general_log_file", "slow_query_log_file", "log_error", "log_slow_query_file", "pid_file", "log_bin_basename", "log_bin_index",
@@ -170,13 +175,15 @@ func dexExplainRow(engine string, r *dexRow, ms []dexMember) {
 	}
 }
 
-func dexReadSettings(ctx context.Context, ad dexAdapter, engine string) (facts []dexFact, notes map[string]string, err error) {
+// dexReadSettings reads a server's settings. dynamic are those the server says were set while it ran
+// (false: it may have been), nil where it does not say; notes are the server's other remarks.
+func dexReadSettings(ctx context.Context, ad dexAdapter, engine string) (facts []dexFact, dynamic map[string]bool, notes map[string]string, err error) {
 	notes = map[string]string{}
 	switch engine {
 	case dexMySQL:
 		_, rows, err := dexReadText(ctx, ad, "", "SHOW GLOBAL VARIABLES")
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		for _, r := range rows {
 			n, v := dexText(r[0]), dexText(r[1])
@@ -190,16 +197,30 @@ func dexReadSettings(ctx context.Context, ad dexAdapter, engine string) (facts [
 			}
 			facts = append(facts, dexFact{Name: n, Val: v})
 		}
-		// Where a value came from: MySQL 8.0 and later. MariaDB does not say.
-		if _, rows, err := dexReadText(ctx, ad, "", "SELECT VARIABLE_NAME, VARIABLE_SOURCE FROM performance_schema.variables_info WHERE VARIABLE_SOURCE = 'DYNAMIC'"); err == nil {
-			for _, r := range rows {
-				notes[dexText(r[0])] = "set while running, and lost at the next restart unless it is also in the configuration"
+		// Where a value came from: MySQL 8.0 and later, and MariaDB, in tables of their own.
+		for _, q := range []string{"SELECT VARIABLE_NAME FROM performance_schema.variables_info WHERE VARIABLE_SOURCE = 'DYNAMIC'",
+			"SELECT LOWER(VARIABLE_NAME) FROM information_schema.SYSTEM_VARIABLES WHERE GLOBAL_VALUE_ORIGIN = 'SQL'"} {
+			if _, rows, err := dexReadText(ctx, ad, "", q); err == nil {
+				dynamic = map[string]bool{}
+				for _, r := range rows {
+					dynamic[dexText(r[0])] = true
+				}
+				// MySQL marks a setting this way for a SET in anybody's session too, so for one that a session
+				// has of its own the mark says nothing.
+				if _, own, err := dexReadText(ctx, ad, "", "SELECT v.VARIABLE_NAME FROM performance_schema.variables_by_thread v JOIN performance_schema.threads t ON t.THREAD_ID = v.THREAD_ID WHERE t.PROCESSLIST_ID = CONNECTION_ID()"); err == nil {
+					for _, r := range own {
+						if dynamic[dexText(r[0])] && len(own) < dexMaxLimit {
+							dynamic[dexText(r[0])] = false
+						}
+					}
+				}
+				break
 			}
 		}
 	case dexPostgres:
 		_, rows, err := dexReadText(ctx, ad, "", "SELECT name, setting || coalesce(' ' || nullif(unit, ''), ''), pending_restart::text, source FROM pg_settings WHERE source NOT IN ('client', 'session') ORDER BY name")
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		for _, r := range rows {
 			facts = append(facts, dexFact{Name: dexText(r[0]), Val: dexText(r[1])})
@@ -210,7 +231,7 @@ func dexReadSettings(ctx context.Context, ad dexAdapter, engine string) (facts [
 	case dexValkey:
 		_, rows, err := dexReadText(ctx, ad, "0", "CONFIG GET *")
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		for _, r := range rows {
 			if len(r) == 2 {
@@ -220,12 +241,12 @@ func dexReadSettings(ctx context.Context, ad dexAdapter, engine string) (facts [
 	case dexMongoDB:
 		opts, err := dexAskMongo(ctx, ad, "admin", `{"getCmdLineOpts":1}`)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		dexFlatten("", dexPath(opts, "parsed"), func(k, v string) { facts = append(facts, dexFact{Group: "Started with", Name: k, Val: v}) })
 		params, err := dexAskMongo(ctx, ad, "admin", `{"getParameter":"*"}`)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		for k, v := range params {
 			if k != "ok" && !strings.HasPrefix(k, "$") && k != "operationTime" && k != "lastCommittedOpTime" {
@@ -233,8 +254,11 @@ func dexReadSettings(ctx context.Context, ad dexAdapter, engine string) (facts [
 				facts = append(facts, dexFact{Group: "Parameters", Name: k, Val: strings.Trim(string(b), `"`)})
 			}
 		}
+		if p, err := dexAskMongo(ctx, ad, "admin", `{"profile":-1}`); err == nil {
+			facts = append(facts, dexFact{Group: "Parameters", Name: "profiler slowms", Val: dexExt(p["slowms"])})
+		}
 	default:
-		return nil, nil, fmt.Errorf("%s has no settings to read here", engine)
+		return nil, nil, nil, fmt.Errorf("%s has no settings to read here", engine)
 	}
 	sort.SliceStable(facts, func(i, j int) bool {
 		if facts[i].Group != facts[j].Group {
@@ -242,7 +266,7 @@ func dexReadSettings(ctx context.Context, ad dexAdapter, engine string) (facts [
 		}
 		return facts[i].Name < facts[j].Name
 	})
-	return facts, notes, nil
+	return facts, dynamic, notes, nil
 }
 
 func dexFlatten(prefix string, v any, add func(k, v string)) {
@@ -261,19 +285,25 @@ func dexFlatten(prefix string, v any, add func(k, v string)) {
 }
 
 func (a *App) dexCompareSettings(ctx context.Context, c dexCluster) dexTable {
-	notes := make([]map[string]string, len(c.Members))
+	notes, conf := make([]map[string]string, len(c.Members)), make([]map[string]dexConfVal, len(c.Members))
+	files := make([]dexFilesRead, len(c.Members))
 	at := map[string]int{}
 	for i, m := range c.Members {
 		at[m.ID] = i
 	}
 	t := a.dexCompare(ctx, c, 20*time.Second, func(ctx context.Context, t dexTarget, ad dexAdapter) ([]dexFact, error) {
-		fs, n, err := dexReadSettings(ctx, ad, t.Conn.Engine)
-		notes[at[t.Conn.ID]] = n
+		i := at[t.Conn.ID]
+		fs, dynamic, n, err := dexReadSettings(ctx, ad, t.Conn.Engine)
+		if err == nil {
+			files[i], conf[i] = a.dexFileNotes(ctx, t, ad, fs, dynamic, n)
+		}
+		notes[i] = n
 		return fs, err
 	})
 	for i := range t.Rows {
 		r := &t.Rows[i]
 		dexExplainRow(c.Engine, r, t.Cluster.Members)
+		r.Reading = dexSettingReading(c, *r)
 		if dexSecretSetting(r.Name) {
 			dexLetters(r, "set")
 		}
@@ -289,6 +319,9 @@ func (a *App) dexCompareSettings(ctx context.Context, c dexCluster) dexTable {
 				r.Notes[j] = n
 			}
 		}
+		if r.Reading == "" {
+			r.Reading = dexNotInFiles(*r, conf)
+		}
 	}
 	sort.SliceStable(t.Rows, func(i, j int) bool {
 		if t.Rows[i].Group != t.Rows[j].Group {
@@ -296,6 +329,7 @@ func (a *App) dexCompareSettings(ctx context.Context, c dexCluster) dexTable {
 		}
 		return t.Rows[i].Name < t.Rows[j].Name
 	})
+	t.Files = files
 	return t
 }
 
@@ -327,22 +361,41 @@ func (a *App) dexMembersTable(w http.ResponseWriter, r *http.Request, secs int, 
 
 // ---------------------------------------------------------------- accounts
 
+var dexUserMax = 300 // accounts whose grants are read per member: MySQL takes a statement for each
+
 const (
-	dexUserMax = 300 // accounts read per member: MySQL takes a statement for each
 	dexPwRow   = "password"
+	dexGranted = "granted"
+	dexUserNot = "not read"
 )
+
+// dexUsersRead is one member's accounts, with what was not read of them.
+type dexUsersRead struct {
+	facts    []dexFact
+	notes    []string        // for a sentence that starts with the member's name
+	noGrants map[string]bool // accounts whose grants were not read
+	noPw     bool
+}
 
 var dexReAuthPart = regexp.MustCompile(`(?i)\s+IDENTIFIED\s+(BY|VIA|WITH)\s+.*?(\s+(WITH|REQUIRE)\s+|$)`)
 
-func dexReadUsers(ctx context.Context, ad dexAdapter, engine string) ([]dexFact, error) {
-	var out []dexFact
-	add := func(who, what, val string) { out = append(out, dexFact{Name: who, Sub: what, Val: val}) }
+func dexReadUsers(ctx context.Context, ad dexAdapter, engine string) (out dexUsersRead, err error) {
+	add := func(who, what, val string) { out.facts = append(out.facts, dexFact{Name: who, Sub: what, Val: val}) }
+	noPasswords := func(err error) {
+		out.noPw = true
+		out.notes = append(out.notes, "the account may not read passwords, so they are not compared: "+err.Error())
+	}
 	switch engine {
 	case dexMySQL:
 		// mysql.user is a view in MariaDB 10.4 and later, with these columns.
 		cols, rows, err := dexReadText(ctx, ad, "", "SELECT * FROM mysql.user ORDER BY User, Host")
 		if err != nil {
-			return nil, err
+			return out, err
+		}
+		out.noGrants = map[string]bool{}
+		refused, why := 0, error(nil)
+		if len(rows) > dexUserMax {
+			out.notes = append(out.notes, fmt.Sprintf("there are %d accounts, and the grants of the first %d were read. Those of the others are not compared.", len(rows), dexUserMax))
 		}
 		for n, r := range rows {
 			m := map[string]string{}
@@ -350,8 +403,12 @@ func dexReadUsers(ctx context.Context, ad dexAdapter, engine string) ([]dexFact,
 				m[strings.ToLower(c)] = dexText(r[i])
 			}
 			who := m["user"] + "@" + m["host"]
-			add(who, "signs in with", dexFirst(m, "plugin", "is_role"))
-			add(who, dexPwRow, dexFirst(m, "authentication_string", "password"))
+			if m["is_role"] == "Y" {
+				add(who, "signs in with", "nothing: it is a role")
+			} else {
+				add(who, "signs in with", m["plugin"])
+				add(who, dexPwRow, dexFirst(m, "authentication_string", "password"))
+			}
 			if m["account_locked"] == "Y" {
 				add(who, "locked", "yes")
 			}
@@ -359,24 +416,34 @@ func dexReadUsers(ctx context.Context, ad dexAdapter, engine string) ([]dexFact,
 				add(who, "password expired", "yes")
 			}
 			if n >= dexUserMax {
+				out.noGrants[who] = true
 				continue
 			}
 			name := dexQuoteLiteral(dexMySQL, m["user"]) + "@" + dexQuoteLiteral(dexMySQL, m["host"])
 			if m["is_role"] == "Y" {
 				name = dexQuoteLiteral(dexMySQL, m["user"])
 			}
-			if _, gs, err := dexReadText(ctx, ad, "", "SHOW GRANTS FOR "+name); err == nil {
-				for _, g := range gs {
-					text := dexReAuthPart.ReplaceAllString(dexText(g[0]), "$2")
-					if i := strings.LastIndex(text, " TO "); i > 0 {
-						rest := text[i:]
-						if text = text[:i]; strings.HasSuffix(rest, "WITH GRANT OPTION") {
-							text += " WITH GRANT OPTION"
-						}
-					}
-					add(who, text, "granted")
+			_, gs, err := dexReadText(ctx, ad, "", "SHOW GRANTS FOR "+name)
+			if err != nil {
+				out.noGrants[who] = true
+				if refused++; why == nil {
+					why = err
 				}
+				continue
 			}
+			for _, g := range gs {
+				text := dexReAuthPart.ReplaceAllString(dexText(g[0]), "$2")
+				if i := strings.LastIndex(text, " TO "); i > 0 {
+					rest := text[i:]
+					if text = text[:i]; strings.HasSuffix(rest, "WITH GRANT OPTION") {
+						text += " WITH GRANT OPTION"
+					}
+				}
+				add(who, text, dexGranted)
+			}
+		}
+		if refused > 0 {
+			out.notes = append(out.notes, fmt.Sprintf("the grants of %d accounts could not be read, and are not compared: %s", refused, why))
 		}
 	case dexPostgres:
 		_, rows, err := dexReadText(ctx, ad, "", `SELECT r.rolname, coalesce(nullif(concat_ws(', ', CASE WHEN rolsuper THEN 'superuser' END, CASE WHEN rolcanlogin THEN 'login' END,
@@ -386,7 +453,7 @@ func dexReadUsers(ctx context.Context, ad dexAdapter, engine string) ([]dexFact,
 		  (SELECT string_agg(g.rolname, ', ' ORDER BY g.rolname) FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid WHERE m.member = r.oid)
 		  FROM pg_roles r WHERE r.rolname !~ '^pg_' ORDER BY 1`)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
 		for _, r := range rows {
 			who := dexText(r[0])
@@ -404,6 +471,8 @@ func dexReadUsers(ctx context.Context, ad dexAdapter, engine string) ([]dexFact,
 			for _, r := range rows {
 				add(dexText(r[0]), dexPwRow, dexText(r[1]))
 			}
+		} else {
+			noPasswords(err)
 		}
 		if _, rows, err := dexReadText(ctx, ad, "", "SELECT datname, array_to_string(datacl, ', ') FROM pg_database WHERE datacl IS NOT NULL ORDER BY 1"); err == nil {
 			for _, r := range rows {
@@ -413,7 +482,7 @@ func dexReadUsers(ctx context.Context, ad dexAdapter, engine string) ([]dexFact,
 	case dexValkey:
 		_, rows, err := dexReadText(ctx, ad, "0", "ACL LIST")
 		if err != nil {
-			return nil, err
+			return out, err
 		}
 		for _, r := range rows {
 			who, rules, pw := dexACL(dexText(r[len(r)-1]))
@@ -423,20 +492,35 @@ func dexReadUsers(ctx context.Context, ad dexAdapter, engine string) ([]dexFact,
 			}
 		}
 	case dexMongoDB:
-		m, err := dexAskMongo(ctx, ad, "admin", `{"usersInfo":{"forAllDBs":true}}`)
+		m, err := dexAskMongo(ctx, ad, "admin", `{"usersInfo":{"forAllDBs":true},"showCredentials":true}`)
 		if err != nil {
-			return nil, err
+			first := err
+			if m, err = dexAskMongo(ctx, ad, "admin", `{"usersInfo":{"forAllDBs":true}}`); err != nil {
+				return out, err
+			}
+			noPasswords(first)
 		}
 		us, _ := m["users"].([]any)
 		for _, u := range us {
 			who := dexStr(dexPath(u, "user")) + "@" + dexStr(dexPath(u, "db"))
+			if c, _ := dexPath(u, "credentials").(map[string]any); len(c) > 0 {
+				var how []string
+				for k := range c {
+					how = append(how, k)
+				}
+				sort.Strings(how)
+				add(who, "signs in with", strings.Join(how, ", "))
+				// A digest even here: what the server keeps is enough to sign in with.
+				b, _ := json.Marshal(c)
+				add(who, dexPwRow, fmt.Sprintf("%x", sha256.Sum256(b)))
+			}
 			roles, _ := dexPath(u, "roles").([]any)
 			for _, r := range roles {
-				add(who, "role "+dexStr(dexPath(r, "role"))+" on "+dexStr(dexPath(r, "db")), "granted")
+				add(who, "role "+dexStr(dexPath(r, "role"))+" on "+dexStr(dexPath(r, "db")), dexGranted)
 			}
 		}
 	default:
-		return nil, fmt.Errorf("%s has no accounts to read here", engine)
+		return out, fmt.Errorf("%s has no accounts to read here", engine)
 	}
 	return out, nil
 }
@@ -459,18 +543,73 @@ func dexACL(line string) (who, rules, pw string) {
 	return f[1], strings.Join(keep, " "), strings.Join(pws, "")
 }
 
-func (a *App) handleDexMembersUsers(w http.ResponseWriter, r *http.Request) {
-	a.dexMembersTable(w, r, 90, func(ctx context.Context, c dexCluster) (dexTable, error) {
-		t := a.dexCompare(ctx, c, 60*time.Second, func(ctx context.Context, t dexTarget, ad dexAdapter) ([]dexFact, error) {
-			return dexReadUsers(ctx, ad, t.Conn.Engine)
-		})
-		for i := range t.Rows {
-			if t.Rows[i].Sub == dexPwRow {
-				dexLetters(&t.Rows[i], "set")
+// dexUserRows hides the passwords, and takes out of a row the members whose part of it was not read:
+// a grant that nobody asked for is not missing.
+func dexUserRows(rows []dexRow, reads []dexUsersRead, ok []bool) {
+	for j := range rows {
+		r := &rows[j]
+		read := slices.Clone(ok)
+		grant := slices.ContainsFunc(r.Cells, func(c *string) bool { return dexText(c) == dexGranted })
+		for i := range reads {
+			if ok[i] && r.Cells[i] == nil && (r.Sub == dexPwRow && reads[i].noPw || grant && reads[i].noGrants[r.Name]) {
+				read[i] = false
 			}
 		}
+		if slices.Equal(read, ok) {
+			if r.Sub == dexPwRow {
+				dexLetters(r, "set")
+			}
+			continue
+		}
+		if r.Differs, r.Odd = dexCellsDiffer(r.Cells, read), nil; r.Differs {
+			r.Odd = dexOdd(r.Cells, read)
+		}
+		if r.Sub == dexPwRow {
+			dexLetters(r, "set")
+		}
+		for i := range read {
+			if ok[i] && !read[i] {
+				not := dexUserNot
+				r.Cells[i] = &not
+			}
+		}
+	}
+}
+
+func (a *App) handleDexMembersUsers(w http.ResponseWriter, r *http.Request) {
+	a.dexMembersTable(w, r, 90, func(ctx context.Context, c dexCluster) (dexTable, error) {
+		reads, at := make([]dexUsersRead, len(c.Members)), map[string]int{}
+		for i, m := range c.Members {
+			at[m.ID] = i
+		}
+		t := a.dexCompare(ctx, c, 60*time.Second, func(ctx context.Context, t dexTarget, ad dexAdapter) ([]dexFact, error) {
+			r, err := dexReadUsers(ctx, ad, t.Conn.Engine)
+			reads[at[t.Conn.ID]] = r
+			return r.facts, err
+		})
+		ok := make([]bool, len(reads))
+		for i := range ok {
+			ok[i] = t.Cluster.Members[i].Error == nil
+		}
+		dexUserRows(t.Rows, reads, ok)
 		sort.SliceStable(t.Rows, func(i, j int) bool { return t.Rows[i].Name < t.Rows[j].Name })
-		t.Note = "Passwords are compared, not shown. An account made separately on two members can hold the same password and still differ here, because each is stored with a salt of its own."
+		t.Note = "Passwords are compared, not shown."
+		if c.Engine != dexValkey { // its hashes have no salt
+			t.Note += " An account made separately on two members can hold the same password and still differ here, because each is stored with a salt of its own."
+		}
+		switch c.Engine {
+		case dexPostgres:
+			t.Note += " Privileges on tables, schemas and functions are compared under Schema."
+		case dexMongoDB:
+			t.Note += " What a role of your own allows is not compared."
+		}
+		for i, r := range reads {
+			for _, n := range r.notes {
+				if ok[i] {
+					t.Note += " On " + c.Members[i].Label + ", " + strings.TrimSuffix(n, ".") + "."
+				}
+			}
+		}
 		if c.Kind == "patroni" || c.Kind == "repmgr" || c.Kind == "pgstream" {
 			t.Note = "Streaming replication copies accounts with everything else, so a difference here means a replica is behind. " + t.Note
 		}
@@ -478,196 +617,42 @@ func (a *App) handleDexMembersUsers(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ---------------------------------------------------------------- schema
-
-func dexReadSchema(ctx context.Context, ad dexAdapter, engine, db string) ([]dexFact, error) {
-	var out []dexFact
-	add := func(table, what, val string) { out = append(out, dexFact{Name: table, Sub: what, Val: val}) }
-	each := func(sql string, fn func(r []string)) error {
-		_, rows, err := dexReadText(ctx, ad, db, sql)
-		for _, r := range rows {
-			s := make([]string, len(r))
-			for i := range r {
-				s[i] = dexText(r[i])
-			}
-			fn(s)
-		}
-		if len(rows) >= dexMaxLimit {
-			return fmt.Errorf("this database has more than %d columns or indexes, too many to compare at once", dexMaxLimit)
-		}
-		return err
-	}
-	switch engine {
-	case dexMySQL:
-		q := dexQuoteLiteral(dexMySQL, db)
-		err := each("SELECT TABLE_NAME, TABLE_TYPE, COALESCE(ENGINE,''), COALESCE(TABLE_COLLATION,''), COALESCE(CREATE_OPTIONS,'') FROM information_schema.TABLES WHERE TABLE_SCHEMA = "+q+" ORDER BY TABLE_NAME", func(r []string) {
-			add(r[0], "", strings.ToLower(strings.TrimPrefix(r[1], "BASE ")))
-			for i, what := range []string{"engine", "collation", "options"} {
-				if r[2+i] != "" {
-					add(r[0], what, r[2+i])
-				}
-			}
-		})
-		if err != nil {
-			return nil, err
-		}
-		if err := each("SELECT TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT IS NULL, COALESCE(COLUMN_DEFAULT,''), EXTRA, COALESCE(COLLATION_NAME,'') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = "+q+" ORDER BY TABLE_NAME, ORDINAL_POSITION", func(r []string) {
-			v := r[2] + ". " + r[3]
-			if r[4] == "NO" {
-				v += " NOT NULL"
-			}
-			if r[5] == "0" {
-				v += " DEFAULT " + r[6]
-			}
-			for _, x := range []string{r[7], r[8]} {
-				if x != "" {
-					v += " " + x
-				}
-			}
-			add(r[0], "column "+r[1], v)
-		}); err != nil {
-			return nil, err
-		}
-		type ix struct{ t, n string }
-		def, order := map[ix]string{}, []ix{}
-		if err := each("SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COALESCE(COLUMN_NAME,'(expression)'), COALESCE(SUB_PART,''), INDEX_TYPE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = "+q+" ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX", func(r []string) {
-			k := ix{r[0], r[1]}
-			if def[k] == "" {
-				order = append(order, k)
-				def[k] = map[string]string{"0": "unique "}[r[2]] + strings.ToLower(r[5]) + " "
-			} else {
-				def[k] += ", "
-			}
-			def[k] += r[3]
-			if r[4] != "" {
-				def[k] += "(" + r[4] + ")"
-			}
-		}); err != nil {
-			return nil, err
-		}
-		for _, k := range order {
-			add(k.t, "index "+k.n, def[k])
-		}
-		return out, each("SELECT EVENT_OBJECT_TABLE, TRIGGER_NAME, CONCAT(ACTION_TIMING, ' ', EVENT_MANIPULATION, ' ', ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = "+q, func(r []string) {
-			add(r[0], "trigger "+r[1], r[2])
-		})
-	case dexPostgres:
-		const user = " AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_(toast|temp)' "
-		if err := each("SELECT n.nspname || '.' || c.relname, CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table' WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' ELSE 'foreign table' END || CASE c.relpersistence WHEN 'u' THEN ', unlogged' ELSE '' END, coalesce(array_to_string(c.reloptions, ', '), '') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p','v','m','f')"+user+"ORDER BY 1", func(r []string) {
-			add(r[0], "", r[1])
-			if r[2] != "" {
-				add(r[0], "options", r[2])
-			}
-		}); err != nil {
-			return nil, err
-		}
-		if err := each("SELECT n.nspname || '.' || c.relname, a.attname, format_type(a.atttypid, a.atttypmod) || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END || coalesce(' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid), '') FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','p','v','m','f')"+user+"ORDER BY 1, a.attnum", func(r []string) {
-			add(r[0], "column "+r[1], r[2])
-		}); err != nil {
-			return nil, err
-		}
-		if err := each("SELECT n.nspname || '.' || c.relname, ic.relname, pg_get_indexdef(i.indexrelid) || CASE WHEN i.indisvalid THEN '' ELSE ' (not valid)' END FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE true"+user+"ORDER BY 1, 2", func(r []string) {
-			add(r[0], "index "+r[1], r[2])
-		}); err != nil {
-			return nil, err
-		}
-		return out, each("SELECT n.nspname || '.' || c.relname, k.conname, pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE k.contype IN ('c','f')"+user+"ORDER BY 1, 2", func(r []string) {
-			add(r[0], "constraint "+r[1], r[2])
-		})
-	case dexMongoDB:
-		page, err := ad.ListObjects(ctx, db, "", "", "", "")
-		if err != nil {
-			return nil, err
-		}
-		for _, n := range page.Nodes {
-			add(n.Name, "", n.Kind)
-			if n.Kind != dexKindCollection {
-				continue
-			}
-			d, err := dexAskMongo(ctx, ad, db, `{"listIndexes":`+dexJSONText(n.Name)+`}`)
-			if err != nil {
-				return nil, err
-			}
-			ixs, _ := dexPath(d, "cursor", "firstBatch").([]any)
-			for _, x := range ixs {
-				m, _ := x.(map[string]any)
-				name := dexStr(m["name"])
-				delete(m, "name")
-				delete(m, "v")
-				b, _ := json.Marshal(m)
-				add(n.Name, "index "+name, string(b))
-			}
-		}
-		return out, nil
-	}
-	return nil, fmt.Errorf("Valkey has no schema to compare. Its keys are under Keys")
-}
-
 func dexJSONText(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
-}
-
-// dexCollapse keeps one row for a table that is missing on a member: its columns are missing too,
-// and saying so for each hides what else differs.
-func dexCollapse(rows []dexRow) []dexRow {
-	gone := map[string]bool{}
-	for _, r := range rows {
-		if r.Sub != "" {
-			continue
-		}
-		for _, c := range r.Cells {
-			if c == nil && r.Differs {
-				gone[r.Name] = true
-			}
-		}
-	}
-	out := rows[:0]
-	for _, r := range rows {
-		if r.Sub == "" || !gone[r.Name] {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-func (a *App) handleDexMembersSchema(w http.ResponseWriter, r *http.Request) {
-	db := r.URL.Query().Get("database")
-	a.dexMembersTable(w, r, 120, func(ctx context.Context, c dexCluster) (dexTable, error) {
-		if db == "" {
-			return dexTable{}, fmt.Errorf("pick a database first")
-		}
-		c.dataMembers()
-		t := a.dexCompare(ctx, c, 90*time.Second, func(ctx context.Context, t dexTarget, ad dexAdapter) ([]dexFact, error) {
-			return dexReadSchema(ctx, ad, t.Conn.Engine, db)
-		})
-		tables := map[string]bool{}
-		for _, r := range t.Rows {
-			tables[r.Name] = true
-		}
-		t.Rows = dexCollapse(t.Rows)
-		t.onlyDiffering()
-		for _, r := range t.Rows {
-			delete(tables, r.Name)
-		}
-		sort.SliceStable(t.Rows, func(i, j int) bool { return t.Rows[i].Name < t.Rows[j].Name })
-		t.Same = len(tables)
-		if c.Sharded {
-			t.Note = "A collection that is not sharded lives on one shard only, so missing from the others is normal."
-		}
-		return t, nil
-	})
 }
 
 // dataMembers leaves out the members that hold no data of their own.
 func (c *dexCluster) dataMembers() {
 	out := []dexMember{}
 	for _, m := range c.Members {
-		if !m.Router {
+		if !m.Router && !m.Config {
 			out = append(out, m)
 		}
 	}
 	c.Members = out
+	if c.Sharded && c.oneSet() {
+		c.Sharded = false // copies of one shard
+	}
+}
+
+// oneSet says the members are all of one shard's replica set, and so hold the same rows.
+func (c *dexCluster) oneSet() bool {
+	for _, m := range c.Members {
+		if m.Set == "" || m.Set != c.Members[0].Set {
+			return false
+		}
+	}
+	return len(c.Members) > 0
+}
+
+// dexTableParam is the table a request names, with its schema where one is given.
+func dexTableParam(r *http.Request) string {
+	n, s := r.URL.Query().Get("name"), r.URL.Query().Get("schema")
+	if n != "" && s != "" {
+		return s + "." + n
+	}
+	return n
 }
 
 // ---------------------------------------------------------------- row counts
@@ -721,7 +706,7 @@ func dexReadCounts(ctx context.Context, ad dexAdapter, engine, db string, only m
 	}
 	for _, r := range rows {
 		n, v := dexText(r[0]), dexText(r[1])
-		if only != nil && !only[n] {
+		if only != nil && !only[n] && !only[strings.ReplaceAll(n, `"`, "")] {
 			continue
 		}
 		if exact {
@@ -738,12 +723,58 @@ func dexReadCounts(ctx context.Context, ad dexAdapter, engine, db string, only m
 	return out, nil
 }
 
+// dexCountsAtOne counts in snapshots that all have the same position. ok is false when there are none
+// to be had, or a member could not finish in its own.
+func (a *App) dexCountsAtOne(ctx context.Context, c dexCluster, db string, only map[string]bool) (t dexTable, ok bool) {
+	c.Members = slices.Clone(c.Members)
+	run, done := a.dexSumHold(ctx, &c, db, a.dexLead(ctx, c))
+	defer done()
+	if _, n := run.taking(); n < len(c.Members) || !run.fix(ctx) {
+		return t, false
+	}
+	facts, oks := make([][]dexFact, len(c.Members)), make([]bool, len(c.Members))
+	var wg sync.WaitGroup
+	t0 := time.Now()
+	for i, s := range run.held {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var err error
+			facts[i], err = dexReadCounts(ctx, s.ad, c.Engine, db, only, true)
+			oks[i] = err == nil
+		}()
+	}
+	wg.Wait()
+	if slices.Contains(oks, false) {
+		return t, false
+	}
+	return dexTable{Cluster: c, Rows: dexLineUp(facts, oks), SpreadMs: float64(time.Since(t0).Milliseconds()), Note: "Counted. " + run.words(dexQuiet{})}, true
+}
+
+// dexLead is the member that takes writes, or the first.
+func (a *App) dexLead(ctx context.Context, c dexCluster) int {
+	for i, f := range dexFan(ctx, a, c.Members, dexFanReadTime, func(ctx context.Context, _ int, t dexTarget, ad dexAdapter) (bool, error) {
+		st, err := dexReadState(ctx, ad, t.Conn.Engine)
+		return st.Writer && st.Role != "replica", err
+	}) {
+		if f.Val {
+			return i
+		}
+	}
+	return 0
+}
+
 func (a *App) dexCompareCounts(ctx context.Context, c dexCluster, db string, only map[string]bool, exact bool) dexTable {
 	c.dataMembers()
 	read := func(only map[string]bool) dexTable {
 		return a.dexCompare(ctx, c, 4*time.Minute, func(ctx context.Context, t dexTarget, ad dexAdapter) ([]dexFact, error) {
 			return dexReadCounts(ctx, ad, t.Conn.Engine, db, only, exact)
 		})
+	}
+	if exact && !c.Sharded && len(c.Members) > 1 && (c.Engine == dexMySQL || c.Engine == dexPostgres) {
+		if t, ok := a.dexCountsAtOne(ctx, c, db, only); ok {
+			return t
+		}
 	}
 	before := a.dexPositions(ctx, c, exact && !c.Sharded)
 	t := read(only)
@@ -799,7 +830,7 @@ func (a *App) handleDexMembersCounts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	db, exact := q.Get("database"), q.Get("exact") == "1"
 	var only map[string]bool
-	if n := q.Get("name"); n != "" {
+	if n := dexTableParam(r); n != "" {
 		only = map[string]bool{n: true}
 	}
 	a.dexMembersTable(w, r, 300, func(ctx context.Context, c dexCluster) (dexTable, error) {

@@ -7,7 +7,7 @@ import { usePolling } from '../lib/usePolling.jsx'
 import { TOOL_HELP } from '../lib/help.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { TargetPicker } from '../components/TargetPicker.jsx'
-import { sendHandoff } from '../lib/handoff.js'
+import { sendHandoff, useHandoff } from '../lib/handoff.js'
 import { openStackInDesigner } from '../lib/stackNav.js'
 
 // Data Generator — pick a running PostgreSQL/MySQL/MongoDB connection provisioned by Database
@@ -120,23 +120,43 @@ export default function DataGenerator() {
     </Button>
   )
 
-  async function pickDb(name) {
+  async function pickDb(name, c = conn) {
     setDb(name); setSel(null); setMeta(null); setPreview(null); setTest(null); setErr('')
-    try { setTables((await datagenApi.tables(conn.stackId, conn.nodeId, name)) || []) }
-    catch (e) { setErr(e.message) }
+    try { const list = (await datagenApi.tables(c.stackId, c.nodeId, name)) || []; setTables(list); return list }
+    catch (e) { setErr(e.message); return [] }
   }
+
+  // A table sent by the Database Explorer: its server, database and table picked, nothing generated.
+  const [sent, setSent] = useState(null)
+  useHandoff('dg.open', (raw) => { try { setSent(JSON.parse(raw)) } catch { /* not one of ours */ } })
+  useEffect(() => {
+    if (!sent || conns === null) return
+    const h = sent
+    setSent(null)
+    const c = h.nodeIds.map((id) => conns.find((x) => String(x.stackId) === String(h.stackId) && String(x.nodeId) === id)).find(Boolean)
+    if (!c) { setErr(`${h.label || 'That server'} is not among the servers this page can fill.`); return }
+    setMode('table')
+    ;(async () => {
+      await pickConn(c)
+      if (!h.database) return
+      const list = await pickDb(h.database, c)
+      const t = list.find((x) => x.table === h.table && (!h.schema || !x.schema || x.schema === h.schema))
+      if (t) await pickTable(t, c, h.database)
+      else if (h.table) setErr(`${h.table} is not among the tables of ${h.database} on ${c.label || c.nodeId}.`)
+    })()
+  }, [sent, conns]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const isMongo = conn?.engine === 'mongodb'
   const isValkey = conn?.engine === 'valkey'
   // MongoDB has no foreign keys, so no Several tables tab.
   useEffect(() => { if (isMongo && mode === 'set') setMode('table') }, [isMongo, mode])
 
-  async function pickTable(t) {
+  async function pickTable(t, c = conn, database = db) {
     setSel(t); setMeta(null); setPreview(null); setTest(null); setJob(null); setErr('')
     try {
-      const m = await datagenApi.columns(conn.stackId, conn.nodeId, db, t.schema || '', t.table)
+      const m = await datagenApi.columns(c.stackId, c.nodeId, database, t.schema || '', t.table)
       setMeta(m)
-      if (conn.engine === 'mongodb') {
+      if (c.engine === 'mongodb') {
         setMfields(metaToMFields(m.columns))
       } else {
         const c0 = {}

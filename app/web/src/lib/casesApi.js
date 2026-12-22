@@ -37,6 +37,12 @@ export const casesApi = {
   removeItem: async (id, iid) => toJSON(await fetch(`/api/cases/${id}/items/${iid}`, { method: 'DELETE', credentials: 'same-origin' })),
   topology: async (id, op) => toJSON(await fetch(`/api/cases/${id}/topology`, json('POST', op))),
   logs: async (id, items) => toJSON(await fetch(`/api/cases/${id}/logsummary`, json('POST', { items }))),
+  // text is an item's own bytes, read as text.
+  text: async (id, iid) => {
+    const res = await fetch(`/api/cases/${id}/items/${iid}/raw`, { credentials: 'same-origin' })
+    if (!res.ok) throw new Error(`Request failed (${res.status})`)
+    return res.text()
+  },
   rawUrl: (id, iid) => `/api/cases/${id}/items/${iid}/raw`,
   exportUrl: (id) => `/api/cases/${id}/export`,
   importCase: async (file) => {

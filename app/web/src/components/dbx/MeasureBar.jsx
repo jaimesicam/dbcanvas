@@ -6,6 +6,7 @@
 import { CostView } from './measure/Cost.jsx'
 import { RepeatPanel } from './measure/Repeat.jsx'
 import { WatchPanel } from './measure/Watch.jsx'
+import { useAcross } from './members/across.js'
 import { TouchLine, TryPanel } from './measure/Try.jsx'
 import { PlanTools } from './measure/Plans.jsx'
 import { hasStatement } from './measure/lib.js'
@@ -20,8 +21,9 @@ const MEASURE_WHY = {
 
 // onLoop(runs) takes the statement to the Query Runner; without it Repeat only says where to go.
 export function MeasureBar({ tab, conn, patch, onRun, say, selRef, onLoop }) {
-  if (!conn) return null
   const open = tab.measurePanel || ''
+  const across = useAcross(conn, tab, open === 'watch')
+  if (!conn) return null
   const toggle = (id) => patch({ measurePanel: open === id ? '' : id })
   const ready = hasStatement(tab, conn)
   const btn = (on) => `rounded-md border px-2 py-1 text-xs hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-50 ${on ? 'border-primary bg-primary/10 text-primary' : ''}`
@@ -39,8 +41,8 @@ export function MeasureBar({ tab, conn, patch, onRun, say, selRef, onLoop }) {
       <button type="button" className={btn(open === 'repeat')} disabled={!ready && !open} title={ready ? 'Run it several times and compare the times' : 'Write a statement first.'} onClick={() => toggle('repeat')}>Repeat</button>
       <button type="button" className={btn(open === 'watch')} disabled={!ready && !open} title={ready ? 'Run it every few seconds and see what changes' : 'Write a statement first.'} onClick={() => toggle('watch')}>Watch</button>
       {open === 'repeat' && <RepeatPanel {...props} onLoop={onLoop} onClose={close} />}
-      {open === 'watch' && <WatchPanel key={tab.connectionId} {...props} onClose={close} />}
-      {sql && <TouchLine {...props} />}
+      {open === 'watch' && <WatchPanel key={tab.connectionId} {...props} onClose={close} across={across} />}
+      {(sql || conn.engine === 'mongodb') && <TouchLine {...props} />}
       {tab.tried && <TryPanel {...props} onRun={onRun} />}
     </>
   )

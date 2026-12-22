@@ -69,11 +69,15 @@ type qrStop struct {
 
 // qrCardSpec is one card as the page and a scenario file write it.
 type qrCardSpec struct {
-	ID           string   `json:"id" yaml:"id"`
-	Label        string   `json:"label,omitempty" yaml:"label,omitempty"`
-	StackID      int64    `json:"stackId,omitempty" yaml:"stackId,omitempty"`
-	NodeID       string   `json:"nodeId,omitempty" yaml:"nodeId,omitempty"`
-	Database     string   `json:"database,omitempty" yaml:"database,omitempty"`
+	ID       string `json:"id" yaml:"id"`
+	Label    string `json:"label,omitempty" yaml:"label,omitempty"`
+	StackID  int64  `json:"stackId,omitempty" yaml:"stackId,omitempty"`
+	NodeID   string `json:"nodeId,omitempty" yaml:"nodeId,omitempty"`
+	Database string `json:"database,omitempty" yaml:"database,omitempty"`
+	// Account is the name of the account the card's sessions connect as, "" for the server's usual
+	// one. It is one of those DBCanvas holds a password for on that server; the password is looked up
+	// at the run and is in no request, view or file.
+	Account      string   `json:"account,omitempty" yaml:"account,omitempty"`
 	SetupSQL     string   `json:"setupSQL,omitempty" yaml:"setupSQL,omitempty"`
 	SQL          string   `json:"sql" yaml:"sql"`
 	TeardownSQL  string   `json:"teardownSQL,omitempty" yaml:"teardownSQL,omitempty"`
@@ -225,6 +229,9 @@ func qrValidate(cards []qrCardSpec) qrProblems {
 		}
 		if c.StackID == 0 || c.NodeID == "" {
 			add(id, "server", "choose a server")
+		}
+		if len(c.Account) > 128 || strings.ContainsFunc(c.Account, func(r rune) bool { return r < ' ' }) {
+			add(id, "account", "not the name of an account")
 		}
 		for _, part := range []struct{ field, text string }{{"setupSQL", c.SetupSQL}, {"sql", c.SQL}, {"teardownSQL", c.TeardownSQL}} {
 			steps, err := qrParseScript(part.text)

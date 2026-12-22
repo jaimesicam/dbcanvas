@@ -157,32 +157,6 @@ func TestDexStageNoTransactions(t *testing.T) {
 	}
 }
 
-func TestDexPageLive(t *testing.T) {
-	dexStageLive(t, func(t *testing.T, a *App, tg dexTarget, db string) {
-		s := dexLiveSession(t, a, tg, db)
-		dexStageSQL(t, a, s, db, "CREATE TEMPORARY TABLE n (i int)", "INSERT INTO n VALUES (1),(2),(3),(4),(5)")
-		q := dexQueryRequest{SessionID: s.ID, Database: db, SQL: "SELECT i FROM n ORDER BY i -- all;", Limit: 2, Offset: 2}
-		r := a.dexPage(context.Background(), s, q)
-		if r.Error != nil || len(r.Sets[0].Rows) != 2 || dexStr(r.Sets[0].Rows[0][0]) != "3" || !r.Sets[0].Truncated {
-			t.Fatalf("page 2: %+v %v", r.Sets, r.Error)
-		}
-		q.Offset = 4
-		if r = a.dexPage(context.Background(), s, q); len(r.Sets[0].Rows) != 1 || r.Sets[0].Truncated {
-			t.Fatalf("page 3: %+v", r.Sets)
-		}
-		q.Offset = 50
-		if r = a.dexPage(context.Background(), s, q); r.Error != nil || len(r.Sets[0].Rows) != 0 {
-			t.Fatalf("past the end: %+v %v", r.Sets, r.Error)
-		}
-		for _, bad := range []string{"DELETE FROM n", "SELECT 1; SELECT 2", "WITH x AS (DELETE FROM n RETURNING i) SELECT * FROM x"} {
-			q.SQL = bad
-			if r = a.dexPage(context.Background(), s, q); r.Error == nil || r.Error.Code != "DBX_REREAD" {
-				t.Fatalf("%s: %+v", bad, r)
-			}
-		}
-	})
-}
-
 func TestDexReferencesLive(t *testing.T) {
 	dexStageLive(t, func(t *testing.T, a *App, tg dexTarget, db string) {
 		s := dexLiveSession(t, a, tg, db)

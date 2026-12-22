@@ -37,24 +37,33 @@ type dexNoteGroup struct {
 func dexNotesRoutes() []apiRoute {
 	return []apiRoute{
 		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/schemanotes", Group: gExplorer, Handler: m((*App).handleDexSchemaNotes),
-			Summary: "What is worth a look in a database (?database=, and ?schema= for PostgreSQL): tables without a primary key, unused and duplicate indexes and the like, each with why it matters and the statement that would change it. Nothing is changed."},
+			Summary: "What is worth a look in a database (?database=, ?schema= for PostgreSQL, and ?table= for one table of it): tables without a primary key, unused and duplicate indexes and the like, each with why it matters and the statement that would change it. Nothing is changed."},
 	}
 }
 
 func (a *App) handleDexSchemaNotes(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	database, schema := q.Get("database"), q.Get("schema")
+	database, schema, table := q.Get("database"), q.Get("schema"), q.Get("table")
 	a.dexWithConn(w, r, r.PathValue("cid"), 90, func(ctx context.Context, ad dexAdapter, t dexTarget) {
 		s, err := dexCheckAsk(ctx, ad, t.Conn.Engine)
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"error": dexAsDexError(t.Conn.Engine, err)})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"server": s, "groups": dexSchemaNotes(ctx, ad, s, database, schema)})
+		writeJSON(w, http.StatusOK, map[string]any{"server": s, "groups": dexSchemaNotes(ctx, ad, s, database, schema, table)})
 	})
 }
 
-func dexSchemaNotes(ctx context.Context, ad dexAdapter, s dexCheckServer, database, schema string) []dexNoteGroup {
+// dexNoteOnly is the context key of the one collection a look is about: the checks that go over
+// every collection then read only that one.
+type dexNoteOnly struct{}
+
+// dexSchemaNotes looks a database over, or with table the one table of it: the checks are the
+// same, and only what they say about it is kept.
+func dexSchemaNotes(ctx context.Context, ad dexAdapter, s dexCheckServer, database, schema, table string) []dexNoteGroup {
+	if table != "" {
+		ctx = context.WithValue(ctx, dexNoteOnly{}, table)
+	}
 	out := []dexNoteGroup{}
 	scope := database
 	if s.Engine == dexPostgres {
@@ -75,12 +84,15 @@ func dexSchemaNotes(ctx context.Context, ad dexAdapter, s dexCheckServer, databa
 			continue
 		}
 		set := res.Result.Sets[0]
-		g.Count, g.More = len(res.Notes), set.Truncated
-		for i, n := range res.Notes {
-			if i >= dexNotesMax {
-				break
+		g.More = set.Truncated
+		for _, n := range res.Notes {
+			o := dexNoteObject(s.Engine, database, dexCheckRowOf(set, n.Row))
+			if table != "" && (o == nil || o.Name != table || schema != "" && o.Schema != schema) {
+				continue
 			}
-			g.Notes = append(g.Notes, dexSchemaNote{Object: dexNoteObject(s.Engine, database, dexCheckRowOf(set, n.Row)), Text: n.Text, Fix: n.Fix})
+			if g.Count++; g.Count <= dexNotesMax {
+				g.Notes = append(g.Notes, dexSchemaNote{Object: o, Text: n.Text, Fix: n.Fix})
+			}
 		}
 		out = append(out, g)
 	}

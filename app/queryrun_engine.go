@@ -32,11 +32,13 @@ type qrTargetConn struct {
 	key         string // stackID/nodeID
 	engine      string // mysql | postgres
 	driver      string
-	dsn         string
+	dsn         string // as the server's usual account: the run's own reads, gates and kills
+	cardDSN     string // as the card's account, for its sessions
 	stackID     int64
 	containerID string
 	k8s         *k8sDialTarget
 	user, pass  string
+	as, asPass  string // the card's account, "" for the usual one
 	port        int
 	label       string
 	stackName   string
@@ -60,6 +62,7 @@ type qrServer struct {
 	proxy  bool
 	db     *sql.DB
 	token  string
+	sent   atomic.Int64 // reads of the poller, for the evidence to leave out (qrEvServer.ownSent)
 
 	mu      sync.Mutex
 	rows    []qrProcRow
@@ -379,7 +382,7 @@ func (run *qrRun) prepare() error {
 		}
 		c.server = run.servers[c.target.key]
 		run.step(fmt.Sprintf("Opening %d session(s) for %s", c.spec.Threads, c.label))
-		db, err := run.app.openStackDB(c.target.stackID, c.target.containerID, c.target.driver, c.target.dsn)
+		db, err := run.app.openStackDB(c.target.stackID, c.target.containerID, c.target.driver, c.target.cardDSN)
 		if err != nil {
 			return fmt.Errorf("%s: %v", c.label, err)
 		}
@@ -456,7 +459,7 @@ func (s *qrServer) connections(ctx context.Context) (max, cur int, err error) {
 	if s.engine == "postgres" {
 		q = "SELECT current_setting('max_connections')::int, (SELECT count(*)::int FROM pg_stat_activity WHERE backend_type = 'client backend')"
 	}
-	err = s.db.QueryRowContext(ctx, "/* "+s.token+" */ "+q).Scan(&max, &cur)
+	err = s.db.QueryRowContext(ctx, dexTaggedLook(s.engine, q, s.token)).Scan(&max, &cur)
 	return
 }
 
@@ -1186,7 +1189,7 @@ func (run *qrRun) exec(c *qrCard, s *qrSession, sql string, iteration int64, ste
 		c.rec.seg(s.idx, "running", "", end)
 	}
 	s.mu.Unlock()
-	l := qrStmtLog{Session: s.idx + 1, Iteration: iteration, Step: step + 1, Part: part, SQL: qrClip(sql, 300),
+	l := qrStmtLog{Session: s.idx + 1, Iteration: iteration, Step: step + 1, Part: part, SQL: qrClip(sql, 300), Full: qrWhole(sql),
 		Start: c.rec.ms(start), End: c.rec.ms(end), Rows: res.affected}
 	outcome, class := "ok", ""
 	s.mu.Lock()
@@ -1347,7 +1350,7 @@ func (run *qrRun) runTeardown(c *qrCard) {
 			_, err := s.conn.ExecContext(ctx, "/* "+c.token+" */ "+sql)
 			cancel()
 			if c.rec != nil {
-				l := qrStmtLog{Session: s.idx + 1, Step: k + 1, Part: "teardown", SQL: qrClip(sql, 300),
+				l := qrStmtLog{Session: s.idx + 1, Step: k + 1, Part: "teardown", SQL: qrClip(sql, 300), Full: qrWhole(sql),
 					Start: c.rec.ms(start), End: c.rec.ms(time.Now()), Outcome: "ok"}
 				if err != nil {
 					l.Outcome, l.Message = "error", qrClip(err.Error(), 500)
@@ -1448,7 +1451,8 @@ func (s *qrServer) readProcesslist(ctx context.Context) ([]qrProcRow, error) {
 	var lastErr error
 	for _, q := range queries {
 		qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		rows, err := s.db.QueryContext(qctx, "/* "+s.token+" */ "+q)
+		s.sent.Add(1)
+		rows, err := s.db.QueryContext(qctx, dexTaggedLook(s.engine, q, s.token))
 		if err != nil {
 			cancel()
 			lastErr = err
@@ -1458,7 +1462,11 @@ func (s *qrServer) readProcesslist(ctx context.Context) ([]qrProcRow, error) {
 		for rows.Next() {
 			var r qrProcRow
 			if rows.Scan(&r.ID, &r.Text, &r.State, &r.AgeMs) == nil {
-				if strings.Contains(r.Text, s.token) {
+				// What DBCanvas sends to look opens no gate: this poller, the evidence and the
+				// Explorer's reads. A person's statement in an Explorer tab, or a card's, is
+				// load and may (dexobserve.go). A session idle in a transaction shows its last
+				// statement, which can be the Explorer's although the transaction is the person's.
+				if dexObserves(r.Text) && !strings.HasPrefix(r.State, "idle in transaction") {
 					continue
 				}
 				out = append(out, r)
@@ -1517,7 +1525,8 @@ func (s *qrServer) metric(ctx context.Context, q string) (float64, error) {
 	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var v sql.NullFloat64
-	if err := s.db.QueryRowContext(qctx, "/* "+s.token+" */ "+q).Scan(&v); err != nil {
+	s.sent.Add(1)
+	if err := s.db.QueryRowContext(qctx, dexTaggedLook(s.engine, q, s.token)).Scan(&v); err != nil {
 		return 0, err
 	}
 	return v.Float64, nil
@@ -1604,7 +1613,7 @@ func (run *qrRun) runCleanup() {
 	if c == nil {
 		return
 	}
-	steps, err := qrParseScript(run.cleanup)
+	steps, err := qrParseScriptFor(c.target.engine, run.cleanup)
 	if err != nil {
 		return
 	}
@@ -1612,7 +1621,7 @@ func (run *qrRun) runCleanup() {
 	defer cancel()
 	// A connection of its own: the card's pool is the size of its sessions, all of
 	// them still held.
-	db, err := run.app.openStackDB(c.target.stackID, c.target.containerID, c.target.driver, c.target.dsn)
+	db, err := run.app.openStackDB(c.target.stackID, c.target.containerID, c.target.driver, c.target.cardDSN)
 	if err != nil {
 		run.addNote("Cleanup could not connect: %v", err)
 		return
@@ -1675,7 +1684,8 @@ func (run *qrRun) save() {
 func (s *qrServer) markRowLockWaits(ctx context.Context, rows []qrProcRow) {
 	qctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	r, err := s.db.QueryContext(qctx, "/* "+s.token+" */ SELECT trx_mysql_thread_id FROM information_schema.INNODB_TRX WHERE trx_state = 'LOCK WAIT'")
+	s.sent.Add(1)
+	r, err := s.db.QueryContext(qctx, "/* "+s.token+" */ "+lockReadMyWaiting)
 	if err != nil {
 		return
 	}

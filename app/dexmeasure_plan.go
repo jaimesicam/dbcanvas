@@ -45,7 +45,7 @@ func (c *dexMConn) single() (dexStmt, *dexError) {
 	if e != dexMySQL && e != dexPostgres {
 		return dexStmt{}, dexErrf(e, "this is for MySQL, MariaDB and PostgreSQL")
 	}
-	st := dexSplitSQL(c.req.SQL)
+	st := dexSplitFor(e, c.req.SQL)
 	switch {
 	case len(st) == 0:
 		return dexStmt{}, dexErrf(e, "write a statement first")
@@ -72,6 +72,8 @@ type dexTouch struct {
 	Known bool   `json:"known"`
 	Whole bool   `json:"whole,omitempty"` // every row of the table is read or changed
 	Table string `json:"table,omitempty"`
+	// Triggers says that what its triggers do outside the database is not undone, "" without any.
+	Triggers string `json:"triggers,omitempty"`
 }
 
 func dexTouchText(verb, table, index string, primary, whole, where bool, rows int64) string {
@@ -232,7 +234,11 @@ func (a *App) handleDexTouch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := func(ctx context.Context, ad dexAdapter, t dexTarget) {
-		st := dexSplitSQL(req.SQL)
+		if t.Conn.Engine == dexMongoDB {
+			writeJSON(w, http.StatusOK, (&dexMConn{a: a, t: t, ad: ad, req: req}).mongoTouch(ctx))
+			return
+		}
+		st := dexSplitFor(t.Conn.Engine, req.SQL)
 		if len(st) != 1 || t.Conn.Engine != dexMySQL && t.Conn.Engine != dexPostgres {
 			writeJSON(w, http.StatusOK, dexTouch{})
 			return
@@ -242,19 +248,20 @@ func (a *App) handleDexTouch(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"error": derr})
 			return
 		}
+		touch.Triggers = dexTriggerNote(ctx, ad, t.Conn.Engine, req.Database, st[0].Text)
 		writeJSON(w, http.StatusOK, touch)
 	}
 	if req.SessionID != "" {
 		if s, err := dexSessionGet(req.SessionID); err == nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 			defer cancel()
-			if side, err := a.dexSessionSide(ctx, s); err == nil {
+			if side, err := a.dexSessionPeer(ctx, s); err == nil {
 				answer(ctx, side, s.Target)
 				return
 			}
 		}
 	}
-	a.dexWithConn(w, r, req.ConnectionID, 10, answer)
+	a.dexWithConn(w, dexWithRunAs(r, req.RunAs), req.ConnectionID, 10, answer)
 }
 
 // ---------------------------------------------------------------- the measured plan
@@ -355,19 +362,8 @@ func (a *App) handleDexPlanMeasure(w http.ResponseWriter, r *http.Request) {
 	a.dexMeasureOn(w, r, 0, func(ctx context.Context, c *dexMConn) (map[string]any, []dexResultSet, *dexError) {
 		e := c.t.Conn.Engine
 		if e == dexMongoDB {
-			if dexWrites(e, c.req.dexQueryRequest) {
-				return nil, nil, dexErrf(e, "this operation writes, and MongoDB cannot take that back after measuring it")
-			}
-			q := c.req.dexQueryRequest
-			q.Explain, q.Verbosity = true, "executionStats"
-			res, err := c.ad.Query(ctx, q)
-			if err != nil {
-				return nil, nil, dexAsDexError(e, err)
-			}
-			for i := range res.Sets {
-				res.Sets[i].Message = "Measured: MongoDB ran the operation for these numbers."
-			}
-			return map[string]any{"result": res}, nil, res.Error
+			out, derr := c.mongoMeasured(ctx)
+			return out, nil, derr
 		}
 		st, derr := c.single()
 		if derr != nil {
@@ -377,20 +373,26 @@ func (a *App) handleDexPlanMeasure(w http.ResponseWriter, r *http.Request) {
 		if write && !dexIsDML(st.Verb) || st.Verb == "EXPLAIN" || st.Verb == "SHOW" || st.Verb == "DESCRIBE" || st.Verb == "DESC" {
 			return nil, nil, dexErrf(e, "there is no measured plan for this kind of statement")
 		}
-		explain, derr := c.measuredSQL(ctx, st)
+		// "ran" is what is sent; st stays the person's own statement.
+		ran, stand := c.standIn(ctx, st)
+		explain, derr := c.measuredSQL(ctx, ran)
 		if derr != nil {
 			return nil, nil, derr
 		}
 		set, ms := dexResultSet{}, 0.0
 		message := "Measured: the statement ran for these numbers."
+		if stand != "" {
+			write = false
+			message = "MySQL measures no plan for an " + st.Verb + " of one table. Measured instead: the SELECT that finds the rows it would change. Nothing was changed."
+			if st.Verb == "DELETE" {
+				message = strings.Replace(message, "an DELETE", "a DELETE", 1)
+			}
+		}
 		if write {
 			if derr := c.refuseRO(); derr != nil {
 				return nil, nil, derr
 			}
 			w, known := dexReadWrite(e, st.Text)
-			if e == dexMySQL && !c.myVersion(ctx).Maria && known && w.Single && (w.Verb == "UPDATE" || w.Verb == "DELETE") {
-				return nil, nil, dexErrf(e, dexNotIterator)
-			}
 			if derr := c.canUndo(ctx, w, known); derr != nil {
 				return nil, nil, derr
 			}
@@ -399,7 +401,11 @@ func (a *App) handleDexPlanMeasure(w http.ResponseWriter, r *http.Request) {
 				if t, err := dexTouchOf(ctx, c.catalog(ctx), e, c.req.Database, st); err == nil && t.Known {
 					ask = "By its plan it " + strings.TrimPrefix(dexTouchVerb(t.Text), "it ") + ". " + ask
 				}
-				return map[string]any{"ask": ask + " Sequences and AUTO_INCREMENT values it takes are not given back."}, nil, nil
+				ask += " Sequences and AUTO_INCREMENT values it takes are not given back."
+				if n := dexTriggerNote(ctx, c.catalog(ctx), e, c.req.Database, st.Text); n != "" {
+					ask += " " + n
+				}
+				return map[string]any{"ask": ask}, nil, nil
 			}
 			back, nested, derr := c.undo(ctx)
 			if derr != nil {
@@ -421,8 +427,11 @@ func (a *App) handleDexPlanMeasure(w http.ResponseWriter, r *http.Request) {
 		}
 		set.Message = message
 		res := dexResult{Engine: e, Sets: []dexResultSet{set}, DurationMs: ms, Limit: c.req.Limit}
+		if cost := dexPlanCost(e, planCell(set)); cost != nil {
+			dexPutCost(&res, cost)
+		}
 		c.a.dexRecordHistory(c.t, c.req.dexQueryRequest, res, explain)
-		return map[string]any{"result": res}, nil, nil
+		return map[string]any{"result": res, "standIn": stand}, nil, nil
 	})
 }
 
@@ -435,32 +444,6 @@ func dexTouchVerb(text string) string {
 }
 
 // ---------------------------------------------------------------- what the optimizer knew
-
-type dexKnewIndex struct {
-	Name     string   `json:"name"`
-	Columns  []string `json:"columns"`
-	Distinct []int64  `json:"distinct,omitempty"` // of the first column, of the first two, ...
-	Unique   bool     `json:"unique,omitempty"`
-}
-
-type dexKnewColumn struct {
-	Name     string  `json:"name"`
-	Distinct float64 `json:"distinct"` // PostgreSQL: negative is a share of the rows
-	NullPct  float64 `json:"nullPct"`
-	Hist     bool    `json:"histogram"`
-}
-
-type dexKnewTable struct {
-	Schema   string          `json:"schema,omitempty"`
-	Table    string          `json:"table"`
-	Rows     int64           `json:"rows"`
-	Known    bool            `json:"known"`
-	Gathered string          `json:"gathered,omitempty"`
-	Changed  int64           `json:"changed,omitempty"` // rows changed since, where the server counts them
-	Indexes  []dexKnewIndex  `json:"indexes,omitempty"`
-	Columns  []dexKnewColumn `json:"columns,omitempty"`
-	Note     string          `json:"note,omitempty"`
-}
 
 // tables resolves the statement's tables to where the server finds them.
 func (c *dexMConn) tables(ctx context.Context, stmt string) []dexTableRef {
@@ -530,13 +513,15 @@ func (a *App) handleDexPlanKnew(w http.ResponseWriter, r *http.Request) {
 				if e == dexPostgres {
 					q = "ANALYZE "
 				}
-				set, derr := c.q(ctx, q+dexQualified(e, t))
-				if derr != nil {
-					return nil, nil, derr
-				}
-				for _, r := range set.Rows { // MySQL answers in rows, errors included
-					if len(r) == 4 && strings.EqualFold(dexStr(r[2]), "error") {
-						return nil, nil, dexErrf(e, "%s", dexStr(r[3]))
+				for _, q := range append([]string{q + dexQualified(e, t)}, c.refreshMore(ctx, t)...) {
+					set, derr := c.q(ctx, q)
+					if derr != nil {
+						return nil, nil, derr
+					}
+					for _, r := range set.Rows { // MySQL answers in rows, errors included
+						if len(r) == 4 && strings.EqualFold(dexStr(r[2]), "error") {
+							return nil, nil, dexErrf(e, "%s", dexStr(r[3]))
+						}
 					}
 				}
 			}
@@ -546,6 +531,7 @@ func (a *App) handleDexPlanKnew(w http.ResponseWriter, r *http.Request) {
 		for _, m := range regexp.MustCompile(dexIdentRe).FindAllString(dexBlank(e, st.Text), -1) {
 			used[strings.ToLower(dexBare(m))] = true
 		}
+		maria := e == dexMySQL && c.myVersion(ctx).Maria
 		var tables []dexKnewTable
 		for _, t := range refs {
 			k := dexKnewTable{Schema: t.Schema, Table: t.Name}
@@ -559,7 +545,7 @@ func (a *App) handleDexPlanKnew(w http.ResponseWriter, r *http.Request) {
 				k.Indexes = append(k.Indexes, dexKnewIndex{Name: ix.Name, Columns: ix.Columns, Unique: ix.Unique || ix.Primary})
 			}
 			if e == dexMySQL {
-				c.knewMySQL(ctx, t, &k)
+				c.knewMySQL(ctx, t, &k, maria)
 			} else {
 				c.knewPG(ctx, t, &k, used)
 			}
@@ -568,65 +554,19 @@ func (a *App) handleDexPlanKnew(w http.ResponseWriter, r *http.Request) {
 			}
 			tables = append(tables, k)
 		}
+		q := "EXPLAIN FORMAT=TRADITIONAL " + st.Text
+		if e == dexPostgres {
+			q = "EXPLAIN (FORMAT JSON) " + st.Text
+		}
+		if set, derr := c.q(ctx, q); derr == nil {
+			dexWeighed(e, set, refs, tables)
+		}
 		out["tables"] = tables
 		if e == dexMySQL && c.req.Trace {
 			c.trace(ctx, st.Text, out)
 		}
 		return out, nil, nil
 	})
-}
-
-func (c *dexMConn) knewMySQL(ctx context.Context, t dexTableRef, k *dexKnewTable) {
-	where := " WHERE database_name = " + dexQuoteLiteral(dexMySQL, t.Schema) + " AND table_name = " + dexQuoteLiteral(dexMySQL, t.Name)
-	r := c.one(ctx, "SELECT n_rows, CAST(last_update AS CHAR) FROM mysql.innodb_table_stats"+where)
-	if r == nil {
-		k.Note = "No stored InnoDB statistics were found for this table, or this account cannot read them."
-		return
-	}
-	k.Rows, k.Known = dexIntOr(r[0]), true
-	k.Gathered = dexStr(r[1])
-	set, err := c.q(ctx, "SELECT index_name, stat_name, stat_value FROM mysql.innodb_index_stats"+where+" AND stat_name LIKE 'n\\_diff\\_pfx%' ORDER BY index_name, stat_name")
-	if err == nil {
-		for _, r := range set.Rows {
-			for i := range k.Indexes {
-				ix := &k.Indexes[i]
-				// A secondary index also has the primary key's columns appended: not asked about.
-				if ix.Name == dexStr(r[0]) && len(ix.Distinct) < len(ix.Columns) {
-					ix.Distinct = append(ix.Distinct, dexIntOr(r[2]))
-				}
-			}
-		}
-	}
-	if set, err := c.q(ctx, "SELECT COLUMN_NAME FROM information_schema.COLUMN_STATISTICS WHERE SCHEMA_NAME = "+dexQuoteLiteral(dexMySQL, t.Schema)+" AND TABLE_NAME = "+dexQuoteLiteral(dexMySQL, t.Name)); err == nil {
-		for _, r := range set.Rows {
-			k.Columns = append(k.Columns, dexKnewColumn{Name: dexStr(r[0]), Hist: true})
-		}
-	}
-}
-
-func (c *dexMConn) knewPG(ctx context.Context, t dexTableRef, k *dexKnewTable, used map[string]bool) {
-	lit := dexQuoteLiteral(dexPostgres, dexQualified(dexPostgres, t))
-	r := c.one(ctx, "SELECT c.reltuples::bigint, greatest(s.last_analyze, s.last_autoanalyze)::timestamp(0)::text, s.n_mod_since_analyze FROM pg_class c LEFT JOIN pg_stat_all_tables s ON s.relid = c.oid WHERE c.oid = to_regclass("+lit+")")
-	if r != nil {
-		n := dexIntOr(r[0])
-		k.Known, k.Rows, k.Gathered, k.Changed = n >= 0, dexMax(0, n), dexStr(r[1]), dexIntOr(r[2])
-	}
-	if k.Gathered == "" {
-		k.Note = "Statistics were never gathered for this table, so the planner guesses."
-	}
-	set, err := c.q(ctx, "SELECT attname::text, n_distinct::float8, (null_frac*100)::float8, histogram_bounds IS NOT NULL OR most_common_vals IS NOT NULL FROM pg_stats WHERE schemaname = "+
-		dexQuoteLiteral(dexPostgres, t.Schema)+" AND tablename = "+dexQuoteLiteral(dexPostgres, t.Name)+" ORDER BY attname")
-	if err != nil {
-		return
-	}
-	for _, r := range set.Rows {
-		if name := dexStr(r[0]); used[strings.ToLower(name)] {
-			h, _ := dexBool(r[3])
-			d, _ := r[1].(float64)
-			n, _ := r[2].(float64)
-			k.Columns = append(k.Columns, dexKnewColumn{Name: name, Distinct: d, NullPct: n, Hist: h})
-		}
-	}
 }
 
 func dexIntOr(v any) int64 { n, _ := dexInt(v); return n }

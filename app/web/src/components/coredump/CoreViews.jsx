@@ -203,7 +203,7 @@ const EMPTY = {
 //     caseLink): the view that shows it is opened, then the reader block, the one section or the
 //     wait root is scrolled to and lit. n is new on each click, so the same link works twice.
 //     Taken once (onFocusTaken), and only for this core.
-export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, head, onOpenCore, focus, onFocusTaken }) {
+export function CoreWorkspace({ opens, api, coreId, view, onView, ctx, stack, server, head, onOpenCore, focus, onFocusTaken }) {
   const data = useCoreData(api, coreId)
   const [comparing, setComparing] = useState(false)
   const engine = data.readers.find((r) => r.engine && r.engine !== 'any' && r.applies !== false)?.engine
@@ -313,13 +313,13 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
           )}
           {view === 'sessions' && (
             <ReaderTab view="sessions" data={data} ctx={fullCtx} focusRid={focusRid} target={target} onReached={reached} empty={EMPTY.sessions}
-              before={<SessionsLocksData data={data} kind="sessions" now={now} selected={selected}
+              before={<SessionsLocksData opens={opens} data={data} kind="sessions" now={now} selected={selected}
                 onSelect={(ref, id) => setSelected(ref.startsWith('session:') ? String(id) : ref)}
                 onQueue={(k) => { setLockFocus(k); onView('locks') }} onThread={ctx.onThread} />} />
           )}
           {view === 'locks' && (
             <ReaderTab view="locks" data={data} ctx={fullCtx} focusRid={focusRid} target={target} onReached={reached} empty=""
-              before={<SessionsLocksData data={data} kind="locks" now={now} focusKey={lockFocus}
+              before={<SessionsLocksData opens={opens} data={data} kind="locks" now={now} focusKey={lockFocus}
                 onSession={(ref) => { setSelected(ref.startsWith('session:') ? ref.slice(8) : ref); onView('sessions') }} />} />
           )}
           {view === 'engine' && (

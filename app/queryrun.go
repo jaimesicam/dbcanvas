@@ -317,10 +317,14 @@ func (a *App) qrNewRun(sc qrScenario) (*qrRun, qrProblems) {
 				problems = append(problems, qrProblem{Card: spec.ID, Field: "server", Message: err.Error()})
 				continue
 			}
+			if err := a.qrSetAccount(&t, spec); err != nil {
+				problems = append(problems, qrProblem{Card: spec.ID, Field: "account", Message: err.Error()})
+				continue
+			}
 			c.target = t
-			c.setup, _ = qrParseScript(spec.SetupSQL)
-			c.body, _ = qrParseScript(spec.SQL)
-			c.teardown, _ = qrParseScript(spec.TeardownSQL)
+			c.setup, _ = qrParseScriptFor(t.engine, spec.SetupSQL)
+			c.body, _ = qrParseScriptFor(t.engine, spec.SQL)
+			c.teardown, _ = qrParseScriptFor(t.engine, spec.TeardownSQL)
 			if spec.Gate.Enabled && spec.Gate.On != "metric" {
 				c.gateRe = regexp.MustCompile(spec.Gate.Pattern)
 			}
@@ -387,6 +391,9 @@ func (a *App) qrResolveTarget(spec qrCardSpec) (qrTargetConn, error) {
 	return t, nil
 }
 
+// qrDialStub replaces the address of a target in tests that have a database server but no stack.
+var qrDialStub func(t *qrTargetConn, database string) (driver, dsn string)
+
 // dial resolves a target's address and DSN (run start, off the HTTP handler).
 func (run *qrRun) dial(ctx context.Context, t *qrTargetConn) error {
 	var db string
@@ -394,6 +401,11 @@ func (run *qrRun) dial(ctx context.Context, t *qrTargetConn) error {
 		if &c.target == t {
 			db = c.spec.Database
 		}
+	}
+	if qrDialStub != nil {
+		t.driver, t.dsn = qrDialStub(t, db)
+		t.cardDSN = t.dsn
+		return nil
 	}
 	if t.k8s != nil {
 		d := db
@@ -404,7 +416,7 @@ func (run *qrRun) dial(ctx context.Context, t *qrTargetConn) error {
 		if err != nil {
 			return err
 		}
-		t.driver, t.dsn = driver, dsn
+		t.driver, t.dsn, t.cardDSN = driver, dsn, dsn
 		return nil
 	}
 	port := t.port
@@ -415,7 +427,12 @@ func (run *qrRun) dial(ctx context.Context, t *qrTargetConn) error {
 	if err != nil {
 		return err
 	}
-	t.driver, t.dsn = driver, dsn
+	t.driver, t.dsn, t.cardDSN = driver, dsn, dsn
+	if t.as != "" {
+		if _, t.cardDSN, err = run.app.dialNodeDSNPort(ctx, t.stackID, t.containerID, t.engine, t.as, t.asPass, db, port); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

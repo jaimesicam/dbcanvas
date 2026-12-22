@@ -1,0 +1,343 @@
+# The built-in checks for Valkey. "read" names one that takes a sample of the keys instead of one command.
+#
+# "verified" lists the versions the statement has been run on. A check that fails on another one is
+# reported as not verified there. {db} is the chosen database; {id:x}, {json:x} and {arg:x} in a fix
+# are the row's value quoted as a name, a JSON string and a Valkey argument.
+
+# ---- Memory
+- id: valkey-memory
+  title: Memory use
+  category: Memory
+  answers: How much memory is in use, how much is allowed, and how much is lost to fragmentation?
+  statements:
+  - text: INFO memory
+    verified: [Redis 7.0, Valkey 9.1]
+  columns:
+  - name: value
+    means: used_memory is what the data and its structures take; used_memory_rss what the system gave the process.
+      maxmemory 0 is no limit.
+  look:
+  - when: key = maxmemory and value = 0
+    note: 'No limit is set: the server grows until the system stops it.'
+  - when: key = mem_fragmentation_ratio and value > 1.5
+    note: The process holds {value} times what the data takes. On a nearly empty server this means nothing.
+  - when: key = mem_fragmentation_ratio and value < 1
+    note: 'Less memory than the data takes: some of it has been swapped to disk.'
+  - when: key = maxmemory_policy and value = noeviction
+    note: At the limit, writes are refused rather than keys removed.
+- id: valkey-key-prefixes
+  title: Memory by key prefix, sampled
+  category: Memory
+  answers: Which kinds of key take the memory?
+  statements:
+  - text: SCAN 0 COUNT 500, then TYPE, PTTL and MEMORY USAGE for each key, up to 1,000 keys
+    verified: [Redis 7.0, Valkey 9.1]
+  read: valkey-prefixes
+  columns:
+  - name: prefix
+    means: The name up to its first separator, or a number.
+  - name: sampled_keys
+    means: Of up to 1,000 keys.
+  - name: sampled_kb
+    means: Their memory, by MEMORY USAGE, which itself samples large keys.
+  - name: without_expiry
+    means: How many of them never go away by themselves.
+- id: valkey-big-keys
+  title: Largest keys, sampled
+  category: Memory
+  answers: Which single keys are very large?
+  statements:
+  - text: SCAN 0 COUNT 500, then TYPE, PTTL and MEMORY USAGE for each key, up to 1,000 keys
+    verified: [Redis 7.0, Valkey 9.1]
+  read: valkey-big-keys
+  columns:
+  - name: kb
+    means: By MEMORY USAGE. Only the sampled keys were looked at, so a larger one may exist.
+  - name: expires_in_seconds
+    means: 'Empty: never.'
+  look:
+  - when: kb > 1024
+    note: '{key} takes {kb} kB. Reading or deleting it whole holds up every other client.'
+  note:
+    heading: Large key
+    why: Commands run one at a time. One that reads, copies or deletes a very large key makes every other client
+      wait.
+    fix: UNLINK {arg:key}
+    beside: UNLINK deletes the key and frees its memory in the background. To keep the data, split it into smaller
+      keys.
+- id: valkey-largest-by-prefix
+  title: Largest key of each prefix, sampled
+  category: Memory
+  answers: Within each kind of key, how large does one get?
+  statements:
+  - text: SCAN 0 COUNT 500, then TYPE, PTTL and MEMORY USAGE for each key, up to 1,000 keys
+    verified: [Redis 7.0, Valkey 9.1]
+  read: valkey-largest-by-prefix
+  columns:
+  - name: kb
+    means: The largest sampled key with this prefix, by MEMORY USAGE. A larger one may exist.
+  - name: average_kb
+    means: Of the sampled keys with this prefix.
+  look:
+  - note: '{prefix}: the largest of {sampled_keys} sampled keys is {key}, a {type} of {kb} kB. They average {average_kb} kB.'
+  note:
+    heading: Largest keys by prefix
+    why: Where the memory goes, and which kind of key grows. A key far above the average of its kind is often a
+      collection nothing trims.
+    fix: MEMORY USAGE {arg:key} SAMPLES 0
+    beside: This measures the key exactly, reading all of it. It changes nothing.
+- id: valkey-no-expiry
+  title: Keys without an expiry, sampled
+  category: Memory
+  answers: Which kinds of key never go away by themselves?
+  statements:
+  - text: SCAN 0 COUNT 500, then TYPE, PTTL and MEMORY USAGE for each key, up to 1,000 keys
+    verified: [Redis 7.0, Valkey 9.1]
+  read: valkey-no-expiry
+  columns:
+  - name: without_expiry
+    means: Of the sampled keys with this prefix.
+  - name: for_example
+    means: One of them.
+  look:
+  - note: '{without_expiry} of {sampled_keys} sampled keys under {prefix} have no expiry.'
+  note:
+    heading: No expiry
+    why: Right for data that has to stay. In a cache these keys pile up until maxmemory, and the volatile-* policies
+      never remove them.
+    fix: EXPIRE {arg:for_example} 86400
+    beside: This is one key for one day. The application should set it when it writes the key.
+- id: valkey-keyspace
+  title: Keys by database
+  category: Memory
+  answers: How many keys are there, and how many expire?
+  statements:
+  - text: INFO keyspace
+    verified: [Redis 7.0, Valkey 9.1]
+  shape: keyspace
+  columns:
+  - name: expires
+    means: Keys with an expiry set.
+  - name: average_ttl_seconds
+    means: Of those, an estimate.
+  look:
+  - when: expires = 0 and keys > 0
+    note: No key in {database} expires.
+- id: valkey-hits
+  title: Hits, expired and evicted keys
+  category: Memory
+  answers: Does the cache answer, and does it throw keys away to make room?
+  statements:
+  - text: INFO stats
+    verified: [Redis 7.0, Valkey 9.1]
+  columns:
+  - name: value
+    means: keyspace_misses are reads of a key that was not there. evicted_keys were removed because maxmemory was
+      reached.
+  look:
+  - when: key = evicted_keys and value > 0
+    note: '{value} keys were removed to make room.'
+  - when: key = rejected_connections and value > 0
+    note: '{value} connections were refused at maxclients.'
+  - when: key = sync_partial_err and value > 0
+    note: '{value} replicas could not catch up from the backlog and had to copy everything.'
+  - when: key = total_error_replies and value > 0
+    note: '{value} replies were errors: see the errors by kind.'
+
+# ---- Commands
+- id: valkey-slowlog
+  title: Slow log
+  category: Commands
+  answers: Which commands took longest lately?
+  statements:
+  - text: SLOWLOG GET 128
+    verified: [Redis 7.0, Valkey 9.1]
+  shape: slowlog
+  columns:
+  - name: milliseconds
+    means: 'Running only: neither the network nor waiting for its turn is in it.'
+  - name: client
+    means: Who sent it.
+  look:
+  - when: milliseconds > 100
+    note: Every other client waited {milliseconds} ms for this one.
+  - when: 'command ~ KEYS '
+    note: KEYS goes over every key in one go. SCAN does it in steps.
+- id: valkey-command-stats
+  title: Commands by time
+  category: Commands
+  answers: What does the server spend its time on?
+  statements:
+  - text: INFO commandstats
+    verified: [Redis 7.0, Valkey 9.1]
+  shape: stats
+  columns:
+  - name: usec
+    means: Microseconds in all, since the start or CONFIG RESETSTAT.
+  - name: usec_per_call
+    means: On average.
+  - name: rejected_calls
+    means: Refused before they ran, such as by an access rule.
+  - name: failed_calls
+    means: Ended in an error.
+  look:
+  - when: name = keys
+    note: KEYS was used {calls} times. It holds up everyone else.
+  - when: usec_per_call > 10000
+    note: Takes {usec_per_call} µs on average.
+  - when: failed_calls > 0
+    note: '{failed_calls} calls ended in an error.'
+- id: valkey-errors
+  title: Errors by kind
+  category: Commands
+  answers: What has the server refused, and how often?
+  statements:
+  - text: INFO errorstats
+    verified: [Redis 7.0, Valkey 9.1]
+  shape: errors
+  columns:
+  - name: name
+    means: The first word of the error, such as WRONGTYPE, OOM or NOAUTH.
+  look:
+  - when: name = OOM
+    note: '{count} writes were refused because maxmemory was reached.'
+  - when: name = NOAUTH
+    note: '{count} commands came before a password.'
+  - when: name = MISCONF
+    note: '{count} writes were refused because saving to disk failed.'
+- id: valkey-latency
+  title: Latency events
+  category: Commands
+  answers: 'What has held the server up: a fork, the disk, expiring keys?'
+  statements:
+  - text: LATENCY LATEST
+    verified: [Redis 7.0, Valkey 9.1]
+  shape: latency
+  columns:
+  - name: event
+    means: What was slow.
+  - name: worst_ms
+    means: Since the start or LATENCY RESET. Nothing is recorded while latency-monitor-threshold is 0, which it
+      is unless changed.
+  look:
+  - when: worst_ms > 100
+    note: '{event} held the server up for {worst_ms} ms.'
+
+# ---- Clients
+- id: valkey-clients
+  title: Connected clients
+  category: Clients
+  answers: Who is connected, and does one fall behind reading its replies?
+  statements:
+  - text: CLIENT LIST
+    verified: [Redis 7.0, Valkey 9.1]
+  shape: clients
+  columns:
+  - name: output_bytes
+    means: Replies waiting to be read by this client.
+  - name: idle_seconds
+    means: Since its last command.
+  - name: flags
+    means: N nothing special, S a replica, P subscribed, x in a MULTI, b waiting in a blocking command.
+  look:
+  - when: output_bytes > 1048576
+    note: '{output_bytes} bytes of replies wait for {client}: it does not read them fast enough.'
+- id: valkey-client-totals
+  title: Clients against the limit
+  category: Clients
+  answers: How many clients are there, and how many wait?
+  statements:
+  - text: INFO clients
+    verified: [Redis 7.0, Valkey 9.1]
+  look:
+  - when: key = blocked_clients and value > 0
+    note: '{value} clients wait in a blocking command, such as BLPOP. That is how a queue''s readers look.'
+
+# ---- Replication and cluster
+- id: valkey-replication
+  title: Replication
+  category: Replication and cluster
+  answers: Is this a primary or a replica, and is the link up?
+  statements:
+  - text: INFO replication
+    verified: [Redis 7.0, Valkey 9.1]
+  columns:
+  - name: value
+    means: A replica's offset less than master_repl_offset is what it has not received yet, in bytes.
+  look:
+  - when: key = master_link_status and value != up
+    note: The link to the primary is down.
+  - when: key = master_sync_in_progress and value = 1
+    note: This replica is copying everything from its primary.
+- id: valkey-cluster
+  title: Cluster state
+  category: Replication and cluster
+  answers: Does the cluster serve every slot?
+  statements:
+  - text: CLUSTER INFO
+    verified: [Valkey 9.1]
+  shape: info
+  refusals:
+  - says: cluster support disabled
+    means: This server is not part of a Valkey cluster.
+  columns:
+  - name: value
+    means: All 16384 slots have to be assigned and ok.
+  look:
+  - when: key = cluster_state and value != ok
+    note: 'The cluster does not answer: some slots have no node.'
+  - when: key = cluster_slots_fail and value > 0
+    note: '{value} slots are on a node that is down.'
+  - when: key = cluster_slots_pfail and value > 0
+    note: '{value} slots are on a node this one cannot reach.'
+- id: valkey-persistence
+  title: Saving to disk
+  category: Replication and cluster
+  answers: Would a restart bring the data back, and did the last save work?
+  statements:
+  - text: INFO persistence
+    verified: [Redis 7.0, Valkey 9.1]
+  columns:
+  - name: value
+    means: rdb_changes_since_last_save is what a crash would lose with snapshots alone.
+  look:
+  - when: key = rdb_last_bgsave_status and value != ok
+    note: The last snapshot failed. Writes are refused after that, unless stop-writes-on-bgsave-error is no.
+  - when: key = aof_last_write_status and value != ok
+    note: Writing the append-only file failed.
+  - when: key = aof_enabled and value = 0
+    note: 'The append-only file is off: what changed since the last snapshot is lost in a crash.'
+
+# ---- Settings
+- id: valkey-settings
+  title: Settings
+  category: Settings
+  answers: What is the server running with?
+  statements:
+  - text: CONFIG GET *
+    verified: [Redis 7.0, Valkey 9.1]
+  columns:
+  - name: value
+    means: Now. CONFIG SET changes it until the next start, unless CONFIG REWRITE follows.
+  look:
+  - when: field = protected-mode and value = no
+    note: Clients on other machines may connect without a password if none is set.
+  - when: field = appendfsync and value = no
+    note: The system decides when the append-only file reaches the disk, often 30 s later.
+- id: valkey-config-file
+  title: Settings that differ from the configuration file
+  category: Settings
+  answers: What is running that the configuration file does not say, and what in the file is not running?
+  statements:
+  - text: CONFIG GET *, against the configuration file with the files it includes
+    verified: [Redis 7.0, Valkey 9.1]
+  read: config-file
+  columns:
+  - name: value
+    means: Running now. A password is not shown.
+  - name: finding
+    means: Whether it is lost at the next restart unless CONFIG REWRITE follows, or waits for one.
+  - name: files
+    means: The files that were read, in the server's own container or pod.
+  look:
+  - note: '{name}: {finding}.'

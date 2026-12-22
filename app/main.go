@@ -122,6 +122,7 @@ func runServer(o serveOpts) error {
 	qrScenarioDir = filepath.Join(o.dataDir, "queryrun", "scenarios")
 	qrInstallPresets()
 	dexNotebookDir = filepath.Join(o.dataDir, "notebooks")
+	dexSnapDir = filepath.Join(o.dataDir, "snapshots")
 	// People's own Data Generator scenarios (datagen_scn_yaml.go).
 	userScenarioDir = filepath.Join(o.dataDir, "scenarios")
 	lsUserLabDir = filepath.Join(o.dataDir, "logsummary", "labcases")

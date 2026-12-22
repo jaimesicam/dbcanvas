@@ -127,22 +127,26 @@ func (a *App) openStackDB(stackID int64, containerID, driver, dsn string) (*sql.
 		}
 		return sql.OpenDB(c), nil
 	case "pgx":
-		cfg, err := pgx.ParseConfig(dsn)
-		if err != nil {
-			return nil, err
-		}
-		dial := a.stackNodeDial(stackID, containerID)
-		cfg.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return dial(ctx, network, addr)
-		}
-		// Names are resolved by the relay, on the stack network, where the Intranet's
-		// DNS answers; the host's resolver does not know them.
-		cfg.LookupFunc = func(ctx context.Context, host string) ([]string, error) {
-			return []string{host}, nil
-		}
-		return stdlib.OpenDB(*cfg), nil
+		return openPGDial(dsn, a.stackNodeDial(stackID, containerID))
 	}
 	return sql.Open(driver, dsn)
+}
+
+// openPGDial is sql.Open for a PostgreSQL DSN whose connections go through dial.
+func openPGDial(dsn string, dial dialFunc) (*sql.DB, error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	cfg.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return dial(ctx, network, addr)
+	}
+	// Names are resolved by the relay, on the stack network, where the Intranet's
+	// DNS answers; the host's resolver does not know them.
+	cfg.LookupFunc = func(ctx context.Context, host string) ([]string, error) {
+		return []string{host}, nil
+	}
+	return stdlib.OpenDB(*cfg), nil
 }
 
 // stackTransports keeps one HTTP transport per node reached through the tunnel, so a

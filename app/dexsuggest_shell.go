@@ -564,10 +564,10 @@ func (p *dexShParser) object() any {
 // the documents the grid shows are written that way, so {"$oid": "…"} means an ObjectId here too.
 var dexShExtKeys = map[string]bool{"$oid": true, "$date": true, "$numberLong": true, "$numberInt": true,
 	"$numberDouble": true, "$numberDecimal": true, "$binary": true, "$uuid": true, "$timestamp": true,
-	"$regularExpression": true, "$minKey": true, "$maxKey": true, "$undefined": true, "$symbol": true}
+	"$regularExpression": true, "$minKey": true, "$maxKey": true, "$undefined": true, "$symbol": true, "$code": true}
 
 func dexShExtended(d bson.D) (any, error) {
-	if len(d) != 1 || !dexShExtKeys[d[0].Key] {
+	if code := len(d) == 2 && d[0].Key == "$code" && d[1].Key == "$scope"; !code && (len(d) != 1 || !dexShExtKeys[d[0].Key]) {
 		return d, nil
 	}
 	js, err := bson.MarshalExtJSON(bson.D{{Key: "v", Value: dexShBSON(d)}}, false, false)

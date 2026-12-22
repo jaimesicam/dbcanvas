@@ -15,6 +15,7 @@ import { Badge, Button, ConfirmButton, EmptyState, inputCls } from '../ui.jsx'
 import { Time } from '../../lib/time.js'
 import { ENGINE_LABEL, NULL_MARK, copyText, dbxApi, fmtDuration, fmtNumber } from '../../lib/dbxApi.js'
 import { addToNotebook, newCell } from '../../lib/dbxNotebook.js'
+import { amount } from './measure/Cost.jsx'
 
 const SLOW = [[0, 'Any time'], [100, 'Over 100 ms'], [1000, 'Over 1 s'], [10000, 'Over 10 s']]
 const DAYS = [[0, 'All days'], [1, 'Last day'], [7, 'Last 7 days'], [30, 'Last 30 days']]
@@ -42,9 +43,17 @@ export function trendText(points) {
 }
 
 const firstRow = (e) => (e.firstRow || []).map((c) => `${c.name}: ${c.value === null ? NULL_MARK : c.value}`).join(' · ')
+// costLine is what a measured run cost, in its own words.
+export const costLine = (e) => (e.cost && e.cost.headline) || ''
 const outcome = (e) => (e.success ? [e.rowCount ? `${fmtNumber(e.rowCount)} ${e.rowCount === 1 ? 'row' : 'rows'}` : '', e.affectedRows ? `${fmtNumber(e.affectedRows)} changed` : ''].filter(Boolean).join(', ') || 'Done' : e.error || 'Failed')
 
+const itemsOf = (e) => ((e.cost && e.cost.groups) || []).flatMap((g) => g.items.map((i) => ({ ...i, title: `${g.title}: ${i.label}` })))
+const costItem = (e, title) => { const i = itemsOf(e).find((x) => x.title === title); return i ? amount(i) : '' }
+// costItems are the figures that differ between two measured runs.
+export const costItems = (x, y) => [...new Set([...itemsOf(x), ...itemsOf(y)].map((i) => i.title))].filter((n) => costItem(x, n) && costItem(y, n) && costItem(x, n) !== costItem(y, n))
+
 function Entry({ e, picked, onPick, act }) {
+  const cost = costLine(e)
   return (
     <tr className="border-t align-top hover:bg-surface2/50">
       <td className="px-2 py-1"><input type="checkbox" aria-label="Compare this run" checked={picked} onChange={onPick} /></td>
@@ -53,6 +62,7 @@ function Entry({ e, picked, onPick, act }) {
       <td className="max-w-[420px] px-2 py-1">
         <div className="line-clamp-2 break-words font-mono text-[11px]" title={e.statement}>{e.statement}</div>
         <div className={`truncate text-[11px] ${e.success ? 'text-muted' : 'text-danger'}`} title={e.success ? firstRow(e) : e.error}>{outcome(e)}{e.success && e.firstRow ? ` · ${firstRow(e)}` : ''}</div>
+        {cost && <div className="truncate text-[11px] text-muted" title="What this run cost, as Measure read it">{cost}</div>}
       </td>
       <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums">{fmtDuration(e.durationMs)}</td>
       <td className="whitespace-nowrap px-2 py-1 text-right">
@@ -107,6 +117,8 @@ export function Compare({ a, b, onClose }) {
             {row('Where', (e) => [e.connection, e.database].filter(Boolean).join(', '))}
             {row('Time', (e) => fmtDuration(e.durationMs), 'tabular-nums')}
             {row('Outcome', outcome)}
+            {(costLine(x) || costLine(y)) && row('Cost', (e) => costLine(e) || 'Not measured')}
+            {costItems(x, y).map((n) => row(n, (e) => costItem(e, n), 'tabular-nums'))}
             {row('Statement', (e) => e.statement, 'whitespace-pre-wrap break-words font-mono text-[11px]')}
             {names.map((n) => row(`First row: ${n}`, (e) => val(e, n), 'break-words font-mono text-[11px]'))}
           </tbody>
@@ -130,7 +142,7 @@ function Group({ g, filters, picked, toggle, act }) {
         <button aria-expanded={open} aria-label="Its runs" onClick={() => setOpen(!open)} className={`shrink-0 text-muted transition-transform ${open ? '' : '-rotate-90'}`}><Icon.Chevron size={12} /></button>
         <button onClick={() => setOpen(!open)} className="min-w-0 flex-1 text-left">
           <div className="truncate font-mono text-[11px]" title={g.last.statement}>{g.last.statement.replace(/\s+/g, ' ')}</div>
-          <div className="truncate text-[11px] text-muted">{g.last.connection} · <Time at={g.last.at} relative />{!g.last.success && <span className="text-danger"> · {g.last.error || 'Failed'}</span>}</div>
+          <div className="truncate text-[11px] text-muted">{g.last.connection} · <Time at={g.last.at} relative />{!g.last.success && <span className="text-danger"> · {g.last.error || 'Failed'}</span>}{costLine(g.last) ? ` · ${costLine(g.last)}` : ''}{g.last.success && firstRow(g.last) ? ` · ${firstRow(g.last)}` : ''}</div>
         </button>
         {g.failed > 0 && <Badge tone="danger">{g.failed} failed</Badge>}
         <span className="w-14 shrink-0 text-right tabular-nums" title="How many times it ran">{fmtNumber(g.count)}×</span>

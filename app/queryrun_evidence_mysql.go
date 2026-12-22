@@ -104,6 +104,7 @@ func (s *qrEvServer) init() {
 		}
 		s.slowFile = f
 	}
+	s.at, _ = s.one(dexServerMySQL)
 	s.prev = map[string]float64{}
 	s.mysqlStatus() // the first read, which has no delta
 	// And the InnoDB metrics' baseline, so the first second's deadlocks count too.
@@ -113,7 +114,7 @@ func (s *qrEvServer) init() {
 }
 
 // mysqlStatus reads the lane's global status counters as deltas since the last read,
-// with the collector's own statements taken out of Questions and Com_select.
+// with what DBCanvas sent to look taken out of Questions and Com_select.
 func (s *qrEvServer) mysqlStatus() (map[string]float64, error) {
 	names := append([]string(nil), qrEvMyCounters...)
 	names = append(names, s.run.evState().spec.EverySecond...)
@@ -127,8 +128,8 @@ func (s *qrEvServer) mysqlStatus() (map[string]float64, error) {
 	if err != nil {
 		return nil, err
 	}
-	own := map[string]float64{"Questions": float64(s.own), "Com_select": float64(s.ownSelect)}
-	s.own, s.ownSelect = 0, 0
+	all, selects := s.ownSent()
+	own := map[string]float64{"Questions": all, "Com_select": selects}
 	d := qrEvDeltas(s.prev, cur, qrEvMyGauges, own)
 	s.prev = cur
 	return d, nil
@@ -149,7 +150,7 @@ func (s *qrEvServer) mysqlSecond() (qrLaneSecond, []qrEvLogLine) {
 		}
 	}
 	if s.has("processlist") {
-		rows, cancel, err := s.q("SELECT COALESCE(NULLIF(STATE,''),'(no state)'), COUNT(*) FROM performance_schema.processlist WHERE COMMAND NOT IN ('Sleep','Daemon','Binlog Dump','Binlog Dump GTID') AND COALESCE(INFO,'') NOT LIKE ? AND COALESCE(INFO,'') NOT LIKE ? GROUP BY 1", "%"+qrEvToken+"%", "%"+qrMarker+"-poll-%")
+		rows, cancel, err := s.q("SELECT COALESCE(NULLIF(STATE,''),'(no state)'), COUNT(*) FROM performance_schema.processlist WHERE COMMAND NOT IN ('Sleep','Daemon','Binlog Dump','Binlog Dump GTID') AND " + dexNotObserver(dexMySQL, "INFO") + " GROUP BY 1")
 		if err == nil {
 			ls.States = map[string]int{}
 			for rows.Next() {
@@ -178,7 +179,7 @@ func (s *qrEvServer) mysqlSecond() (qrLaneSecond, []qrEvLogLine) {
 		}
 	}
 	if s.has("locks") {
-		if v, err := s.one("SELECT COUNT(*) FROM performance_schema.data_lock_waits"); err == nil {
+		if v, err := s.one(lockReadMyWaitCount); err == nil {
 			ls.Values["lock_waits"], _ = strconv.ParseFloat(v, 64)
 		}
 	}
@@ -250,13 +251,8 @@ func (s *qrEvServer) mysqlSnapshot(why []string) []qrEvSection {
 		WHERE m.OBJECT_TYPE <> 'USER LEVEL LOCK' AND COALESCE(m.OBJECT_SCHEMA,'') NOT IN ('performance_schema','information_schema','sys','mysql')
 		ORDER BY m.OBJECT_SCHEMA, m.OBJECT_NAME, m.LOCK_STATUS`))
 	add("mdl", s.table("sys.schema_table_lock_waits", "SELECT * FROM sys.schema_table_lock_waits"))
-	add("locks", s.table("Row locks", `SELECT l.ENGINE_TRANSACTION_ID, t.PROCESSLIST_ID, l.OBJECT_SCHEMA, l.OBJECT_NAME, l.INDEX_NAME,
-		l.LOCK_TYPE, l.LOCK_MODE, l.LOCK_STATUS, l.LOCK_DATA FROM performance_schema.data_locks l
-		LEFT JOIN performance_schema.threads t ON t.THREAD_ID = l.THREAD_ID`))
-	add("locks", s.table("Row lock waits", `SELECT REQUESTING_ENGINE_TRANSACTION_ID, BLOCKING_ENGINE_TRANSACTION_ID,
-		rt.PROCESSLIST_ID AS REQUESTING_ID, bt.PROCESSLIST_ID AS BLOCKING_ID FROM performance_schema.data_lock_waits w
-		LEFT JOIN performance_schema.threads rt ON rt.THREAD_ID = w.REQUESTING_THREAD_ID
-		LEFT JOIN performance_schema.threads bt ON bt.THREAD_ID = w.BLOCKING_THREAD_ID`))
+	add("locks", s.table("Row locks", lockReadMyLocks))
+	add("locks", s.table("Row lock waits", lockReadMyWaits))
 	add("locks", s.table("sys.innodb_lock_waits", `SELECT wait_started, wait_age_secs, locked_table, locked_index, locked_type,
 		waiting_trx_id, waiting_pid, waiting_query, waiting_lock_mode, blocking_trx_id, blocking_pid, blocking_query,
 		blocking_lock_mode, sql_kill_blocking_query FROM sys.innodb_lock_waits`))

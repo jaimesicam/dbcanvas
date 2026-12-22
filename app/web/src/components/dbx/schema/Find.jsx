@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../Icons.jsx'
 import { Badge, Button, inputCls } from '../../ui.jsx'
 import { ENGINE_LABEL, KIND_ICON } from '../../../lib/dbxApi.js'
+import { Queries } from '../Queries.jsx'
 import { isEntry } from './connections.js'
 import { errText, schemaApi } from './api.js'
 
@@ -21,9 +22,9 @@ export const groupHits = (hits) => KINDS.map(([id, label, kinds]) => ({ id, labe
 
 // openRef is the object a hit opens: a column, an index or a trigger opens its table; code on its
 // own opens nothing, it is read in place.
-export function openRef(h) {
+export function openRef(h, engine) {
   const at = { database: h.database, schema: h.schema || '' }
-  if (h.table) return { ...at, name: h.table, kind: h.kind === 'field' ? 'collection' : 'table' }
+  if (h.table) return { ...at, name: h.table, kind: h.kind === 'field' || engine === 'mongodb' ? 'collection' : 'table' }
   if (['table', 'view', 'matview', 'collection', 'key', 'sequence'].includes(h.kind)) return { ...at, name: h.name, kind: h.kind }
   return null
 }
@@ -75,7 +76,7 @@ export function FindPane({ conn, conns, openObject, onOpened, autoFocus = false 
   useEffect(() => () => { run.current += 1 }, [])
 
   const open = (c, h) => {
-    const ref = openRef(h)
+    const ref = openRef(h, c.engine)
     if (!ref) return
     openObject(c, ref)
     onOpened?.()
@@ -83,7 +84,7 @@ export function FindPane({ conn, conns, openObject, onOpened, autoFocus = false 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <form className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 text-xs" onSubmit={(e) => { e.preventDefault(); search() }}>
-        <input ref={input} aria-label="Find an object" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Table, column, routine or key…" className={`${inputCls} w-64 py-1 text-xs`} />
+        <input ref={input} aria-label="Find an object" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Table, column, field, routine or key…" className={`${inputCls} w-64 py-1 text-xs`} />
         <select aria-label="Where to look" value={conn ? scope : scope === 'one' ? 'entry' : scope} onChange={(e) => { setScope(e.target.value); setGot(null) }} className={`${inputCls} w-auto max-w-[260px] py-1 text-xs`}>
           {conn && <option value="one">{conn.label}</option>}
           <option value="entry">Every entry point ({scopeConns('entry', conn, conns).length})</option>
@@ -125,6 +126,7 @@ export function FindResults({ got, open }) {
           ))}
           {x.more && <p className="text-muted">There is more than is listed. Type more of the name to narrow it.</p>}
           {(x.notes || []).map((n) => <p key={n} className="text-muted">{n}</p>)}
+          <Queries list={x.queries} more={x.queriesMore} conn={x.conn} />
         </section>
       ))}
       {many && !busy && quiet.length > 0 && total > 0 && <p className="text-muted">Nothing on {quiet.map((x) => x.conn.label).join(', ')}.</p>}

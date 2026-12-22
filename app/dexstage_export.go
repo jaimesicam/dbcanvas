@@ -107,7 +107,7 @@ func (a *App) handleDexExportNew(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	t, err := a.dexResolve(ctx, req.ConnectionID)
+	t, err := a.dexResolveAs(ctx, req.ConnectionID, req.RunAs)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
@@ -287,7 +287,7 @@ func (a *App) dexExportRun(ctx context.Context, x *dexExport, w io.Writer) error
 		}
 		return buf.Flush()
 	}
-	s, done, err := a.dexSessionOr(ctx, x.req.SessionID, x.req.ConnectionID, x.req.Database, false)
+	s, done, err := a.dexSessionOr(ctx, x.req.SessionID, x.req.ConnectionID, x.req.RunAs, x.req.Database, false)
 	if err != nil {
 		return err
 	}
@@ -678,21 +678,29 @@ func dexShExport(text string) (bson.D, string, error) {
 		return nil, "", err
 	}
 	if len(stmts) != 1 {
-		return nil, "", fmt.Errorf("one find or one aggregate can be exported")
+		return nil, "", fmt.Errorf("this is not one find or one aggregate")
 	}
 	op, serr := dexShCommand(stmts[0], all)
 	if serr != nil {
 		return nil, "", serr
 	}
 	if len(op.Cmd) == 0 || op.Writes || op.Explain != "" || op.Shows != dexShDocs || op.Cmd[0].Key != "find" && op.Cmd[0].Key != "aggregate" {
-		return nil, "", fmt.Errorf("a find or an aggregate can be exported")
+		return nil, "", fmt.Errorf("this is not one find or one aggregate")
 	}
 	return op.Cmd, op.DB, nil
 }
 
 // dexExportMongo streams a find or an aggregate as an array of relaxed Extended JSON documents.
 func (a *App) dexExportMongo(ctx context.Context, x *dexExport, w *bufio.Writer) error {
-	t, err := a.dexResolve(ctx, x.req.ConnectionID)
+	runAs := x.req.RunAs
+	if x.req.SessionID != "" {
+		s, err := dexSessionGet(x.req.SessionID)
+		if err != nil {
+			return err
+		}
+		runAs = s.runAs
+	}
+	t, err := a.dexResolveAs(ctx, x.req.ConnectionID, runAs)
 	if err != nil {
 		return err
 	}

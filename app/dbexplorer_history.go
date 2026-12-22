@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -73,7 +74,14 @@ type dexSavedQuery struct {
 	Statement   string `json:"statement"`
 	Description string `json:"description,omitempty"`
 	Database    string `json:"database,omitempty"`
-	CreatedAt   string `json:"createdAt"`
+	Schema      string `json:"schema,omitempty"`
+	// Folder is a path of names with / between them; "" is none.
+	Folder string `json:"folder,omitempty"`
+	// Params and ParamTypes are the values of the statement's :name parameters, which a tab opened
+	// from it starts with.
+	Params     json.RawMessage `json:"params,omitempty"`
+	ParamTypes json.RawMessage `json:"paramTypes,omitempty"`
+	CreatedAt  string          `json:"createdAt"`
 }
 
 // dexEnsureTables creates the two tables. It runs on first use rather than in
@@ -119,6 +127,11 @@ CREATE TABLE IF NOT EXISTS dex_saved (
 	// Columns added since the table's first form.
 	for _, c := range []string{"pinned INTEGER NOT NULL DEFAULT 0", "digest TEXT", "first_row TEXT", "cost TEXT"} {
 		if _, err := s.db.Exec("ALTER TABLE dex_history ADD COLUMN " + c); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	for _, c := range []string{"schema_name TEXT", "folder TEXT", "params TEXT", "param_types TEXT"} {
+		if _, err := s.db.Exec("ALTER TABLE dex_saved ADD COLUMN " + c); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return err
 		}
 	}
@@ -333,17 +346,32 @@ func (s *Store) DexClearHistory() error {
 	if err := s.dexEnsureTables(); err != nil {
 		return err
 	}
-	_, err := s.db.Exec("DELETE FROM dex_history WHERE pinned = 0")
-	return err
+	if _, err := s.db.Exec("DELETE FROM dex_history WHERE pinned = 0"); err != nil {
+		return err
+	}
+	return s.DexParamsClear()
 }
 
 func (s *Store) DexSaveQuery(q dexSavedQuery) (dexSavedQuery, error) {
 	if err := s.dexEnsureTables(); err != nil {
 		return q, err
 	}
+	if q.ID != 0 { // change one that is there
+		res, err := s.db.Exec(`UPDATE dex_saved SET name = ?, engine = ?, statement = ?, description = ?, database = ?, schema_name = ?, folder = ?,
+		  params = ?, param_types = ? WHERE id = ?`, q.Name, q.Engine, q.Statement, q.Description, q.Database, q.Schema, q.Folder,
+			nullIfEmpty(string(q.Params)), nullIfEmpty(string(q.ParamTypes)), q.ID)
+		if err != nil {
+			return q, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return q, sql.ErrNoRows
+		}
+		return q, s.db.QueryRow("SELECT created_at FROM dex_saved WHERE id = ?", q.ID).Scan(&q.CreatedAt)
+	}
 	q.CreatedAt = time.Now().UTC().Format(time.RFC3339)
-	res, err := s.db.Exec(`INSERT INTO dex_saved (name, engine, statement, description, database, created_at)
-	  VALUES (?,?,?,?,?,?)`, q.Name, q.Engine, q.Statement, q.Description, q.Database, q.CreatedAt)
+	res, err := s.db.Exec(`INSERT INTO dex_saved (name, engine, statement, description, database, schema_name, folder, params, param_types, created_at)
+	  VALUES (?,?,?,?,?,?,?,?,?,?)`, q.Name, q.Engine, q.Statement, q.Description, q.Database, q.Schema, q.Folder,
+		nullIfEmpty(string(q.Params)), nullIfEmpty(string(q.ParamTypes)), q.CreatedAt)
 	if err != nil {
 		return q, err
 	}
@@ -356,7 +384,8 @@ func (s *Store) DexSavedQueries() ([]dexSavedQuery, error) {
 		return nil, err
 	}
 	rows, err := s.db.Query(`SELECT id, name, engine, statement, COALESCE(description,''),
-	  COALESCE(database,''), created_at FROM dex_saved ORDER BY name`)
+	  COALESCE(database,''), created_at, COALESCE(schema_name,''), COALESCE(folder,''), COALESCE(params,''), COALESCE(param_types,'')
+	  FROM dex_saved ORDER BY COALESCE(folder,'') COLLATE NOCASE, name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -364,8 +393,15 @@ func (s *Store) DexSavedQueries() ([]dexSavedQuery, error) {
 	out := []dexSavedQuery{}
 	for rows.Next() {
 		var q dexSavedQuery
-		if err := rows.Scan(&q.ID, &q.Name, &q.Engine, &q.Statement, &q.Description, &q.Database, &q.CreatedAt); err != nil {
+		var params, types string
+		if err := rows.Scan(&q.ID, &q.Name, &q.Engine, &q.Statement, &q.Description, &q.Database, &q.CreatedAt, &q.Schema, &q.Folder, &params, &types); err != nil {
 			return nil, err
+		}
+		if params != "" {
+			q.Params = json.RawMessage(params)
+		}
+		if types != "" {
+			q.ParamTypes = json.RawMessage(types)
 		}
 		out = append(out, q)
 	}
@@ -423,6 +459,7 @@ func (a *App) dexRecordHistory(t dexTarget, req dexQueryRequest, res dexResult, 
 		}
 	}
 	a.store.DexAddHistory(e)
+	a.store.DexParamsKeep(t.Conn.Engine, e.Statement, req.Params)
 }
 
 // dexStatementOf is what a submission is recorded as, per engine: the SQL for a SQL
@@ -508,28 +545,132 @@ func (s *Store) DexSetState(key, v string) error {
 }
 
 const (
-	dexTabsMax      = 60
+	dexTabsMax      = 200 // of every window together
 	dexTabsMaxBytes = 4 << 20
 )
 
 // dexKeptTab is a query tab as it comes back after a reload: where it was and what was written in
 // it. There is no field for a result, a session or an armed connection, so none can be kept.
 type dexKeptTab struct {
+	// ID is the tab's own, given by the window that opened it, and Rev counts its changes: two
+	// windows that hold the same tab are told apart by the rev each last read.
+	ID           string          `json:"id"`
+	Rev          int             `json:"rev"`
 	Title        string          `json:"title"`
 	ConnectionID string          `json:"connectionId"`
+	RunAs        string          `json:"runAs,omitempty"` // without it a tab would come back as another account
 	Database     string          `json:"database,omitempty"`
 	Schema       string          `json:"schema,omitempty"`
 	SQL          string          `json:"sql,omitempty"`
 	Command      string          `json:"command,omitempty"`
 	Mongo        json.RawMessage `json:"mongo,omitempty"`
 	Params       json.RawMessage `json:"params,omitempty"`
+	ParamTypes   json.RawMessage `json:"paramTypes,omitempty"`
 	Limit        int             `json:"limit,omitempty"`
 	View         string          `json:"view,omitempty"`
+	RowsView     string          `json:"rowsView,omitempty"`
+	// Pinned is the statement of a result kept beside the next one, not the result.
+	Pinned string `json:"pinned,omitempty"`
+	// Measure is Measure turned on, RowsOn "server" when the sort and the filter are the server's, and
+	// SplitOf the id of the tab this one stands beside.
+	Measure bool   `json:"measure,omitempty"`
+	RowsOn  string `json:"rowsOn,omitempty"`
+	SplitOf string `json:"splitOf,omitempty"`
+}
+
+// same: nothing a person would miss differs.
+func (t dexKeptTab) same(o dexKeptTab) bool {
+	t.ID, t.Rev, o.ID, o.Rev = "", 0, "", 0
+	a, _ := json.Marshal(t)
+	b, _ := json.Marshal(o)
+	return string(a) == string(b)
 }
 
 type dexKeptTabs struct {
 	Active int          `json:"active"`
 	Tabs   []dexKeptTab `json:"tabs"`
+}
+
+var dexTabsMu sync.Mutex
+
+// dexTabsRead is the kept tabs, each with an id: those kept before tabs had one are given it.
+func (s *Store) dexTabsRead() (dexKeptTabs, error) {
+	out := dexKeptTabs{Tabs: []dexKeptTab{}}
+	v, err := s.DexState("tabs")
+	if err != nil || v == "" {
+		return out, err
+	}
+	json.Unmarshal([]byte(v), &out)
+	named := true
+	for i := range out.Tabs {
+		if out.Tabs[i].ID == "" {
+			out.Tabs[i].ID, named = "t"+randHex(8), false
+		}
+	}
+	if !named {
+		j, _ := json.Marshal(out)
+		err = s.DexSetState("tabs", string(j))
+	}
+	return out, err
+}
+
+// dexTabsSave is what one window sends: the tabs it opened or changed since it last did, the ids of
+// those it closed, and the id of the one in use.
+type dexTabsSave struct {
+	Active string       `json:"active"`
+	Tabs   []dexKeptTab `json:"tabs"`
+	Closed []string     `json:"closed"`
+}
+
+// dexTabsMerge puts a window's tabs into the kept ones and leaves the other windows' alone. A tab
+// two windows changed is kept twice: both texts matter to somebody, and neither is dropped without
+// a word. ids has the new id of each tab that became a copy, revs what each of the window's tabs is
+// at now.
+func dexTabsMerge(kept dexKeptTabs, in dexTabsSave) (out dexKeptTabs, revs map[string]int, ids map[string]string) {
+	revs, ids = map[string]int{}, map[string]string{}
+	at := map[string]int{}
+	closed := map[string]bool{}
+	for _, id := range in.Closed {
+		closed[id] = true
+	}
+	for _, t := range kept.Tabs {
+		if !closed[t.ID] {
+			at[t.ID] = len(out.Tabs)
+			out.Tabs = append(out.Tabs, t)
+		}
+	}
+	for _, t := range in.Tabs {
+		if t.ID == "" {
+			continue
+		}
+		j, there := at[t.ID]
+		switch {
+		case there && out.Tabs[j].same(t):
+			t.Rev = out.Tabs[j].Rev
+		case there && out.Tabs[j].Rev != t.Rev:
+			was := t.ID
+			t.ID, t.Rev = "t"+randHex(8), 1
+			ids[was] = t.ID
+			at[t.ID] = len(out.Tabs)
+			out.Tabs = append(out.Tabs, t)
+		case there:
+			t.Rev++
+			out.Tabs[j] = t
+		default:
+			t.Rev = 1
+			at[t.ID] = len(out.Tabs)
+			out.Tabs = append(out.Tabs, t)
+		}
+		revs[t.ID] = t.Rev
+	}
+	out.Active = at[firstNonEmpty(ids[in.Active], in.Active)]
+	if n := len(out.Tabs) - dexTabsMax; n > 0 { // the oldest go
+		out.Tabs, out.Active = out.Tabs[n:], max(0, out.Active-n)
+	}
+	if out.Tabs == nil {
+		out.Tabs = []dexKeptTab{}
+	}
+	return out, revs, ids
 }
 
 // GET /api/dbexplorer/tabs
@@ -538,14 +679,12 @@ func (a *App) handleDexTabs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	out := dexKeptTabs{Tabs: []dexKeptTab{}}
-	v, err := a.store.DexState("tabs")
+	dexTabsMu.Lock()
+	defer dexTabsMu.Unlock()
+	out, err := a.store.dexTabsRead()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "could not read the kept tabs")
 		return
-	}
-	if v != "" {
-		json.Unmarshal([]byte(v), &out)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -556,20 +695,24 @@ func (a *App) handleDexSaveTabs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	var in dexKeptTabs
+	var in dexTabsSave
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, dexTabsMaxBytes)).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, "the tabs are too large to keep, or do not read")
 		return
 	}
-	if len(in.Tabs) > dexTabsMax {
-		in.Tabs = in.Tabs[:dexTabsMax]
+	dexTabsMu.Lock()
+	defer dexTabsMu.Unlock()
+	kept, err := a.store.dexTabsRead()
+	out, revs, ids := dexTabsMerge(kept, in)
+	if err == nil {
+		j, _ := json.Marshal(out)
+		err = a.store.DexSetState("tabs", string(j))
 	}
-	j, _ := json.Marshal(in)
-	if err := a.store.DexSetState("tabs", string(j)); err != nil {
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "could not keep the tabs")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"revs": revs, "copies": ids})
 }
 
 // ---------------------------------------------------------------- HTTP

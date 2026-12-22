@@ -17,6 +17,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
@@ -961,18 +962,33 @@ func dexFindMongo(ctx context.Context, ad dexAdapter, term string, code, system 
 				out.More = true
 				continue
 			}
-			if fields, err := m.inferFields(ctx, db.Collection(spec.Name)); err == nil {
-				for _, f := range fields {
-					if has(f.Name) {
-						add(dexFindHit{Kind: "field", Database: d.Name, Name: f.Name, Table: spec.Name, Detail: f.Type})
+			for _, f := range dexFindFields(ctx, db.Collection(spec.Name)) {
+				if has(f.Path) {
+					ty := make([]string, 0, len(f.Types))
+					for k := range f.Types {
+						ty = append(ty, k)
 					}
+					sort.Strings(ty)
+					add(dexFindHit{Kind: "field", Database: d.Name, Name: f.Path, Table: spec.Name, Detail: strings.Join(ty, " or ")})
 				}
 			}
 		}
 		cur.Close(ctx)
 	}
-	out.Notes = append(out.Notes, "Fields are the top-level ones a sample of each collection holds, so a rare one can be missed.")
+	out.Notes = append(out.Notes, fmt.Sprintf("Fields are the ones %d documents of each collection hold, three levels deep, so a rare one can be missed.", dexMongoSample))
 	return out, nil
+}
+
+// dexFindFields are the field paths of a sample, those inside embedded documents and arrays too.
+func dexFindFields(ctx context.Context, coll *mongo.Collection) []*dexMongoField {
+	fields, order := map[string]*dexMongoField{}, []string{}
+	cur, err := coll.Find(ctx, bson.D{}, options.Find().SetLimit(dexMongoSample).SetComment("dbcanvas-dex"))
+	_ = dexMGDocs(ctx, cur, err, func(d bson.D) { dexMongoWalk(d, "", 3, fields, &order) })
+	out := make([]*dexMongoField, len(order))
+	for i, p := range order {
+		out[i] = fields[p]
+	}
+	return out
 }
 
 func dexFindValkey(ctx context.Context, ad dexAdapter, term string) (dexFindResult, error) {
@@ -1012,9 +1028,9 @@ func dexFindValkey(ctx context.Context, ad dexAdapter, term string) (dexFindResu
 
 func dexSchemaRoutes() []apiRoute {
 	return []apiRoute{
-		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/catalog", Group: gExplorer, Handler: m((*App).handleDexCatalog),
+		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/catalog", Group: gExplorer, Handler: dexShown(m((*App).handleDexCatalog)),
 			Summary: "A database's tables, columns and foreign keys in one read, for the schema picture (?database=&schema=&focus=). Up to 300 tables; for MongoDB, references guessed from a sample."},
-		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/find", Group: gExplorer, Handler: m((*App).handleDexFind),
+		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/find", Group: gExplorer, Handler: dexShown(m((*App).handleDexFind)),
 			Summary: "Objects, columns and code that hold a text, across the connection's databases (?q=&code=1&system=1). Bounded per kind; `more` says a limit was reached."},
 	}
 }
@@ -1031,6 +1047,9 @@ func (a *App) handleDexCatalog(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"error": dexAsDexError(t.Conn.Engine, err)})
 			return
+		}
+		if c.Tables == nil { // a database with none
+			c.Tables = []dexCatTable{}
 		}
 		writeJSON(w, http.StatusOK, c)
 	})

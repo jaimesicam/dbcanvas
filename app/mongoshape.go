@@ -37,6 +37,8 @@ type fdStatement struct {
 	IndexNote string `json:"indexNote,omitempty"`
 	// Source is "log" or "profiler".
 	Source string `json:"source"`
+	// Sample is the slowest run's command, with its values (cut when long).
+	Sample string `json:"sample,omitempty"`
 }
 
 // shNode is a parsed shape: an object (keys, vals), a list, or a literal's place.
@@ -398,7 +400,7 @@ func msStatementFor(rule string, st lsMongoStats, counted float64, source string
 	if pick == nil {
 		return nil
 	}
-	out := &fdStatement{Op: pick.Op, NS: pick.NS, Shape: pick.Shape, Plan: msPlanOf(*pick), Ops: pick.Ops, Millis: pick.Millis, MaxMs: pick.MaxMs,
+	out := &fdStatement{Sample: pick.Sample, Op: pick.Op, NS: pick.NS, Shape: pick.Shape, Plan: msPlanOf(*pick), Ops: pick.Ops, Millis: pick.Millis, MaxMs: pick.MaxMs,
 		Docs: pick.Docs, Returned: pick.Returned, Source: source}
 	what := msWhat(pick.Op, pick.NS)
 	from := "The log names the statement"

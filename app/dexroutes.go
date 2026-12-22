@@ -7,7 +7,7 @@ func dexRoutes() []apiRoute {
 	for _, f := range []func() []apiRoute{
 		dexSessRoutes, dexWaitRoutes, dexActivityRoutes, dexMembersRoutes, dexSuggestRoutes,
 		dexMeasureRoutes, dexCheckRoutes, dexNotesRoutes, dexAccessRoutes, dexNotebookRoutes,
-		dexCompareRoutes, dexStageRoutes, dexSchemaRoutes,
+		dexCompareRoutes, dexStageRoutes, dexMoreRoutes, dexSchemaRoutes, dexPlansRoutes, dexIndexKeepRoutes, dexOutRoutes, dexParamRoutes,
 	} {
 		out = append(out, f()...)
 	}

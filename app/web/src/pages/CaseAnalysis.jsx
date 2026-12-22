@@ -1,3 +1,4 @@
+import { StatementsHere, StatementsOf } from '../components/dbx/OpenInExplorer.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Card, Button } from '../components/ui.jsx'
 import { casesApi } from '../lib/casesApi.js'
@@ -178,6 +179,16 @@ function CaseView({ c, media, ask, onError, onAdd, onTag, onTopo, onRemove, onRe
 const LEVEL_CLS = { crit: 'border-danger/50 bg-danger/5', warn: 'border-warning/50 bg-warning/5', info: 'border-border', ok: 'border-border' }
 const LEVEL_WORD = { crit: 'critical', warn: 'warning', info: 'note', ok: 'ok' }
 
+// Evidence whose text can hold statements. The archives are read by their own pages.
+const STATEMENT_MEDIA = new Set(['slow-log', 'paste', 'unknown', 'mysql-log', 'postgres-log', 'mongod-log'])
+const MEDIUM_ENGINE = { 'pt-stalk': 'mysql', 'mysql-log': 'mysql', 'slow-log': 'mysql', 'postgres-log': 'postgres', 'mongod-log': 'mongodb', 'valkey-log': 'valkey' }
+
+// evidenceSource is where a statement of an item is from. An investigation holds files, so it names
+// a server and not which running one: the Explorer asks, with the ones of that name first.
+export const evidenceSource = (c, it) => ({
+  from: 'Investigations', name: (c.nodes || []).find((n) => n.id === it?.nodeId)?.name || '', engine: MEDIUM_ENGINE[it?.medium] || it?.facts?.engine || '', title: it?.name || '',
+})
+
 // Story: incidents in time order, each reading with its source badges and citations; a
 // reading another medium explains says so; joined readings (two media agreeing, or
 // contradicting) are drawn with both badges.
@@ -218,6 +229,7 @@ function Story({ c, r, win, onError }) {
                 {ct.what && <span>{ct.what}</span>}
               </div>
               {ct.excerpt && <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-fg">{ct.excerpt}</pre>}
+              {ct.excerpt && <StatementsHere {...evidenceSource(c, itemName[ct.item])} text={ct.excerpt} />}
             </div>
           ))}
         </div>
@@ -566,6 +578,7 @@ function EvidenceTable({ c, nodeName, onTag, onRemove, win, ask, onError }) {
                     Open the core: {it.link.label || it.link.core}
                   </button>
                 )}
+                {STATEMENT_MEDIA.has(it.medium) && <StatementsOf {...evidenceSource(c, it)} size={it.size} fetchText={() => casesApi.text(c.id, it.id)} />}
                 {it.facts?.summary && <div className="text-[10px] text-muted">{it.facts.summary}</div>}
                 {(it.facts?.notes || []).map((n, i) => <div key={i} className="text-[10px] text-muted">{n}</div>)}
                 {it.why && <div className="text-[10px] text-muted">{it.why}</div>}

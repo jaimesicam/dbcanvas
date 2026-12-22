@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -95,7 +97,7 @@ func TestDexClusterOfEveryShape(t *testing.T) {
 		{id("rtr", "fg", "rw"), "gr-1 gr-2", false, false},
 		{id("pgb", "pgb", "pool"), "pg-1 pg-2", false, false},
 		{id("n", "p2", ""), "pg-1 pg-2", false, false},
-		{id("n", "m0", ""), "mongos-1* s1r1/rs0 s2r1/rs1", true, false},
+		{id("n", "m0", ""), "mongos-1* s1r1/rs0 s2r1/rs1 cfg-1/cfg", true, false},
 		{id("vkc", "fv", ""), "vk-1 vk-2", true, false},
 		{id("n", "s1", ""), "se-1 se-2", false, false},
 		{id("n", "solo", ""), "alone", false, false},
@@ -282,6 +284,14 @@ func TestDexSumBounds(t *testing.T) {
 
 func membersLive(t *testing.T, engine string) (*App, Stack) {
 	app, _ := dexLive(t, engine)
+	// The servers under test run on this machine, so their files are here too.
+	dexInNodeStub = func(script string, env []string) (string, error) {
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Env = append(os.Environ(), env...)
+		out, err := cmd.Output()
+		return string(out), err
+	}
+	t.Cleanup(func() { dexInNodeStub = nil })
 	return app, membersStack(t, app)
 }
 
@@ -370,6 +380,15 @@ func TestDexMembersCompareLive(t *testing.T) {
 				for _, x := range rows {
 					if d, _ := dexPath(x, "differs").(bool); d && p != "" {
 						t.Errorf("%s: the same server differs from itself: %v", p, x)
+					}
+				}
+				qs, _ := r["queries"].([]any)
+				if len(qs) == 0 {
+					t.Errorf("%s: the statements behind it are not shown", p)
+				}
+				for _, q := range qs {
+					if s := dexStr(dexPath(q, "text")); s == "" || strings.Contains(s, "dbcanvas-dex") || dexStr(dexPath(q, "connectionId")) == "" {
+						t.Errorf("%s: %v", p, q)
 					}
 				}
 				if p == "" && dexStr(dexPath(ms[0], "role")) == "" {

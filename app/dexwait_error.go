@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -22,6 +23,8 @@ type dexErrorRequest struct {
 	Database     string   `json:"database"`
 	Statement    string   `json:"statement"`
 	Error        dexError `json:"error"`
+	// Past: it was met in a Query Runner run and not in this session.
+	Past bool `json:"past"`
 }
 
 type dexErrRows struct {
@@ -41,7 +44,9 @@ type dexErrorHelp struct {
 	Figures  []dexProp       `json:"figures,omitempty"`
 	Position int             `json:"position,omitempty"` // 1-based, where the server gave only the text
 	Queries  []string        `json:"queries,omitempty"`
-	Page     string          `json:"page,omitempty"` // the Explorer page to look further
+	Page     string          `json:"page,omitempty"` // the page to look further: activity, schema, or node (the node in its stack)
+
+	lost bool // a write that lost to another cluster member (dexoutcert.go)
 }
 
 func (h *dexErrorHelp) say(f string, args ...any) {
@@ -89,7 +94,7 @@ func (a *App) dexErrorHelp(ctx context.Context, in dexErrorRequest) (*dexErrorHe
 			return nil, err
 		}
 		s.mu.Lock()
-		if s.Target.Conn.Kind != "proxysql" { // there it is the proxy's own id
+		if s.Target.proxy() != "proxysql" { // there it is the proxy's own id
 			id = s.serverID
 		}
 		if w := s.watch; w != nil && w.ended {
@@ -109,28 +114,39 @@ func (a *App) dexErrorHelp(ctx context.Context, in dexErrorRequest) (*dexErrorHe
 		// The summary the result carries counts to the end of the statement; the page has it.
 	}
 	need := dexErrorKind(in.Error)
-	if need == "wait" && h.Wait == nil {
+	if in.Past && (need == "wait" || need == "deadlock") {
+		h.say("The run's own evidence, on its page in the Query Runner, has who waited for whom at that moment, where it was recorded.")
+	} else if need == "wait" && h.Wait == nil {
 		h.say("Nobody saw who held the lock: the wait was shorter than the time between two looks, or the server could not be watched.")
 		h.Page = "activity"
 	}
 	if need == "" || need == "wait" {
 		return h, nil
 	}
+	var at dexTarget // whose node has the figures and the logs
 	if need != "syntax" {
-		if s != nil && s.Target.Conn.Kind != "proxysql" {
+		if s != nil {
+			at = s.Target
+			if server == "" {
+				s.mu.Lock()
+				server = s.server
+				s.mu.Unlock()
+			}
+		} else if at, err = a.dexResolve(ctx, in.ConnectionID); err != nil {
+			return nil, err
+		}
+		if s != nil && need == "access" {
+			ad, err = a.dexSessionPeer(ctx, s) // what the session's own account may do
+		} else if s != nil && s.Target.proxy() != "proxysql" {
 			ad, err = a.dexSessionSide(ctx, s)
 		} else {
-			var t dexTarget
-			if s != nil {
-				t = s.Target
-			} else {
-				t, err = a.dexResolve(ctx, in.ConnectionID)
+			if ad, err = a.dexOpenServer(ctx, at, server); err == nil {
+				defer ad.Close()
 			}
-			if err == nil {
-				if ad, err = a.dexOpenServer(ctx, t, server); err == nil {
-					defer ad.Close()
-				}
-			}
+		}
+		if err != nil && (need == "disk" || need == "memory") { // the node still can be
+			a.dexOutNodeFigures(ctx, h, at, server, need)
+			return h, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("the server could not be asked about this error: %w", err)
@@ -145,15 +161,39 @@ func (a *App) dexErrorHelp(ctx context.Context, in dexErrorRequest) (*dexErrorHe
 			return nil, err
 		}
 		defer r.Close()
-		if in.Error.Engine == dexPostgres {
+		switch {
+		case in.Error.Engine == dexPostgres && need == "access":
+			role := ""
+			if s != nil {
+				role = dexSessRole(s)
+			}
+			dexHelpAccessPG(ctx, h, r, in, role)
+		case in.Error.Engine == dexPostgres:
 			dexHelpPG(ctx, h, r, need, in, id)
-		} else {
+		default:
 			dexHelpMySQL(ctx, h, r, need, in, id)
+			if h.lost {
+				a.dexOutConflict(ctx, h, r, at, server, in, id)
+			}
 		}
 	case *dexMongoAdapter:
 		dexHelpMongo(ctx, h, ad, need, in)
 	case *dexValkeyAdapter:
-		dexHelpValkey(ctx, h, ad, need)
+		if need != "access" {
+			dexHelpValkey(ctx, h, ad, need)
+			break
+		}
+		// The rules of an account are read by another that may: the usual one of the connection.
+		watch := ad
+		if s != nil {
+			if x, err := a.dexSessionSide(ctx, s); err == nil {
+				watch = x.(*dexValkeyAdapter)
+			}
+		}
+		dexHelpAccessValkey(ctx, h, watch, ad, in, id)
+	}
+	if need == "disk" || need == "memory" {
+		a.dexOutNodeFigures(ctx, h, at, server, need)
 	}
 	return h, nil
 }
@@ -221,6 +261,10 @@ func dexErrorKind(e dexError) string {
 			return "readonly"
 		case "112":
 			return "conflict"
+		case "14031":
+			return "disk"
+		case "146", "292":
+			return "memory"
 		}
 	case dexValkey:
 		switch e.Name {
@@ -311,16 +355,7 @@ func dexHelpMySQL(ctx context.Context, h *dexErrorHelp, r *dexReader, need strin
 			if b := r.one(ctx, "SHOW GLOBAL STATUS LIKE 'wsrep_local_bf_aborts'"); len(b) == 2 {
 				h.Figures = append(h.Figures, dexProp{Label: "Transactions ended by another member's write", Value: b[1]})
 			}
-			// Which write won is only in the log, and only with wsrep_log_conflicts on.
-			set, err := r.read(ctx, "SELECT LOGGED, DATA FROM performance_schema.error_log WHERE LOGGED > NOW(6) - INTERVAL 1 MINUTE AND (DATA LIKE '%cluster conflict%' OR DATA LIKE '%conflicting%' OR DATA LIKE '%BF-abort%') ORDER BY LOGGED DESC LIMIT 5")
-			if err == nil && len(set.Rows) > 0 {
-				h.Rows = &dexErrRows{Title: "From the error log, the last minute", Columns: set.Columns, Rows: set.Rows}
-				for _, row := range set.Rows {
-					row[1] = dexMaskText("", dexStr(row[1]))
-				}
-			} else {
-				h.say("Which member's write won is not known here: the server writes it to its error log when wsrep_log_conflicts is on.")
-			}
+			h.lost = true
 			return
 		}
 		h.say("The server keeps only its latest deadlock, and this session is not in it.")
@@ -430,7 +465,6 @@ func dexHelpMySQL(ctx context.Context, h *dexErrorHelp, r *dexReader, need strin
 		dexHelpStatus(ctx, h, r, "Threads_connected", "Threads_running", "Max_used_connections", "Connection_errors_max_connections")
 	case "disk":
 		h.Title = "Where the server writes"
-		h.say("How much space is left is not known to the server. Look at the disk of the node, and at the server's error log.")
 		dexHelpVars(ctx, h, r, "datadir", "tmpdir", "innodb_data_file_path", "innodb_temp_data_file_path", "max_heap_table_size", "tmp_table_size", "binlog_expire_logs_seconds")
 	case "memory":
 		h.Title = "Memory settings of this server"
@@ -543,7 +577,6 @@ func dexHelpShow(ctx context.Context, h *dexErrorHelp, r *dexReader, show string
 var (
 	dexPGKeyRe   = regexp.MustCompile(`(?s)Key \((.+?)\)=\((.*)\) (already exists|is not present in table "(.+?)"|is still referenced from table "(.+?)"|conflicts with)`)
 	dexPGConstRe = regexp.MustCompile(`constraint "([^"]+)"`)
-	dexPGObjRe   = regexp.MustCompile(`permission denied for (\w[\w ]*?) "?([^"]+?)"?$`)
 )
 
 func dexHelpPG(ctx context.Context, h *dexErrorHelp, r *dexReader, need string, in dexErrorRequest, id string) {
@@ -634,18 +667,6 @@ func dexHelpPG(ctx context.Context, h *dexErrorHelp, r *dexReader, need string, 
 		}
 		h.Title = "This transaction is read-only"
 		h.say("The server itself takes writes: the transaction, the session or the account's settings made it read-only.")
-	case "access":
-		h.Title, h.Page = "What this account may do", "schema"
-		who := r.one(ctx, "SELECT current_user, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)")
-		if len(who) == 2 {
-			h.say("The account is %s.", who[0])
-		}
-		if m := dexPGObjRe.FindStringSubmatch(e.Message); m != nil && (m[1] == "table" || m[1] == "view") {
-			q := "SELECT grantee, string_agg(privilege_type, ', ' ORDER BY privilege_type) AS privileges FROM information_schema.table_privileges WHERE table_name = " + lit(m[2]) + " GROUP BY grantee"
-			if !dexHelpRows(ctx, h, r, "Who may use "+m[2], q) {
-				h.say("No grant on %s is visible to this account.", m[2])
-			}
-		}
 	case "connections":
 		h.Title, h.Page = "Connections on this server", "activity"
 		dexHelpPGSettings(ctx, h, r, "max_connections", "superuser_reserved_connections")
@@ -654,7 +675,6 @@ func dexHelpPG(ctx context.Context, h *dexErrorHelp, r *dexReader, need string, 
 		}
 	case "disk":
 		h.Title = "Where the server writes"
-		h.say("How much space is left is not known to the server. Look at the disk of the node, and at the server's log.")
 		dexHelpPGSettings(ctx, h, r, "data_directory", "temp_tablespaces", "temp_file_limit", "max_wal_size", "wal_keep_size")
 		if v := r.val(ctx, "SELECT sum(pg_database_size(oid))::bigint FROM pg_database"); v != "" {
 			h.Figures = append(h.Figures, dexProp{Label: "All databases", Value: byteSizeLabel(dexIntText(v))})
@@ -716,17 +736,27 @@ func dexHelpMongo(ctx context.Context, h *dexErrorHelp, ad *dexMongoAdapter, nee
 			}
 		}
 	case "access":
-		if d := run(`{"connectionStatus": 1}`); d != nil {
-			h.Title, h.Page = "Who this account is", "schema"
-			h.say("%s", dexStr(d["authInfo"]))
+		dexHelpAccessMongo(ctx, h, ad, in)
+	case "disk":
+		if d := run(`{"getCmdLineOpts": 1}`); d != nil {
+			var o struct {
+				Storage struct {
+					DBPath string `json:"dbPath"`
+				} `json:"storage"`
+			}
+			if json.Unmarshal([]byte(dexStr(d["parsed"])), &o) == nil && o.Storage.DBPath != "" {
+				h.Figures = append(h.Figures, dexProp{Label: "dbPath", Value: o.Storage.DBPath})
+			}
+		}
+	case "memory":
+		if in.Error.Code == "292" || in.Error.Code == "146" {
+			h.say("This is the limit of one operation, not of the server. allowDiskUse lets a sort or a group write to disk instead.")
 		}
 	case "conflict":
 		h.Page = "activity"
 		h.say("Another transaction changed the same document first. Run the transaction again.")
 	case "duplicate":
-		if i := strings.Index(in.Error.Message, "dup key: "); i > 0 {
-			h.say("A document with this key is already there: %s", in.Error.Message[i+len("dup key: "):])
-		}
+		dexHelpDuplicateMongo(ctx, h, ad, in)
 	}
 }
 
@@ -771,12 +801,9 @@ func dexHelpValkey(ctx context.Context, h *dexErrorHelp, ad *dexValkeyAdapter, n
 		d := info("persistence", "rdb_last_bgsave_status", "rdb_changes_since_last_save", "aof_last_write_status")
 		h.Title = "The last save failed"
 		h.Figures = []dexProp{{Label: "Last snapshot", Value: d["rdb_last_bgsave_status"]}, {Label: "Changes not saved", Value: d["rdb_changes_since_last_save"]}}
-		h.say("Writes are refused until a save works. Look at the disk of the node, and at the server's log.")
-	case "access":
-		h.Page = "schema"
-		if v, err := c.do(ctx, "ACL", "WHOAMI"); err == nil && v.Kind != dexRESPError {
-			h.Title = "Who this account is"
-			h.say("The account is %s.", v.text())
+		if v, err := c.do(ctx, "CONFIG", "GET", "dir"); err == nil && len(v.Items) == 2 {
+			h.Figures = append(h.Figures, dexProp{Label: "dir", Value: v.Items[1].text()})
 		}
+		h.say("Writes are refused until a save works. The server's log says why it failed.")
 	}
 }

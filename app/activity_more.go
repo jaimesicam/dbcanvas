@@ -79,10 +79,12 @@ func parseMongoActivity(ops []bson.M) *actSnapshot {
 			if cmd["currentOp"] != nil || cmd["hello"] != nil || cmd["isMaster"] != nil || cmd["ismaster"] != nil {
 				continue // this snapshot itself, and drivers' long-polled topology checks
 			}
-			x.Statement = clipLine(mongoStatement(cmd), 4000)
+			sent, _ := op[mongoOrdered].(bson.D)
+			x.Statement = clipLine(mongoStatement(cmd, sent), 4000)
 		} else if cmd, ok := op["command"]; ok {
 			x.Statement = clipLine(str(cmd), 4000)
 		}
+		mongoOpFigures(x, op)
 		if t, ok := op["transaction"].(bson.M); ok {
 			age := num(t["timeOpenMicros"]) / 1e6
 			x.TrxAge = &age
@@ -102,7 +104,7 @@ func parseMongoActivity(ops []bson.M) *actSnapshot {
 		if p, ok := op["progress"].(bson.M); ok {
 			done, total := num(p["done"]), num(p["total"])
 			s.DDL = append(s.DDL, actDDL{Session: x.ID, Statement: x.Statement, Phase: x.State, Done: &done, Total: &total, TimeSec: x.TimeSec})
-		} else if strings.Contains(x.Statement, `"createIndexes"`) || strings.Contains(x.Statement, `"dropIndexes"`) || strings.Contains(x.Statement, `"collMod"`) {
+		} else if strings.HasPrefix(x.Statement, "createIndexes ") || strings.HasPrefix(x.Statement, "dropIndexes ") || strings.HasPrefix(x.Statement, "collMod ") {
 			s.DDL = append(s.DDL, actDDL{Session: x.ID, Statement: x.Statement, Phase: x.State, TimeSec: x.TimeSec})
 		}
 	}
@@ -121,7 +123,7 @@ var mongoNoise = map[string]bool{"$db": true, "$clusterTime": true, "lsid": true
 	"$client": true, "$configTime": true, "$topologyTime": true, "maxTimeMS": true, "readConcern": true, "writeConcern": true}
 
 // mongoStatement renders an op's command as `find orders {"filter":…}`.
-func mongoStatement(cmd bson.M) string {
+func mongoStatement(cmd bson.M, sent bson.D) string {
 	name, target := "", ""
 	for _, c := range mongoCommands {
 		if v, ok := cmd[c]; ok {
@@ -139,6 +141,17 @@ func mongoStatement(cmd bson.M) string {
 		}
 	}
 	b, _ := json.Marshal(rest)
+	if len(sent) > 0 && sent[0].Key == name { // the same with its fields as they were sent: a sort's order counts
+		var d bson.D
+		for _, e := range sent {
+			if _, ok := rest[e.Key]; ok {
+				d = append(d, e)
+			}
+		}
+		if js, err := bson.MarshalExtJSON(d, false, false); err == nil && len(d) == len(rest) {
+			b = js
+		}
+	}
 	return strings.TrimSpace(strings.Join([]string{name, target, string(b)}, " "))
 }
 

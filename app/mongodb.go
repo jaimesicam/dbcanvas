@@ -441,6 +441,12 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 			a.mongoEnsureMCAUsers(ctx, st, h, sec, progs[h.ID])
 		}
 
+		// ---- The administrator on every shard too, for connections made straight to one (the
+		// Database Explorer opens each member).
+		for _, i := range shardIdx {
+			a.perfSimShardAccounts(ctx, st, shards[i], major, sec.AdminUser, sec.AdminPassword, progs[shards[i][0].ID])
+		}
+
 		// ---- Keycloak OIDC: the roles (or sample users) where the cluster keeps its users,
 		// and on each shard for connections made straight to it; then Keycloak itself.
 		a.applyMongoFrameOIDC(ctx, st, fa, mcaShardedAccountHosts(config, shards, shardIdx), sec, domain, progs)

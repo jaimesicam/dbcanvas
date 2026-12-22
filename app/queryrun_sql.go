@@ -24,53 +24,42 @@ type qrStep struct {
 }
 
 var (
-	qrDelimiterLine = regexp.MustCompile(`(?i)^\s*DELIMITER\s+(\S+)\s*$`)
 	qrSleepLine     = regexp.MustCompile(`^\s*--\s*@sleep\s+(\S+)\s*$`)
 	qrDirectiveLine = regexp.MustCompile(`^\s*--\s*@(\S+)`)
 	qrPlaceholder   = regexp.MustCompile(`\{\{([^{}]*)\}\}`)
 )
 
-// qrParseScript splits a Setup, Body or Teardown into steps. Statements are split on
-// the delimiter, which is `;` until a MySQL `DELIMITER` line changes it, respecting
-// quotes and comments; a `-- @sleep <duration>` line on its own is a pause. The split is
-// done here, client side, so that each statement is timed and fails on its own and the
-// driver never needs multi-statement mode (it stays off on both engines).
-func qrParseScript(src string) ([]qrStep, error) {
-	var steps []qrStep
-	delim := ";"
-	var chunk strings.Builder
-	flush := func() {
-		if strings.TrimSpace(chunk.String()) == "" {
-			chunk.Reset()
-			return
-		}
-		for _, s := range qrSplitDelim(chunk.String(), delim) {
-			steps = append(steps, qrStep{SQL: s, Verb: dexVerbOf(s)})
-		}
-		chunk.Reset()
-	}
-	for _, line := range strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n") {
-		if m := qrDelimiterLine.FindStringSubmatch(line); m != nil {
-			flush()
-			delim = m[1]
-			continue
-		}
+// qrParseScript is qrParseScriptFor for a server that is not chosen yet.
+func qrParseScript(src string) ([]qrStep, error) { return qrParseScriptFor("", src) }
+
+// qrParseScriptFor splits a Setup, Body or Teardown into steps, with the Explorer's splitter
+// (dexsplit.go); a `-- @sleep <duration>` line on its own is a pause. The split is done here,
+// client side, so that each statement is timed and fails on its own and the driver never needs
+// multi-statement mode (it stays off on both engines).
+func qrParseScriptFor(engine, src string) ([]qrStep, error) {
+	var bad error
+	pauses := map[int][]qrStep{} // by the number of statements before them
+	stmts := dexSplitWith(engine, strings.ReplaceAll(src, "\r\n", "\n"), func(line string, before int) bool {
 		if m := qrSleepLine.FindStringSubmatch(line); m != nil {
 			d, err := qrParseDuration(m[1])
-			if err != nil {
-				return nil, fmt.Errorf("-- @sleep %s: %v", m[1], err)
+			if err != nil && bad == nil {
+				bad = fmt.Errorf("-- @sleep %s: %v", m[1], err)
 			}
-			flush()
-			steps = append(steps, qrStep{Sleep: d})
-			continue
+			pauses[before] = append(pauses[before], qrStep{Sleep: d})
+			return true
 		}
-		if m := qrDirectiveLine.FindStringSubmatch(line); m != nil && !strings.HasPrefix(m[1], "sleep") {
-			return nil, fmt.Errorf("unknown directive -- @%s (only -- @sleep is understood)", m[1])
+		if m := qrDirectiveLine.FindStringSubmatch(line); m != nil && !strings.HasPrefix(m[1], "sleep") && bad == nil {
+			bad = fmt.Errorf("unknown directive -- @%s (only -- @sleep is understood)", m[1])
 		}
-		chunk.WriteString(line)
-		chunk.WriteByte('\n')
+		return false
+	})
+	if bad != nil {
+		return nil, bad
 	}
-	flush()
+	steps := pauses[0]
+	for i, st := range stmts {
+		steps = append(append(steps, qrStep{SQL: st.Text, Verb: st.Verb}), pauses[i+1]...)
+	}
 	return steps, nil
 }
 
@@ -87,75 +76,6 @@ func qrParseDuration(s string) (time.Duration, error) {
 		return 0, fmt.Errorf("must be between 1ms and 1h")
 	}
 	return d, nil
-}
-
-// qrSplitDelim is dexSplitSQL with any delimiter. With `;` it is dexSplitSQL itself, so
-// the Explorer and the Query Runner agree on what a statement is.
-func qrSplitDelim(src, delim string) []string {
-	var out []string
-	if delim == ";" {
-		for _, s := range dexSplitSQL(src) {
-			if t := qrTrimStmt(s.Text); t != "" {
-				out = append(out, t)
-			}
-		}
-		return out
-	}
-	start, i, n := 0, 0, len(src)
-	for i < n {
-		c := src[i]
-		switch {
-		case c == '\'' || c == '"' || c == '`':
-			q := c
-			i++
-			for i < n {
-				if src[i] == '\\' && q != '`' && i+1 < n {
-					i += 2
-					continue
-				}
-				if src[i] == q {
-					if i+1 < n && src[i+1] == q {
-						i += 2
-						continue
-					}
-					i++
-					break
-				}
-				i++
-			}
-		case c == '-' && i+1 < n && src[i+1] == '-':
-			for i < n && src[i] != '\n' {
-				i++
-			}
-		case c == '/' && i+1 < n && src[i+1] == '*':
-			if j := strings.Index(src[i+2:], "*/"); j >= 0 {
-				i += 2 + j + 2
-			} else {
-				i = n
-			}
-		case strings.HasPrefix(src[i:], delim):
-			if t := qrTrimStmt(src[start:i]); t != "" {
-				out = append(out, t)
-			}
-			i += len(delim)
-			start = i
-		default:
-			i++
-		}
-	}
-	if t := qrTrimStmt(src[start:]); t != "" {
-		out = append(out, t)
-	}
-	return out
-}
-
-// qrTrimStmt drops surrounding space, and a fragment that is only comments.
-func qrTrimStmt(s string) string {
-	t := strings.TrimSpace(s)
-	if strings.TrimSpace(dexStripLeadingComments(t)) == "" {
-		return ""
-	}
-	return t
 }
 
 // qrCheckPlaceholders refuses any placeholder but the three there are.

@@ -250,6 +250,7 @@ func (a *App) handleStalkFromArchive(w http.ResponseWriter, r *http.Request) {
 	// one host minutes apart must be distinguishable in a comparison, and the
 	// note is what a user labelled the run with.
 	m.Source.ArchiveID = arch.ID
+	m.Source.StackID, m.Source.NodeID = arch.StackID, arch.NodeID
 	m.Source.Note = arch.Note
 	if arch.CapturedAt != "" {
 		m.Source.CapturedAt = arch.CapturedAt

@@ -95,6 +95,9 @@ func qrReportMarkdown(v qrRunView, fromMs, toMs int64) string {
 		if c.Database != "" {
 			where += ", database " + c.Database
 		}
+		if c.Account != "" {
+			where += ", as " + c.Account
+		}
 		p("### %s\n\n", c.Label)
 		p("%s · %d session(s) · %s\n\n", strings.TrimSpace(where), c.Threads, qrRuleSentence(s, v.Cards))
 		for _, part := range []struct{ name, sql string }{{"Setup", s.SetupSQL}, {"Body", c.SQL}, {"Teardown", s.TeardownSQL}} {

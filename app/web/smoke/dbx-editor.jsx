@@ -15,6 +15,21 @@ import { applyParams, missingParams, paramOffset, paramsIn } from '../src/lib/db
 import { formatSQL } from '../src/lib/dbxFormat.js'
 import { mongoText } from '../src/lib/dbxMongo.js'
 import { isDestructiveSQL } from '../src/lib/dbxApi.js'
+import { delimiterAfter, pieceOf, splitStatements, statementAt } from '../src/lib/dbxSplit.js'
+import { joinSQL } from '../src/lib/dbxLoop.js'
+import { KEYS, explorerKeys, keyIs } from '../src/lib/dbxKeys.js'
+import { ShortcutSheet, SHORTCUTS } from '../src/components/Shortcuts.jsx'
+import { MONGO_CURSOR, MONGO_DB, MONGO_METHODS, MONGO_OPS, MONGO_STAGES } from '../src/lib/dbxComplete.js'
+import { METHOD_DOCS, OPERATOR_DOCS, STAGE_DOCS } from '../src/lib/dbxMongoDocs.js'
+import { libraryOf } from '../src/components/dbx/editor/source.js'
+import { addLine, addNext, copyAll, deleteAll, editAll, insertAll, lineAll, moveAll, pasteAll, toggleAt } from '../src/components/dbx/editor/carets.js'
+import { lineStarts } from '../src/components/dbx/editor/edits.js'
+import { paint, pieceAt } from '../src/components/dbx/CodeEditor.jsx'
+import { PastValues } from '../src/components/dbx/ParamsForm.jsx'
+import { isRevealed, openTo } from '../src/components/dbx/schema/reveal.js'
+import { tabToKeep, tabsFromKept } from '../src/lib/dbxTabs.js'
+import SPLITS from '../../testdata/dexsplit.json'
+import PARAMS from '../../testdata/dexparams.json'
 import { matchBracket, mongoStatements, tokenize, valkeyStatements } from '../src/lib/dbxTokens.js'
 
 const noop = () => {}
@@ -106,6 +121,13 @@ export const checks = [
     eq(paramsIn("select :a, ':b', x::int, :c /* :d */, :a -- :e\n , a[1:n], x := 1, \"x:y\", '12:30'"), ['a', 'c'])
     eq(paramsIn('select $$ :a $$, :b::int, $x$ :c $x$', 'postgres'), ['b'])
     eq(missingParams('select :a, :b', { a: '' }, {}), ['b'])
+  }],
+  ['editor: parameters in every engine, as the server reads them', () => {
+    for (const c of PARAMS) {
+      eq(paramsIn(c.src, c.engine), c.names, `${c.name} (${c.engine})`)
+      eq(applyParams(c.src, c.params, { engine: c.engine, types: c.types }), c.want, `${c.name} (${c.engine})`)
+    }
+    return `${PARAMS.length} cases`
   }],
   ['editor: parameters are quoted by type', () => {
     const one = (v, t, engine) => applyParams(':x', { x: v }, { types: { x: t }, engine })
@@ -202,5 +224,163 @@ export const checks = [
     has(renderToString(<ParamsForm tab={tab} conn={conn} patch={noop} onRun={noop} />), ':id', 'Goes in as 5', 'No value yet')
     has(renderToString(<ParamsForm tab={{ ...tab, askParams: { sql: tab.sql } }} conn={conn} patch={noop} onRun={noop} />), 'Give these a value', 'Run as written', 'Run with these')
     if (renderToString(<ParamsForm tab={{ ...tab, sql: 'select 1' }} conn={conn} patch={noop} onRun={noop} />)) throw new Error('nothing to ask, nothing shown')
+  }],
+  ['editor: the splitter agrees with the server, case by case', () => {
+    let n = 0
+    for (const c of SPLITS) {
+      for (const e of c.engines) {
+        eq(splitStatements(c.src, e).map((b) => c.src.slice(b.start, b.stop).trim()), c.want, `${c.name} (${e || 'unknown'})`)
+        n += 1
+      }
+    }
+    // What a mark runs is what the key runs, wherever the caret is in the statement.
+    for (const c of SPLITS) {
+      const e = c.engines[0]
+      for (const b of statementsOf(c.src, e)) eq(pieceAt(c.src, e, b.start), pieceOf(c.src, b.from, b.end, e), c.name)
+    }
+    return `${n} cases`
+  }],
+  ['editor: a statement under DELIMITER takes the line with it', () => {
+    const src = 'SELECT 1;\nDELIMITER //\nCREATE PROCEDURE p() BEGIN SELECT 1; END//\nCREATE PROCEDURE q() BEGIN SELECT 2; END//\nDELIMITER ;\nCALL p();'
+    const at = src.indexOf('PROCEDURE q')
+    const p = pieceAt(src, 'mysql', at)
+    eq(p.sql, 'DELIMITER //\nCREATE PROCEDURE q() BEGIN SELECT 2; END')
+    eq(p.at + p.sql.indexOf('PROCEDURE q'), at, 'an error still points at its place')
+    eq(splitStatements(p.sql, 'mysql').length, 1)
+    eq(pieceAt(src, 'mysql', src.length).sql, 'CALL p()')
+    eq(statementAt(src, 3, 'mysql'), 'SELECT 1')
+    eq(delimiterAfter(src, 'mysql'), ';')
+    eq(joinSQL([p.sql, 'CALL q()'], 'mysql'), `${p.sql}\n//\nDELIMITER ;\nCALL q();`, 'and gives it back in a script')
+    eq(isDestructiveSQL('/*!40000 ALTER TABLE t DISABLE KEYS */', 'mysql'), true)
+    eq(isDestructiveSQL("SELECT 'a\\'; DROP TABLE t; --'", 'postgres'), true)
+  }],
+  ['editor: several carets, one edit', () => {
+    const run = (text, x) => text.slice(0, x.from) + x.text + text.slice(x.to)
+    const text = 'a = 1\nb = 1\nabc = 1'
+    const starts = lineStarts(text)
+    let r = [{ a: 0, h: 0 }]
+    r = addLine(text, starts, r, 1); r = addLine(text, starts, r, 1)
+    eq(r.map((x) => x.h), [0, 6, 12], 'a caret below, twice')
+    eq(addLine(text, starts, r, 1).length, 3, 'the last line has none below')
+    const typed = insertAll(text, r, 'x.')
+    eq([run(text, typed), typed.ranges.map((x) => x.h)], ['x.a = 1\nx.b = 1\nx.abc = 1', [2, 10, 18]])
+    eq(moveAll(text, starts, r, 'lineEnd').map((x) => x.h), [5, 11, 19])
+    eq(moveAll(text, starts, [{ a: 1, h: 1 }, { a: 3, h: 3 }], 'lineEnd'), [{ a: 5, h: 5 }], 'carets that meet are one')
+    const del = deleteAll(text, moveAll(text, starts, r, 'lineEnd'), 'wordLeft')
+    eq(run(text, del), 'a = \nb = \nabc = ')
+    // The word, then the next places it is in, and round.
+    let n = addNext('foo bar foo foo', [{ a: 9, h: 9 }])
+    eq(n, [{ a: 8, h: 11 }])
+    n = addNext('foo bar foo foo', n); n = addNext('foo bar foo foo', n)
+    eq(n.map((x) => x.a), [8, 12, 0])
+    eq(addNext('foo bar foo foo', n), n, 'there is no more')
+    eq(copyAll('foo bar foo foo', n), 'foo\nfoo\nfoo')
+    eq(run('a a', pasteAll('a a', [{ a: 2, h: 3 }, { a: 0, h: 1 }], 'one\ntwo')), 'one two', 'a line each, in their order')
+    eq(run('a a', pasteAll('a a', [{ a: 2, h: 3 }, { a: 0, h: 1 }], 'x')), 'x x')
+    // Two carets on a line: the line is commented once, and both keep their place.
+    const c = lineAll(text, [{ a: 2, h: 2 }, { a: 4, h: 4 }, { a: 14, h: 14 }], (t, s, e) => toggleComment(t, s, e, '--'))
+    eq([run(text, c), c.ranges.map((x) => x.h)], ['-- a = 1\nb = 1\n-- abc = 1', [5, 7, 20]])
+    const nl = editAll(text, [{ a: 1, h: 1 }, { a: 7, h: 7 }], (x) => newline(text, x.h, x.h))
+    eq(run(text, nl), 'a\n = 1\nb\n = 1\nabc = 1')
+    eq([toggleAt([{ a: 1, h: 1 }], 5).length, toggleAt([{ a: 1, h: 1 }, { a: 5, h: 5 }], 5).length, toggleAt([{ a: 1, h: 1 }], 1).length], [2, 1, 1])
+    eq((renderToString(<div>{paint(text, 0, 5, [], [], [0, 5, 7])}</div>).match(/data-caret/g) || []).length, 2, 'the carets of the line are drawn, at its end too')
+  }],
+  ['editor: snippets, checks and saved queries complete a statement', async () => {
+    const lib = (engine) => libraryOf(engine, [{ name: 'Slow orders', engine: 'mysql', statement: 'SELECT * FROM orders WHERE total > :least' }],
+      [{ engine: 'mysql', title: 'Long transactions', answers: 'Which?', statement: 'SELECT 1' }, { engine: 'mysql', title: 'Not here', statement: 'SELECT 2', why: 'needs Galera' },
+        { engine: 'mongodb', title: 'Replica set members', statement: '{"replSetGetStatus": 1}', database: 'admin' }])
+    const kept = { ...source, library: async (e) => lib(e) }
+    const at = async (engine, text, caret = text.length) => (await complete(text, caret, { engine, database: 'shop', source: kept }))
+    const one = async (...a) => (await at(...a)).find((o) => ['snippet', 'check', 'saved'].includes(o.kind))
+    eq((await one('mysql', 'long')).insert, 'SELECT 1;')
+    eq((await one('mysql', 'select 1;\nlong tr')), { ...(await one('mysql', 'select 1;\nlong tr')), kind: 'check', from: 10, to: 17 }, 'two words are one name')
+    eq((await one('mysql', 'slow or')).insert, 'SELECT * FROM orders WHERE total > :least')
+    eq(await one('mysql', 'select * from orders where long'), undefined, 'only where a statement starts')
+    eq(await one('mysql', '-- long tr'), undefined)
+    eq(await one('mysql', 'not here'), undefined, 'a check this server cannot answer')
+    eq((await one('mongodb', 'replica se')).insert, 'db.getSiblingDB("admin").runCommand({"replSetGetStatus": 1})')
+    eq((await one('mongodb', 'db.a.find()\ncount by')).kind, 'snippet')
+    eq((await one('valkey', 'PING\nslowest com')).insert, 'SLOWLOG GET 20')
+    const proc = await one('mysql', 'create a proc')
+    eq(proc.insert.slice(...proc.select), 'procedure_name')
+    const all = await at('mysql', '')
+    if (all[0].label !== 'SELECT' || !all.some((o) => o.kind === 'snippet') || !all.some((o) => o.kind === 'saved')) throw new Error('Ctrl+Space on nothing lists them all')
+    for (const e of ['mysql', 'postgres', 'mongodb', 'valkey', 'clickhouse']) if (!lib(e).some((o) => o.kind === 'snippet')) throw new Error(`no snippets for ${e}`)
+  }],
+  ['editor: hovering in MongoDB and Valkey', async () => {
+    const own = { ...source, tables: async () => [{ name: 'orders', kind: 'collection', rows: 12 }], fields: async () => [{ name: 'status', detail: 'string', info: 'in 5 of 5', key: 'indexed' }, { name: 'address.city', detail: 'string' }],
+      keys: async (d, q) => (q === 'user:1' ? [{ name: 'user:1', detail: 'hash' }] : []) }
+    const at = async (engine, m) => describeAt(m.replace('|', ''), m.indexOf('|'), { engine, database: 'shop', source: own })
+    const coll = await at('mongodb', 'db.ord|ers.find({})')
+    eq([coll.title, coll.open.kind, coll.columns.length], ['orders', 'collection', 2])
+    has(renderToString(<NameCardBody card={coll} onOpen={noop} />), 'about 12 documents', 'status', 'Open')
+    eq((await at('mongodb', 'use other\ndb.getCollection("ord|ers").find()')).open.database, 'other')
+    eq((await at('mongodb', 'db.orders.find({sta|tus: 1})')).lines, [['Type', 'string'], ['Seen', 'in 5 of 5'], ['Index', 'indexed']])
+    eq((await at('mongodb', 'db.orders.find({address: {ci|ty: 1}})')).title, 'orders.address.city')
+    eq((await at('mongodb', 'db.orders.aggregate([{$group: {_id: "$sta|tus"}}])')).title, 'orders.status')
+    eq((await at('mongodb', 'db.orders.aggregate([{$gro|up: {_id: 1}}])')).kind, 'stage')
+    eq((await at('mongodb', 'db.orders.updateOne({}, {$s|et: {a: 1}})')).kind, 'operator')
+    eq((await at('mongodb', 'db.orders.fi|nd({})')).kind, 'method')
+    eq(await at('mongodb', 'db.orders.find({a: "stat|us"})'), null, 'a value is not a field')
+    for (const n of [...MONGO_METHODS, ...MONGO_CURSOR, ...MONGO_DB]) if (!METHOD_DOCS[n]) throw new Error(`nothing said about ${n}`)
+    for (const n of MONGO_STAGES) if (!STAGE_DOCS[n]) throw new Error(`nothing said about ${n}`)
+    for (const n of MONGO_OPS) if (!OPERATOR_DOCS[n]) throw new Error(`nothing said about ${n}`)
+    eq((await at('valkey', 'PING\nge|t user:1')).title, 'GET')
+    eq((await at('valkey', 'config g|et maxmemory')).title, 'CONFIG GET')
+    eq((await at('valkey', 'GET us|er:1')).open, { name: 'user:1', database: 'shop', schema: '', kind: 'key' })
+    eq(await at('valkey', '# G|ET'), null)
+  }],
+  ['editor: whether a MySQL variable can change is asked when it is not listed', async () => {
+    const own = { ...source, variables: async () => [{ name: 'port', value: '3306', scope: 'global' }], variable: async () => ({ dynamic: 'no, it is set when the server starts', value: '' }) }
+    const c = await describeAt('select @@port', 10, { engine: 'mysql', database: '', source: own })
+    eq(c.lines, [['Value', '3306'], ['Scope', 'global'], ['Can change while running', 'no, it is set when the server starts']])
+    eq((await describeAt("show variables like 'port'", 22, { engine: 'mysql', database: '', source: own })).title, 'port')
+  }],
+  ['editor: a failed Explain is marked too, and the later of the two counts', () => {
+    const ran = { engine: 'mysql', full: 'select nope', text: 'select nope', at: 0 }
+    const err = { error: { position: 8, message: 'm' } }
+    eq(errorSpot({ marks: 'explain', explain: err, explainRan: ran, result: { sets: [] }, ran }, ran.full), { offset: 7, message: 'm' })
+    eq(errorSpot({ marks: 'result', explain: err, explainRan: ran, result: { sets: [] }, ran }, ran.full), null)
+    eq(errorSpot({ marks: 'explain', explain: err, explainRan: ran, running: true }, ran.full), null)
+  }],
+  ['editor: values used before are offered, and types are kept with the tab', () => {
+    has(renderToString(<PastValues id="x" values={[{ value: '5' }, { value: '1, 2', type: 'list' }]} />), '<datalist id="x">', 'value="5"', 'List')
+    const kept = { tabs: [{ key: 'a', connectionId: 'c', sql: 'x', params: { id: '1' }, paramTypes: { id: 'text' } }].map(tabToKeep) }
+    eq(tabsFromKept(kept, (p) => p)[0].paramTypes, { id: 'text' })
+  }],
+  ['editor: going to an object opens its path in the tree', () => {
+    const r = { connectionId: '1~n~a', stackId: 1, database: 'shop', schema: 'public', name: 'orders', kind: 'table' }
+    eq([...openTo(new Set(['s1', 's2', 'c1~n~a:dshop:spublic:fTables', 'cx']), r)], ['s2', 'cx', 'c1~n~a', 'c1~n~a:dshop', 'c1~n~a:dshop:spublic'])
+    eq([isRevealed(r, { name: 'orders', kind: 'view' }), isRevealed(r, { name: 'orders', kind: 'function' })], [true, false])
+  }],
+  ['editor: the shortcuts listed are the shortcuts handled', () => {
+    // Every handler asks the table by id. The sources say which ids they ask for.
+    const src = Object.entries({
+      ...import.meta.glob(['../src/components/dbx/**/*.{js,jsx}', '../src/components/DbxGrid.jsx', '../src/pages/DatabaseExplorer.jsx'], { query: '?raw', import: 'default', eager: true }),
+    })
+    if (src.length < 20) throw new Error(`only ${src.length} sources read`)
+    const asked = new Set(src.flatMap(([, text]) => [...text.matchAll(/(?:keyIs\(e, |act\(|\[)'(\w+)'(?=\)|, \(|, open|, cur|, 0\]|, rows)/g)].map((m) => m[1])))
+    const table = KEYS.flatMap((g) => g.keys)
+    eq(new Set(table.map((k) => k.id)).size, table.length, 'an id twice')
+    for (const k of table) if (!k.app && !k.click && !k.then && !asked.has(k.id)) throw new Error(`${k.id} is listed and nothing handles it`)
+    for (const id of asked) if (/^[a-z][A-Za-z]+$/.test(id) && !table.some((k) => k.id === id) && src.some(([, t]) => t.includes(`keyIs(e, '${id}')`) || t.includes(`act('${id}'`))) throw new Error(`${id} is handled and not listed`)
+    // Nothing reads a letter with ⌘ or Ctrl around the table. Enter in a dialog's own box may.
+    for (const [file, text] of src) for (const l of text.split('\n')) if (/(metaKey|ctrlKey).*e\.key/.test(l) && !/'Enter'/.test(l) && !/isComposing/.test(l)) throw new Error(`${file}: ${l.trim()}`)
+    const press = (key, m = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...m })
+    eq([keyIs(press('Enter', { ctrlKey: true }), 'run'), keyIs(press('Enter', { ctrlKey: true, shiftKey: true }), 'run'), keyIs(press('Enter', { ctrlKey: true, shiftKey: true }), 'runAt'), keyIs(press('Enter', { ctrlKey: true, altKey: true }), 'runMembers')], [true, false, true, true])
+    // A letter goes with ⌘ on a Mac, where Ctrl is the system's own, and with Ctrl elsewhere.
+    const was = navigator.platform
+    for (const [platform, mod, not] of [['MacIntel', 'metaKey', 'ctrlKey'], ['Linux x86_64', 'ctrlKey', 'metaKey']]) {
+      Object.defineProperty(navigator, 'platform', { value: platform, configurable: true })
+      eq([keyIs(press('d', { [mod]: true }), 'nextSame'), keyIs(press('d', { [not]: true }), 'nextSame'), keyIs(press('d'), 'nextSame'), keyIs(press('/', { [mod]: true, shiftKey: true }), 'comment'), keyIs({ ...press('d', { [mod]: true }), defaultPrevented: true }, 'nextSame')], [true, false, false, true, false])
+    }
+    Object.defineProperty(navigator, 'platform', { value: was, configurable: true })
+    // No two of one place are the same press.
+    for (const g of KEYS) { const on = g.keys.filter((k) => !k.then && !/^leave|^search/.test(k.id)).flatMap((k) => k.on); eq(new Set(on).size, on.length, g.area) }
+    const html = renderToString(<ShortcutSheet areas={['Database Explorer']} onClose={noop} />)
+    for (const k of table) has(html, k.what.replace(/&/g, '&amp;'))
+    for (const g of explorerKeys()) if (!SHORTCUTS.some((x) => x.area === g.area)) throw new Error(`${g.area} is not in the list`)
+    if (html.includes('Stacks canvas')) throw new Error('only the Explorer’s')
+    return `${table.length} shortcuts`
   }],
 ]

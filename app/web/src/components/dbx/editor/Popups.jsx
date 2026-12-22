@@ -9,6 +9,7 @@ const KIND = {
   table: ['T', 'text-info', 'table'], view: ['V', 'text-info', 'view'], column: ['C', 'text-success', 'column'], keyword: ['K', 'text-muted', 'keyword'],
   function: ['ƒ', 'text-accent', 'function'], database: ['D', 'text-primary', 'database'], schema: ['S', 'text-primary', 'schema'], variable: ['@', 'text-warning', 'variable'],
   status: ['#', 'text-warning', 'status value'], command: ['K', 'text-primary', 'command'], key: ['k', 'text-success', 'key'],
+  snippet: ['+', 'text-accent', 'snippet'], check: ['✓', 'text-success', 'check'], saved: ['★', 'text-warning', 'saved query'],
 }
 
 // place keeps a box of a known size on the screen, under the point or over it.
@@ -27,7 +28,7 @@ export function CompletionList({ items, index, at, onPick, id }) {
       {items.map((o, i) => {
         const [mark, tone, what] = KIND[o.kind] || KIND.keyword
         return (
-          <li key={`${o.kind}${o.label}`} id={`${id}-${i}`} role="option" aria-selected={i === index} ref={i === index ? cur : null}
+          <li key={`${o.kind}${o.label}`} id={`${id}-${i}`} role="option" aria-selected={i === index} title={['snippet', 'check', 'saved'].includes(o.kind) ? o.insert : undefined} ref={i === index ? cur : null}
             onMouseDown={(e) => { e.preventDefault(); onPick(o) }}
             className={`flex h-6 cursor-pointer items-center gap-2 rounded px-1.5 ${i === index ? 'bg-primary/15' : 'hover:bg-surface2'}`}>
             <span title={what} className={`w-3 shrink-0 text-center font-mono text-[10px] ${tone}`}>{mark}</span>
@@ -50,7 +51,7 @@ export function NameCard({ card, at, onOpen, onEnter, onLeave }) {
 const SHOWN = 12
 export function NameCardBody({ card, onOpen }) {
   const cols = card.columns || []
-  const size = [card.rows != null && card.kind !== 'view' ? `about ${fmtNumber(card.rows)} rows` : '', card.bytes ? fmtBytes(card.bytes) : ''].filter(Boolean).join(', ')
+  const size = [card.rows != null && card.kind !== 'view' ? `about ${fmtNumber(card.rows)} ${card.unit || 'rows'}` : '', card.bytes ? fmtBytes(card.bytes) : ''].filter(Boolean).join(', ')
   return (
     <>
       <div className="flex items-center gap-2">
@@ -79,7 +80,7 @@ export function NameCardBody({ card, onOpen }) {
           </tbody>
         </table>
       )}
-      {cols.length > SHOWN && <p className="mt-1 text-[11px] text-muted">and {cols.length - SHOWN} more columns</p>}
+      {cols.length > SHOWN && <p className="mt-1 text-[11px] text-muted">and {cols.length - SHOWN} more {card.unit ? 'fields' : 'columns'}</p>}
     </>
   )
 }

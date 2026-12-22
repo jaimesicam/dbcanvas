@@ -1,8 +1,12 @@
 // The requests and the plain logic of measuring: which rows of a watched result changed and how
 // fast, and which steps of two plans differ. No React here, so it can be checked off-browser.
 
-import { request, dbxApi, cellNumber, cellText, isNull, splitStatements } from '../../../lib/dbxApi.js'
+import { request, cellNumber, cellText, isNull, splitStatements } from '../../../lib/dbxApi.js'
 import { parseExplain } from '../../../lib/scratch/explain.js'
+import { mongoText } from '../../../lib/dbxMongo.js'
+import { mongoStatements } from '../../../lib/dbxTokens.js'
+import { applyParams, missingParams } from '../../../lib/dbxParams.js'
+import { tabSession } from '../../../lib/dbxSession.js'
 
 const post = (path) => (body) => request('POST', `/api/dbexplorer/${path}`, body)
 export const measureApi = {
@@ -14,47 +18,52 @@ export const measureApi = {
   knew: post('plan/knew'),
   indexSuggest: post('index/suggest'),
   indexTry: post('index/try'),
+  indexKeep: post('index/keep'),
+  indexDrop: post('index/drop'),
+  behind: post('plan/behind'),
+  hint: post('plan/hint'),
+  tx: (id, action) => request('POST', `/api/dbexplorer/sessions/${id}/tx`, { action }),
   holding: (id) => request('GET', `/api/dbexplorer/sessions/${id}/holding`),
 }
 
-const json = (s, fallback) => { try { return JSON.parse((s || '').trim() || fallback) } catch { return JSON.parse(fallback) } }
+// textOf is what the tab would run: MongoDB's shell text, or what its builder writes.
+const textOf = (tab, conn) => (conn?.engine === 'mongodb' ? (tab.command || '').trim() || (tab.mongo?.collection ? mongoText(tab.mongo) : '')
+  : conn?.engine === 'valkey' ? tab.command : tab.sql) || ''
 
 // submission is the tab's statement as a request, the same shape the page's own Run sends.
 export function submission(tab, conn, sql) {
   const req = {
     connectionId: tab.connectionId, database: tab.database, schema: tab.schema, limit: Number(tab.limit) || 500,
-    allowWrites: !!(tab.armed && conn && conn.unlockable),
+    allowWrites: !!(tab.armed && conn && conn.unlockable), ...(tab.runAs ? { runAs: tab.runAs } : {}),
   }
-  if (conn?.engine === 'mongodb') {
-    const m = tab.mongo
-    req.mongo = { collection: m.collection, operation: m.operation, filter: json(m.filter, '{}'), projection: json(m.projection, '{}'), sort: json(m.sort, '{}'), pipeline: json(m.pipeline, '[]'), skip: Number(m.skip) || 0 }
-  } else if (conn?.engine === 'valkey') req.command = sql || tab.command
-  else req.sql = sql || tab.sql
+  req[conn?.engine === 'mongodb' || conn?.engine === 'valkey' ? 'command' : 'sql'] = applyParams(sql || textOf(tab, conn), tab.params, { engine: conn?.engine, types: tab.paramTypes })
   return req
 }
 
 // hasStatement: there is something to run in this tab.
-export const hasStatement = (tab, conn) => (conn?.engine === 'mongodb' ? !!tab.mongo?.collection : conn?.engine === 'valkey' ? !!(tab.command || '').trim() : !!(tab.sql || '').trim())
+export const hasStatement = (tab, conn) => !!textOf(tab, conn).trim()
 
 // sessionOf returns the id of the tab's held connection, opening one when it has none, as the
 // page's Run does. "" where none can be held: the call then uses a connection of its own.
 export async function sessionOf(tab, conn, patch) {
-  if (tab.sessionOff && tab.sessionOffFor === tab.connectionId) return ''
-  const s = tab.session
-  if (s && s.connectionId === tab.connectionId && !(s.engine === 'postgres' && tab.database && s.database !== tab.database)) return s.id
-  if (s) dbxApi.sessionClose(s.id).catch(() => {})
-  const d = await dbxApi.sessionOpen({ connectionId: tab.connectionId, database: tab.database, allowWrites: !!(tab.armed && conn?.unlockable) })
-  if (d.unavailable) { patch({ session: null, sessionOff: d.unavailable, sessionOffFor: tab.connectionId }); return '' }
+  const d = await tabSession({ ...tab, armed: !!(tab.armed && conn?.unlockable) }, patch)
   if (d.error) throw new Error(d.error.display || d.error.message)
-  patch({ session: d.session, sessionOff: '' })
-  return d.session.id
+  return d.session ? d.session.id : ''
+}
+
+// hasNoValue names the :name parameters that were given none yet, null when all have one.
+export function hasNoValue(tab, conn, sql) {
+  const none = missingParams(sql || textOf(tab, conn), tab.params, tab.paramTypes, conn?.engine)
+  return none.length ? none : null
 }
 
 // call sends one of the requests above for a tab: on its session, as a run the bar's Cancel can
 // end, and with the session's new state put back on the tab. It throws the database's message.
 export async function call(fn, { tab, conn, patch, sql, extra, quiet }) {
   const queryId = `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-  if (!quiet) patch({ running: true, runningSince: Date.now(), queryId, sessionEnded: '' })
+  const none = hasNoValue(tab, conn, sql)
+  if (none) throw new Error(`Give ${none.map((n) => `:${n}`).join(', ')} a value first, under Parameters.`)
+  if (!quiet) patch({ running: true, runningSince: Date.now(), runningSql: sql || textOf(tab, conn), queryId, sessionEnded: '' })
   try {
     const sessionId = await sessionOf(tab, conn, patch)
     const d = await fn({ ...submission(tab, conn, sql), ...(sessionId ? { sessionId } : {}), queryId, ...extra })
@@ -67,11 +76,23 @@ export async function call(fn, { tab, conn, patch, sql, extra, quiet }) {
 }
 
 // writeVerb is the verb of a statement that Try it takes, or "". One statement only.
-export function writeVerb(sql) {
+export function writeVerb(sql, engine) {
   const text = String(sql || '')
-  if (splitStatements(text).length !== 1) return ''
+  if (splitStatements(text, engine).length !== 1) return ''
   const m = /^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(INSERT|UPDATE|DELETE|REPLACE)\b/i.exec(text)
   return m ? m[1].toUpperCase() : ''
+}
+
+const MONGO_WRITE = /\.\s*(insertOne|insertMany|updateOne|updateMany|replaceOne|deleteOne|deleteMany|findOneAndUpdate|findOneAndReplace|findOneAndDelete|insert|update|remove)\s*\(/
+
+// writeOf is writeVerb for any engine that has a transaction to try a write in.
+export function writeOf(tab, conn) {
+  if (conn?.engine === 'mysql' || conn?.engine === 'postgres') return writeVerb(tab.sql, conn.engine)
+  if (conn?.engine !== 'mongodb') return ''
+  const text = textOf(tab, conn)
+  if (mongoStatements(text).length !== 1) return ''
+  const m = MONGO_WRITE.exec(text)
+  return m ? m[1] : ''
 }
 
 // ------------------------------------------------------------------ watch
@@ -113,18 +134,18 @@ export function watchKey({ columns, rows }) {
 // num, rate, hist, changed }], changed, moved }], at, n }. rate is per second, null when unknown.
 export function watchStep(prev, table, at) {
   const same = prev && prev.columns.join('\u0000') === table.columns.join('\u0000')
-  const key = same ? prev.key : watchKey(table)
+  const key = table.keys ? -1 : same ? prev.key : watchKey(table) // keys: the caller knows what a row is
   const old = new Map(same ? prev.rows.map((r) => [r.id, r]) : [])
   const secs = same ? (at - prev.at) / 1000 : 0
   const rows = table.rows.map((r, i) => {
-    const id = key < 0 ? `#${i}` : cellText(r[key])
+    const id = table.keys ? table.keys[i] : key < 0 ? `#${i}` : cellText(r[key])
     const was = old.get(id)
     const cells = r.map((v, c) => {
       const num = c === key ? null : cellNumber(v)
       const w = was?.cells[c]
       const changed = !!w && cellText(w.value) !== cellText(v)
       return {
-        value: v, num, changed,
+        value: v, num, changed, moved: changed || !!w?.moved,
         rate: w && num !== null && w.num !== null && secs > 0 ? (num - w.num) / secs : null,
         hist: num === null ? [] : [...(w?.hist || []), num].slice(-WATCH_KEEP),
       }
@@ -156,7 +177,7 @@ export function planOf(set) {
 }
 
 // bareStatement is the statement a plan is of, without the EXPLAIN in front of it.
-export const bareStatement = (s) => String(s || '').trim().replace(/^(EXPLAIN|ANALYZE)\b\s*(\([^)]*\)\s*)?((ANALYZE|VERBOSE|FORMAT\s*=\s*\w+)\s+)*/i, '')
+export const bareStatement = (s) => String(s || '').trim().replace(/\.explain\(\s*(?:"\w*"|'\w*')?\s*\)\s*;?$/, '').replace(/^(EXPLAIN|ANALYZE)\b\s*(\([^)]*\)\s*)?((ANALYZE|VERBOSE|FORMAT\s*=\s*\w+)\s+)*/i, '')
 
 export const planMeasured = (parsed) => !!parsed && !parsed.error && parsed.nodes.some((n) => n.rowsAct !== null || n.neverExecuted)
 
@@ -204,4 +225,37 @@ export function comparePlans(aText, bText) {
     }
   }
   return { rows, changed: rows.filter((r) => r.diff.length).length, A, B }
+}
+
+// rejectedPlans are the plans MongoDB weighed and did not take, each as a plan the reader takes.
+// A pipeline has them under its $cursor, a sharded one under each shard.
+export function rejectedPlans(text) {
+  let doc
+  try { doc = JSON.parse(text) } catch { return [] }
+  const out = []
+  const walk = (v) => {
+    if (!v || typeof v !== 'object') return
+    if (Array.isArray(v.rejectedPlans)) {
+      for (const p of v.rejectedPlans) out.push(JSON.stringify({ queryPlanner: { namespace: v.namespace, winningPlan: p.queryPlan || p } }))
+    }
+    for (const [k, x] of Object.entries(v)) if (k !== 'rejectedPlans' && k !== 'winningPlan') walk(x)
+    const shards = v.winningPlan?.shards
+    if (Array.isArray(shards)) shards.forEach(walk)
+  }
+  walk(doc)
+  return out
+}
+
+// cachedPlan is a plan cache entry's plan in the same form, or '' where it is kept in a form that
+// has no steps to show (the slot-based one without its query plan).
+export function cachedPlan(entry) {
+  const p = entry?.cachedPlan?.queryPlan || entry?.cachedPlan
+  return p && p.stage ? JSON.stringify({ queryPlanner: { winningPlan: p } }) : ''
+}
+
+export function ageText(s) {
+  if (s === null || s === undefined || s < 0) return ''
+  const [n, unit] = s < 90 ? [s, 'second'] : s < 5400 ? [s / 60, 'minute'] : s < 129600 ? [s / 3600, 'hour'] : [s / 86400, 'day']
+  const r = Math.round(n)
+  return `${r} ${unit}${r === 1 ? '' : 's'} ago`
 }

@@ -57,7 +57,7 @@ func (p *dexPGAdapter) TestConnection(ctx context.Context) error {
 }
 
 func (p *dexPGAdapter) Version(ctx context.Context) (string, error) {
-	set, derr := p.t.exec(ctx, p.defaultDB, "SELECT version()", 1)
+	set, derr := p.t.exec(ctx, p.defaultDB, dexOwn("SELECT version()"), 1)
 	if derr != nil {
 		return "", derr
 	}
@@ -78,7 +78,7 @@ func (p *dexPGAdapter) ListDatabases(ctx context.Context) ([]dexTreeNode, error)
 	FROM pg_catalog.pg_database d
 	WHERE d.datallowconn
 	ORDER BY d.datname`
-	set, derr := p.t.exec(ctx, p.defaultDB, q, 5000)
+	set, derr := p.t.exec(ctx, p.defaultDB, dexOwn(q), 5000)
 	if derr != nil {
 		return nil, derr
 	}
@@ -106,7 +106,7 @@ func (p *dexPGAdapter) ListSchemas(ctx context.Context, database string) ([]dexT
 	FROM pg_catalog.pg_namespace n
 	WHERE n.nspname NOT LIKE 'pg\_temp\_%' AND n.nspname NOT LIKE 'pg\_toast\_temp\_%'
 	ORDER BY 3, 1`
-	set, derr := p.t.exec(ctx, p.db(database), q, 5000)
+	set, derr := p.t.exec(ctx, p.db(database), dexOwn(q), 5000)
 	if derr != nil {
 		return nil, derr
 	}
@@ -143,7 +143,7 @@ func (p *dexPGAdapter) ListObjects(ctx context.Context, database, schema, folder
 		  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 		  WHERE n.nspname = $SCHEMA$ AND c.relkind IN ('r','p','v','m','f')
 		  ORDER BY c.relname`
-		set, derr := p.t.exec(ctx, p.db(database), strings.ReplaceAll(q, "$SCHEMA$", dexQuoteLiteral(dexPostgres, schema)), 20000)
+		set, derr := p.t.exec(ctx, p.db(database), dexOwn(strings.ReplaceAll(q, "$SCHEMA$", dexQuoteLiteral(dexPostgres, schema))), 20000)
 		if derr != nil {
 			return page, derr
 		}
@@ -175,7 +175,7 @@ func (p *dexPGAdapter) ListObjects(ctx context.Context, database, schema, folder
 		const q = `SELECT c.relname FROM pg_catalog.pg_class c
 		  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 		  WHERE n.nspname = $SCHEMA$ AND c.relkind = 'S' ORDER BY 1`
-		set, derr := p.t.exec(ctx, p.db(database), strings.ReplaceAll(q, "$SCHEMA$", dexQuoteLiteral(dexPostgres, schema)), 20000)
+		set, derr := p.t.exec(ctx, p.db(database), dexOwn(strings.ReplaceAll(q, "$SCHEMA$", dexQuoteLiteral(dexPostgres, schema))), 20000)
 		if derr == nil {
 			for _, r := range set.Rows {
 				if dexMatches(dexStr(r[0]), filter) {
@@ -192,7 +192,7 @@ func (p *dexPGAdapter) ListObjects(ctx context.Context, database, schema, folder
 		  JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
 		  WHERE n.nspname = $SCHEMA$ AND p.prokind IN ('f','a','w')
 		  ORDER BY 1`
-		set, derr := p.t.exec(ctx, p.db(database), strings.ReplaceAll(q, "$SCHEMA$", dexQuoteLiteral(dexPostgres, schema)), 20000)
+		set, derr := p.t.exec(ctx, p.db(database), dexOwn(strings.ReplaceAll(q, "$SCHEMA$", dexQuoteLiteral(dexPostgres, schema))), 20000)
 		if derr == nil {
 			for _, r := range set.Rows {
 				if !dexMatches(dexStr(r[0]), filter) {
@@ -230,7 +230,7 @@ func (p *dexPGAdapter) DescribeObject(ctx context.Context, database string, ref 
 	  LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum
 	  WHERE n.nspname = ` + sl + ` AND c.relname = ` + tl + ` AND a.attnum > 0 AND NOT a.attisdropped
 	  ORDER BY a.attnum`
-	set, derr := p.t.exec(ctx, db, colQ, 5000)
+	set, derr := p.t.exec(ctx, db, dexOwn(colQ), 5000)
 	if derr != nil {
 		return d, derr
 	}
@@ -261,7 +261,7 @@ func (p *dexPGAdapter) DescribeObject(ctx context.Context, database string, ref 
 	  JOIN pg_catalog.pg_am am ON am.oid = i.relam
 	  WHERE n.nspname = ` + sl + ` AND c.relname = ` + tl + `
 	  ORDER BY ix.indisprimary DESC, i.relname`
-	if set, derr := p.t.exec(ctx, db, idxQ, 2000); derr == nil {
+	if set, derr := p.t.exec(ctx, db, dexOwn(idxQ), 2000); derr == nil {
 		for _, r := range set.Rows {
 			uniq, _ := dexBool(r[1])
 			prim, _ := dexBool(r[2])
@@ -285,7 +285,7 @@ func (p *dexPGAdapter) DescribeObject(ctx context.Context, database string, ref 
 	  JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
 	  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 	  WHERE n.nspname = ` + sl + ` AND c.relname = ` + tl + ` ORDER BY con.contype, con.conname`
-	if set, derr := p.t.exec(ctx, db, conQ, 2000); derr == nil {
+	if set, derr := p.t.exec(ctx, db, dexOwn(conQ), 2000); derr == nil {
 		for _, r := range set.Rows {
 			name, typ, def := dexStr(r[0]), dexStr(r[1]), dexStr(r[2])
 			if typ == "f" {
@@ -304,7 +304,7 @@ func (p *dexPGAdapter) DescribeObject(ctx context.Context, database string, ref 
 		  JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
 		  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 		  WHERE n.nspname = ` + sl + ` AND c.relname = ` + tl + ` AND NOT t.tgisinternal ORDER BY 1`
-		if set, derr := p.t.exec(ctx, db, trgQ, 500); derr == nil {
+		if set, derr := p.t.exec(ctx, db, dexOwn(trgQ), 500); derr == nil {
 			for _, r := range set.Rows {
 				d.Triggers = append(d.Triggers, dexTreeNode{ID: dexStr(r[0]), Name: dexStr(r[0]), Kind: dexKindTrigger, Detail: dexStr(r[1])})
 			}
@@ -319,7 +319,7 @@ func (p *dexPGAdapter) DescribeObject(ctx context.Context, database string, ref 
 	  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 	  LEFT JOIN pg_catalog.pg_am am ON am.oid = c.relam
 	  WHERE n.nspname = ` + sl + ` AND c.relname = ` + tl
-	if set, derr := p.t.exec(ctx, db, statQ, 1); derr == nil && len(set.Rows) == 1 {
+	if set, derr := p.t.exec(ctx, db, dexOwn(statQ), 1); derr == nil && len(set.Rows) == 1 {
 		r := set.Rows[0]
 		if v, ok := dexInt(r[0]); ok && v >= 0 {
 			d.RowEstimate = &v
@@ -348,7 +348,7 @@ func (p *dexPGAdapter) DescribeObject(ctx context.Context, database string, ref 
 		q := `SELECT pg_catalog.pg_get_viewdef(c.oid, true) FROM pg_catalog.pg_class c
 		  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 		  WHERE n.nspname = ` + sl + ` AND c.relname = ` + tl
-		if set, derr := p.t.exec(ctx, db, q, 1); derr == nil && len(set.Rows) == 1 {
+		if set, derr := p.t.exec(ctx, db, dexOwn(q), 1); derr == nil && len(set.Rows) == 1 {
 			verb := "VIEW"
 			if ref.Kind == dexKindMatView {
 				verb = "MATERIALIZED VIEW"
@@ -562,6 +562,7 @@ func dexQuoteAll(engine string, names []string) []string {
 // ---------------------------------------------------------------- query
 
 func (p *dexPGAdapter) Query(ctx context.Context, req dexQueryRequest) (dexResult, error) {
+	dexAskedNote(ctx, dexPostgres, req.Database, req.SQL)
 	res := dexResult{Engine: dexPostgres, Limit: req.Limit, ReadOnly: !p.caps.EditableRows && p.t.readOnly()}
 	src := strings.TrimSpace(req.SQL)
 	if src == "" {
@@ -575,7 +576,7 @@ func (p *dexPGAdapter) Query(ctx context.Context, req dexQueryRequest) (dexResul
 		}
 	}
 	start := time.Now()
-	stmts := dexSplitSQL(src)
+	stmts := dexSplitFor(dexPostgres, src)
 	for _, st := range stmts {
 		stmt := st.Text
 		if req.Explain {
@@ -685,6 +686,15 @@ func (n *dexPGNet) exec(ctx context.Context, database, stmt string, limit int) (
 		}
 		q = db
 	}
+	dexObsNote(ctx, q, stmt, func(ctx context.Context) string {
+		if rows, err := q.QueryContext(ctx, dexServerPG); err == nil {
+			defer rows.Close()
+			if set, err := dexScanRows(rows, 1); err == nil && len(set.Rows) == 1 {
+				return dexStr(set.Rows[0][0])
+			}
+		}
+		return ""
+	})
 	if dexCountsRows(stmt) {
 		r, err := q.ExecContext(ctx, stmt)
 		if err != nil {

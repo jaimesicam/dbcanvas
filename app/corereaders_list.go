@@ -37,7 +37,9 @@ type coreListEntry struct {
 	NodeKind string `json:"nodeKind"` // vm | container: the analysis client's
 	// Client is "hidden" for a core read on the stack's hidden analysis client (corehelper.go):
 	// Node is then the node the core came from.
-	Client   string        `json:"client,omitempty"`
+	Client string `json:"client,omitempty"`
+	// SourceID is that node's id, so that a statement read from the core opens on it.
+	SourceID string        `json:"sourceId,omitempty"`
 	How      string        `json:"how"` // live | abort | crash
 	At       string        `json:"at,omitempty"`
 	Binary   string        `json:"binary,omitempty"`
@@ -143,7 +145,7 @@ func (a *App) handleCoreList(w http.ResponseWriter, r *http.Request) {
 				if tgt.Hidden {
 					e.Client, e.dir = "hidden", dir
 					if src != "" {
-						e.Node = src
+						e.Node, e.SourceID = src, dexInCoreNode(tgt.StackID, tgt.NodeID, c.Name)
 					}
 				}
 				mu.Lock()

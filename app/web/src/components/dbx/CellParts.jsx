@@ -4,15 +4,36 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Icon } from '../Icons.jsx'
 import { CELL_MAX, NULL_MARK, cellDisplay, isBinary, isNull, looksJson } from '../../lib/dbxApi.js'
 import { clientText, hasZone, isGeometry, readGeometry, unitHint } from '../../lib/dbxText.js'
+import { FILE_MAX, binaryOf, bitsText, hexText, isRemoved, isWKT, parseBits, parseHex, parseWKT } from '../../lib/dbxEdit.js'
+import { extOf } from '../../lib/dbxMongoShape.js'
 import { timeZoneMode } from '../../lib/time.js'
 import { JsonNode } from './JsonTree.jsx'
 
-// The zone times are shown in, one for the whole Explorer. It starts as the app's own setting.
-let zone = ''
+// The zone times are shown in, one for the whole Explorer and kept in the browser. Until somebody
+// has switched it, it is the app's own setting.
+const ZONE_KEY = 'dbcanvas-dbx-zone'
+const known = (z) => (z === 'utc' || z === 'local' ? z : '')
+let zone = null
 const subs = new Set()
-const zoneNow = () => zone || timeZoneMode()
+const zoneNow = () => {
+  if (zone === null) { try { zone = known(localStorage.getItem(ZONE_KEY)) } catch { zone = '' } }
+  return zone || timeZoneMode()
+}
 export const useZone = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, zoneNow, zoneNow)
-export const setZone = (z) => { zone = z; for (const f of subs) f() }
+export const setZone = (z) => {
+  zone = known(z)
+  try { localStorage.setItem(ZONE_KEY, zone) } catch { /* not kept */ }
+  for (const f of subs) f()
+}
+const HERE = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' } })()
+export const zoneName = (z) => (z === 'utc' ? 'UTC' : HERE || 'this browser')
+// zoneOf is the zone a column's times are shown in, '' where they are only what was stored.
+export const zoneOf = (col, engine, z) => (hasZone(col, engine) ? zoneName(z) : '')
+// ColName is a column's name as every view heads it: with the zone where its values are moments.
+export function ColName({ col, engine }) {
+  const at = zoneOf(col, engine, useZone())
+  return <>{col.name}{at && <span className="font-normal text-muted">, {at}</span>}</>
+}
 
 // boolOf reads a boolean in any of the ways the engines send one, BIT(1)'s single byte included.
 const boolOf = (v) => (isBinary(v) ? (v.len === 1 && (v.hex === '01' || v.hex === '00') ? v.hex === '01' : null)
@@ -26,6 +47,7 @@ export function CellBody({ value, col, engine }) {
     const on = boolOf(value)
     return <span className={on ? 'text-success' : 'text-muted'}>{on ? '✓ true' : '✗ false'}</span>
   }
+  if (isRemoved(value)) return <span className="italic text-danger">field removed</span>
   if (isBinary(value)) {
     const g = isGeometry(col) ? readGeometry(value) : null
     return g ? <span>{g.text.slice(0, CELL_MAX)}</span> : <span className="text-accent" title={`${value.len} bytes`}>{cellDisplay(value)}</span>
@@ -51,8 +73,9 @@ export function WideValue({ value, col, engine }) {
   const g = isGeometry(col) ? readGeometry(value) : null
   if (g) return <span className="flex flex-wrap items-center gap-3"><span className="break-all">{g.text}{g.srid ? <span className="text-muted"> SRID {g.srid}</span> : null}</span><GeometryDrawing g={g} /></span>
   if (isBinary(value)) return <CellBody value={value} col={col} engine={engine} />
+  if (isRemoved(value)) return <CellBody value={value} col={col} engine={engine} />
   const text = clientText(value, col, engine, z)
-  if (text.length < 200000 && looksJson(value, col) && /^\s*[[{]/.test(text)) {
+  if (text.length < 200000 && !extOf(value) && looksJson(value, col) && /^\s*[[{]/.test(text)) {
     try { return <JsonNode value={typeof value === 'string' ? JSON.parse(value) : value} name={null} depth={0} /> } catch { /* shown as text */ }
   }
   const hint = unitHint(col, value)
@@ -118,6 +141,67 @@ export function CellEdit({ text, nullable, onSave, onCancel, className = '' }) {
   )
 }
 
+// OddEdit is a cell that is not text being typed in: bytes as hex or from a file, bits as 0 and 1,
+// a shape as its text. What was typed is kept only when it reads; until then the reason is shown.
+export function OddEdit({ kind, value, type, col, nullable, onSave, onCancel, className = '' }) {
+  const shape = kind === 'wkt' ? (isWKT(value) ? value : isNull(value) ? null : readGeometry(value)) : null
+  const first = kind === 'hex' ? hexText(value) : kind === 'bits' ? bitsText(value, type) : (shape && shape.text) || ''
+  const [v, setV] = useState(first)
+  const [srid, setSrid] = useState(String((shape && shape.srid) || ''))
+  const [err, setErr] = useState('')
+  const ref = useRef(null)
+  const file = useRef(null)
+  useEffect(() => { if (ref.current) { ref.current.focus(); ref.current.select() } }, [])
+  const keep = () => {
+    if (v === first && srid === String((shape && shape.srid) || '')) { onCancel(); return }
+    const r = kind === 'hex' ? parseHex(v) : kind === 'bits' ? parseBits(v, type) : parseWKT(v, srid)
+    if (!r.error) { onSave(r.value); return }
+    setErr(r.error)
+    if (ref.current) ref.current.focus()
+  }
+  const load = async (f) => {
+    if (!f) return
+    if (f.size > FILE_MAX) { setErr(`The file has ${Math.ceil(f.size / (1 << 20))} MB, and a cell takes up to ${FILE_MAX >> 20} MB here.`); return }
+    onSave(binaryOf(new Uint8Array(await f.arrayBuffer())))
+  }
+  const small = 'shrink-0 rounded border bg-surface px-1.5 py-0.5 text-[10px] leading-5 hover:bg-surface2'
+  const keys = (e) => {
+    e.stopPropagation()
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); keep() }
+    if (e.key === 'Escape') { e.preventDefault(); onCancel() }
+  }
+  return (
+    <span className={`block whitespace-normal rounded border border-primary bg-surface p-1 text-left shadow-lg ${className}`} onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <textarea ref={ref} aria-label={{ hex: `Bytes of ${col.name}, in hexadecimal`, bits: `Bits of ${col.name}`, wkt: `${col.name} as text` }[kind]} rows={kind === 'bits' ? 1 : Math.min(8, Math.ceil(v.length / 40) + 1)} value={v} spellCheck={false}
+        onChange={(e) => { setV(e.target.value); setErr('') }} onKeyDown={keys}
+        className="block w-full resize-none rounded border bg-bg px-1.5 py-0.5 font-mono text-xs leading-5 text-fg outline-none" />
+      <span className="mt-1 flex flex-wrap items-center gap-1">
+        {kind === 'wkt' && <label className="flex items-center gap-1 text-[10px] text-muted">SRID <input value={srid} onChange={(e) => { setSrid(e.target.value); setErr('') }} onKeyDown={keys} className="w-14 rounded border bg-bg px-1 text-xs text-fg outline-none" /></label>}
+        {kind === 'hex' && (
+          <>
+            <button type="button" className={small} onClick={() => file.current && file.current.click()} title={`Take the bytes of a file, up to ${FILE_MAX >> 20} MB`}>File…</button>
+            <input ref={file} type="file" aria-label={`A file for ${col.name}`} className="hidden" onChange={(e) => load(e.target.files && e.target.files[0])} />
+          </>
+        )}
+        <span className="flex-1" />
+        {nullable && <button type="button" className={small} onClick={() => onSave(null)}>NULL</button>}
+        <button type="button" className={small} onClick={onCancel}>Cancel</button>
+        <button type="button" className={`${small} border-primary text-primary`} onClick={keep}>Keep</button>
+      </span>
+      {err && <span role="alert" className="mt-1 block text-[11px] text-danger">{err}</span>}
+    </span>
+  )
+}
+
+// CellEditor is the editor a cell needs.
+export function CellEditor({ ctx, row, i, zone, className }) {
+  const s = cellState(ctx, row, i)
+  const kind = ctx.stage.editKind ? ctx.stage.editKind(i, row) : 'text'
+  const done = { onCancel: () => ctx.setEditing(null), onSave: (t) => { ctx.stage.edit(row, i, t); ctx.setEditing(null) } }
+  if (kind !== 'text') return <OddEdit kind={kind} value={s.value} type={ctx.stage.type(i)} col={s.col} nullable={ctx.stage.nullable(i)} className={className} {...done} />
+  return <CellEdit text={editText(ctx, row, i, zone)} nullable={ctx.stage.nullable(i)} className={className} {...done} />
+}
+
 // useCell is everything a cell can do, worked out once for every view: `ctx` is what the grid
 // passes down ({columns, engine, stage, link, editing, setEditing}).
 export function cellState(ctx, row, i) {
@@ -128,7 +212,7 @@ export function cellState(ctx, row, i) {
     col, change, edited,
     value: edited ? change.values[col.name] : row[i],
     // Text just typed is shown as typed, not read again as the column's type.
-    shownCol: edited ? { name: col.name, semanticType: 'string' } : col,
+    shownCol: edited && !(change.values[col.name] && change.values[col.name].__dbx) ? { name: col.name, semanticType: 'string' } : col,
     link: !edited && ctx.link ? ctx.link(row, i) : null,
     canEdit: !!(ctx.stage && ctx.stage.canEdit(i, row) && !(change && change.op === 'delete')),
     editing: !!ctx.editing && ctx.editing.row === row && ctx.editing.i === i,
@@ -137,7 +221,9 @@ export function cellState(ctx, row, i) {
 
 export function editText(ctx, row, i, z) {
   const s = cellState(ctx, row, i)
-  return s.edited ? s.value : clientText(row[i], s.col, ctx.engine, z)
+  if (s.edited) return isRemoved(s.value) ? '' : s.value
+  // MySQL reads a time in the session's zone, so it is typed as it was written; MongoDB's in UTC.
+  return clientText(row[i], s.col, ctx.engine, ctx.engine === 'postgres' ? z : undefined)
 }
 
 // WideCell is one value of a record: the value with room, its link, and its editor.
@@ -145,11 +231,10 @@ export function WideCell({ ctx, row, i, className = '' }) {
   const z = useZone()
   const s = cellState(ctx, row, i)
   if (s.editing) {
-    return <CellEdit text={editText(ctx, row, i, z)} nullable={ctx.stage.nullable(i)} className="py-0.5"
-      onCancel={() => ctx.setEditing(null)} onSave={(t) => { ctx.stage.edit(row, i, t); ctx.setEditing(null) }} />
+    return <CellEditor ctx={ctx} row={row} i={i} zone={z} className="my-0.5" />
   }
   return (
-    <div className={`group/cell flex min-w-0 items-start gap-1.5 rounded px-1 ${s.edited ? 'bg-warning/20' : ''} ${className}`}
+    <div className={`group/cell flex min-w-0 items-start gap-1.5 rounded px-1 ${s.edited ? 'bg-warning/20' : ctx.marked && ctx.marked(row, i) ? 'bg-warning/15' : ''} ${className}`}
       title={s.edited ? `Was ${clientText(row[i], s.col, ctx.engine, z) ?? 'NULL'}` : undefined}
       onDoubleClick={() => s.canEdit && ctx.setEditing({ row, i })}>
       <div className="min-w-0"><WideValue value={s.value} col={s.shownCol} engine={ctx.engine} /></div>
@@ -157,6 +242,10 @@ export function WideCell({ ctx, row, i, className = '' }) {
       {s.canEdit && (
         <button onClick={() => ctx.setEditing({ row, i })} aria-label={`Edit ${s.col.name}`} title="Edit (double-click)"
           className="shrink-0 text-muted opacity-0 hover:text-fg focus:opacity-100 group-hover/cell:opacity-100"><Icon.Pencil size={11} /></button>
+      )}
+      {ctx.onOpenValue && !isNull(s.value) && !isRemoved(s.value) && (
+        <button onClick={() => ctx.onOpenValue({ value: s.value, col: s.shownCol, engine: ctx.engine })} aria-label={`View ${s.col.name} whole`} title="View the whole value"
+          className="shrink-0 text-muted opacity-0 hover:text-fg focus:opacity-100 group-hover/cell:opacity-100"><Icon.Maximize size={11} /></button>
       )}
     </div>
   )
@@ -171,13 +260,13 @@ export function LinkButton({ link }) {
   )
 }
 
-export function ZoneSwitch({ columns }) {
+export function ZoneSwitch({ columns, engine }) {
   const z = useZone()
-  if (!columns.some(hasZone)) return null
+  if (!columns.some((c) => hasZone(c, engine))) return null
   return (
     <button onClick={() => setZone(z === 'utc' ? 'local' : 'utc')} className="rounded-md border px-2 py-1 text-xs hover:bg-surface2"
-      title="The zone of columns that hold a moment (timestamptz), in every result here. Other times are shown as the server stored them.">
-      Times: {z === 'utc' ? 'UTC' : 'this browser'}
+      title={`Times are shown in ${z === 'utc' ? 'UTC' : `this browser\u2019s zone, ${zoneName(z)}`}, in every tab and page of the Explorer. Click for ${z === 'utc' ? zoneName('local') : 'UTC'}. It goes for columns that hold a moment (timestamptz, MySQL\u2019s TIMESTAMP, MongoDB\u2019s dates), which say the zone beside their name. Other times are shown as the server stored them.`}>
+      Times: {zoneName(z)}
     </button>
   )
 }

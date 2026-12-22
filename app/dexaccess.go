@@ -11,7 +11,7 @@ package main
 // a server puts into a grant or a reply by itself is taken out (dexGrantText, dexVKAccounts).
 //
 // Run as: a query tab can connect as another account DBCanvas created on the node, by name; the
-// password is looked up in the deployment and never leaves the process (dexRunAs).
+// password is looked up in the deployment and never leaves the process (dexaccount.go).
 
 import (
 	"context"
@@ -75,6 +75,8 @@ func dexAccessRoutes() []apiRoute {
 	return []apiRoute{
 		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/access", Group: gExplorer, Handler: m((*App).handleDexAccess),
 			Summary: "The accounts and roles of a server: how each signs in, whether it is locked, and its roles. Password hashes are never read."},
+		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/accounts", Group: gExplorer, Handler: m((*App).handleDexHeld),
+			Summary: "The accounts a tab on this connection can run as (\"runAs\"): those DBCanvas made and holds the password of. With none to choose from, why. Passwords are never returned."},
 		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/access/grants", Group: gExplorer, Handler: m((*App).handleDexAccessGrants),
 			Summary: "What was granted to one account (?account=, and ?host= where the engine has one), as the server lists it."},
 		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/access/object", Group: gExplorer, Handler: m((*App).handleDexAccessObject),
@@ -95,18 +97,17 @@ func (a *App) handleDexAccess(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		held := []dexHeldAccount{}
-		if dexSessionable(t) == "" {
-			there := map[string]bool{}
-			for _, x := range list {
-				there[x.Name] = true
-			}
-			for _, h := range a.dexHeldAccounts(t) {
-				if there[h.Name] || h.Current { // the others were not made on this server
-					held = append(held, h)
-				}
+		there := map[string]bool{}
+		for _, x := range list {
+			there[x.Name] = true
+		}
+		all, why := a.dexHeldAccounts(ctx, t)
+		for _, h := range all {
+			if there[h.Name] || h.Current { // the others were not made on this server
+				held = append(held, h)
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"accounts": list, "statements": stmts, "note": note, "held": held, "user": t.User})
+		writeJSON(w, http.StatusOK, map[string]any{"accounts": list, "statements": stmts, "note": note, "held": held, "heldWhy": why, "user": t.User})
 	})
 }
 
@@ -984,44 +985,10 @@ func dexHeldFrom(engine string, secrets json.RawMessage) []dexHeldAccount {
 			s.AdminUser = "admin"
 		}
 		add(s.AdminUser, s.AdminPassword, "administration")
-		add(s.PMMUser, s.PMMPassword, "monitoring, by PMM")
-		add(s.PBMUser, s.PBMPassword, "backups, by PBM")
-		add(s.MCAUser, s.MCAPassword, "cluster administration")
-		add(s.MCAReadOnlyUser, s.MCAReadOnlyPassword, "cluster administration, reading only")
-	}
-	return out
-}
-
-// dexHeldAccounts are the accounts DBCanvas holds for the server behind a connection. An endpoint in
-// front of others (HAProxy, a router) signs in with a member's account, so the deployment is the one
-// whose own account this connection uses. Valkey has one account, and an operator's or PMM's
-// database keeps its accounts elsewhere: none of those has a choice to offer.
-func (a *App) dexHeldAccounts(t dexTarget) []dexHeldAccount {
-	out := []dexHeldAccount{}
-	if t.K8s != nil || t.Conn.Transport != "network" || t.Stack.ID == 0 {
-		return out
-	}
-	deps, err := a.store.ListDeployments(t.Stack.ID)
-	if err != nil {
-		return out
-	}
-	sort.SliceStable(deps, func(i, j int) bool { return deps[i].NodeID == t.DialNodeID && deps[j].NodeID != t.DialNodeID })
-	for _, d := range deps {
-		u, p, ok := a.dexCredentials(t.Conn.Engine, d)
-		if d.State != DeployRunning || len(d.Secrets) == 0 || !ok || u != t.User || p != t.Pass {
-			continue
-		}
-		if engine := dexSecretsEngine(d.Secrets); engine != t.Conn.Engine {
-			continue // another engine's node, whose lab passwords are the same
-		}
-		for _, h := range dexHeldFrom(t.Conn.Engine, d.Secrets) {
-			h.Current = h.Name == t.User
-			out = append(out, h)
-		}
-		if len(out) < 2 {
-			return []dexHeldAccount{}
-		}
-		return out
+		add(s.PMMUser, s.PMMPassword, dexHeldPMM)
+		add(s.PBMUser, s.PBMPassword, dexHeldPBM)
+		add(s.MCAUser, s.MCAPassword, dexHeldMCA)
+		add(s.MCAReadOnlyUser, s.MCAReadOnlyPassword, dexHeldMCARead)
 	}
 	return out
 }
@@ -1041,16 +1008,10 @@ func dexSecretsEngine(raw json.RawMessage) string {
 	return ""
 }
 
-// dexRunAs is the target with another of its accounts. "" keeps the one it has.
-func (a *App) dexRunAs(t dexTarget, user string) (dexTarget, error) {
-	if user == "" || user == t.User {
-		return t, nil
-	}
-	for _, h := range a.dexHeldAccounts(t) {
-		if h.Name == user {
-			t.User, t.Pass, t.Conn.User = h.Name, h.pass, h.Name
-			return t, nil
-		}
-	}
-	return t, fmt.Errorf("DBCanvas holds no password for an account %s on this connection", user)
-}
+// What MongoDB's accounts are for, as Run as names them.
+const (
+	dexHeldPMM     = "monitoring, by PMM"
+	dexHeldPBM     = "backups, by PBM"
+	dexHeldMCA     = "cluster administration"
+	dexHeldMCARead = "cluster administration, reading only"
+)

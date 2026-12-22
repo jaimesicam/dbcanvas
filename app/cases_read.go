@@ -389,7 +389,7 @@ func caseReadLogs(c *caseRecord, items []caseItem) []caseReading {
 					r.Nodes = caseAddKey(r.Nodes, it.NodeID)
 				}
 			}
-			r.Cites = append(r.Cites, caseCite{Item: it.ID, File: it.Name, T: int64(e.TS), Line: e.Line, What: e.Label, Excerpt: truncate(e.Message, 300)})
+			r.Cites = append(r.Cites, caseCite{Item: it.ID, File: it.Name, T: int64(e.TS), Line: e.Line, What: e.Label, Excerpt: dexInCite(e)})
 		}
 		if len(r.Nodes) == 1 {
 			r.Node = r.Nodes[0]

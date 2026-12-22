@@ -1,43 +1,53 @@
 import { sendToScratchboard } from '../lib/scratch/bus.js'
 import { Time } from '../lib/time.js'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
 import { Badge, Button, ConfirmButton, inputCls, EngineChip } from '../components/ui.jsx'
 import { Help } from '../components/Tooltip.jsx'
 import { ShortcutSheet } from '../components/Shortcuts.jsx'
-import { useDialog } from '../components/Dialog.jsx'
 import { DbxGrid, ValueViewer } from '../components/DbxGrid.jsx'
 import { DbxChart } from '../components/DbxChart.jsx'
 import { ActivityPane } from '../components/dbx/ActivityPane.jsx'
 import { SchemaPane } from '../components/dbx/SchemaPane.jsx'
 import { FindDialog } from '../components/dbx/schema/Find.jsx'
 import { arrange, connKind, isEntry, liveRoleOf, roleText, tabEdge } from '../components/dbx/schema/connections.js'
+import { Reveal, holdsRevealed, isRevealed, openTo } from '../components/dbx/schema/reveal.js'
 import { setLayout, useLayout } from '../components/dbx/schema/useLayout.js'
 import { useRoles } from '../components/dbx/schema/useRoles.js'
 import { MembersPane } from '../components/dbx/MembersPane.jsx'
-import { WhoAnswered } from '../components/dbx/members/WhoAnswered.jsx'
+import { TableMembers } from '../components/dbx/members/TableMembers.jsx'
+import { WhoAnswered, WhoList } from '../components/dbx/members/WhoAnswered.jsx'
 import { whoText } from '../components/dbx/members/lib.js'
 import { ChecksPane } from '../components/dbx/ChecksPane.jsx'
 import { NotebookPane } from '../components/dbx/NotebookPane.jsx'
 import { HistoryPane } from '../components/dbx/HistoryPane.jsx'
 import { CodeEditor } from '../components/dbx/CodeEditor.jsx'
 import { errorSpot } from '../components/dbx/editor/mark.js'
-import { changesSchema, forgetNames } from '../components/dbx/editor/source.js'
+import { changesSchema, forgetNames, forgetSaved } from '../components/dbx/editor/source.js'
 import { MongoEditor, PipelineView } from '../components/dbx/MongoEditor.jsx'
 import { ValkeyEditor } from '../components/dbx/ValkeyEditor.jsx'
 import { ParamsForm } from '../components/dbx/ParamsForm.jsx'
-import { applyParams, missingParams } from '../lib/dbxParams.js'
+import { applyParams, missingParams, paramsIn } from '../lib/dbxParams.js'
 import { destructiveText } from '../lib/dbxComplete.js'
 import { collectionText, mongoText } from '../lib/dbxMongo.js'
 import { SessionBar } from '../components/dbx/SessionBar.jsx'
+import { SaveDialog, SavedPanel, checkDraft, savedDraft, savedTab } from '../components/dbx/SavedPanel.jsx'
 import { WaitPanel, WaitSummary, ErrorHelp } from '../components/dbx/WaitPanel.jsx'
+import { Queries, QueriesHere } from '../components/dbx/Queries.jsx'
+import { RunningPanel, RunningStrip } from '../components/dbx/RunningPanel.jsx'
 import { MeasureBar, CostView, PlanTools } from '../components/dbx/MeasureBar.jsx'
 import { JsonNode } from '../components/dbx/JsonTree.jsx'
 import { ResultSet } from '../components/dbx/ResultSet.jsx'
+import { DocumentsView } from '../components/dbx/DocumentsView.jsx'
+import { RowForm } from '../components/dbx/RowForm.jsx'
+import { KeptResult, canKeep, keepResult } from '../components/dbx/KeptResult.jsx'
+import { ObjectExtras } from '../components/dbx/ObjectExtras.jsx'
 import { LoopDialog, LoopHandoff, tabSources } from '../components/dbx/LoopHandoff.jsx'
+import { CaptureButton, CaptureDialog } from '../components/dbx/CaptureDialog.jsx'
 import { SplitView } from '../components/dbx/SplitView.jsx'
-import { connForRunner, loopReason, readTab, stepEnd, stepStart } from '../lib/dbxLoop.js'
+import { connForRunner, loopReason, readTab, stepEnd, stepStart, tabFrom } from '../lib/dbxLoop.js'
 import { useHandoff } from '../lib/handoff.js'
+import { tabSession } from '../lib/dbxSession.js'
 import { useKeptTabs } from '../lib/dbxTabs.js'
 import { ResultActions } from '../components/dbx/ResultActions.jsx'
 import { ExplainView as PlanView } from '../components/scratch/ExplainCard.jsx'
@@ -46,9 +56,10 @@ import { useRefreshOnVisible } from '../lib/useRefresh.jsx'
 import { getSharedTarget, onSharedTarget, setSharedTarget } from '../lib/sharedTarget.js'
 import {
   ENGINE_LABEL, KIND_ICON, cellText, copyText, dbxApi, fmtBytes, fmtDuration,
-  fmtNumber, formatSQL, isDestructiveSQL, isNull, prettyJson, statementAt,
+  fmtNumber, formatSQL, isDestructiveSQL, prettyJson,
 } from '../lib/dbxApi.js'
-import { clientText, stripVertical } from '../lib/dbxText.js'
+import { stripVertical } from '../lib/dbxText.js'
+import { keyIs, keyText } from '../lib/dbxKeys.js'
 
 // Database Explorer — browse and query the databases DBCanvas deployed.
 //
@@ -112,8 +123,11 @@ const newTab = (patch = {}) => {
     params: {},
     paramTypes: {},
     askParams: null,
-    // ran: the text the last result is of, for where its error points (editor/mark.js).
+    // ran: the text the last result is of, for where its error points (editor/mark.js); explainRan,
+    // the last plan's; marks, which of the two was asked for last.
     ran: null,
+    explainRan: null,
+    marks: 'result',
     // runAs: the account this tab connects as, when not the connection's own (components/dbx/AccessView.jsx).
     runAs: '',
     // The server connection this tab holds (app/dexsession.go), opened by its first run. sessionOff
@@ -125,7 +139,7 @@ const newTab = (patch = {}) => {
     // by side: the first names the second, and the second the first (components/dbx/SplitView.jsx).
     steps: [],
     split: '', splitOf: '', splitAt: 0,
-    offer: null, // what came with it from the Query Runner: {setup, note, title}
+    offer: null, // what came with it from another tool (lib/dbxLoop.js tabFrom)
     // measure: read what each run cost. options: extra request fields other tools set.
     measure: false,
     options: {},
@@ -133,12 +147,19 @@ const newTab = (patch = {}) => {
     // run ended in \G or \gx, which is Records for that run only.
     rowsView: '',
     vertical: false,
+    // What a click on a header and the filter box act on: '' the rows here, 'server' the statement.
+    rowsOn: '',
     // What the page wrote the statement from (a table, its filter and order), the foreign keys
     // followed to get here, the edits not applied yet, and a result kept to compare with.
     shape: null,
     trail: [],
     staged: null,
     pinned: null,
+    pinnedStatement: '', // the statement of a result that was pinned before a reload
+    // kept: a result opened in a tab of its own (components/dbx/KeptResult.jsx). docsAside: the
+    // Documents view shows them side by side.
+    kept: null,
+    docsAside: false,
     object: null, // when the tab was opened from an object: {ref, detail}
     ...patch,
   }
@@ -154,7 +175,10 @@ export default function DatabaseExplorer() {
   const [viewer, setViewer] = useState(null)
   const [saved, setSaved] = useState([])
   const [side, setSide] = useState('tree') // tree | saved
+  const [saving, setSaving] = useState(null) // the query in the Save dialog
+  const [promoted, setPromoted] = useState(null) // a saved query on its way to a check: { draft, taken }
   const [editRow, setEditRow] = useState(null)
+  const [reveal, setReveal] = useState(null) // the object last opened, for the tree to show (schema/reveal.js)
   const [toast, setToast] = useState('')
   const [page, setPage] = useState('query')
   // What "Every member" in the editor hands to the Across members page, which runs it once.
@@ -162,13 +186,14 @@ export default function DatabaseExplorer() {
   const [finding, setFinding] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
   const rootRef = useRef(null)
+  const sayRef = useRef(() => {})
 
   const tab = tabs.find((t) => t.key === active) || tabs[0]
   const patchTab = useCallback((key, patch) => {
     setTabs((ts) => ts.map((t) => (t.key === key ? { ...t, ...(typeof patch === 'function' ? patch(t) : patch) } : t)))
   }, [])
 
-  useKeptTabs({ tabs, active, setTabs, setActive, newTab })
+  useKeptTabs({ tabs, active, setTabs, setActive, newTab, say: (m) => sayRef.current(m) })
 
   const flatConns = useMemo(() => {
     const out = []
@@ -234,8 +259,9 @@ export default function DatabaseExplorer() {
     } catch { /* a malformed hand-off is not worth an error banner */ }
   })
 
-  // A card or a statement of a run, sent by the Query Runner: in a tab of its own, not armed and not
-  // run. Its server is looked up among the connections, so it waits for those.
+  // A card or a statement sent by another tool: in a tab of its own, not armed and not run. Its
+  // server is looked up among the connections, so it waits for those; when it is not there the tab
+  // asks for another (SessionBar's Offer).
   const [fromRunner, setFromRunner] = useState(null)
   useHandoff('dex-open', (raw) => { const h = readTab(raw); if (h) setFromRunner(h) })
   useEffect(() => {
@@ -243,15 +269,14 @@ export default function DatabaseExplorer() {
     const h = fromRunner
     const c = connForRunner(flatConns, h)
     setFromRunner(null)
-    if (!c) say('That server is not among the connections right now.')
-    if (h.sql || h.setup) {
-      openTab({ connectionId: c ? c.id : '', database: h.database || '', sql: h.sql || '', title: h.title || (c ? c.label : 'From the Query Runner'),
-        offer: { setup: h.setup || '', note: h.note || '', title: h.title || '' } })
-    } else if (c) pickConnection(c)
+    if (h.sql || h.setup) openTab(tabFrom(h, c))
+    else if (c) pickConnection(c)
+    else say('That server is not among the connections right now.')
     if (c && PAGES.some((p) => p.id === h.page)) setPage(h.page)
   }, [fromRunner, conns, flatConns]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const say = (m) => { setToast(m); setTimeout(() => setToast(''), 2500) }
+  sayRef.current = say
 
   // A click on a connection in the tree. A tab that is still empty takes the connection; a tab
   // with work in it is left alone, and the connection gets (or returns to) a tab of its own:
@@ -260,12 +285,12 @@ export default function DatabaseExplorer() {
     // The other tools start on the node picked here, as this page starts on theirs.
     if (connKind(c) === 'node' && c.nodeId) setSharedTarget({ stackId: c.stackId, nodeId: c.nodeId, label: c.label, engine: c.engine })
     if (tab.connectionId === c.id) return
-    const empty = !tab.object && !tab.result && !tab.explain && !(tab.sql || '').trim() && !(tab.command || '').trim()
+    const empty = !tab.object && !tab.result && !tab.explain && !(tab.sql || '').trim() && !(tab.command || '').trim() && !tab.kept
     if (!tab.connectionId || empty) {
       patchTab(tab.key, { connectionId: c.id, runAs: '', database: '', schema: '', result: null, explain: null, armed: false, shape: null, trail: [], staged: null, pinned: null, title: c.label })
       return
     }
-    const mine = tabs.find((t) => t.connectionId === c.id && !t.object)
+    const mine = tabs.find((t) => t.connectionId === c.id && !t.object && !t.runAs && !t.kept)
     if (mine) setActive(mine.key)
     else openTab({ connectionId: c.id, title: c.label })
   }
@@ -273,7 +298,8 @@ export default function DatabaseExplorer() {
   // A tab that has no connection yet starts on the node picked last in any tool.
   useEffect(() => {
     const shared = getSharedTarget()
-    if (tab.connectionId || !shared) return
+    // A statement whose server is not there waits for a choice: another one is not a stand-in.
+    if (tab.connectionId || !shared || (tab.offer && tab.offer.pick)) return
     const c = flatConns.find((x) => connKind(x) === 'node' && Number(x.stackId) === shared.stackId && String(x.nodeId) === shared.nodeId)
     if (c) patchTab(tab.key, { connectionId: c.id, title: c.label })
   }, [flatConns, tab.key]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -282,7 +308,7 @@ export default function DatabaseExplorer() {
   // screen: every page opened stays mounted. TabBody has the keys that act on a tab.
   useEffect(() => {
     const onKey = (e) => {
-      if (!modKey(e) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'p' || !onScreen(rootRef.current)) return
+      if (!keyIs(e, 'find') || !onScreen(rootRef.current)) return
       e.preventDefault()
       setFinding(true)
     }
@@ -314,29 +340,14 @@ export default function DatabaseExplorer() {
   const root = (tab.splitOf && tabs.find((t) => t.key === tab.splitOf)) || tab
   const beside = root.split ? tabs.find((t) => t.key === root.split) : null
   const splitTab = (t) => {
-    const b = newTab({ connectionId: t.connectionId, database: t.database, schema: t.schema, title: t.title, splitOf: t.key })
+    const b = newTab({ connectionId: t.connectionId, database: t.database, schema: t.schema, title: t.title, runAs: t.runAs, splitOf: t.key })
     setTabs((ts) => ts.flatMap((x) => (x.key === t.key ? [{ ...x, split: b.key, splitAt: Date.now() }, b] : [x])))
   }
   const unsplit = () => { patchTab(root.key, { split: '' }); if (beside) patchTab(beside.key, { splitOf: '' }) }
 
 
-  // sessionFor returns the tab's session, opening one when it has none. PostgreSQL's connection is
-  // in one database, so another database is another session.
-  const sessionFor = useCallback(async (t) => {
-    if (!t.runAs && t.sessionOff && t.sessionOffFor === t.connectionId) return {}
-    const s = t.session
-    if (s && s.connectionId === t.connectionId && (s.runAs || '') === (t.runAs || '') && !(s.engine === 'postgres' && t.database && s.database !== t.database) && !!s.unlocked === !!t.armed) return { session: s }
-    // A session is never replaced without a word: the bar says why this one was.
-    if (s && s.connectionId === t.connectionId) patchTab(t.key, { sessionEnded: `${!!s.unlocked !== !!t.armed ? 'writes were armed or disarmed' : (s.runAs || '') !== (t.runAs || '') ? 'the tab changed account' : `the tab moved to database ${t.database}`}${s.tx && s.tx.state !== 'none' ? ', and its open transaction was rolled back' : ''}` })
-    if (s) dbxApi.sessionClose(s.id).catch(() => {})
-    const d = await dbxApi.sessionOpen({ connectionId: t.connectionId, database: t.database, allowWrites: !!t.armed, runAs: t.runAs })
-    // Never fall back to a run without a session: it would run as the usual account.
-    if (d.unavailable && t.runAs) return { error: { message: d.unavailable, display: `Not run as ${t.runAs}: ${d.unavailable}` } }
-    if (d.unavailable) { patchTab(t.key, { session: null, sessionOff: d.unavailable, sessionOffFor: t.connectionId }); return {} }
-    if (d.error) return { error: d.error }
-    patchTab(t.key, { session: d.session, sessionOff: '' })
-    return { session: d.session }
-  }, [patchTab])
+  // sessionFor returns the tab's session, opening one when it has none (lib/dbxSession.js).
+  const sessionFor = useCallback((t) => tabSession(t, (p) => patchTab(t.key, p)), [patchTab])
 
   // run submits the current tab. The engine decides the shape of the request; the
   // server decides everything else, including the ceiling.
@@ -346,7 +357,7 @@ export default function DatabaseExplorer() {
     const engine = c ? c.engine : 'mysql'
     const queryId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const req = {
-      connectionId: t.connectionId, queryId, database: t.database, schema: t.schema,
+      connectionId: t.connectionId, runAs: t.runAs || undefined, queryId, database: t.database, schema: t.schema,
       limit: Number(t.limit) || DEFAULT_LIMIT, explain: !!(override && override.explain),
       ...t.options, ...((override && override.options) || {}),
       // Only ever sent when the tab was armed. The server checks the administrator
@@ -356,20 +367,18 @@ export default function DatabaseExplorer() {
     const typed = (override && override.sql) || (engine === 'mongodb' || engine === 'valkey' ? t.command : t.sql) || ''
     const params = (override && override.params) || t.params
     let values = null
-    if (engine === 'mongodb') {
-      req.command = typed.trim() ? typed : t.mongo.collection || t.mongo.operation === 'command' ? mongoText(t.mongo) : ''
-    } else if (engine === 'valkey') {
-      req.command = typed
-    } else {
-      req.sql = typed
-      if (!(override && override.asWritten)) {
-        if (missingParams(typed, params, t.paramTypes, engine).length) {
-          patchTab(t.key, { askParams: { sql: typed, override: override || {} } })
-          return
-        }
-        req.sql = applyParams(typed, params, { engine, types: t.paramTypes })
-        values = params
+    const field = engine === 'mongodb' || engine === 'valkey' ? 'command' : 'sql'
+    const written = engine === 'mongodb' && !typed.trim() ? (t.mongo.collection || t.mongo.operation === 'command' ? mongoText(t.mongo) : '') : typed
+    req[field] = written
+    if (!(override && override.asWritten)) {
+      const named = paramsIn(written, engine)
+      if (missingParams(written, params, t.paramTypes, engine).length) {
+        patchTab(t.key, { askParams: { sql: written, override: override || {} } })
+        return
       }
+      req[field] = applyParams(written, params, { engine, types: t.paramTypes })
+      values = params
+      if (named.length) req.params = Object.fromEntries(named.map((n) => [n, { value: String(params[n] ?? ''), type: (t.paramTypes || {})[n] || '' }]))
     }
     if (!(req.sql || req.command || '').trim()) { say('Nothing to run.'); return }
     const slot = override && override.explain ? 'explain' : 'result'
@@ -379,9 +388,10 @@ export default function DatabaseExplorer() {
     const v = stripVertical(req.sql, engine)
     if (req.sql) req.sql = v.sql
     patchTab(t.key, {
-      askParams: null, ...(slot === 'result' ? { ran, ranSql: req.sql || req.command, vertical: v.vertical } : {}),
-      running: true, runningSince: Date.now(), queryId, sessionEnded: '', view: slot === 'explain' ? 'explain' : 'results',
+      askParams: null, marks: slot, ...(slot === 'result' ? { ran, ranSql: req.sql || req.command, vertical: v.vertical } : { explainRan: ran }),
+      running: true, runningSince: Date.now(), runningSql: req.sql || req.command, queryId, sessionEnded: '', view: slot === 'explain' ? 'explain' : 'results',
     })
+    const started = Date.now()
     try {
       // The tab's own connection, opened by its first run. Where none can be held each run is a
       // connection of its own, as the session bar says.
@@ -392,7 +402,7 @@ export default function DatabaseExplorer() {
       const res = await dbxApi.query(req)
       if (changesSchema(req.sql || req.command)) forgetNames(t.connectionId)
       patchTab(t.key, (x) => ({
-        running: false, [slot]: res, queryId: '', steps: stepEnd(x.steps, queryId, res),
+        running: false, [slot]: { ...res, at: started }, queryId: '', steps: stepEnd(x.steps, queryId, res),
         ...(res.session ? { session: res.sessionEnded ? null : res.session } : {}),
         ...(res.sessionEnded ? { session: null, sessionEnded: (res.session && res.session.closed) || (res.error && res.error.message) || 'it ended' } : {}),
       }))
@@ -416,19 +426,20 @@ export default function DatabaseExplorer() {
 
   // Opening an object: one call that both describes it and fetches its first page,
   // which is what a click on a table should cost.
-  const openObject = async (c, ref, arm = '') => {
+  const openObject = async (c, ref, arm = '', runAs = '') => {
+    setReveal({ connectionId: c.id, stackId: c.stackId, ...ref, database: ref.database || (c.engine === 'valkey' ? '0' : ''), at: Date.now() })
     const t = openTab({
       connectionId: c.id, database: ref.database, schema: ref.schema,
-      title: ref.name, object: { ref, detail: null }, view: 'overview',
+      title: ref.name, object: { ref, detail: null }, view: 'overview', runAs,
     })
     try {
       const [detail, data] = await Promise.all([
-        dbxApi.object(c.id, { database: ref.database, schema: ref.schema, name: ref.name, kind: ref.kind, allowWrites: arm }),
-        dbxApi.viewData(c.id, { database: ref.database, schema: ref.schema, name: ref.name, kind: ref.kind, limit: DEFAULT_LIMIT, allowWrites: arm }),
+        dbxApi.object(c.id, { database: ref.database, schema: ref.schema, name: ref.name, kind: ref.kind, allowWrites: arm, runAs }),
+        dbxApi.viewData(c.id, { database: ref.database, schema: ref.schema, name: ref.name, kind: ref.kind, limit: DEFAULT_LIMIT, allowWrites: arm, runAs }),
       ])
       patchTab(t.key, {
         object: { ref, detail: detail && detail.error ? null : detail, error: detail && detail.error },
-        result: data.result,
+        result: { ...data.result, at: Date.now() },
         sql: data.request && data.request.sql ? data.request.sql : '',
         mongo: data.request && data.request.mongo && data.request.mongo.collection
           ? { ...t.mongo, collection: data.request.mongo.collection, operation: data.request.mongo.operation || 'find', filter: '{}' }
@@ -450,13 +461,13 @@ export default function DatabaseExplorer() {
     try {
       const detail = await dbxApi.object(t.connectionId, {
         database: ref.database, schema: ref.schema, name: ref.name, kind: ref.kind,
-        allowWrites: t.armed ? '1' : '',
+        allowWrites: t.armed ? '1' : '', runAs: t.runAs || '',
       })
       if (!detail.error) patchTab(t.key, { object: { ...t.object, detail } })
     } catch { /* the banner already said what the connection is */ }
   }, [patchTab])
 
-  const tabBody = (tab) => (
+  const tabBody = (tab) => (tab.kept ? <KeptResult key={tab.key} tab={tab} patch={(p) => patchTab(tab.key, p)} openTab={openTab} onOpenValue={setViewer} say={say} /> : (
     <TabBody
       key={tab.key}
       tab={tab} conn={flatConns.find((c) => c.id === tab.connectionId) || null} conns={flatConns}
@@ -467,18 +478,28 @@ export default function DatabaseExplorer() {
       onCancel={() => cancel(tab)}
       ensureSession={() => sessionFor(tab)}
       onOpenValue={setViewer}
-      onOpenName={(ref) => openObject(flatConns.find((c) => c.id === tab.connectionId), ref, tab.armed ? '1' : '')}
-      onSave={async (q) => { await dbxApi.save(q); dbxApi.saved().then(setSaved); say('Saved.') }}
+      onOpenName={(ref) => {
+        const c = flatConns.find((x) => x.id === tab.connectionId)
+        if (!c) return
+        setSide('tree')
+        openObject(c, { ...ref, database: ref.database || (tab.session && tab.session.database) || '' }, tab.armed ? '1' : '', tab.runAs || '')
+      }}
+      onSave={() => setSaving(savedDraft(tab, flatConns.find((c) => c.id === tab.connectionId) || null))}
       onEditRow={setEditRow}
       onSplit={beside ? undefined : () => splitTab(tab)}
-      goPage={setPage} openTab={openTab}
+      goPage={setPage} openTab={openTab} openObject={openObject}
       say={say}
     />
-  )
+  ))
 
   const Pane = (PAGES.find((p) => p.id === page) || {}).Pane
 
+  const shown = useMemo(() => ({ openTab: (p) => openRef.current(p), conns: flatConns, conn, database: tab.database }), [flatConns, conn, tab.database])
+  const openRef = useRef(null)
+  openRef.current = openTab
+
   return (
+    <QueriesHere.Provider value={shown}>
     <div ref={rootRef} className="flex h-full min-h-0 flex-col gap-0 overflow-hidden rounded-xl border bg-surface">
       <Header
         onFind={() => setFinding(true)} onKeys={() => setKeysOpen(true)}
@@ -498,7 +519,7 @@ export default function DatabaseExplorer() {
         <div className="flex min-h-0 shrink-0 flex-col border-r" style={{ width: layout.treeW }}>
           {side === 'tree' && (
             <ConnectionTree
-              gen={treeGen}
+              gen={treeGen} reveal={reveal}
               stacks={conns} pmmWarning={pmmWarning}
               onRefresh={load}
               onPickConnection={pickConnection}
@@ -512,8 +533,10 @@ export default function DatabaseExplorer() {
           {side === 'saved' && (
             <SavedPanel
               items={saved}
-              onOpen={(q) => openTab({ sql: q.statement, command: q.statement, database: q.database || '', title: q.name })}
-              onDelete={async (id) => { await dbxApi.deleteSaved(id); dbxApi.saved().then(setSaved) }}
+              onOpen={(q) => openTab(savedTab(q, conn))}
+              onEdit={setSaving}
+              onPromote={(q) => { setPromoted({ draft: checkDraft(q) }); setPage('checks') }}
+              onDelete={async (id) => { await dbxApi.deleteSaved(id); forgetSaved(); dbxApi.saved().then(setSaved) }}
             />
           )}
         </div>
@@ -522,9 +545,12 @@ export default function DatabaseExplorer() {
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {Pane && (
-            <div className="min-h-0 flex-1 overflow-hidden">
-              <Pane conn={conn} conns={flatConns} stacks={conns} tab={tab} openTab={openTab} openObject={openObject}
-                runTab={(t) => setAutoRun(t)} goPage={setPage} ask={memberAsk} say={say} onOpenValue={setViewer} />
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {tab.runAs && page !== 'history' && page !== 'notebook' && (
+                <p className="shrink-0 border-b bg-warning/5 px-3 py-1 text-xs text-muted">This tab runs as <b className="text-fg">{tab.runAs}</b>. This page reads the server as {conn && conn.user ? <b className="text-fg">{conn.user}</b> : 'the usual account'}, so it can show more than {tab.runAs} sees.</p>
+              )}
+              <div className="min-h-0 flex-1 overflow-hidden"><Pane conn={conn} conns={flatConns} stacks={conns} tab={tab} openTab={openTab} openObject={openObject}
+                runTab={(t) => setAutoRun(t)} goPage={setPage} ask={memberAsk} checkDraft={promoted} say={say} onOpenValue={setViewer} /></div>
             </div>
           )}
           {!Pane && <TabStrip tabs={tabs} active={root.key} setActive={setActive} onClose={closeTab} conns={flatConns} roles={roles}
@@ -539,13 +565,11 @@ export default function DatabaseExplorer() {
         </div>
       </div>
 
+      {saving && <SaveDialog query={saving} saved={saved} onClose={() => setSaving(null)}
+        onSave={async (q) => { await dbxApi.save(q); forgetSaved(); setSaved(await dbxApi.saved()); say('Saved.') }} />}
       <ValueViewer open={viewer} onClose={() => setViewer(null)} />
       {editRow && (
-        <RowEditor
-          state={editRow}
-          onClose={() => setEditRow(null)}
-          onDone={(msg) => { setEditRow(null); say(msg); run(tab) }}
-        />
+        <RowForm state={editRow} onClose={() => setEditRow(null)} />
       )}
       {finding && <FindDialog conn={conn} conns={flatConns} openObject={openObject} onClose={() => setFinding(false)} />}
       {keysOpen && <ShortcutSheet areas={['Database Explorer']} onClose={() => setKeysOpen(false)} />}
@@ -555,14 +579,10 @@ export default function DatabaseExplorer() {
         </div>
       )}
     </div>
+    </QueriesHere.Provider>
   )
 }
 
-// The key that goes with a letter in a shortcut: ⌘ on a Mac, where Ctrl and a letter move the
-// caret, and Ctrl elsewhere.
-const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
-const modKey = (e) => !e.defaultPrevented && (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
-const MOD = IS_MAC ? '⌘' : 'Ctrl+'
 const onScreen = (el) => !!el && el.getClientRects().length > 0
 
 function Header({ conn, onRefresh, side, setSide, page, setPage, onFind, onKeys }) {
@@ -589,8 +609,8 @@ function Header({ conn, onRefresh, side, setSide, page, setPage, onFind, onKeys 
       <div className="flex-1" />
       {/* On Query the tab names the connection; the other pages read it without showing the tab. */}
       {conn && page !== 'query' && <Breadcrumbs conn={conn} />}
-      <button type="button" onClick={onFind} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted hover:bg-surface2" title={`Find a table, a column, a routine or a key by name (${MOD}P)`}>
-        <Icon.Search size={12} /> Find <span className="opacity-60">{MOD}P</span>
+      <button type="button" onClick={onFind} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted hover:bg-surface2" title={`Find a table, a column, a routine or a key by name (${keyText('find')})`}>
+        <Icon.Search size={12} /> Find <span className="opacity-60">{keyText('find')}</span>
       </button>
       <div className="flex items-center gap-1 rounded-lg border p-0.5">
         {pill('tree', 'Connections', <Icon.Stacks size={12} />)}
@@ -649,7 +669,7 @@ function Splitter({ onDrag, horizontal = false }) {
 
 // ------------------------------------------------------------------ the tree
 
-function ConnectionTree({ gen, stacks, pmmWarning, onPickConnection, onOpenObject, onNewQuery, onUseHere, activeConnId, onRefresh, roles }) {
+function ConnectionTree({ gen, reveal, stacks, pmmWarning, onPickConnection, onOpenObject, onNewQuery, onUseHere, activeConnId, onRefresh, roles }) {
   const [open, setOpen] = useState(() => new Set())
   const [filter, setFilter] = useState('')
   const toggle = (id) => setOpen((o) => {
@@ -657,6 +677,12 @@ function ConnectionTree({ gen, stacks, pmmWarning, onPickConnection, onOpenObjec
     if (n.has(id)) n.delete(id); else n.add(id)
     return n
   })
+  // An object opened from the text, from Find or from another page is shown where it stands.
+  useEffect(() => {
+    if (!reveal) return
+    setOpen((o) => openTo(o, reveal))
+    setFilter('')
+  }, [reveal])
 
   if (stacks === null) return <TreeSkeleton />
   if (!stacks.length) {
@@ -681,6 +707,7 @@ function ConnectionTree({ gen, stacks, pmmWarning, onPickConnection, onOpenObjec
           />
         </div>
       </div>
+      <Reveal.Provider value={reveal}>
       <div className="min-h-0 flex-1 overflow-auto p-1 text-sm">
         {stacks.map((s) => (
           <div key={s.stackId} className="mb-1">
@@ -713,6 +740,7 @@ function ConnectionTree({ gen, stacks, pmmWarning, onPickConnection, onOpenObjec
           </div>
         ))}
       </div>
+      </Reveal.Provider>
     </div>
   )
 }
@@ -731,12 +759,12 @@ function TreeSkeleton() {
 // over the connections of that engine. `note` is a "Loading…" line while a level is read. Neither
 // gets an icon, so neither reads as one more connection in the list; a heading is small capitals,
 // a note is in sentence case. `sub` is a heading under an engine: the entry points, a cluster's members.
-function Row({ depth = 0, icon, label, detail, badge, badgeTitle, badgeTone = 'text-muted', open, onToggle, onClick, onContext, active, plain, note, sub, tone }) {
+function Row({ innerRef, depth = 0, icon, label, detail, badge, badgeTitle, badgeTone = 'text-muted', open, onToggle, onClick, onContext, active, plain, note, sub, tone }) {
   const Ico = Icon[icon] || Icon.File
-  if (sub) return <div title={detail} className="truncate px-1.5 pb-0.5 pt-1 text-[11px] text-muted" style={{ paddingLeft: 6 + depth * 12 }}>{label}</div>
+  if (sub) return <div role="heading" aria-level={4} title={detail} className="truncate px-1.5 pb-0.5 pt-1 text-[11px] text-muted" style={{ paddingLeft: 6 + depth * 12 }}>{label}</div>
   if (plain || note) {
     return (
-      <div role={note ? 'status' : undefined}
+      <div role={note ? 'status' : 'heading'} aria-level={note ? undefined : 3}
         className={`px-1.5 ${note ? 'py-1 text-[11px] italic text-muted' : 'pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted'}`}
         style={{ paddingLeft: 6 + depth * 12 + (note ? 17 : 0) }}>
         {label}
@@ -745,6 +773,7 @@ function Row({ depth = 0, icon, label, detail, badge, badgeTitle, badgeTone = 't
   }
   return (
     <div
+      ref={innerRef}
       onClick={onClick || onToggle}
       onContextMenu={onContext}
       className={`group flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 ${
@@ -967,11 +996,25 @@ function ObjectList({ conn, database, schema, page, depth, open, toggle, onOpenO
   const folders = page.folders && page.folders.length ? page.folders : [...new Set(nodes.map((n) => n.folder || 'Objects'))]
   const byFolder = folders.map((f) => ({ f, items: nodes.filter((n) => (n.folder || 'Objects') === f) })).filter((g) => g.items.length)
 
+  const reveal = useContext(Reveal)
+  const here = holdsRevealed(reveal, conn.id, database, schema) ? reveal : null
+  const shown = here ? nodes.find((n) => isRevealed(here, n)) : null
+  const line = useRef(null)
+  useEffect(() => {
+    if (!here) return undefined
+    if (shown) { if (line.current) line.current.scrollIntoView({ block: 'nearest' }); return undefined }
+    // Newer than this list, or further down than it was read: asked for by name.
+    let live = true
+    dbxApi.objects(conn.id, { database, schema, filter: here.name })
+      .then((d) => { const n = (d.nodes || []).find((x) => isRevealed(here, x)); if (live && n) setExtra((x) => [...x, n]) }).catch(() => {})
+    return () => { live = false }
+  }, [here && here.at, !!shown]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const loadMore = async () => {
     setBusy(true)
     try {
       const d = await dbxApi.objects(conn.id, { database, schema, cursor, filter })
-      setExtra((x) => [...x, ...(d.nodes || [])])
+      setExtra((x) => [...x, ...(d.nodes || []).filter((n) => !x.some((y) => y.id === n.id && y.folder === n.folder))])
       setCursor(d.cursor || '')
       setMore(!!d.more)
     } finally { setBusy(false) }
@@ -1012,7 +1055,7 @@ function ObjectList({ conn, database, schema, page, depth, open, toggle, onOpenO
             <Row depth={depth} icon="Folder" label={f} badge={String(items.length)} open={!shut} onToggle={() => toggle(fid)} />
             {!shut && items.map((n) => (
               <Row
-                key={`${n.folder}-${n.id}`} depth={depth + 1} icon={KIND_ICON[n.kind] || 'Table'}
+                key={`${n.folder}-${n.id}`} active={n === shown} innerRef={n === shown ? line : undefined} depth={depth + 1} icon={KIND_ICON[n.kind] || 'Table'}
                 label={n.name}
                 detail={[n.detail, n.badge, n.rows != null ? `~${fmtNumber(Number(n.rows))} rows` : '', n.bytes != null ? fmtBytes(n.bytes) : '']
                   .filter(Boolean).join(' · ')}
@@ -1079,7 +1122,7 @@ function TabStrip({ tabs, active, setActive, onClose, onNew, conns = [], roles }
   )
 }
 
-function TabBody({ tab, conn, conns, patch, onRun, onCancel, onOpenValue, onSave, onEditRow, say, onArmChange, onSplit, onEveryMember, onOpenName, goPage, openTab, ensureSession }) {
+function TabBody({ tab, conn, conns, patch, onRun, onCancel, onOpenValue, onSave, onEditRow, say, onArmChange, onSplit, onEveryMember, onOpenName, goPage, openTab, openObject, ensureSession }) {
   const engine = conn ? conn.engine : ''
   const caps = (conn && conn.capabilities) || {}
   const res = tab.result
@@ -1089,7 +1132,7 @@ function TabBody({ tab, conn, conns, patch, onRun, onCancel, onOpenValue, onSave
   // The Run button asks before a destructive statement, as the keyboard shortcut does.
   const [confirm, setConfirm] = useState(null)
   const runFromBar = (o) => {
-    if (!o && engine !== 'mongodb' && engine !== 'valkey' && isDestructiveSQL(tab.sql || '')) {
+    if (!o && engine !== 'mongodb' && engine !== 'valkey' && isDestructiveSQL(tab.sql || '', engine)) {
       setConfirm({ sql: tab.sql })
       return
     }
@@ -1103,6 +1146,14 @@ function TabBody({ tab, conn, conns, patch, onRun, onCancel, onOpenValue, onSave
     else onRun(o)
   }
 
+  // The statement asked about for Packets: { sql, running }.
+  const [capture, setCapture] = useState(null)
+  // As Run would send it: the selection or the statement at the cursor, its parameters filled in.
+  const captureTyped = () => {
+    const text = engine === 'mongodb' || engine === 'valkey' ? tab.command || '' : stripVertical((selRef.current && (selRef.current() || selRef.current.at?.())) || tab.sql, engine).sql.trim()
+    if (missingParams(text, tab.params, tab.paramTypes, engine).length) { say('Give the parameters their values first.'); return }
+    setCapture({ sql: applyParams(text, tab.params, { engine, types: tab.paramTypes }), running: false })
+  }
   const everyMember = () => onEveryMember(engine === 'mongodb' || engine === 'valkey' ? tab.command : (selRef.current ? selRef.current() : '') || tab.sql)
 
   // ⌘E asks for the plan and ⌘. cancels, wherever the caret is. With two tab bodies on the page,
@@ -1110,14 +1161,15 @@ function TabBody({ tab, conn, conns, patch, onRun, onCancel, onOpenValue, onSave
   const bodyRef = useRef(null)
   const keys = useRef(null)
   keys.current = (e) => {
-    if (!modKey(e) || e.shiftKey || e.altKey || !onScreen(bodyRef.current)) return
+    const [cancels, explains] = [keyIs(e, 'cancel'), keyIs(e, 'explain')]
+    if ((!cancels && !explains) || !onScreen(bodyRef.current)) return
     const all = [...document.querySelectorAll('[data-dbx-tab]')]
     if ((all.find((el) => el.contains(document.activeElement)) || all[0]) !== bodyRef.current) return
-    if (e.key === '.' && tab.running) { e.preventDefault(); onCancel() }
-    if (e.key.toLowerCase() === 'e' && caps.explain) {
+    if (cancels && tab.running) { e.preventDefault(); onCancel() }
+    if (explains && caps.explain) {
       e.preventDefault() // the browser's own is its search box, which nobody means here
-      const sel = selRef.current ? selRef.current() : ''
-      if (!tab.running && (sel || (tab.sql || '').trim() || (engine === 'mongodb' && ((tab.command || '').trim() || tab.mongo?.collection)))) onRun(sel ? { explain: true, sql: sel } : { explain: true })
+      const sel = explainPiece(selRef)
+      if (!tab.running && (sel || (tab.sql || '').trim() || (engine === 'mongodb' && ((tab.command || '').trim() || tab.mongo?.collection)))) onRun({ explain: true, ...sel })
     }
   }
   useEffect(() => {
@@ -1143,20 +1195,20 @@ function TabBody({ tab, conn, conns, patch, onRun, onCancel, onOpenValue, onSave
     <div ref={bodyRef} data-dbx-tab="" className="relative flex min-h-0 min-w-0 flex-1 flex-col"
       onKeyDownCapture={(e) => {
         // ⌘⌥⏎ in any editor: the statement on every member of the cluster.
-        if (!(e.metaKey || e.ctrlKey) || !e.altKey || e.key !== 'Enter' || !conn) return
+        if (!keyIs(e, 'runMembers') || !conn) return
         e.preventDefault()
         e.stopPropagation()
         everyMember()
       }}>
-      <QueryBar onEveryMember={everyMember} tab={tab} conn={conn} patch={patch} onRun={runFromBar} onCancel={onCancel} onSave={onSave} say={say} selRef={selRef} />
-      <SessionBar tab={tab} conn={conn} patch={patch} onRun={onRun} say={say} onSplit={onSplit} />
+      <QueryBar onCapture={captureTyped} onEveryMember={everyMember} tab={tab} conn={conn} patch={patch} onRun={runFromBar} onCancel={onCancel} onSave={onSave} say={say} selRef={selRef} />
+      <SessionBar tab={tab} conn={conn} conns={conns} patch={patch} onRun={onRun} say={say} onSplit={onSplit} />
       {conn && conn.readOnly && <ReadOnlyBanner tab={tab} conn={conn} patch={patch} onArmChange={onArmChange} />}
       <div className={`flex min-h-0 flex-1 ${beside ? '' : 'flex-col'}`}>
       <div className={`shrink-0 overflow-auto ${beside ? '' : 'border-b'}`} style={beside ? { width: editorW, maxWidth: '70%' } : { height: editorH }}>
         {engine === 'mongodb'
-          ? <MongoEditor tab={tab} conn={conn} patch={patch} onRun={runText} selRef={selRef} />
+          ? <MongoEditor tab={tab} conn={conn} patch={patch} onRun={runText} selRef={selRef} onOpenName={onOpenName} />
           : engine === 'valkey'
-            ? <ValkeyEditor tab={tab} conn={conn} patch={patch} onRun={runText} selRef={selRef} />
+            ? <ValkeyEditor tab={tab} conn={conn} patch={patch} onRun={runText} selRef={selRef} onOpenName={onOpenName} />
             : <SqlEditor tab={tab} conn={conn} patch={patch} onRun={onRun} onOpenName={onOpenName} selRef={selRef} readOnly={!!(conn && conn.readOnly && !tab.armed)} />}
       </div>
       <Splitter horizontal={!beside} onDrag={(d) => setLayout((l) => (beside ? { editorW: l.editorW + d } : { editorH: l.editorH + d }))} />
@@ -1174,10 +1226,14 @@ function TabBody({ tab, conn, conns, patch, onRun, onCancel, onOpenValue, onSave
           </button>
         ))}
         <div className="flex-1" />
-        {tab.view === 'explain'
+        {!tab.running && (tab.view === 'explain'
           ? tab.explain && <ResultSummary res={tab.explain} plan />
-          : res && <ResultSummary res={res} />}
-        <ResultActions tab={tab} conn={conn} say={say} />
+          : res && <ResultSummary res={res} />)}
+        <ResultActions tab={tab} conn={conn} say={say} onCapture={setCapture} />
+        {openTab && (
+          <Button size="sm" variant="ghost" disabled={tab.running || !canKeep(tab, res)} why={tab.running ? 'Something is running in this tab.' : 'Run something that works first.'}
+            title="Keep this result in a tab of its own, with where and when it ran" onClick={() => openTab(keepResult(tab, conn, res))}>Open in a tab</Button>
+        )}
         <button type="button" onClick={() => setLayout({ beside: !beside })} aria-pressed={beside} aria-label="Editor beside the result"
           title={beside ? 'Put the editor above the result' : 'Put the editor beside the result'} className="rounded p-1 text-muted hover:bg-surface hover:text-fg">
           <Icon.Split size={13} className={beside ? 'rotate-90' : ''} />
@@ -1188,11 +1244,12 @@ function TabBody({ tab, conn, conns, patch, onRun, onCancel, onOpenValue, onSave
         <ResultBody
           tab={tab} conn={conn} res={res} primary={primary} sets={sets}
           onOpenValue={onOpenValue} onEditRow={onEditRow} patch={patch} onRun={onRun}
-          onCancel={onCancel} goPage={goPage} openTab={openTab} conns={conns} ensureSession={ensureSession} say={say}
+          onCancel={onCancel} goPage={goPage} openTab={openTab} openObject={openObject} conns={conns} ensureSession={ensureSession} say={say} onCapture={setCapture}
         />
       </div>
       </div>
       </div>
+      {capture && <CaptureDialog tab={tab} conn={conn} ask={capture} ensureSession={ensureSession} onRun={onRun} onCancel={onCancel} patch={patch} say={say} onClose={() => setCapture(null)} />}
       {confirm && (
         <Confirm
           title="Run this statement?"
@@ -1257,27 +1314,34 @@ function ReadOnlyBanner({ tab, conn, patch, onArmChange }) {
           <Button size="sm" variant="subtle" onClick={() => { patch({ armed: false }); if (onArmChange) onArmChange(false) }}>Disarm</Button>
         ) : confirming ? (
           <Button size="sm" variant="danger" onClick={() => { patch({ armed: true }); setConfirming(false); if (onArmChange) onArmChange(true) }}>
-            Yes \u2014 allow writes in this tab
+            Yes, allow writes in this tab
           </Button>
         ) : (
-          <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>Arm writes\u2026</Button>
+          <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>Arm writes…</Button>
         )
-      ) : (
-        <span className="shrink-0 text-muted" title="Allow this in Settings \u2192 Writes to internal databases.">
-          read-only \u2014 unlock it in Settings
+      ) : conn.policy && (
+        <span className="shrink-0 text-muted" title="Allow this in Settings, Writes to internal databases.">
+          read-only, unlock it in Settings
         </span>
       )}
     </div>
   )
 }
 
-function QueryBar({ tab, conn, patch, onRun, onCancel, onSave, say, selRef, onEveryMember }) {
+// whyNotRun is why Run cannot be pressed, '' when it can.
+export function whyNotRun(tab, conn) {
+  if (!tab.connectionId) return 'Pick a connection first, in the list on the left.'
+  if (!conn) return 'This tab\u2019s connection is not running. Start its stack, or pick another connection.'
+  const built = conn.engine === 'mongodb' && tab.mongo && (tab.mongo.collection || tab.mongo.operation === 'command')
+  const text = conn.engine === 'mongodb' || conn.engine === 'valkey' ? tab.command : tab.sql
+  return (text || '').trim() || built ? '' : 'Write a statement first.'
+}
+
+function QueryBar({ tab, conn, patch, onRun, onCancel, onSave, say, selRef, onEveryMember, onCapture }) {
   const caps = (conn && conn.capabilities) || {}
-  const [dialog, ask] = useDialog()
   const [loop, setLoop] = useState(null) // Repeat's way to the Query Runner
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-2 py-1.5">
-      {dialog}
       {!conn && <span className="text-xs text-muted">{tab.connectionId ? 'This tab’s connection is not running.' : 'Pick a connection in the list on the left.'}</span>}
       <DatabasePicker tab={tab} conn={conn} patch={patch} />
       <select
@@ -1296,9 +1360,9 @@ function QueryBar({ tab, conn, patch, onRun, onCancel, onSave, say, selRef, onEv
       {tab.running ? (
         <Button size="sm" variant="danger" onClick={onCancel}><Icon.Pause size={12} /> Cancel</Button>
       ) : (
-        <Button size="sm" variant="primary" onClick={() => onRun()} disabled={!tab.connectionId} why="Pick a connection first, in the list on the left.">
+        <Button size="sm" variant="primary" onClick={() => onRun()} disabled={!!whyNotRun(tab, conn)} why={whyNotRun(tab, conn)}>
           <Icon.Play size={12} /> Run
-          <span className="ml-1 opacity-60">⌘⏎</span>
+          <span className="ml-1 opacity-60">{keyText('run')}</span>
         </Button>
       )}
       {caps.explain && !tab.running && conn?.engine === 'mongodb' && (
@@ -1307,8 +1371,7 @@ function QueryBar({ tab, conn, patch, onRun, onCancel, onSave, say, selRef, onEv
           why={!tab.connectionId ? 'Pick a connection first.' : 'Write a statement to explain first.'}
           title="Ask MongoDB how it would run the selected statement, or every statement in the editor (explain, queryPlanner). Nothing is run."
           onClick={() => {
-            const sel = selRef && selRef.current ? selRef.current() : ''
-            onRun(sel ? { explain: true, sql: sel } : { explain: true })
+            onRun({ explain: true, ...explainPiece(selRef) })
           }}>
           Explain
         </Button>
@@ -1318,29 +1381,23 @@ function QueryBar({ tab, conn, patch, onRun, onCancel, onSave, say, selRef, onEv
           why={!tab.connectionId ? 'Pick a connection first.' : 'Write a statement to explain first.'}
           title="Ask the database for the plan of the selected text, or of every statement in the editor. The statement itself is not run."
           onClick={() => {
-            const sel = selRef && selRef.current ? selRef.current() : ''
-            onRun(sel ? { explain: true, sql: sel } : { explain: true })
+            onRun({ explain: true, ...explainPiece(selRef) })
           }}>
           Explain
         </Button>
       )}
       {conn && conn.engine !== 'clickhouse' && !tab.running && (
-        <Button size="sm" variant="subtle" onClick={onEveryMember} title="Run the selected text, or the whole editor, on every member of this connection's cluster (⌘⌥⏎)">Every member</Button>
+        <Button size="sm" variant="subtle" onClick={onEveryMember} title={`Run the selected text, or the whole editor, on every member of this connection's cluster (${keyText('runMembers')})`}>Every member</Button>
       )}
       <button
-        onClick={async () => {
-          const name = await ask.prompt({
-            title: 'Save this query', label: 'Name', placeholder: 'e.g. Slow orders by customer',
-            body: 'It will be listed under Saved in the sidebar.',
-            defaultValue: tab.title && tab.title !== (conn && conn.label) ? tab.title : '',
-          })
-          if (name) onSave({ name, engine: conn ? conn.engine : '', statement: tab.sql || tab.command, database: tab.database })
-        }}
-        className="rounded-md border px-2 py-1 text-xs hover:bg-surface2"
+        onClick={onSave} disabled={!conn || !(tab.sql || tab.command || '').trim()}
+        title={!conn ? 'Pick a connection first.' : (tab.sql || tab.command || '').trim() ? 'Keep this query under Saved, in a folder, with its parameters' : 'Write a statement first.'}
+        className="rounded-md border px-2 py-1 text-xs hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-50"
       >
         Save
       </button>
       <LoopHandoff tab={tab} conn={conn} selRef={selRef} say={say} />
+      {conn && !tab.running && <CaptureButton conn={conn} sql={tab.sql || tab.command} onClick={onCapture} />}
     </div>
   )
 }
@@ -1350,12 +1407,12 @@ function DatabasePicker({ tab, conn, patch }) {
   const [schemas, setSchemas] = useState([])
   useEffect(() => {
     if (!tab.connectionId) { setDbs([]); return }
-    dbxApi.databases(tab.connectionId).then((d) => setDbs(d.nodes || [])).catch(() => setDbs([]))
-  }, [tab.connectionId])
+    dbxApi.databases(tab.connectionId, tab.runAs).then((d) => setDbs(d.nodes || [])).catch(() => setDbs([]))
+  }, [tab.connectionId, tab.runAs])
   useEffect(() => {
     if (!tab.connectionId || !tab.database || !(conn && conn.capabilities && conn.capabilities.schemas)) { setSchemas([]); return }
-    dbxApi.schemas(tab.connectionId, tab.database).then((d) => setSchemas(d.nodes || [])).catch(() => setSchemas([]))
-  }, [tab.connectionId, tab.database, conn])
+    dbxApi.schemas(tab.connectionId, tab.database, tab.runAs).then((d) => setSchemas(d.nodes || [])).catch(() => setSchemas([]))
+  }, [tab.connectionId, tab.database, tab.runAs, conn])
   return (
     <>
       <select aria-label="Database" value={tab.database} onChange={(e) => patch({ database: e.target.value, schema: '' })} className={`${inputCls} w-auto max-w-[200px] py-1 text-xs`}>
@@ -1374,13 +1431,17 @@ function DatabasePicker({ tab, conn, patch }) {
 
 // ------------------------------------------------------------------ editors
 
+// explainPiece is the selected text for an Explain, and nothing where nothing is selected.
+const explainPiece = (selRef) => { const p = selRef?.current?.piece?.(); return p && p.sql ? p : {} }
+
 function SqlEditor({ tab, conn, patch, onRun, readOnly, selRef, onOpenName }) {
   const api = useRef(null)
   const [confirm, setConfirm] = useState(null)
   // The bar's Explain reads the selection through this, and the hand-off the statement at the cursor.
   if (selRef) {
-    selRef.current = () => (api.current ? api.current.selection().text.trim() : '')
-    selRef.current.at = () => (api.current ? statementAt(tab.sql, api.current.selection().start) : '')
+    selRef.current = () => (api.current ? api.current.piece().sql : '')
+    selRef.current.at = () => (api.current ? api.current.piece(true).sql : '')
+    selRef.current.piece = () => (api.current ? api.current.piece() : { sql: '', at: 0 })
   }
 
   const engine = conn ? conn.engine : 'mysql'
@@ -1390,22 +1451,18 @@ function SqlEditor({ tab, conn, patch, onRun, readOnly, selRef, onOpenName }) {
     // A destructive statement is never run on a keystroke. This is not a security
     // control — a lab database is meant to be written to — it is the difference
     // between running a DROP and running one on purpose.
-    if (isDestructiveSQL(sql)) { setConfirm({ sql, at }); return }
+    if (isDestructiveSQL(sql, engine)) { setConfirm({ sql, at }); return }
     onRun({ sql, at })
   }
   const submit = (selectionOnly) => {
     if (!selectionOnly || !api.current) { start(tab.sql, 0); return }
-    const sel = api.current.selection()
-    if (sel.text.trim()) { start(sel.text, sel.start); return }
-    const sql = statementAt(tab.sql, sel.start)
-    start(sql, Math.max(0, tab.sql.lastIndexOf(sql, sel.start)))
+    const p = api.current.piece(true)
+    start(p.sql, p.at)
   }
 
   const onKey = (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-      e.preventDefault()
-      submit(e.shiftKey)
-    }
+    const at = keyIs(e, 'runAt')
+    if (at || keyIs(e, 'run')) { e.preventDefault(); submit(at) }
   }
 
   return (
@@ -1456,29 +1513,31 @@ function Confirm({ title, body, note, onCancel, onConfirm }) {
 // COUNTS: a statement that answers with a number of rows, 0 included.
 const COUNTS = /^\s*(?:(?:\/\*[\s\S]*?\*\/|--[^\n]*\n|#[^\n]*\n)\s*)*(?:insert|update|delete|replace|merge)\b/i
 
-function ResultBody({ tab, conn, res, primary, sets, onOpenValue, onEditRow, patch, onRun, onCancel, goPage, openTab, conns, ensureSession, say }) {
+function ResultBody({ tab, conn, res, primary, sets, onOpenValue, onEditRow, patch, onRun, onCancel, goPage, openTab, openObject, conns, ensureSession, say, onCapture }) {
   const detail = tab.object && tab.object.detail
 
-  if (tab.view === 'overview' && tab.object) return <Overview tab={tab} conn={conn} detail={detail} error={tab.object.error} />
+  if (tab.view === 'overview' && tab.object) return <Overview tab={tab} conn={conn} detail={detail} error={tab.object.error} openTab={openTab} openObject={openObject} goPage={goPage} say={say} />
   if (tab.view === 'columns' && tab.object) return <ColumnsView detail={detail} />
   if (tab.view === 'indexes' && tab.object) return <IndexesView detail={detail} />
   if (tab.view === 'ddl' && tab.object) return <DDLView detail={detail} />
 
   // The Explain view reads the last Explain and nothing else: rows are never shown as a plan.
-  if (tab.view === 'explain') return <ExplainTab tab={tab} conn={conn} patch={patch} onRun={onRun} say={say} />
+  if (tab.view === 'explain') return <ExplainTab tab={tab} conn={conn} patch={patch} onRun={onRun} say={say} onCancel={onCancel} />
   if (tab.view === 'stages' && conn && conn.engine === 'mongodb') return <PipelineView tab={tab} conn={conn} />
-  if (tab.running && tab.session) return <WaitPanel tab={tab} conn={conn} onCancel={onCancel} goPage={goPage} patch={patch} />
+  if (tab.running && tab.session) return <WaitPanel tab={tab} conn={conn} onCancel={onCancel} goPage={goPage} patch={patch} onCapture={onCapture} />
+  if (tab.running) return <RunningPanel tab={tab} conn={conn} onCancel={onCancel} />
 
   if (!res) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted">
+        {tab.pinnedStatement && <PinnedBefore tab={tab} patch={patch} onRun={onRun} />}
         <Icon.Table size={22} className="opacity-40" />
         <p>Run something, or click a table in the tree to see its data.</p>
       </div>
     )
   }
   if (res.error) {
-    const panel = <ErrorPanel err={res.error}><ErrorHelp tab={tab} conn={conn} conns={conns} err={res.error} res={res} goPage={goPage} openTab={openTab} /></ErrorPanel>
+    const panel = <ErrorPanel err={res.error} past={res.error.past && tab.offer}><ErrorHelp tab={tab} conn={conn} conns={conns} err={res.error} res={res} goPage={goPage} openTab={openTab} /></ErrorPanel>
     if (!sets.length) return panel
     // The statements before the one that failed ran, and what they returned stands.
     return (
@@ -1496,9 +1555,9 @@ function ResultBody({ tab, conn, res, primary, sets, onOpenValue, onEditRow, pat
   }
 
   if (tab.view === 'cost') return <CostView tab={tab} conn={conn} res={res} />
-  if (tab.view === 'messages') return <MessagesView res={res} />
+  if (tab.view === 'messages') return <MessagesView res={res} steps={tab.steps} />
   if (tab.view === 'json' || tab.view === 'documents') {
-    return <DocumentsView sets={sets} raw={tab.view === 'json'} />
+    return <DocumentsView sets={sets} raw={tab.view === 'json'} tab={tab} conn={conn} patch={patch} ensureSession={ensureSession} say={say} onRun={onRun} onOpenValue={onOpenValue} />
   }
   if (tab.view === 'chart') {
     return <DbxChart columns={(primary && primary.columns) || []} rows={(primary && primary.rows) || []} name={tab.title}
@@ -1506,7 +1565,8 @@ function ResultBody({ tab, conn, res, primary, sets, onOpenValue, onEditRow, pat
   }
   return (
     <div className={`flex h-full min-h-0 flex-col ${sets.length > 1 ? 'overflow-auto' : ''}`}>
-      <WaitSummary res={res} tab={tab} />
+      <WaitSummary res={res} tab={tab} conn={conn} />
+      {tab.pinnedStatement && !tab.pinned && <PinnedBefore tab={tab} patch={patch} onRun={onRun} />}
       {sets.map((s, i) => (
         // Several results scroll as a list, each headed by its statement and tall enough to read.
         <div key={i} className={sets.length > 1 ? `flex flex-1 flex-col border-b ${s.columns && s.columns.length ? 'min-h-72' : 'shrink-0 grow-0'}` : 'flex min-h-0 flex-1 flex-col'}>
@@ -1533,11 +1593,24 @@ function ResultBody({ tab, conn, res, primary, sets, onOpenValue, onEditRow, pat
   )
 }
 
+// PinnedBefore: a result that was pinned before a reload. Its statement was kept, not its rows.
+function PinnedBefore({ tab, patch, onRun }) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-surface2/40 px-3 py-1 text-xs">
+      <Icon.Pin size={11} className="text-muted" /><span className="text-muted">Pinned before the reload:</span>
+      <code className="min-w-0 flex-1 truncate" title={tab.pinnedStatement}>{tab.pinnedStatement}</code>
+      <Button size="sm" variant="subtle" disabled={tab.running || isDestructiveSQL(tab.pinnedStatement)} why={tab.running ? 'Something is running in this tab.' : 'It changes data. Copy it to the editor to run it.'} title="Run it, then press Pin on its result to compare again"
+        onClick={() => onRun({ sql: tab.pinnedStatement, asWritten: true })}>Run it again</Button>
+      <button type="button" aria-label="Forget it" title="Forget it" onClick={() => patch({ pinnedStatement: '' })} className="text-muted hover:text-fg"><Icon.Close size={11} /></button>
+    </div>
+  )
+}
+
 // rereadConnections is the page's "read the connections again", for an error that says the
 // connection is gone: the panel is drawn deep in a tab and offers the way out itself.
 const rereadConnections = { current: null }
 
-function ErrorPanel({ err, children }) {
+function ErrorPanel({ err, past, children }) {
   const gone = /connection not found|may have been stopped or removed/i.test(String(err.display || err.message || ''))
   return (
     <div className="h-full overflow-auto p-4">
@@ -1548,6 +1621,7 @@ function ErrorPanel({ err, children }) {
           {err.sqlState && <Badge tone="muted">SQLSTATE {err.sqlState}</Badge>}
           {err.name && <Badge tone="muted">{err.name}</Badge>}
           {err.elapsedMs != null && <span className="text-xs text-muted">{fmtDuration(err.elapsedMs)}</span>}
+          {err.past && <span className="text-xs text-muted">{past && past.outcome === 'cut' ? 'It was cut in the Query Runner run. Nothing has run here.' : 'This is what it met in the Query Runner run. Nothing has run here.'}</span>}
         </div>
         <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-[13px] text-danger">{err.display || err.message}</pre>
         {err.position > 0 && <p className="mt-1 text-xs text-muted">{`at character ${err.position} of the statement`}</p>}
@@ -1566,7 +1640,7 @@ function ErrorPanel({ err, children }) {
   )
 }
 
-function MessagesView({ res }) {
+function MessagesView({ res, steps }) {
   const lines = []
   if (res.durationMs != null) lines.push(`Completed in ${fmtDuration(res.durationMs)}.`)
   for (const s of res.sets || []) {
@@ -1579,7 +1653,12 @@ function MessagesView({ res }) {
   const who = res.extra && res.extra.who
   if (who) lines.push(`${whoText(who)}${who.server ? `: ${who.server}` : ''}.`, `  ${who.how}`)
   if (res.readOnly) lines.push('This connection is read-only; the database refuses writes on it as well as DBCanvas.')
-  return <pre className="h-full overflow-auto p-4 font-mono text-xs leading-relaxed">{lines.join('\n') || 'Nothing to report.'}</pre>
+  return (
+    <div className="flex h-full min-h-0">
+      <pre className="min-w-0 flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed">{lines.join('\n') || 'Nothing to report.'}</pre>
+      <WhoList steps={steps} />
+    </div>
+  )
 }
 
 // planText is a plan as text, the way a person would paste it: a JSON or TREE plan as it is, a
@@ -1610,11 +1689,11 @@ export const explainTitle = (stmt) => {
 }
 
 // ExplainTab is the Explain view: the last plan asked for on this tab, one pane per statement.
-function ExplainTab({ tab, conn, patch, onRun, say }) {
+function ExplainTab({ tab, conn, patch, onRun, say, onCancel }) {
   const res = tab.explain
-  if (tab.running && !res) return <div className="p-6 text-sm text-muted">Asking the database for the plan…</div>
+  if (tab.running && !res) return <RunningPanel tab={tab} conn={conn} onCancel={onCancel} />
   if (!res) {
-    const can = !!tab.connectionId && (!!(tab.sql || '').trim() || (!!tab.mongo?.collection && ['find', 'aggregate'].includes(tab.mongo?.operation || 'find')))
+    const can = !!tab.connectionId && (!!(tab.sql || '').trim() || (conn?.engine === 'mongodb' && !!(tab.command || '').trim()) || (!!tab.mongo?.collection && ['find', 'aggregate'].includes(tab.mongo?.operation || 'find')))
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted">
         <p>No plan yet. <b>Explain</b> asks the database how it would run the statement, without running it.</p>
@@ -1623,15 +1702,17 @@ function ExplainTab({ tab, conn, patch, onRun, say }) {
       </div>
     )
   }
-  if (res.error) return <ErrorPanel err={res.error} />
+  const strip = tab.running && <RunningStrip since={tab.runningSince} what="The plan below is the last one asked for." onCancel={onCancel} />
+  if (res.error) return <>{strip}<ErrorPanel err={res.error} /></>
   const sets = res.sets || []
-  if (!sets.length) return <div className="p-6 text-sm text-muted">The database returned no plan.</div>
+  if (!sets.length) return <>{strip}<div className="p-6 text-sm text-muted">The database returned no plan.</div></>
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto">
+      {strip}
       <PlanTools tab={tab} conn={conn} patch={patch} onRun={onRun} say={say} />
       {sets.map((s, i) => (
         <div key={i} className={sets.length > 1 ? 'shrink-0 border-b' : 'min-h-0 flex-1'}>
-          <ExplainPane set={s} many={sets.length > 1} />
+          <ExplainPane set={s} many={sets.length > 1} engine={conn ? conn.engine : ''} />
         </div>
       ))}
     </div>
@@ -1641,7 +1722,14 @@ function ExplainTab({ tab, conn, patch, onRun, say }) {
 // ExplainPane draws one plan: read (the tree and what in it is worth a look, from the same reader
 // as Scratchboard's EXPLAIN card) or as the database returned it. A plan the reader does not
 // know is shown raw, with the reason.
-function ExplainPane({ set, many }) {
+// askedFor is the text that asks a server for a plan, as the Explorer sends it.
+export function askedFor(stmt, engine) {
+  if (!stmt || typedExplain(stmt)) return stmt
+  const bare = stmt.replace(/;\s*$/, '')
+  return { mysql: `EXPLAIN FORMAT=JSON ${bare}`, postgres: `EXPLAIN (FORMAT JSON, VERBOSE, COSTS) ${bare}`, clickhouse: `EXPLAIN ${bare}`, mongodb: `${bare}.explain("queryPlanner")` }[engine] || stmt
+}
+
+function ExplainPane({ set, many, engine }) {
   const text = useMemo(() => planText(set), [set])
   const parsed = useMemo(() => (text.trim() ? parseExplain(text) : { error: 'No plan returned.' }), [text])
   const readable = !parsed.error
@@ -1673,6 +1761,7 @@ function ExplainPane({ set, many }) {
         </div>
         <Button size="sm" variant="subtle" onClick={toScratch} title="Keep this plan on the Scratchboard, to compare it with another or to share it">Send to Scratchboard</Button>
       </div>
+      <div className="shrink-0 border-b px-3 py-1 empty:hidden"><Queries list={[askedFor(stmt, engine)]} label="Show the query" /></div>
       <div className={`min-h-0 ${many ? '' : 'flex-1'} overflow-auto`}>
         {!showRaw && <div className="p-3"><PlanView res={parsed} focus={focus} onFocus={(id) => setFocus((f) => (f === id ? null : id))} /></div>}
         {showRaw && !readable && <div className="border-b px-3 py-1.5 text-xs text-muted">Shown as the database returned it: {parsed.error}.</div>}
@@ -1681,43 +1770,7 @@ function ExplainPane({ set, many }) {
           // A text plan is one column, a line per row: text, with its indentation, not a grid.
           : cols.length === 1
             ? <pre className="p-3 font-mono text-xs leading-relaxed">{(set.rows || []).map((r) => String(r[0] ?? '')).join('\n') || 'No plan returned.'}</pre>
-            : <div className={many ? 'h-64' : 'h-full'}><DbxGrid columns={cols} rows={set.rows || []} name="explain" emptyLabel="No plan returned." /></div>)}
-      </div>
-    </div>
-  )
-}
-
-function DocumentsView({ sets, raw }) {
-  const docs = sets.flatMap((s) => s.documents || [])
-  if (!docs.length) return <div className="p-6 text-sm text-muted">This result has no documents.</div>
-  if (raw) {
-    return (
-      <pre className="h-full overflow-auto p-4 font-mono text-xs leading-relaxed">
-        {prettyJson(`[${docs.map((d) => (typeof d === 'string' ? d : JSON.stringify(d))).join(',')}]`)}
-      </pre>
-    )
-  }
-  return (
-    <div className="h-full overflow-auto p-2">
-      {docs.map((d, i) => <DocumentCard key={i} index={i} doc={d} />)}
-    </div>
-  )
-}
-
-function DocumentCard({ index, doc }) {
-  const value = useMemo(() => {
-    try { return typeof doc === 'string' ? JSON.parse(doc) : doc } catch { return doc }
-  }, [doc])
-  return (
-    <div className="mb-1.5 rounded-lg border bg-bg">
-      <div className="flex items-center justify-between border-b px-2 py-1 text-[11px] text-muted">
-        <span>#{index + 1}</span>
-        <button onClick={() => copyText(typeof doc === 'string' ? doc : JSON.stringify(doc))} className="hover:text-fg" title="Copy this document">
-          <Icon.Copy size={11} />
-        </button>
-      </div>
-      <div className="p-2 font-mono text-xs">
-        <JsonNode value={value} name={null} depth={0} defaultOpen />
+            : <div className={many ? 'h-64' : 'h-full'}><DbxGrid columns={cols} rows={set.rows || []} name="explain" engine="mysql" keepMode="plan" emptyLabel="No plan returned." /></div>)}
       </div>
     </div>
   )
@@ -1725,7 +1778,7 @@ function DocumentCard({ index, doc }) {
 
 // ------------------------------------------------------------------ object views
 
-function Overview({ tab, conn, detail, error }) {
+function Overview({ tab, conn, detail, error, openTab, openObject, goPage, say = () => {} }) {
   if (error) return <ErrorPanel err={error} />
   if (!detail) return <div className="p-6 text-sm text-muted">Reading the object…</div>
   const ref = tab.object.ref
@@ -1785,6 +1838,8 @@ function Overview({ tab, conn, detail, error }) {
           ))}
         </Section>
       )}
+      {goPage && conn && <ObjectExtras objRef={ref} conn={conn} runAs={tab.runAs} openTab={openTab} openObject={openObject} goPage={goPage} say={say} />}
+      <TableMembers conn={conn} objectRef={ref} goPage={goPage} />
       {!detail.editable && detail.editReason && (
         <p className="mt-4 rounded-lg border border-warning/40 bg-warning/5 p-2 text-xs text-warning">
           <b>Rows cannot be edited here.</b> {detail.editReason}
@@ -1894,195 +1949,9 @@ function pushKeywords(chunk, push) {
   if (last < chunk.length) push(chunk.slice(last))
 }
 
-// ------------------------------------------------------------------ row editing
-
-// RowEditor is the insert/edit/delete dialog. Nothing it does happens without the
-// statement being shown first: the server builds the mutation and hands back exactly
-// what it would run, and only a second, explicit click executes it.
-//
-// With state.stage the row joins the tab's staged changes instead (components/dbx/ResultSet.jsx),
-// where it is shown as a statement with the others before anything is written.
-function RowEditor({ state, onClose, onDone }) {
-  const { mode, tab, conn, detail, row, columns, stage } = state
-  const cols = (detail && detail.columns) || []
-  const [values, setValues] = useState(() => {
-    const v = {}
-    if (mode === 'update' && row && columns) {
-      columns.forEach((c, i) => { v[c.name] = clientText(row[i], c, conn.engine) ?? '' })
-    }
-    return v
-  })
-  const [nulls, setNulls] = useState(() => {
-    const n = {}
-    if (mode === 'update' && row && columns) columns.forEach((c, i) => { n[c.name] = isNull(row[i]) })
-    return n
-  })
-  const [preview, setPreview] = useState('')
-  const [err, setErr] = useState(null)
-  const [busy, setBusy] = useState(false)
-
-  const identity = useMemo(() => {
-    const out = {}
-    if (!row || !columns) return out
-    const keys = (detail && detail.primaryKey && detail.primaryKey.length)
-      ? detail.primaryKey
-      : ((detail && detail.indexes) || []).filter((x) => x.unique).flatMap((x) => x.columns).slice(0, 4)
-    for (const k of keys) {
-      const i = columns.findIndex((c) => c.name === k)
-      if (i >= 0) out[k] = isNull(row[i]) ? null : coerce(row[i])
-    }
-    return out
-  }, [row, columns, detail])
-
-  const touched = (c) => values[c.name] !== undefined || nulls[c.name]
-  const add = () => {
-    stage(Object.fromEntries(cols.filter(touched).map((c) => [c.name, nulls[c.name] ? null : values[c.name]])))
-    onClose()
-  }
-
-  const payload = (wantPreview) => ({
-    connectionId: conn.id, database: tab.database, schema: tab.schema,
-    allowWrites: !!(tab.armed && conn.unlockable),
-    object: tab.object ? tab.object.ref.name : '',
-    op: mode === 'delete' ? 'delete' : mode,
-    values: mode === 'delete' ? undefined : Object.fromEntries(
-      cols.filter((c) => values[c.name] !== undefined || nulls[c.name])
-        .map((c) => [c.name, nulls[c.name] ? null : coerce(values[c.name])]),
-    ),
-    identity,
-    preview: wantPreview,
-    confirm: !wantPreview,
-  })
-
-  const doPreview = async () => {
-    setBusy(true); setErr(null)
-    try {
-      const r = await dbxApi.mutate(payload(true))
-      if (r.error) setErr(r.error); else setPreview(r.preview)
-    } catch (e) { setErr({ message: e.message, display: e.message }) } finally { setBusy(false) }
-  }
-  useEffect(() => { if (!stage) doPreview() }, []) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const apply = async () => {
-    setBusy(true); setErr(null)
-    try {
-      const r = await dbxApi.mutate(payload(false))
-      if (r.error) { setErr(r.error); return }
-      onDone(`${fmtNumber(r.affectedRows)} ${r.affectedRows === 1 ? 'row' : 'rows'} ${mode === 'delete' ? 'deleted' : mode === 'insert' ? 'inserted' : 'updated'}.`)
-    } catch (e) { setErr({ message: e.message, display: e.message }) } finally { setBusy(false) }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border bg-surface shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b px-4 py-2.5">
-          <h3 className="text-sm font-semibold">
-            {mode === 'insert' ? 'Insert row' : mode === 'update' ? 'Edit row' : 'Delete row'}
-            <span className="ml-2 font-normal text-muted">{tab.object ? tab.object.ref.name : ''}</span>
-          </h3>
-          <Button aria-label="Close" size="sm" variant="ghost" onClick={onClose}><Icon.Close size={14} /></Button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto p-4">
-          {mode !== 'delete' && (
-            <div className="space-y-2">
-              {cols.map((c) => (
-                <div key={c.name} className="flex items-center gap-2">
-                  <span className="w-40 shrink-0 truncate text-xs" title={`${c.name} ${c.type}`}>
-                    {c.name}<span className="ml-1 text-muted">{c.type}</span>
-                  </span>
-                  <input aria-label={`Value of ${c.name}`}
-                    value={nulls[c.name] ? '' : (values[c.name] ?? '')}
-                    disabled={nulls[c.name]}
-                    onChange={(e) => { setValues((v) => ({ ...v, [c.name]: e.target.value })); setPreview('') }}
-                    className={`${inputCls} py-1 font-mono text-xs disabled:opacity-40`}
-                    placeholder={c.default || ''}
-                  />
-                  <label className="flex shrink-0 items-center gap-1 text-[11px] text-muted" title="Write SQL NULL, which is not the same as an empty string.">
-                    <input type="checkbox" checked={!!nulls[c.name]} disabled={!c.nullable}
-                      onChange={(e) => { setNulls((n) => ({ ...n, [c.name]: e.target.checked })); setPreview('') }} />
-                    NULL
-                  </label>
-                </div>
-              ))}
-            </div>
-          )}
-          {stage && <p className="mt-4 text-xs text-muted">{mode === 'insert' ? 'A column left empty takes its default. ' : ''}The row joins the staged changes. Nothing is written until you review and apply them.</p>}
-          {!stage && <div className="mt-4">
-            <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted">
-              Statement to run
-              <button onClick={doPreview} disabled={busy} className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-surface2">Refresh</button>
-            </div>
-            <pre className="max-h-40 overflow-auto rounded-md border bg-bg p-2 font-mono text-xs">{preview || (busy ? 'Building…' : '—')}</pre>
-            <p className="mt-1 text-[11px] text-muted">
-              Values are bound as parameters; the statement above shows them inline only so it can be read.
-            </p>
-          </div>}
-          {err && (
-            <div className="mt-3 rounded-lg border border-danger/40 bg-danger/5 p-2 text-xs text-danger">
-              {err.display || err.message}
-              {err.hint && <div className="mt-1 text-muted">{err.hint}</div>}
-            </div>
-          )}
-        </div>
-        <div className="flex items-center justify-end gap-2 border-t px-4 py-2.5">
-          <Button size="sm" variant="subtle" onClick={onClose}>Cancel</Button>
-          {stage ? (
-            <Button size="sm" onClick={add} disabled={!cols.some(touched)} why="Fill in at least one column.">Stage {mode === 'insert' ? 'the new row' : 'the changes'}</Button>
-          ) : mode === 'delete' ? (
-            <ConfirmButton size="sm" variant="danger" onConfirm={apply} confirmLabel="Really delete?">Delete row</ConfirmButton>
-          ) : (
-            <Button size="sm" variant="primary" onClick={apply} disabled={busy || !preview}>
-              {mode === 'insert' ? 'Insert' : 'Save changes'}
-            </Button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// coerce turns a text field back into the JSON value the server binds. A blank is an
-// empty string, not NULL — NULL is the checkbox, which is the only way the two can
-// stay distinguishable in a text input.
-function coerce(v) {
-  if (v === null || v === undefined) return null
-  if (typeof v === 'object') return v
-  const s = String(v)
-  if (s.trim() === '') return ''
-  if (/^-?\d+$/.test(s.trim())) return Number(s)
-  if (/^-?\d*\.\d+$/.test(s.trim())) return Number(s)
-  if (s === 'true') return true
-  if (s === 'false') return false
-  return s
-}
-
-// ------------------------------------------------------------------ side panels
-
-function SavedPanel({ items, onOpen, onDelete }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b px-2 py-1.5 text-xs font-medium">Saved queries</div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        {!items.length && <p className="p-4 text-xs text-muted">Nothing saved. Press <b>Save</b> above an editor to keep a query.</p>}
-        {items.map((q) => (
-          <div key={q.id} className="group border-b px-2 py-1.5 text-xs hover:bg-surface2/60">
-            <div className="flex items-center gap-2">
-              <button onClick={() => onOpen(q)} className="min-w-0 flex-1 truncate text-left font-medium hover:underline">{q.name}</button>
-              <EngineChip engine={q.engine}>{ENGINE_LABEL[q.engine] || q.engine}</EngineChip>
-              <button aria-label={`Delete the saved query ${q.name}`} onClick={() => onDelete(q.id)} className="opacity-0 hover:text-danger group-hover:opacity-100"><Icon.Trash size={11} /></button>
-            </div>
-            {q.description && <p className="mt-0.5 text-[11px] text-muted">{q.description}</p>}
-            <div className="mt-0.5 line-clamp-2 break-words font-mono text-[11px] text-muted">{q.statement}</div>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export {
   ConnectionTree, DatabasePicker, SavedPanel, Overview, ColumnsView,
-  IndexesView, DDLView, ErrorPanel, MessagesView, DocumentsView, JsonNode, RowEditor,
-  ResultBody, SqlEditor, MongoEditor, ValkeyEditor, TabStrip, highlightSQL, coerce, ReadOnlyBanner,
+  IndexesView, DDLView, ErrorPanel, MessagesView, DocumentsView, JsonNode,
+  ResultBody, SqlEditor, MongoEditor, ValkeyEditor, TabStrip, highlightSQL, ReadOnlyBanner,
   connKind,
 }

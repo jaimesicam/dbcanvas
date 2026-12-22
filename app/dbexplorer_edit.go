@@ -166,14 +166,8 @@ func dexBuildMutation(engine string, detail dexObjectDetail, qualified string, r
 				return fail(fmt.Sprintf("the value for %q is not valid JSON", c.Name))
 			}
 			cols = append(cols, dexQuoteIdent(engine, c.Name))
-			args = append(args, v)
-			ph := dexPlaceholder(engine, len(cols))
-			if s, isText := v.(string); isText && dexIsVectorType(engine, c.Type) {
-				ph = "TO_VECTOR(" + ph + ")"
-				display = append(display, "TO_VECTOR("+dexDisplayValue(engine, s)+")")
-			} else {
-				display = append(display, dexDisplayValue(engine, v))
-			}
+			ph, shown, arg := dexBind(engine, detail, c.Type, dexPlaceholder(engine, len(cols)), v)
+			args, display = append(args, arg), append(display, shown)
 			phs = append(phs, ph)
 		}
 		sqlText := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", qualified, strings.Join(cols, ", "), strings.Join(phs, ", "))
@@ -207,14 +201,10 @@ func dexBuildMutation(engine string, detail dexObjectDetail, qualified string, r
 				if err != nil {
 					return fail(fmt.Sprintf("the value for %q is not valid JSON", c.Name))
 				}
-				if s, isText := v.(string); isText && dexIsVectorType(engine, c.Type) {
-					setParts = append(setParts, dexQuoteIdent(engine, c.Name)+" = TO_VECTOR("+dexPlaceholder(engine, n)+")")
-					setDisplay = append(setDisplay, dexQuoteIdent(engine, c.Name)+" = TO_VECTOR("+dexDisplayValue(engine, s)+")")
-				} else {
-					setParts = append(setParts, dexQuoteIdent(engine, c.Name)+" = "+dexPlaceholder(engine, n))
-					setDisplay = append(setDisplay, dexQuoteIdent(engine, c.Name)+" = "+dexDisplayValue(engine, v))
-				}
-				args = append(args, v)
+				ph, shown, arg := dexBind(engine, detail, c.Type, dexPlaceholder(engine, n), v)
+				setParts = append(setParts, dexQuoteIdent(engine, c.Name)+" = "+ph)
+				setDisplay = append(setDisplay, dexQuoteIdent(engine, c.Name)+" = "+shown)
+				args = append(args, arg)
 				n++
 			}
 		}
@@ -252,6 +242,40 @@ func dexBuildMutation(engine string, detail dexObjectDetail, qualified string, r
 		}, nil
 	}
 	return fail("unsupported operation " + strconv.Quote(req.Op))
+}
+
+// dexWKT is a geometry as the page sends one that was edited: its text, x before y, and its SRID.
+type dexWKT struct {
+	Text string
+	SRID int
+}
+
+// dexBind is how one value is written: the placeholder with the function around it that the column's
+// type needs, the same as a person would read it, and what is bound.
+func dexBind(engine string, d dexObjectDetail, typ, ph string, v any) (expr, shown string, arg any) {
+	switch x := v.(type) {
+	case string:
+		if dexIsVectorType(engine, typ) {
+			return "TO_VECTOR(" + ph + ")", "TO_VECTOR(" + dexDisplayValue(engine, x) + ")", v
+		}
+	case dexWKT:
+		if engine == dexPostgres { // PostGIS reads its own text form as input
+			t := x.Text
+			if x.SRID != 0 {
+				t = fmt.Sprintf("SRID=%d;%s", x.SRID, t)
+			}
+			return ph, dexDisplayValue(engine, t), t
+		}
+		tail := ""
+		if x.SRID != 0 {
+			tail = ", " + strconv.Itoa(x.SRID)
+			if d.axisOrder { // else MySQL 8 reads latitude first where the SRS says so
+				tail += ", 'axis-order=long-lat'"
+			}
+		}
+		return "ST_GeomFromText(" + ph + tail + ")", "ST_GeomFromText(" + dexDisplayValue(engine, x.Text) + tail + ")", x.Text
+	}
+	return ph, dexDisplayValue(engine, v), v
 }
 
 // dexIdentityKey picks the key the WHERE clause will be built from and checks that
@@ -333,6 +357,13 @@ func dexDecodeValue(raw json.RawMessage) (any, error) {
 		case "binary":
 			b64, _ := x["b64"].(string)
 			return base64.StdEncoding.DecodeString(b64)
+		case "wkt":
+			g := dexWKT{Text: strings.TrimSpace(fmt.Sprint(x["text"]))}
+			if n, ok := x["srid"].(json.Number); ok {
+				i, _ := n.Int64()
+				g.SRID = int(i)
+			}
+			return g, nil
 		}
 		return s, nil
 	case []any:
@@ -532,56 +563,10 @@ func (a *App) dexMutateValkey(ctx context.Context, ad *dexValkeyAdapter, t dexTa
 	if strings.TrimSpace(req.Key) == "" {
 		return mkErr("a key is required"), nil
 	}
-	var args []string
-	switch req.Op {
-	case "delete":
-		args = []string{"DEL", req.Key}
-	case "ttl":
-		if req.TTL < 0 {
-			args = []string{"PERSIST", req.Key}
-		} else {
-			args = []string{"EXPIRE", req.Key, strconv.FormatInt(req.TTL, 10)}
-		}
-	case "insert", "update":
-		switch req.KeyType {
-		case "string", "":
-			args = []string{"SET", req.Key, req.Value}
-		case "hash":
-			if req.Field == "" {
-				return mkErr("a field is required for a hash"), nil
-			}
-			args = []string{"HSET", req.Key, req.Field, req.Value}
-		case "list":
-			if req.Op == "insert" {
-				args = []string{"RPUSH", req.Key, req.Value}
-			} else {
-				args = []string{"LSET", req.Key, strconv.FormatInt(req.Index, 10), req.Value}
-			}
-		case "set":
-			args = []string{"SADD", req.Key, req.Member}
-		case "zset":
-			if req.Score == "" {
-				return mkErr("a score is required for a sorted set"), nil
-			}
-			args = []string{"ZADD", req.Key, req.Score, req.Member}
-		default:
-			return mkErr("editing a " + req.KeyType + " is not supported here — use the console"), nil
-		}
-	case "remove-field":
-		switch req.KeyType {
-		case "hash":
-			args = []string{"HDEL", req.Key, req.Field}
-		case "set":
-			args = []string{"SREM", req.Key, req.Member}
-		case "zset":
-			args = []string{"ZREM", req.Key, req.Member}
-		default:
-			return mkErr("a " + req.KeyType + " has no field to remove"), nil
-		}
-	default:
-		return mkErr("unsupported operation " + strconv.Quote(req.Op)), nil
+	args, why := dexVKArgs(req)
+	if why != "" {
+		return mkErr(why), nil
 	}
-
 	preview := dexValkeyPreview(args)
 	if req.Preview {
 		return dexMutateResult{Preview: preview}, nil
@@ -614,12 +599,65 @@ func (a *App) dexMutateValkey(ctx context.Context, ad *dexValkeyAdapter, t dexTa
 	return out, nil
 }
 
+// dexVKArgs is the command one change of a key becomes, or why there is none.
+func dexVKArgs(req dexMutateRequest) (args []string, why string) {
+	switch req.Op {
+	case "delete":
+		args = []string{"DEL", req.Key}
+	case "ttl":
+		if req.TTL < 0 {
+			args = []string{"PERSIST", req.Key}
+		} else {
+			args = []string{"EXPIRE", req.Key, strconv.FormatInt(req.TTL, 10)}
+		}
+	case "insert", "update":
+		switch req.KeyType {
+		case "string", "":
+			args = []string{"SET", req.Key, req.Value, "KEEPTTL"} // a plain SET would drop the expiry
+		case "hash":
+			if req.Field == "" {
+				return nil, "a field is required for a hash"
+			}
+			args = []string{"HSET", req.Key, req.Field, req.Value}
+		case "list":
+			if req.Op == "insert" {
+				args = []string{"RPUSH", req.Key, req.Value}
+			} else {
+				args = []string{"LSET", req.Key, strconv.FormatInt(req.Index, 10), req.Value}
+			}
+		case "set":
+			args = []string{"SADD", req.Key, req.Member}
+		case "zset":
+			if req.Score == "" {
+				return nil, "a score is required for a sorted set"
+			}
+			args = []string{"ZADD", req.Key, req.Score, req.Member}
+		default:
+			return nil, "editing a " + req.KeyType + " is not supported here — use the console"
+		}
+	case "remove-field":
+		switch req.KeyType {
+		case "hash":
+			args = []string{"HDEL", req.Key, req.Field}
+		case "set":
+			args = []string{"SREM", req.Key, req.Member}
+		case "zset":
+			args = []string{"ZREM", req.Key, req.Member}
+		default:
+			return nil, "a " + req.KeyType + " has no field to remove"
+		}
+	default:
+		return nil, "unsupported operation " + strconv.Quote(req.Op)
+	}
+	return args, ""
+}
+
 // dexValkeyPreview renders a command for display, quoting only the arguments that
 // need it so a preview reads like something you could paste into valkey-cli.
 func dexValkeyPreview(args []string) string {
 	parts := make([]string, 0, len(args))
 	for i, a := range args {
-		if i > 0 && (a == "" || strings.ContainsAny(a, " \t\"'")) {
+		if i > 0 && (a == "" || strings.ContainsAny(a, " \t\r\n\"'")) {
 			parts = append(parts, strconv.Quote(a))
 			continue
 		}

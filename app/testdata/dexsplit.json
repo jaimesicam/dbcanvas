@@ -1,0 +1,487 @@
+[
+ {
+  "name": "one statement",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT 1",
+  "want": [
+   "SELECT 1"
+  ]
+ },
+ {
+  "name": "empty fragments",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "  ;;SELECT 1;;;SELECT 2; ",
+  "want": [
+   "SELECT 1",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "a semicolon in a string",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT ';' AS a; SELECT 'it''s;'",
+  "want": [
+   "SELECT ';' AS a",
+   "SELECT 'it''s;'"
+  ]
+ },
+ {
+  "name": "a semicolon in a quoted name",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT 1 AS \"a;b\"; SELECT 2",
+  "want": [
+   "SELECT 1 AS \"a;b\"",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "a semicolon in backticks",
+  "engines": [
+   "mysql",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT `a;b`; SELECT 2",
+  "want": [
+   "SELECT `a;b`",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "a semicolon in comments",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT 1 -- ; no\n/* ; */ + 1; SELECT 2",
+  "want": [
+   "SELECT 1 -- ; no\n/* ; */ + 1",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "only comments is no statement",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "-- note;\n/* ; */;\nSELECT 1; -- done",
+  "want": [
+   "SELECT 1"
+  ]
+ },
+ {
+  "name": "a comment stays on the statement after it",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT 1;\n-- two\nSELECT 2",
+  "want": [
+   "SELECT 1",
+   "-- two\nSELECT 2"
+  ]
+ },
+ {
+  "name": "a comment MySQL runs",
+  "engines": [
+   "mysql",
+   ""
+  ],
+  "src": "/*!40101 SET NAMES utf8mb4 */; /*M!100 SET x=1 */;SELECT 1",
+  "want": [
+   "/*!40101 SET NAMES utf8mb4 */",
+   "/*M!100 SET x=1 */",
+   "SELECT 1"
+  ]
+ },
+ {
+  "name": "the same comment elsewhere",
+  "engines": [
+   "postgres"
+  ],
+  "src": "/*!40101 SET NAMES utf8mb4 */; SELECT 1",
+  "want": [
+   "SELECT 1"
+  ]
+ },
+ {
+  "name": "a string not closed runs to the end",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT 1; SELECT 'a; SELECT 2",
+  "want": [
+   "SELECT 1",
+   "SELECT 'a; SELECT 2"
+  ]
+ },
+ {
+  "name": "a comment not closed runs to the end",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT 1; SELECT 2 /* a; SELECT 3",
+  "want": [
+   "SELECT 1",
+   "SELECT 2 /* a; SELECT 3"
+  ]
+ },
+ {
+  "name": "a backslash escapes a quote",
+  "engines": [
+   "mysql",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT 'a\\'; b'; SELECT 2",
+  "want": [
+   "SELECT 'a\\'; b'",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "PostgreSQL: a backslash before the closing quote",
+  "engines": [
+   "postgres"
+  ],
+  "src": "SELECT 'C:\\'; SELECT 2; SELECT 'x'",
+  "want": [
+   "SELECT 'C:\\'",
+   "SELECT 2",
+   "SELECT 'x'"
+  ]
+ },
+ {
+  "name": "PostgreSQL: an E string",
+  "engines": [
+   "postgres"
+  ],
+  "src": "SELECT E'a\\'; b'; SELECT e'\\\\'; SELECT 3",
+  "want": [
+   "SELECT E'a\\'; b'",
+   "SELECT e'\\\\'",
+   "SELECT 3"
+  ]
+ },
+ {
+  "name": "PostgreSQL: a name that ends in e is no E string",
+  "engines": [
+   "postgres"
+  ],
+  "src": "SELECT type'a\\'; SELECT 2",
+  "want": [
+   "SELECT type'a\\'",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "PostgreSQL: nested comments",
+  "engines": [
+   "postgres"
+  ],
+  "src": "SELECT 1 /* a /* b; */ ; */ + 1; SELECT 2",
+  "want": [
+   "SELECT 1 /* a /* b; */ ; */ + 1",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "MySQL: comments do not nest",
+  "engines": [
+   "mysql"
+  ],
+  "src": "SELECT 1 /* a /* b; */; SELECT 2",
+  "want": [
+   "SELECT 1 /* a /* b; */",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "dollar quotes",
+  "engines": [
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT $$ a; $b$ ; $$; SELECT $t$ ; $$ ; $t$",
+  "want": [
+   "SELECT $$ a; $b$ ; $$",
+   "SELECT $t$ ; $$ ; $t$"
+  ]
+ },
+ {
+  "name": "PostgreSQL: a dollar inside a name, and bind values",
+  "engines": [
+   "postgres"
+  ],
+  "src": "SELECT a$b$c; SELECT $1; SELECT $2",
+  "want": [
+   "SELECT a$b$c",
+   "SELECT $1",
+   "SELECT $2"
+  ]
+ },
+ {
+  "name": "MySQL: a dollar is a letter",
+  "engines": [
+   "mysql"
+  ],
+  "src": "SELECT a$$ FROM t; SELECT $$b",
+  "want": [
+   "SELECT a$$ FROM t",
+   "SELECT $$b"
+  ]
+ },
+ {
+  "name": "PostgreSQL: a hash is an operator",
+  "engines": [
+   "postgres"
+  ],
+  "src": "SELECT 5 # 1; SELECT '{}'::jsonb #> '{a}'",
+  "want": [
+   "SELECT 5 # 1",
+   "SELECT '{}'::jsonb #> '{a}'"
+  ]
+ },
+ {
+  "name": "MySQL: a hash is a comment",
+  "engines": [
+   "mysql"
+  ],
+  "src": "SELECT 1 #no; not this\n; #SELECT 2;\nSELECT 3",
+  "want": [
+   "SELECT 1 #no; not this",
+   "#SELECT 2;\nSELECT 3"
+  ]
+ },
+ {
+  "name": "MySQL: two dashes need a space",
+  "engines": [
+   "mysql"
+  ],
+  "src": "SELECT 5--1; SELECT 2 --\n; SELECT 3",
+  "want": [
+   "SELECT 5--1",
+   "SELECT 2 --",
+   "SELECT 3"
+  ]
+ },
+ {
+  "name": "PostgreSQL: two dashes do not",
+  "engines": [
+   "postgres"
+  ],
+  "src": "SELECT 5--1; SELECT 2\n; SELECT 3",
+  "want": [
+   "SELECT 5--1; SELECT 2",
+   "SELECT 3"
+  ]
+ },
+ {
+  "name": "DELIMITER",
+  "engines": [
+   "mysql",
+   ""
+  ],
+  "src": "DROP PROCEDURE IF EXISTS p;\nDELIMITER //\nCREATE PROCEDURE p() BEGIN SELECT 1; SELECT ';//'; END//\nDELIMITER ;\nCALL p();",
+  "want": [
+   "DROP PROCEDURE IF EXISTS p",
+   "CREATE PROCEDURE p() BEGIN SELECT 1; SELECT ';//'; END",
+   "CALL p()"
+  ]
+ },
+ {
+  "name": "DELIMITER $$, touching the last word",
+  "engines": [
+   "mysql",
+   ""
+  ],
+  "src": "delimiter $$\nCREATE TRIGGER t BEFORE INSERT ON a FOR EACH ROW BEGIN SET NEW.b = 1; END$$\nCREATE EVENT e DO SELECT 1 $$\ndelimiter ;\nSELECT 2",
+  "want": [
+   "CREATE TRIGGER t BEFORE INSERT ON a FOR EACH ROW BEGIN SET NEW.b = 1; END",
+   "CREATE EVENT e DO SELECT 1",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "DELIMITER ;; as mysqldump writes it",
+  "engines": [
+   "mysql",
+   ""
+  ],
+  "src": "DELIMITER ;;\n/*!50003 CREATE PROCEDURE p() BEGIN SELECT 1; END */;;\nDELIMITER ;\nSELECT 1",
+  "want": [
+   "/*!50003 CREATE PROCEDURE p() BEGIN SELECT 1; END */",
+   "SELECT 1"
+  ]
+ },
+ {
+  "name": "DELIMITER ends what is before it",
+  "engines": [
+   "mysql",
+   ""
+  ],
+  "src": "SELECT 1\n  DELIMITER | and more\nSELECT 2; |SELECT 3",
+  "want": [
+   "SELECT 1",
+   "SELECT 2;",
+   "SELECT 3"
+  ]
+ },
+ {
+  "name": "DELIMITER in a string, a comment or a line is text",
+  "engines": [
+   "mysql",
+   ""
+  ],
+  "src": "SELECT '\nDELIMITER //\n'; /*\nDELIMITER //\n*/ SELECT 1 DELIMITER; SELECT 2",
+  "want": [
+   "SELECT '\nDELIMITER //\n'",
+   "/*\nDELIMITER //\n*/ SELECT 1 DELIMITER",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "PostgreSQL: DELIMITER is COPY's own",
+  "engines": [
+   "postgres"
+  ],
+  "src": "COPY t TO STDOUT (\nDELIMITER '|'\n); SELECT 1",
+  "want": [
+   "COPY t TO STDOUT (\nDELIMITER '|'\n)",
+   "SELECT 1"
+  ]
+ },
+ {
+  "name": "PostgreSQL: a body in BEGIN ATOMIC",
+  "engines": [
+   "postgres"
+  ],
+  "src": "CREATE OR REPLACE FUNCTION f(a int) RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT CASE WHEN a > 1 THEN 1 END; SELECT 2; END; SELECT 3",
+  "want": [
+   "CREATE OR REPLACE FUNCTION f(a int) RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT CASE WHEN a > 1 THEN 1 END; SELECT 2; END",
+   "SELECT 3"
+  ]
+ },
+ {
+  "name": "PostgreSQL: a transaction is not a body",
+  "engines": [
+   "postgres"
+  ],
+  "src": "BEGIN; SELECT 1; END; SELECT 2",
+  "want": [
+   "BEGIN",
+   "SELECT 1",
+   "END",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "PostgreSQL: the actions of a rule",
+  "engines": [
+   "postgres"
+  ],
+  "src": "CREATE RULE r AS ON INSERT TO t DO ALSO (INSERT INTO a VALUES (1); INSERT INTO b VALUES (2)); SELECT 1",
+  "want": [
+   "CREATE RULE r AS ON INSERT TO t DO ALSO (INSERT INTO a VALUES (1); INSERT INTO b VALUES (2))",
+   "SELECT 1"
+  ]
+ },
+ {
+  "name": "a bracket left open does not join statements",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT (1; SELECT 2",
+  "want": [
+   "SELECT (1",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "MySQL: \\G and \\g",
+  "engines": [
+   "mysql",
+   ""
+  ],
+  "src": "SELECT 1\\G\nSELECT '\\G'\\g SELECT 3\\G;",
+  "want": [
+   "SELECT 1",
+   "SELECT '\\G'",
+   "SELECT 3"
+  ]
+ },
+ {
+  "name": "PostgreSQL: \\gx",
+  "engines": [
+   "postgres"
+  ],
+  "src": "SELECT 1 \\gx\nSELECT 2\\g\nSELECT 3",
+  "want": [
+   "SELECT 1",
+   "SELECT 2",
+   "SELECT 3"
+  ]
+ },
+ {
+  "name": "MySQL: \\N is NULL",
+  "engines": [
+   "mysql"
+  ],
+  "src": "SELECT \\N; SELECT 1",
+  "want": [
+   "SELECT \\N",
+   "SELECT 1"
+  ]
+ },
+ {
+  "name": "beyond ASCII",
+  "engines": [
+   "mysql",
+   "postgres",
+   "clickhouse",
+   ""
+  ],
+  "src": "SELECT 'é;漢' AS ñ; SELECT '😀;'",
+  "want": [
+   "SELECT 'é;漢' AS ñ",
+   "SELECT '😀;'"
+  ]
+ }
+]

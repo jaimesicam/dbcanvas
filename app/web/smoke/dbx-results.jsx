@@ -4,9 +4,11 @@
 import { renderToString } from 'react-dom/server'
 import { DbxGrid, ValueViewer } from '../src/components/DbxGrid.jsx'
 import {
-  CompareDialog, ExportDialog, PasteDialog, ReferencesDialog, ResultSet, ReviewDialog, SummaryDialog, autoMode, computed, shapeOf,
+  CompareDialog, ExportDialog, PasteDialog, ReferencesDialog, ResultSet, SummaryDialog, autoMode, computed, shapeOf,
 } from '../src/components/dbx/ResultSet.jsx'
-import { ResultBody, RowEditor } from '../src/pages/DatabaseExplorer.jsx'
+import { ReviewDialog } from '../src/components/dbx/Staging.jsx'
+import { ResultBody } from '../src/pages/DatabaseExplorer.jsx'
+import { RowForm } from '../src/components/dbx/RowForm.jsx'
 import { statementAt } from '../src/lib/dbxApi.js'
 import {
   FORMATS, clientText, compareResults, identityKey, mysqlVertical, pastedRows, psqlExpanded, rangeStats, readGeometry, readsTable,
@@ -161,7 +163,7 @@ export const checks = [
   ['results: a row is a row of the table only when the statement says so', () => {
     for (const q of ['SELECT * FROM orders', 'select * from `shop`.`orders`\nWHERE id > 1 ORDER BY id LIMIT 3;', 'SELECT * FROM shop.orders LIMIT 3']) if (!readsTable(q, ref, 'mysql')) throw new Error(`refused: ${q}`)
     for (const q of ['SELECT * FROM orders, customer', 'SELECT * FROM orders o JOIN customer c', 'SELECT id FROM orders', 'SELECT * FROM other.orders', 'SELECT * FROM orders WHERE 1 UNION SELECT * FROM t', 'SELECT * FROM orders2']) if (readsTable(q, ref, 'mysql')) throw new Error(`accepted: ${q}`)
-    has(show(), 'Go to the row of customer with id 7', 'Paste rows', 'Next 3 rows', '120.0k rows')
+    has(show(), 'Go to the row of customer with id 7', 'Paste rows', 'Next 3 rows', 'of about 120,000', '>Count<')
     const join = show({}, { statement: 'SELECT * FROM orders o JOIN customer c ON c.id = o.customer_id' })
     if (join.includes('Paste rows') || join.includes('Go to the row')) throw new Error('a join was taken for the table')
     has(join, 'not rows of')
@@ -213,14 +215,14 @@ export const checks = [
   }],
   ['results: the dialogs and the trail', () => {
     const list = stageDelete([], { id: '1' })
-    has(renderToString(<ReviewDialog tab={tab} conn={conn} refTo={ref} list={list} onClose={noop} initial={{ statements: ['DELETE FROM t WHERE id = 1'], error: { message: 'change 1 found no row' }, failed: 1, tried: true }} />), 'Nothing was written.', 'DELETE FROM t', 'found no row')
+    has(renderToString(<ReviewDialog tab={tab} conn={conn} st={{ staged: list, kind: 'sql', refTo: ref, setStaged: noop }} onClose={noop} initial={{ statements: ['DELETE FROM t WHERE id = 1'], error: { message: 'change 1 found no row' }, failed: 1, tried: true }} />), 'Nothing was written.', 'DELETE FROM t', 'found no row')
     has(renderToString(<ReferencesDialog tab={tab} engine="mysql" refTo={ref} set={set} row={rows[0]} onClose={noop} onOpen={noop} initial={{ references: [{ name: 'a', schema: 'shop', table: 'line', columns: ['order_id'], refColumns: ['id'], count: 1000, more: true }, { name: 'b', schema: 'x', table: 'big', columns: ['o'], refColumns: ['id'], error: 'not counted in 5 seconds: the column may have no index' }] }} />), '1,000 or more rows', '>x.big<', 'not counted')
     const ex = renderToString(<ExportDialog tab={tab} conn={conn} engine="mysql" set={set} shape={{ ref, where: [], order: [] }} detail={detail} onClose={noop} initial={{ id: 'x', state: 'failed', rows: 12000, bytes: 2048, error: 'gone' }} />)
     has(ex, '12,000 rows, 2.0 KiB', 'The file is not complete.')
     if (ex.includes('LIMIT')) throw new Error('a full export has no limit')
     has(renderToString(<SummaryDialog tab={tab} engine="mysql" set={set} i={0} shape={{ ref, where: [], order: [] }} onClose={noop} />), 'COUNT(DISTINCT `id`)', 'Histogram')
     has(show({ trail: [{ label: 'customer (id = 7)' }] }), 'Back to customer', 'orders')
-    has(renderToString(<RowEditor state={{ mode: 'update', tab, conn, detail, row: rows[0], columns: cols, stage: noop }} onClose={noop} />), 'Stage the changes')
+    has(renderToString(<RowForm state={{ mode: 'update', tab, conn, detail, row: rows[0], columns: cols, stage: noop }} onClose={noop} />), 'Stage the changes')
     return 'ok'
   }],
   ['results: what ran before a failure is shown under it', () => {

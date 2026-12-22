@@ -1,0 +1,73 @@
+# at 6198
+#261222 17:43:53 server id 1  end_log_pos 6277 CRC32 0xd7d1eab6 	Anonymous_GTID	last_committed=24	sequence_number=25	rbr_only=yes	original_committed_timestamp=1797961433613404	immediate_commit_timestamp=1797961433613404	transaction_length=505
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1797961433613404 (2026-12-22 17:43:53.613404 UTC)
+# immediate_commit_timestamp=1797961433613404 (2026-12-22 17:43:53.613404 UTC)
+/*!80001 SET @@session.original_commit_timestamp=1797961433613404*//*!*/;
+/*!80014 SET @@session.original_server_version=80046*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80046*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 6277
+#261222 17:43:53 server id 1  end_log_pos 6367 CRC32 0x991f05eb 	Query	thread_id=27	exec_time=0	error_code=0
+SET TIMESTAMP=1797961433/*!*/;
+BEGIN
+/*!*/;
+# at 6367
+#261222 17:43:53 server id 1  end_log_pos 6418 CRC32 0x5b6533e5 	Rows_query
+# update orders set v=9 where id=1
+# at 6418
+#261222 17:43:53 server id 1  end_log_pos 6472 CRC32 0xadcf694c 	Table_map: `shop`.`orders` mapped to number 212
+# has_generated_invisible_primary_key=0
+# at 6472
+#261222 17:43:53 server id 1  end_log_pos 6526 CRC32 0xfd17a9dc 	Update_rows: table id 212 flags: STMT_END_F
+### UPDATE `shop`.`orders`
+### WHERE
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2=1 /* INT meta=0 nullable=1 is_null=0 */
+### SET
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2=9 /* INT meta=0 nullable=1 is_null=0 */
+# at 6526
+#261222 17:43:53 server id 1  end_log_pos 6574 CRC32 0x51393f93 	Rows_query
+# delete from orders where id=2
+# at 6574
+#261222 17:43:53 server id 1  end_log_pos 6628 CRC32 0x7c42c29d 	Table_map: `shop`.`orders` mapped to number 212
+# has_generated_invisible_primary_key=0
+# at 6628
+#261222 17:43:53 server id 1  end_log_pos 6672 CRC32 0xe12793bb 	Delete_rows: table id 212 flags: STMT_END_F
+### DELETE FROM `shop`.`orders`
+### WHERE
+###   @1=2 /* INT meta=0 nullable=0 is_null=0 */
+###   @2=2 /* INT meta=0 nullable=1 is_null=0 */
+# at 6672
+#261222 17:43:53 server id 1  end_log_pos 6703 CRC32 0x09060170 	Xid = 449
+COMMIT/*!*/;
+# at 6703
+#261222 17:43:53 server id 1  end_log_pos 6782 CRC32 0x522eea60 	Anonymous_GTID	last_committed=25	sequence_number=26	rbr_only=yes	original_committed_timestamp=1797961433614180	immediate_commit_timestamp=1797961433614180	transaction_length=308
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1797961433614180 (2026-12-22 17:43:53.614180 UTC)
+# immediate_commit_timestamp=1797961433614180 (2026-12-22 17:43:53.614180 UTC)
+/*!80001 SET @@session.original_commit_timestamp=1797961433614180*//*!*/;
+/*!80014 SET @@session.original_server_version=80046*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80046*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 6782
+#261222 17:43:53 server id 1  end_log_pos 6872 CRC32 0xb48e3a6b 	Query	thread_id=27	exec_time=0	error_code=0
+SET TIMESTAMP=1797961433/*!*/;
+BEGIN
+/*!*/;
+# at 6872
+#261222 17:43:53 server id 1  end_log_pos 6926 CRC32 0xbb1dcc52 	Table_map: `shop`.`orders` mapped to number 212
+# has_generated_invisible_primary_key=0
+# at 6926
+#261222 17:43:53 server id 1  end_log_pos 6980 CRC32 0xe4421af2 	Update_rows: table id 212 flags: STMT_END_F
+### UPDATE `shop`.`orders`
+### WHERE
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2=9 /* INT meta=0 nullable=1 is_null=0 */
+### SET
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2=10 /* INT meta=0 nullable=1 is_null=0 */
+# at 6980
+#261222 17:43:53 server id 1  end_log_pos 7011 CRC32 0x3b96b0d3 	Xid = 453
+COMMIT/*!*/;

@@ -196,7 +196,7 @@ var cliCommands = []cliCommand{
 		Flags: []cliFlag{
 			{Name: "db", Kind: "string", Value: "NAME", Help: "the database to run in"},
 			{Name: "all-members", Kind: "bool", Help: "run it on every member of the node's cluster, at the same time (reads only)"},
-			{Name: "watch", Kind: "int", Value: "SECONDS", Help: "run it again every SECONDS until Ctrl-C"},
+			{Name: "watch", Kind: "int", Value: "SECONDS", Help: "run it again every SECONDS until Ctrl-C, with the change per second of each number"},
 			{Name: "limit", Kind: "int", Value: "N", Default: "500", Help: "at most N rows"},
 			{Name: "md", Kind: "bool", Help: "print Markdown tables"},
 			jsonFlag,
@@ -219,7 +219,7 @@ var cliCommands = []cliCommand{
 	{Name: "notebook ls", Service: true, Summary: "your Database Explorer notebooks: id, cells, when each was changed",
 		Flags: []cliFlag{jsonFlag}},
 	{Name: "notebook run", Args: "FILE|NAME", Service: true,
-		Summary: "run a notebook's statements and checks in order and print it with its results as Markdown; exit status 0 when every cell ran, 1 when one failed (the rest are not run), 2 when it could not run",
+		Summary: "run a notebook's statements, checks, watches and Query Runner cells in order and print it with its results as Markdown (one that ships, such as \"Health checks, MySQL\", takes --stack); exit status 0 when every cell ran, 1 when one failed (the rest are not run, except after a check), 2 when it could not run",
 		Flags: []cliFlag{
 			{Name: "stack", Kind: "string", Value: "STACK", Help: "run it on this stack instead: each connection's stand-in there is found by node, name, then kind"},
 			{Name: "o", Kind: "string", Value: "FILE", Help: "write to FILE: .md, .html, or .json for the notebook itself"},

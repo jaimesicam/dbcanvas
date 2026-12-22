@@ -58,7 +58,7 @@ export const checks = [
     eq(k.rows.map((r) => [r.id, r.changed]), [['b', false], ['a', true]])
     eq(watchKey({ columns: ['n'], rows: [[1], [1]] }), -1)
     eq(watchTable({ sets: [{ documents: [{ a: { b: 1, c: { $numberLong: '7' } }, d: [1] }] }] }).rows, [['a.b', 1], ['a.c', '7'], ['d', '[1]']])
-    has(text(<WatchPanel tab={tab()} conn={conn} patch={noop} />), 'every', 'only rows that changed')
+    has(text(<WatchPanel tab={tab()} conn={conn} patch={noop} />), 'every', 'only what changed')
   }],
   ['measure: tried rows, before and after', () => {
     const tried = { statement: 'UPDATE t SET a = 2', affected: 40, durationMs: 1, sessionId: 's1', keyColumns: ['id'], columns: ['id', 'a', 'same'], rows: [{ key: [1], before: [1, 1, 'q'], after: [1, 2, 'q'] }], queries: ['SELECT 1'] }
@@ -92,11 +92,11 @@ export const checks = [
   ['measure: plan tools', () => {
     const explain = { sets: [{ kind: 'explain', rows: [[SCAN]], columns: [{ name: 'EXPLAIN' }], statement: 'EXPLAIN ANALYZE SELECT * FROM orders' }], warnings: ['Note 1003: /* select#1 */ select 1'] }
     const out = text(<PlanTools tab={tab({ explain, plans: [{ id: 'a', label: '1. x', text: LOOK }] })} conn={conn} patch={noop} onRun={noop} />)
-    has(out, 'Measure again', 'Compare (1 kept)', 'Try an index', 'As the server rewrote it')
+    has(out, 'Measure again', 'Compare (1 kept)', 'Try an index', 'Rewritten statement and trace')
     has(text(<PlanTools tab={tab({ explain: { sets: [explain.sets[0], explain.sets[0]] } })} conn={conn} patch={noop} onRun={noop} />), 'Several plans are shown')
     not(text(<PlanTools tab={tab({ explain })} conn={{ ...conn, engine: 'mongodb' }} patch={noop} onRun={noop} />), 'Try an index')
     if (renderToString(<PlanTools tab={tab()} conn={conn} patch={noop} onRun={noop} />)) throw new Error('nothing without a plan')
     has(text(<KnewView d={{ tables: [{ schema: 's', table: 't', rows: 5000, known: true, gathered: '2026-12-22 10:00:00', changed: 12, indexes: [{ name: 'i', columns: ['a'], distinct: [500] }], columns: [{ name: 'a', distinct: -0.5, nullPct: 0, histogram: true }] }] }} />),
-      'about 5,000 rows, statistics from 2026-12-22 10:00:00, 12 rows changed since', '10 rows per value', 'about 50% of rows distinct')
+      'about 5,000 rows, statistics from 2026-12-22 10:00:00, 12 rows changed since', 'so a value finds about 10 rows', 'about 50% of rows distinct')
   }],
 ]

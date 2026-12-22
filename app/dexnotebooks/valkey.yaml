@@ -1,0 +1,24 @@
+# The health notebook for Valkey: checks of dexchecks/valkey.yaml, by id.
+title: Health checks, Valkey
+note: |-
+  Checks that only read, in the order a person looks: does the data fit in memory, does the cache
+  answer, which commands and keys cost most, are the replicas linked, and would a restart bring
+  the data back.
+
+  A check that does not apply to this server says why, and Run all goes on to the next. Notes
+  beside a result name the rows worth a look.
+checks:
+- valkey-memory
+- valkey-hits
+- valkey-key-prefixes
+- valkey-big-keys
+- valkey-no-expiry
+- valkey-slowlog
+- valkey-command-stats
+- valkey-errors
+- valkey-latency
+- valkey-client-totals
+- valkey-replication
+- valkey-cluster
+- valkey-persistence
+- valkey-config-file

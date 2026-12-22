@@ -34,6 +34,8 @@ import { ExpectReport as PktExpectReport } from '../src/components/packets/Expec
 import { TryIt as PktTryIt } from '../src/components/packets/TryIt.jsx'
 import { Compare as PktCompare } from '../src/components/packets/Compare.jsx'
 import K8sStates from '../src/pages/K8sStates.jsx'
+import { openInExplorer } from '../src/components/dbx/OpenInExplorer.jsx'
+import { evidenceTab } from '../src/lib/dbxOpen.js'
 import DatabaseExplorer from '../src/pages/DatabaseExplorer.jsx'
 import Scratchboard from '../src/pages/Scratchboard.jsx'
 import StackDesigner, { ContextMenu, podMenuEntries, StackEditor } from '../src/pages/StackDesigner.jsx'
@@ -186,6 +188,7 @@ const payloadFor = (url) => {
       }],
     }
   }
+  if (url.includes('/dbexplorer/params')) return { values: {} }
   if (url.includes('/dbexplorer/history')) {
     return [{ id: 1, at: '2026-09-12T10:00:00Z', connectionId: dbxConnection.id, connection: 'lab · pg-01', engine: 'postgres', database: 'shop', statement: 'SELECT 1', durationMs: 4.2, rowCount: 1, success: true }]
   }
@@ -975,6 +978,41 @@ driveCoresWidth().catch((err) => record('cores width', err))
 // The icon rail: a group (Data tools) opens its menu beside the rail with the first page focused,
 // the arrow keys move through it, a pick opens that page and closes the menu, and Escape closes
 // it and gives focus back to the rail button. Diagnose is one workspace: its button opens it.
+// A statement from another tool, on the mounted Explorer: it opens in a tab that asks for a server,
+// takes the one picked, and nothing is run.
+let inboundDone = false
+async function driveInbound() {
+  const page = document.getElementById('page-DatabaseExplorer')
+  const until = async (what, fn) => {
+    for (let i = 0; i < 200; i++) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 25)) }
+    throw new Error(`${what}: ${page.textContent.slice(0, 300)}`)
+  }
+  // It changes the address, which closes an open menu: the menus' own checks go first.
+  for (let i = 0; i < 280 && !(menuDone && finderDone && accountDone && menuTipDone && pickerDone); i++) await new Promise((r) => setTimeout(r, 25))
+  let ran = 0
+  const was = window.fetch
+  window.fetch = (u, o) => { if (/dbexplorer\/(query|sessions)$/.test(String(u))) ran += 1; return was(u, o) }
+  await until('the connections', () => page.textContent.includes('PostgreSQL'))
+  openInExplorer(evidenceTab({ from: 'Stalk Summary', engine: 'postgres', text: 'SELECT $1 FROM inbound_t', name: 'gone-01', title: 'Session 7' }))
+  const pick = await until('the choice of a server', () => [...page.querySelectorAll('[role="note"] select')][0])
+  if (!page.textContent.includes('gone-01 is not among the running servers.')) throw new Error('it does not say the server is gone')
+  if ([...pick.options].some((o) => o.value === dbxPMM.id)) throw new Error("PMM's own database is offered")
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(pick, dbxConnection.id)
+  pick.dispatchEvent(new Event('change', { bubbles: true }))
+  await until('the tab on the server picked', () => !page.querySelector('[role="note"] select') && page.textContent.includes('From Stalk Summary') && page.textContent.includes('No session yet'))
+  if (!page.textContent.includes('inbound_t')) throw new Error('the text is not in the editor')
+  // A write typed in the editor gets its line, and the page is still there after it (what runs on a
+  // change of the text is only run in a browser).
+  const box = await until('the editor', () => [...page.querySelectorAll('textarea')].find((e) => e.value.includes('inbound_t')))
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'UPDATE inbound_t SET a = 1 WHERE id = 2')
+  box.dispatchEvent(new Event('input', { bubbles: true }))
+  await until('the line about a write', () => page.textContent.includes('Try it in a transaction'))
+  if (ran) throw new Error('something was run')
+  window.fetch = was
+  inboundDone = true
+}
+driveInbound().catch((e) => record('inbound statement', e))
+
 let finderDone = false
 async function driveRailMenu() {
   const host = document.createElement('div')
@@ -1641,7 +1679,7 @@ drivePacketViews().catch((err) => record('packet views', err))
 // driven check has finished, or at 13 s (inside browser.mjs's 16 s virtual-time budget). A
 // fixed 2.5 s report cut short a check whose timers ran late on a busy machine, and 8 s became
 // too tight once the drives grew (the dock drive alone is a long chain of waits).
-const allDone = () => fitDone && menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone && pktDone
+const allDone = () => inboundDone && fitDone && menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone && pktDone
 const reportAt = (t) => setTimeout(() => (allDone() || t >= 13000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
 // unnamed lists the buttons and links on the mounted pages that a screen reader would announce
@@ -1718,6 +1756,9 @@ function report() {
   }
   if (!coresWidthDone && !failures.some((f) => f.startsWith('cores width'))) {
     record('cores width', new Error('never finished'))
+  }
+  if (!inboundDone && !failures.some((f) => f.startsWith('inbound statement'))) {
+    record('inbound statement', new Error('never finished'))
   }
   if (!finderDone && !failures.some((f) => f.startsWith('rail menu'))) {
     record('rail menu', new Error('never finished'))

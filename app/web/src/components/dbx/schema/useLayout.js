@@ -1,9 +1,10 @@
 // useLayout: how the Explorer is divided, kept in the browser: the list's width, the editor's
-// height when it is above the result and its width when it is beside it.
+// height when it is above the result and its width when it is beside it, and whether MongoDB's builder
+// is open.
 import { useSyncExternalStore } from 'react'
 
 const KEY = 'dbcanvas-dbx-layout'
-export const LAYOUT = { treeW: 300, beside: false, editorH: 220, editorW: 560 }
+export const LAYOUT = { treeW: 300, beside: false, editorH: 220, editorW: 560, builder: true }
 const LIMITS = { treeW: [200, 620], editorH: [90, 640], editorW: [240, 1600] }
 
 // readLayout keeps what is a number within its limits, so a value from another version or another
@@ -11,7 +12,7 @@ const LIMITS = { treeW: [200, 620], editorH: [90, 640], editorW: [240, 1600] }
 export function readLayout(text) {
   let v = {}
   try { v = JSON.parse(text || '{}') || {} } catch { /* as if nothing was kept */ }
-  const out = { ...LAYOUT, beside: v.beside === true }
+  const out = { ...LAYOUT, beside: v.beside === true, builder: v.builder !== false }
   for (const [k, [lo, hi]] of Object.entries(LIMITS)) if (Number.isFinite(v[k])) out[k] = Math.min(hi, Math.max(lo, v[k]))
   return out
 }

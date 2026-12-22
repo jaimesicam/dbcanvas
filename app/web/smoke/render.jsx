@@ -254,7 +254,7 @@ import DatabaseExplorer, {
   DDLView as DbxDDL, ErrorPanel as DbxError, MessagesView as DbxMessages,
   DocumentsView as DbxDocuments, JsonNode as DbxJsonNode, SqlEditor as DbxSql,
   MongoEditor as DbxMongo, ValkeyEditor as DbxValkey, TabStrip as DbxTabs,
-  highlightSQL as dbxHighlight, coerce as dbxCoerce, ReadOnlyBanner as DbxBanner, planText, connKind,
+  highlightSQL as dbxHighlight, ReadOnlyBanner as DbxBanner, planText, connKind,
 } from '../src/pages/DatabaseExplorer.jsx'
 import { viewRowsFn } from '../src/pages/DataGenerator.jsx'
 import { historyRun as benchHistoryRun, seriesPoints as benchSeriesPoints, ThroughputChart } from '../src/pages/Benchmark.jsx'
@@ -8076,15 +8076,6 @@ check('explorer: the tab strip and the DDL highlighter render', () => {
   if (!tabs.includes('orders')) throw new Error('every tab is listed')
   const hl = renderToString(<pre>{dbxHighlight("CREATE TABLE t (a INT DEFAULT 'x') -- note")}</pre>)
   if (!hl.includes('CREATE')) throw new Error('the highlighter keeps the text it colours')
-  return 'ok'
-})
-
-check('explorer: a form value keeps its type, and NULL is not an empty box', () => {
-  if (dbxCoerce('42') !== 42) throw new Error('digits become a number')
-  if (dbxCoerce('') !== '') throw new Error('an empty field is the empty string, not NULL')
-  if (dbxCoerce('true') !== true) throw new Error('a boolean becomes one')
-  if (dbxCoerce(null) !== null) throw new Error('NULL stays NULL')
-  if (dbxCoerce('007') !== 7) throw new Error('a numeric-looking string is a number')
   return 'ok'
 })
 

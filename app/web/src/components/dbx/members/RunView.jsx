@@ -5,10 +5,19 @@ import { DbxGrid } from '../../DbxGrid.jsx'
 import { ExplainView } from '../../scratch/ExplainCard.jsx'
 import { parseExplain } from '../../../lib/scratch/explain.js'
 import { dbxApi, fmtDuration, fmtNumber } from '../../../lib/dbxApi.js'
+import { WatchControls, useWatch } from '../measure/Watch.jsx'
+import { sampleMembers, submissionFor } from './across.js'
 import { alignRuns, errText, membersApi, mergeRuns, planGroups, setCount } from './lib.js'
+import { autoMode } from '../ResultSet.jsx'
 import { Choice, MemberGrid } from './MemberGrid.jsx'
+import { ParamsForm } from '../ParamsForm.jsx'
+import { missingParams } from '../../../lib/dbxParams.js'
+import { RunningStrip } from '../RunningPanel.jsx'
+import { SendEvidence } from '../Evidence.jsx'
+import { KeepButton } from '../KeepButton.jsx'
+import { runGrid, runPlans, watchedMembers } from '../../../lib/dbxKeep.js'
 
-const text = (tab, engine) => (engine === 'valkey' ? tab.command : tab.sql) || ''
+const text = (tab, engine) => (engine === 'valkey' || engine === 'mongodb' ? tab.command : tab.sql) || ''
 
 // RunView: one statement on every ticked member. ask is what the editor's shortcut sent; it is
 // run once, when the members are known.
@@ -18,27 +27,24 @@ export function RunView({ conn, cluster, members, tab, ask, onOpenValue }) {
   const [busy, setBusy] = useState('') // the running call's query id
   const [out, setOut] = useState(null) // { runs, plan } | { error }
   const [asking, setAsking] = useState(null) // { does, word, sql }
+  const since = useRef(0) // when it was started
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
-  const run = async (extra = {}, sql = stmt) => {
+  // The values of its :name parameters start as the tab's and stay on this page.
+  const [vals, setVals] = useState({ params: tab.params || {}, paramTypes: tab.paramTypes || {}, askParams: null })
+  const run = async (extra = {}, sql = stmt, given = {}) => {
+    const { asWritten, params = vals.params } = given
+    if (!asWritten && missingParams(sql, params, vals.paramTypes, engine).length) { setVals((v) => ({ ...v, askParams: { sql, override: { extra } } })); return }
     const queryId = `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    const body = {
-      connectionId: conn.id, queryId, database: tab.database, schema: tab.schema, limit: Number(tab.limit) || 500,
-      members: members.map((m) => m.id), ...extra,
-    }
-    if (engine === 'mongodb') {
-      const m = tab.mongo
-      const doc = (s, d) => ((s || '').trim() || d)
-      body.mongo = { collection: m.collection, operation: m.operation, filter: doc(m.filter, '{}'), projection: doc(m.projection, '{}'), sort: doc(m.sort, '{}'), pipeline: doc(m.pipeline, '[]'), skip: Number(m.skip) || 0 }
-    } else if (engine === 'valkey') body.command = sql
-    else body.sql = sql
+    const body = { ...submissionFor(conn, { ...tab, ...(asWritten ? { params: {}, paramTypes: {} } : { ...vals, params }) }, sql), queryId, members: members.map((m) => m.id), ...extra }
+    since.current = Date.now()
     setBusy(queryId); setAsking(null)
     let next
     try {
       const r = await membersApi.run(body)
-      if (r.confirm) { if (alive.current) { setAsking({ does: r.confirm, word: r.word, sql }); setBusy('') } return }
-      next = { runs: r.members, plan: !!extra.explain, sharded: r.sharded }
+      if (r.confirm) { if (alive.current) { setAsking({ does: r.confirm, word: r.word, sql, given }); setBusy('') } return }
+      next = { runs: r.members, plan: !!extra.explain, sharded: r.sharded, sql: body.sql || body.command || (body.mongo ? JSON.stringify(body.mongo) : ''), database: body.database }
     } catch (e) { next = { error: e.message } }
     if (alive.current) { setOut(next); setBusy('') }
   }
@@ -49,22 +55,19 @@ export function RunView({ conn, cluster, members, tab, ask, onOpenValue }) {
     run({}, ask.sql || stmt)
   }, [ask, members]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const nothing = engine === 'mongodb' ? !tab.mongo.collection && tab.mongo.operation !== 'command' : !stmt.trim()
-  const why = nothing ? (engine === 'mongodb' ? 'Pick a collection on the Query page first.' : 'Write a statement first.') : 'Tick at least one member.'
-  const canPlan = engine === 'mysql' || engine === 'postgres' || (engine === 'mongodb' && ['find', 'aggregate'].includes(tab.mongo.operation || 'find'))
+  const [watching, setWatching] = useState(false)
+  const watched = useRef('')
+  const w = useWatch({ sample: () => sampleMembers(conn, { ...tab, ...vals }, watched.current, members.map((m) => m.id)) })
+  const nothing = !stmt.trim()
+  const why = nothing ? 'Write a statement first.' : 'Tick at least one member.'
+  const canPlan = engine === 'mysql' || engine === 'postgres' || engine === 'mongodb'
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 space-y-2 border-b px-3 py-2">
-        {engine === 'mongodb' ? (
-          <p className="text-xs text-muted">
-            Runs what the Query page has: <code className="text-fg">{tab.mongo.operation || 'find'}</code>{tab.mongo.collection ? <> on <code className="text-fg">{tab.mongo.collection}</code></> : null}. Change it there.
-          </p>
-        ) : (
-          <textarea aria-label="Statement for every member" value={stmt} onChange={(e) => setStmt(e.target.value)} spellCheck={false}
-            onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !busy && !nothing && members.length) { e.preventDefault(); run() } }}
-            rows={Math.min(8, Math.max(2, stmt.split('\n').length))} placeholder={engine === 'valkey' ? 'INFO replication' : 'SELECT …'}
-            className="ui-input w-full resize-y rounded-md border bg-bg p-2 font-mono text-xs outline-none focus:border-primary" />
-        )}
+        <textarea aria-label="Statement for every member" value={stmt} onChange={(e) => setStmt(e.target.value)} spellCheck={false}
+          onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !busy && !nothing && members.length) { e.preventDefault(); run() } }}
+          rows={Math.min(8, Math.max(2, stmt.split('\n').length))} placeholder={{ valkey: 'INFO replication', mongodb: 'db.orders.countDocuments({})' }[engine] || 'SELECT …'}
+          className="ui-input w-full resize-y rounded-md border bg-bg p-2 font-mono text-xs outline-none focus:border-primary" />
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
           {busy
             ? <Button size="sm" variant="danger" onClick={() => dbxApi.cancel(busy).catch(() => {})}><Icon.Pause size={12} /> Cancel</Button>
@@ -73,16 +76,26 @@ export function RunView({ conn, cluster, members, tab, ask, onOpenValue }) {
             <Button size="sm" variant="subtle" disabled={nothing || !members.length} why={why} onClick={() => run({ explain: true })}
               title="Ask every member how it would run this. The statement itself is not run.">Plan on each</Button>
           )}
+          <button type="button" aria-expanded={watching} onClick={() => setWatching(!watching)} title="Run it every few seconds and see what changes, a line for each member"
+            className={`rounded-md border px-2 py-1 text-xs hover:bg-surface2 ${watching ? 'border-primary bg-primary/10 text-primary' : ''}`}>Watch</button>
           <span className="min-w-0 flex-1">
-            Each member gets a connection of its own{tab.database ? <>, in <code>{tab.database}</code></> : null}, for reading. The tab's transaction and session settings do not apply.
+            Each member gets a connection of its own{tab.runAs ? <>, as <code>{tab.runAs}</code></> : null}{tab.database ? <>, in <code>{tab.database}</code></> : null}, for reading. The tab's transaction and session settings do not apply.
           </span>
         </div>
       </div>
-      {asking && <AskWrite asking={asking} cluster={cluster} members={members} onCancel={() => setAsking(null)} onRun={(x) => run(x, asking.sql)} />}
-      <div className="min-h-0 flex-1 overflow-hidden">
-        {busy && !out && <p className="p-6 text-center text-sm text-muted" role="status">Running…</p>}
+      <ParamsForm tab={{ ...vals, sql: stmt, command: stmt, connectionId: conn.id, result: out }} conn={conn} patch={(p) => setVals((v) => ({ ...v, ...p }))} onRun={({ extra, ...given }) => run(extra, stmt, given)} />
+      {watching && (
+        <div className="shrink-0 space-y-2 border-b px-3 py-2 text-xs">
+          <WatchControls w={{ ...w, start: () => { watched.current = stmt; w.start() } }} disabled={nothing || !members.length} why={why} />
+          {w.state && <KeepButton cell={() => watchedMembers({ conn, sql: watched.current, watch: w.kept(), database: tab.database })} />}
+          <p className="text-muted">Each reading opens a connection to every member and closes it, which the servers count in their own figures.</p>
+        </div>
+      )}
+      {asking && <AskWrite asking={asking} cluster={cluster} members={members} onCancel={() => setAsking(null)} onRun={(x) => run(x, asking.sql, asking.given)} />}
+      {busy && <RunningStrip key={busy} since={since.current} what={out ? 'The answers below are from the run before.' : 'on every member ticked.'} />}
+      <div className={`min-h-0 flex-1 overflow-hidden ${busy ? 'opacity-50' : ''}`}>
         {out && out.error && <p className="p-4 text-sm text-danger">{out.error}</p>}
-        {out && out.runs && (out.plan ? <PlanOut runs={out.runs} /> : <RunOut key={out.runs.map((r) => r.id).join()} runs={out.runs} sharded={out.sharded} onOpenValue={onOpenValue} />)}
+        {out && out.runs && (out.plan ? <PlanOut runs={out.runs} keep={() => runPlans({ conn, runs: out.runs, sql: out.sql, database: out.database })} /> : <RunOut key={out.runs.map((r) => r.id).join()} runs={out.runs} engine={engine} sharded={out.sharded} onOpenValue={onOpenValue} keep={(pick) => runGrid({ conn, runs: out.runs, pick, sql: out.sql, database: out.database })} />)}
         {!out && !busy && !asking && <p className="p-6 text-center text-sm text-muted">The members' answers appear here side by side, with the cells that differ marked.</p>}
       </div>
     </div>
@@ -129,7 +142,7 @@ const HOW = {
   one: () => '',
 }
 
-export function RunOut({ runs, sharded, onOpenValue }) {
+export function RunOut({ runs, engine = '', sharded, onOpenValue, keep }) {
   const [mode, setMode] = useState(sharded ? 'merged' : 'side')
   const [pick, setPick] = useState(0)
   const [who, setWho] = useState(0)
@@ -157,6 +170,7 @@ export function RunOut({ runs, sharded, onOpenValue }) {
         <span className="flex-1" />
         <span>{runs.map((r) => `${r.label} ${fmtDuration(r.result && r.result.durationMs)}`).join(' · ')}</span>
         {runs.length > 1 && <span title="How far apart the members started the statement, so how far apart their answers can be.">started within {fmtDuration(spread)}</span>}
+        {keep && <SendEvidence title="One statement on every member" cells={() => [keep(pick)]} />}
       </div>
       {failed.map((r) => <p key={r.id} className="shrink-0 border-b border-danger/30 bg-danger/5 px-3 py-1.5 font-mono text-xs text-danger">{r.label}: {errText(r.result.error)}</p>)}
       {!n ? (
@@ -169,7 +183,7 @@ export function RunOut({ runs, sharded, onOpenValue }) {
       ) : (
         <div className="min-h-0 flex-1">
           {mode === 'side' && side && (
-            <MemberGrid members={members} rows={side.rows} first={side.how === 'key' ? side.keys.join(' · ') : 'Value'} all missing="null" onOpenValue={onOpenValue}>
+            <MemberGrid members={members} rows={side.rows} first={side.how === 'key' ? side.keys.join(' · ') : 'Value'} all missing="null" onOpenValue={onOpenValue} keep={keep ? null : undefined}>
               <span>{HOW[side.how](side)}</span>
               {side.truncated && <Badge tone="warning">truncated</Badge>}
             </MemberGrid>
@@ -177,11 +191,11 @@ export function RunOut({ runs, sharded, onOpenValue }) {
           {mode === 'merged' && (
             <div className="flex h-full min-h-0 flex-col">
               {merged.total !== null && <p className="shrink-0 border-b px-3 py-1 text-xs">Sum of the members: <b className="tabular-nums">{fmtNumber(merged.total)}</b>{sharded ? '' : ' (members that hold the same rows are counted once each)'}</p>}
-              <div className="min-h-0 flex-1"><DbxGrid columns={merged.columns} rows={merged.rows} truncated={merged.truncated} name="members" onOpenValue={onOpenValue} /></div>
+              <div className="min-h-0 flex-1"><DbxGrid columns={merged.columns} rows={merged.rows} truncated={merged.truncated} name="members" engine={engine} keepMode="members" onOpenValue={onOpenValue} /></div>
             </div>
           )}
           {mode === 'one' && (oneSet
-            ? <DbxGrid columns={oneSet.columns} rows={oneSet.rows || []} truncated={oneSet.truncated} name={one.label} onOpenValue={onOpenValue} />
+            ? <DbxGrid columns={oneSet.columns} rows={oneSet.rows || []} truncated={oneSet.truncated} name={one.label} engine={engine} keepMode="members" mode={autoMode(oneSet)} onOpenValue={onOpenValue} />
             : <p className="p-4 text-sm text-muted">{one.label} returned no rows.</p>)}
         </div>
       )}
@@ -189,11 +203,12 @@ export function RunOut({ runs, sharded, onOpenValue }) {
   )
 }
 
-export function PlanOut({ runs }) {
+export function PlanOut({ runs, keep }) {
   const groups = useMemo(() => planGroups(runs), [runs])
   const failed = runs.filter((r) => r.result && r.result.error)
   return (
     <div className="h-full space-y-3 overflow-auto p-3 text-xs">
+      {keep && groups.length > 0 && <div className="float-right"><SendEvidence title="The plan on every member" cells={() => [keep()]} /></div>}
       {groups.length > 0 && (
         <p className="text-muted">
           {groups.length === 1 ? 'Every member that answered has the same plan.' : `The members have ${groups.length} different plans.`} Compared by the steps and their order: costs and row estimates come from each server's own statistics and are left out.

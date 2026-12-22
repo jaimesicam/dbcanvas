@@ -1,0 +1,34 @@
+# The health notebook for PostgreSQL: checks of dexchecks/postgres.yaml, by id.
+title: Health checks, PostgreSQL
+note: |-
+  Checks that only read, in the order a person looks: can clients connect and does anyone wait, do
+  the standbys keep up, does memory fit, which statements and tables cost most, does vacuum keep
+  up, and what a crash could lose.
+
+  A check that does not apply to this server says why, and Run all goes on to the next. Notes
+  beside a result name the rows worth a look.
+checks:
+- pg-connection-use
+- pg-long-transactions
+- pg-idle-in-transaction
+- pg-blocked
+- pg-replicas
+- pg-replication-slots
+- pg-receiver
+- pg-archiver
+- pg-database-stats
+- pg-checkpoints
+- pg-top-statements
+- pg-largest-tables
+- pg-no-primary-key
+- pg-unused-indexes
+- pg-duplicate-indexes
+- pg-invalid-indexes
+- pg-key-headroom
+- pg-dead-rows
+- pg-bloat
+- pg-wraparound
+- pg-changed-settings
+- pg-settings-files
+- pg-config-file
+- pg-durability

@@ -29,6 +29,9 @@ type dexWho struct {
 	Behind   bool   `json:"behind,omitempty"`
 	Guess    bool   `json:"guess,omitempty"`
 	How      string `json:"how"`
+	// Hostgroup and Rule are ProxySQL's own account of where the statement went.
+	Hostgroup string `json:"hostgroup,omitempty"`
+	Rule      string `json:"rule,omitempty"`
 }
 
 type dexWhoState struct {
@@ -51,7 +54,7 @@ const (
 // dexWhoAnswered names the server behind a finished submission. It never fails a statement: what is
 // not known is left out.
 func (a *App) dexWhoAnswered(ctx context.Context, s *dexSession, req dexQueryRequest, res *dexResult) {
-	kind := s.Target.Conn.Kind
+	kind := s.Target.proxy()
 	set := s.Target.Conn.Role == "router" && s.Engine == dexMongoDB
 	ref, _ := dexParseID(s.Target.Conn.ID)
 	if !dexThroughProxy(s.Target) && !set && ref.Shape != dexShapeReplSet && ref.Shape != dexShapeVKC || ctx.Err() != nil {
@@ -74,15 +77,31 @@ func (a *App) dexWhoAnswered(ctx context.Context, s *dexSession, req dexQueryReq
 				w = dexWho{Server: at, How: "The key's slot is on this node, so the command was sent on to it."}
 			}
 		}
-	case strings.HasPrefix(kind, "haproxy") || strings.HasPrefix(kind, "router"):
+	case s.Target.service():
+		w.How = "The Kubernetes Service put this connection on one pod, where it stays for as long as it is open."
+	case !s.Target.pooled():
 		w.How = "The connection stays on one server for as long as it is open."
 	default:
+		stmt := dexWhoStatement(req)
+		routed := make(chan *dexProxyRoute, 1)
+		if kind == "proxysql" && stmt != "" {
+			go func() {
+				if r, ok := a.dexRouteOf(ctx, s, stmt); ok {
+					routed <- &r
+					return
+				}
+				routed <- nil
+			}()
+		} else {
+			routed <- nil
+		}
 		at, ok := dexWhoAsk(ctx, s, req, res, tx)
-		if !ok {
+		route := <-routed
+		if !ok && route == nil {
 			return
 		}
 		w.Server = at
-		name := map[string]string{"proxysql": "ProxySQL", "pgbouncer": "PgBouncer"}[kind]
+		name := dexProxyNames[kind]
 		if tx == "open" {
 			w.How = "Asked on the same connection, inside the same transaction."
 		} else {
@@ -91,6 +110,9 @@ func (a *App) dexWhoAnswered(ctx context.Context, s *dexSession, req dexQueryReq
 			if kind == "pgbouncer" {
 				w.How += " In transaction pooling the server can change with every transaction."
 			}
+		}
+		if route != nil {
+			a.dexWhoRouted(ctx, s, &w, *route, tx == "open")
 		}
 	}
 	if w.Server == "" && w.MemberID == "" {
@@ -103,14 +125,62 @@ func (a *App) dexWhoAnswered(ctx context.Context, s *dexSession, req dexQueryReq
 	res.Extra["who"] = w
 }
 
+// dexWhoStatement is the last statement of a submission that did work.
+func dexWhoStatement(req dexQueryRequest) string {
+	out := ""
+	for _, st := range dexSplitSQL(req.SQL) {
+		if !dexWhoIdle[st.Verb] {
+			out = st.Text
+		}
+	}
+	return out
+}
+
+// dexWhoIdle are the statements that do not say where the work is done.
+var dexWhoIdle = map[string]bool{"BEGIN": true, "START": true, "SET": true, "COMMIT": true, "ROLLBACK": true, "SAVEPOINT": true}
+
+// dexWhoRouted puts ProxySQL's own word beside the answer, and corrects it: a hostgroup with one
+// server leaves nothing to guess, and a server outside the hostgroup did not take the statement.
+func (a *App) dexWhoRouted(ctx context.Context, s *dexSession, w *dexWho, r dexProxyRoute, inTx bool) {
+	w.Hostgroup, w.Rule = r.Hostgroup, r.Rule
+	in := false
+	for _, x := range r.Servers {
+		h, p, _ := net.SplitHostPort(x)
+		sh, sp, _ := net.SplitHostPort(w.Server)
+		in = in || p == sp && dexSameHost(h, sh)
+	}
+	switch {
+	case len(r.Servers) == 1 && !inTx:
+		w.Server, w.Guess, w.How = r.Servers[0], false, "It is the only server online in that hostgroup."
+	case !in && len(r.Servers) > 0 && w.Guess:
+		w.Label, w.Server = "a server of hostgroup "+r.Hostgroup, strings.Join(r.Servers, ", ")
+		w.How = "Which of them is not known."
+	}
+	w.How = r.words(inTx) + " " + w.How
+}
+
 // dexWhoDialled is a set reached by dialling one of its nodes: that node answered.
 func (a *App) dexWhoDialled(s *dexSession, mongos bool) dexWho {
 	id := dexRef{StackID: s.Target.Conn.StackID, Shape: dexShapeNode, Target: s.Target.DialNodeID}.String()
 	w := dexWho{MemberID: id, Server: s.Target.Conn.Host, How: "The Explorer reads this set through one of its nodes, not through the driver's own choice of member."}
-	if mongos {
-		w.How = "The router that took the operation. Which shards did the work is in the plan (Explain)."
+	if m, ok := s.ad.(*dexMongoAdapter); ok && m.served != nil {
+		pref := m.client.Database("admin").ReadPreference().Mode().String()
+		if at := m.served.Load(); at != nil {
+			w.Server = *at
+			w.How = "The server the driver reports for the operation. "
+		} else {
+			w.How = ""
+		}
+		if mongos {
+			w.How += "It is a router: with the read preference in force, " + pref + ", it reads from that member of each shard. Which shards did the work is in the plan (Explain)."
+		} else {
+			w.How += "The Explorer connects to this one node, so it answers whatever the read preference is (" + pref + ")."
+		}
 	} else if s.Engine == dexValkey {
 		w.How = "The node this tab is connected to."
+		if s.Target.Conn.Kind == dexSentinelKind {
+			w.How = "The primary Sentinel named when this tab connected."
+		}
 	}
 	return w
 }
@@ -126,9 +196,8 @@ func dexWhoAsk(ctx context.Context, s *dexSession, req dexQueryRequest, res *dex
 		q = dexServerPG
 	}
 	writes, worked := false, false
-	for _, st := range dexSplitSQL(req.SQL) {
-		switch st.Verb {
-		case "BEGIN", "START", "SET", "COMMIT", "ROLLBACK", "SAVEPOINT":
+	for _, st := range dexSplitFor(s.Engine, req.SQL) {
+		if dexWhoIdle[st.Verb] {
 			continue
 		}
 		worked = true
@@ -138,7 +207,7 @@ func dexWhoAsk(ctx context.Context, s *dexSession, req dexQueryRequest, res *dex
 	if !worked {
 		return "", false
 	}
-	if s.Engine == dexMySQL && writes && tx != "open" {
+	if s.Target.proxy() == "proxysql" && writes && tx != "open" {
 		// ProxySQL's usual rules send a plain SELECT to a reader and this one to the writer, which is
 		// where the statement went.
 		q += " FOR UPDATE"
@@ -152,6 +221,9 @@ func dexWhoAsk(ctx context.Context, s *dexSession, req dexQueryRequest, res *dex
 
 // dexWhoNode finds the node a server is, and its role and lag as that node says itself.
 func (a *App) dexWhoNode(ctx context.Context, s *dexSession, w *dexWho) {
+	if w.Label != "" {
+		return // several servers
+	}
 	w.Label = w.Server
 	key := s.Target.Conn.ID + " " + w.Server
 	dexWhoCache.Lock()

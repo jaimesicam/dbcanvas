@@ -27,6 +27,7 @@ import (
 type dexMySQLAdapter struct {
 	db   *sql.DB
 	pin  *sql.Conn // a session's connection (dexsession.go); nil: one from the pool per run
+	zone string    // the pinned connection's time zone (dexMySQLZone), read again when it changes
 	caps dexCaps
 }
 
@@ -71,7 +72,7 @@ func (m *dexMySQLAdapter) ListDatabases(ctx context.Context) ([]dexTreeNode, err
 	             FROM information_schema.TABLES GROUP BY TABLE_SCHEMA) t
 	    ON t.TABLE_SCHEMA = s.SCHEMA_NAME
 	  ORDER BY s.SCHEMA_NAME`
-	rows, err := m.db.QueryContext(ctx, q)
+	rows, err := m.db.QueryContext(ctx, dexOwn(q))
 	if err != nil {
 		return nil, dexMySQLError(err, ctx)
 	}
@@ -117,7 +118,7 @@ func (m *dexMySQLAdapter) ListObjects(ctx context.Context, database, schema, fol
 		const q = `SELECT TABLE_NAME, TABLE_TYPE, ENGINE, TABLE_ROWS,
 		    DATA_LENGTH + INDEX_LENGTH, COALESCE(TABLE_COMMENT, '')
 		  FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME`
-		rows, err := m.db.QueryContext(ctx, q, database)
+		rows, err := m.db.QueryContext(ctx, dexOwn(q), database)
 		if err != nil {
 			return page, dexMySQLError(err, ctx)
 		}
@@ -153,7 +154,7 @@ func (m *dexMySQLAdapter) ListObjects(ctx context.Context, database, schema, fol
 	if want("Procedures") || want("Functions") {
 		const q = `SELECT ROUTINE_NAME, ROUTINE_TYPE, COALESCE(DTD_IDENTIFIER, '')
 		  FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ? ORDER BY ROUTINE_NAME`
-		if rows, err := m.db.QueryContext(ctx, q, database); err == nil {
+		if rows, err := m.db.QueryContext(ctx, dexOwn(q), database); err == nil {
 			for rows.Next() {
 				var name, rtype, ret string
 				if rows.Scan(&name, &rtype, &ret) != nil {
@@ -174,7 +175,7 @@ func (m *dexMySQLAdapter) ListObjects(ctx context.Context, database, schema, fol
 	if want("Triggers") {
 		const q = `SELECT TRIGGER_NAME, EVENT_MANIPULATION, EVENT_OBJECT_TABLE, ACTION_TIMING
 		  FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ? ORDER BY TRIGGER_NAME`
-		if rows, err := m.db.QueryContext(ctx, q, database); err == nil {
+		if rows, err := m.db.QueryContext(ctx, dexOwn(q), database); err == nil {
 			for rows.Next() {
 				var name, event, table, timing string
 				if rows.Scan(&name, &event, &table, &timing) != nil {
@@ -200,7 +201,7 @@ func (m *dexMySQLAdapter) DescribeObject(ctx context.Context, database string, r
 	    COLUMN_KEY, EXTRA, COALESCE(COLUMN_COMMENT,''), ORDINAL_POSITION
 	  FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
 	  ORDER BY ORDINAL_POSITION`
-	rows, err := m.db.QueryContext(ctx, colQ, database, ref.Name)
+	rows, err := m.db.QueryContext(ctx, dexOwn(colQ), database, ref.Name)
 	if err != nil {
 		return d, dexMySQLError(err, ctx)
 	}
@@ -220,7 +221,7 @@ func (m *dexMySQLAdapter) DescribeObject(ctx context.Context, database string, r
 	const idxQ = `SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME, INDEX_TYPE
 	  FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
 	  ORDER BY INDEX_NAME, SEQ_IN_INDEX`
-	if rows, err := m.db.QueryContext(ctx, idxQ, database, ref.Name); err == nil {
+	if rows, err := m.db.QueryContext(ctx, dexOwn(idxQ), database, ref.Name); err == nil {
 		byName := map[string]*dexIndexInfo{}
 		var order []string
 		for rows.Next() {
@@ -255,7 +256,7 @@ func (m *dexMySQLAdapter) DescribeObject(ctx context.Context, database string, r
 	    ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
 	  WHERE k.TABLE_SCHEMA = ? AND k.TABLE_NAME = ? AND k.REFERENCED_TABLE_NAME IS NOT NULL
 	  ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION`
-	if rows, err := m.db.QueryContext(ctx, fkQ, database, ref.Name); err == nil {
+	if rows, err := m.db.QueryContext(ctx, dexOwn(fkQ), database, ref.Name); err == nil {
 		byName := map[string]*dexForeignKeyInfo{}
 		var order []string
 		for rows.Next() {
@@ -285,7 +286,7 @@ func (m *dexMySQLAdapter) DescribeObject(ctx context.Context, database string, r
 	  JOIN information_schema.TABLE_CONSTRAINTS t
 	    ON t.CONSTRAINT_SCHEMA = c.CONSTRAINT_SCHEMA AND t.CONSTRAINT_NAME = c.CONSTRAINT_NAME
 	  WHERE t.TABLE_SCHEMA = ? AND t.TABLE_NAME = ?`
-	if rows, err := m.db.QueryContext(ctx, ckQ, database, ref.Name); err == nil {
+	if rows, err := m.db.QueryContext(ctx, dexOwn(ckQ), database, ref.Name); err == nil {
 		for rows.Next() {
 			var name, clause string
 			if rows.Scan(&name, &clause) == nil {
@@ -302,7 +303,7 @@ func (m *dexMySQLAdapter) DescribeObject(ctx context.Context, database string, r
 	  FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`
 	var engine, collation, createOpts, comment, created, updated, ttype string
 	var nrows, dataLen, idxLen, dataFree, autoInc sql.NullInt64
-	if err := m.db.QueryRowContext(ctx, statQ, database, ref.Name).Scan(
+	if err := m.db.QueryRowContext(ctx, dexOwn(statQ), database, ref.Name).Scan(
 		&engine, &nrows, &dataLen, &idxLen, &dataFree, &collation, &createOpts,
 		&comment, &created, &updated, &autoInc, &ttype); err == nil {
 		if nrows.Valid {
@@ -346,7 +347,7 @@ func (m *dexMySQLAdapter) DescribeObject(ctx context.Context, database string, r
 		what = "TRIGGER"
 	}
 	full := dexQuoteIdent(dexMySQL, database) + "." + dexQuoteIdent(dexMySQL, ref.Name)
-	if rows, err := m.db.QueryContext(ctx, "SHOW CREATE "+what+" "+full); err == nil {
+	if rows, err := m.db.QueryContext(ctx, dexOwn("SHOW CREATE "+what+" "+full)); err == nil {
 		cols, _ := rows.Columns()
 		if rows.Next() {
 			hold := make([]any, len(cols))
@@ -372,6 +373,7 @@ func (m *dexMySQLAdapter) DescribeObject(ctx context.Context, database string, r
 }
 
 func (m *dexMySQLAdapter) Query(ctx context.Context, req dexQueryRequest) (dexResult, error) {
+	dexAskedNote(ctx, dexMySQL, req.Database, req.SQL)
 	res := dexResult{Engine: dexMySQL, Limit: req.Limit}
 	src := strings.TrimSpace(req.SQL)
 	if src == "" {
@@ -398,7 +400,7 @@ func (m *dexMySQLAdapter) Query(ctx context.Context, req dexQueryRequest) (dexRe
 		}
 	}
 
-	for _, st := range dexSplitSQL(src) {
+	for _, st := range dexSplitFor(dexMySQL, src) {
 		stmt := st.Text
 		if req.Explain {
 			stmt = dexMySQLExplainStmt(stmt)
@@ -428,13 +430,72 @@ func (m *dexMySQLAdapter) Query(ctx context.Context, req dexQueryRequest) (dexRe
 	}
 	res.DurationMs = float64(time.Since(start).Microseconds()) / 1000
 	res.Warnings = append(res.Warnings, dexMySQLWarnings(ctx, conn)...)
+	// Not when the submission itself changes the zone: which of its results came before is lost.
+	if !strings.Contains(strings.ToLower(src), "time_zone") {
+		zone := m.zone
+		if m.pin == nil && dexHasStamp(res.Sets) {
+			zone = dexMySQLZone(ctx, conn)
+		}
+		dexStampZone(res.Sets, zone)
+	}
 	return res, nil
+}
+
+func dexHasStamp(sets []dexResultSet) bool {
+	for _, s := range sets {
+		for _, c := range s.Columns {
+			if c.DatabaseType == "TIMESTAMP" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dexStampZone says on every TIMESTAMP column which zone its values are written in. The server
+// converts one to the session's zone on the way out and does not say so in the value.
+func dexStampZone(sets []dexResultSet, zone string) {
+	for i := range sets {
+		for j := range sets[i].Columns {
+			if sets[i].Columns[j].DatabaseType == "TIMESTAMP" {
+				sets[i].Columns[j].Zone = zone
+			}
+		}
+	}
+}
+
+// dexMySQLZone is a connection's time zone, "" when it cannot be told: SYSTEM is only known by the
+// operating system's abbreviation, and CET says nothing about summer.
+func dexMySQLZone(ctx context.Context, c *sql.Conn) string {
+	var zone, system sql.NullString
+	if c.QueryRowContext(ctx, "SELECT @@session.time_zone, @@system_time_zone").Scan(&zone, &system) != nil {
+		return ""
+	}
+	return dexZoneName(zone.String, system.String)
+}
+
+func dexZoneName(zone, system string) string {
+	if strings.EqualFold(zone, "SYSTEM") {
+		zone = system
+		if u := strings.ToUpper(zone); u != "UTC" && u != "GMT" && u != "UCT" && u != "ETC/UTC" && !strings.Contains(zone, "/") {
+			return ""
+		}
+	}
+	switch strings.ToUpper(zone) {
+	case "UTC", "GMT", "UCT", "ETC/UTC", "+00:00", "-00:00":
+		return "+00:00"
+	}
+	return zone
 }
 
 // dexMySQLRun executes one statement. Whether it returns rows is decided by asking
 // the driver rather than by classifying the SQL: a CALL can return rows, a SELECT
 // INTO does not, and the verb is a poor guide to either.
 func dexMySQLRun(ctx context.Context, conn *sql.Conn, stmt string, limit int) (dexResultSet, *dexError) {
+	dexObsNote(ctx, conn, stmt, func(ctx context.Context) (at string) {
+		_ = conn.QueryRowContext(ctx, dexServerMySQL).Scan(&at)
+		return at
+	})
 	if dexCountsRows(stmt) {
 		r, err := conn.ExecContext(ctx, stmt)
 		if err != nil {

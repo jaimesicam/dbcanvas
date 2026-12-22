@@ -41,7 +41,7 @@ func mdStatementFindings(ws *mdWorkspace, from, to float64, have []fdFinding) []
 			base := func(rule, level, title, detail, action string) fdFinding {
 				f := fdFinding{ID: id(rule), Rule: rule, Level: level, Scope: "process", Node: n.Label, Title: title, Detail: detail, Action: action,
 					From: math.Max(from, s.FirstTS), To: math.Min(to, math.Max(s.LastTS, s.FirstTS+1)), Confidence: "measured",
-					Statement: &fdStatement{Op: s.Op, NS: s.NS, Shape: s.Shape, Plan: msPlanOf(s), Ops: s.Ops, Millis: s.Millis, MaxMs: s.MaxMs, Docs: s.Docs, Returned: s.Returned, Source: n.Source, Index: s.Index}}
+					Statement: &fdStatement{Sample: s.Sample, Op: s.Op, NS: s.NS, Shape: s.Shape, Plan: msPlanOf(s), Ops: s.Ops, Millis: s.Millis, MaxMs: s.MaxMs, Docs: s.Docs, Returned: s.Returned, Source: n.Source, Index: s.Index}}
 				f.Statement.Sentence = fmt.Sprintf("%s ran %s, %s in all, the longest %s.", what, msTimes(s.Ops), fgMs(float64(s.Millis)), fgMs(float64(s.MaxMs)))
 				f.Breach = f.To - f.From
 				return f

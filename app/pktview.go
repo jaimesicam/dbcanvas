@@ -62,6 +62,11 @@ func (a *App) pktView(w http.ResponseWriter, r *http.Request) (*pktCapture, *pkt
 		writeErr(w, http.StatusConflict, "capture is not decoded yet")
 		return nil, nil, false
 	}
+	return c, pktViewOf(c, d), true
+}
+
+// pktViewOf is a decoded capture's model, built once.
+func pktViewOf(c *pktCapture, d *pktDecoded) *pktViewEntry {
 	pktViews.Lock()
 	e := pktViews.m[c.ID]
 	if e == nil || e.decoded != d {
@@ -76,7 +81,7 @@ func (a *App) pktView(w http.ResponseWriter, r *http.Request) (*pktCapture, *pkt
 	}
 	pktViews.Unlock()
 	e.once.Do(func() { e.model = pktBuildModel(pktModelInput(c, d)) })
-	return c, e, true
+	return e
 }
 
 // allFindings is every chain's findings, computed once per model with no delays.

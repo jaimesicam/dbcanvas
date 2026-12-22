@@ -44,7 +44,8 @@ const (
 	dexCellQuery = "query" // a statement, its connection and its result
 	dexCellChart = "chart" // a drawing of another cell's result
 	dexCellCheck = "check" // a check of the Checks page, by its id
-	dexCellRun   = "run"   // a Query Runner run, by its id
+	dexCellRun   = "run"   // a Query Runner scenario or run, and its outcome
+	dexCellWatch = "watch" // a read run again every few seconds, and its readings
 	dexCellKept  = "kept"  // something added from another page, kept as it was
 )
 
@@ -71,10 +72,29 @@ type dexNbCell struct {
 	Database     string `json:"database,omitempty"`
 	Schema       string `json:"schema,omitempty"`
 	Limit        int    `json:"limit,omitempty"`
-	Explain      bool   `json:"explain,omitempty"` // ask for the plan instead of running it
-	// Ref is a check's id or a Query Runner run's.
+	Explain      bool   `json:"explain,omitempty"`  // ask for the plan instead of running it
+	Measured     bool   `json:"measured,omitempty"` // … and run it, for the rows and time of each step
+	// Params are the values of the statement's :name parameters, and the types picked for them.
+	Params     map[string]any    `json:"params,omitempty"`
+	ParamTypes map[string]string `json:"paramTypes,omitempty"`
+	// EveryS and ForS are a watch's interval and duration, in seconds.
+	EveryS int         `json:"everyS,omitempty"`
+	ForS   int         `json:"forS,omitempty"`
+	Watch  *dexNbWatch `json:"watch,omitempty"`
+	// Scenario is a saved Query Runner scenario by name, or Spec its cards; Servers says which
+	// connection a card goes to, by the card's id. One that is not there goes to ConnectionID.
+	Scenario string                 `json:"scenario,omitempty"`
+	Spec     *qrScenario            `json:"spec,omitempty"`
+	Servers  map[string]dexNbServer `json:"servers,omitempty"`
+	// Locks, Plans and Picture (an SVG drawing; Text is the same as Mermaid text) are what a kept
+	// cell shows besides a result.
+	Locks   []dexNbLock `json:"locks,omitempty"`
+	Plans   []dexNbPlan `json:"plans,omitempty"`
+	Picture string      `json:"picture,omitempty"`
+	// Ref is a check's id, or that of the Query Runner run whose outcome is kept.
 	Ref   string      `json:"ref,omitempty"`
 	From  string      `json:"from,omitempty"` // kept: the page it came from
+	Lang  string      `json:"lang,omitempty"` // kept: what Text is written in, when not the engine's language
 	Chart *dexNbChart `json:"chart,omitempty"`
 	Run   *dexNbRun   `json:"run,omitempty"`
 	// Result is what the cell returned when it last ran where it is bound; Other when the
@@ -96,6 +116,8 @@ type dexNbResult struct {
 	Sets       []dexResultSet `json:"sets,omitempty"`
 	Warnings   []string       `json:"warnings,omitempty"`
 	Error      *dexError      `json:"error,omitempty"`
+	// Marks are the cells of the first set that were marked as different: row and column.
+	Marks [][2]int `json:"marks,omitempty"`
 }
 
 // dexNbChart is a chart as it was drawn: the cell it reads, the builder's settings, and the points.
@@ -114,6 +136,9 @@ type dexNbPoint struct {
 
 // dexNbRun is a Query Runner run's outcome, a line for each card.
 type dexNbRun struct {
+	ID         string         `json:"id,omitempty"`
+	Phase      string         `json:"phase,omitempty"`
+	Message    string         `json:"message,omitempty"`
 	Scenario   string         `json:"scenario,omitempty"`
 	Outcome    string         `json:"outcome"`
 	Start      string         `json:"start,omitempty"`
@@ -132,6 +157,7 @@ type dexNbRunCard struct {
 	P50Ms     float64 `json:"p50Ms"`
 	P95Ms     float64 `json:"p95Ms"`
 	Errors    string  `json:"errors,omitempty"`
+	Waits     string  `json:"waits,omitempty"` // what its sessions were seen waiting for
 }
 
 var dexNbIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,60}$`)
@@ -155,7 +181,7 @@ func dexNbTidy(nb *dexNotebook) (map[string]string, error) {
 	for i := range nb.Cells {
 		c := &nb.Cells[i]
 		switch c.Kind {
-		case dexCellNote, dexCellQuery, dexCellChart, dexCellCheck, dexCellRun, dexCellKept:
+		case dexCellNote, dexCellQuery, dexCellChart, dexCellCheck, dexCellRun, dexCellKept, dexCellWatch:
 		default:
 			return nil, fmt.Errorf("cell %d: there is no cell of kind %q", i+1, c.Kind)
 		}
@@ -176,6 +202,7 @@ func dexNbTidy(nb *dexNotebook) (map[string]string, error) {
 		for _, r := range []*dexNbResult{c.Result, c.Other} {
 			dexNbTidyResult(c.Engine, r)
 		}
+		dexNbMaskExtras(c, typed)
 		if c.Run != nil {
 			for j := range c.Run.Cards {
 				c.Run.Cards[j].SQL = dexMaskText("", c.Run.Cards[j].SQL)
@@ -259,9 +286,68 @@ func (a *App) dexNbLoad(id string) (dexNotebook, error) {
 		if t, ok := typed[c.ID]; ok && dexMaskText(c.Engine, t) == c.Text {
 			c.Text = t
 		}
-		c.Masked = c.Kind == dexCellQuery && dexIsMasked(c.Text)
+		dexNbUnmask(c, typed)
+		c.Masked = dexNbMasked(c)
 	}
 	return nb, nil
+}
+
+// dexNbRevAt is a file's revision as it was last read, so that a page asking every few seconds
+// whether it has changed does not have it read each time.
+type dexNbRevAt struct {
+	mod time.Time
+	rev int64
+}
+
+var dexNbRevs = map[string]dexNbRevAt{} // under dexNbMu
+
+// dexNbIsAt: the notebook is still at this revision. The caller holds dexNbMu.
+func dexNbIsAt(id string, rev int64) bool {
+	if !dexNbIDRe.MatchString(id) {
+		return false
+	}
+	fi, err := os.Stat(dexNbPath(id))
+	if err != nil {
+		delete(dexNbRevs, id)
+		return false
+	}
+	at, ok := dexNbRevs[id]
+	if !ok || !at.mod.Equal(fi.ModTime()) {
+		nb, err := dexNbRead(id)
+		if err != nil {
+			return false
+		}
+		at = dexNbRevAt{fi.ModTime(), nb.Rev}
+		dexNbRevs[id] = at
+	}
+	return at.rev == rev
+}
+
+// dexNbHides: the caller is a guest of a shared session who is not shown secrets.
+func dexNbHides(r *http.Request) bool {
+	p, ok := principalOf(r)
+	return ok && p.Guest != nil && p.Guest.HideSecrets
+}
+
+// dexNbRestore puts back what was typed where a save still has the mask it was shown, so that a
+// guest who does not see a password does not lose it. The caller holds dexNbMu.
+func (a *App) dexNbRestore(nb *dexNotebook) {
+	typed := map[string]string{}
+	if v, err := a.store.DexState(dexNbState(nb.ID)); err != nil || v == "" || json.Unmarshal([]byte(v), &typed) != nil {
+		return
+	}
+	for i := range nb.Cells {
+		c := &nb.Cells[i]
+		if t, ok := typed[c.ID]; ok && t != c.Text && dexMaskText(c.Engine, t) == c.Text {
+			c.Text = t
+		}
+		for k, v := range c.Params {
+			if v == secretMask {
+				c.Params[k] = dexMask
+			}
+		}
+		dexNbUnmask(c, typed)
+	}
 }
 
 // dexNbStore writes a notebook. The caller holds dexNbMu.
@@ -327,68 +413,92 @@ func dexNbList() []dexNbEntry {
 
 // ---------------------------------------------------------------- another stack
 
+// dexNbAsks lists the connections a cell runs on. One without a connection (a check of a notebook
+// that ships) asks for its engine's, under the key ":engine".
+func dexNbAsks(c *dexNbCell) []dexNbServer {
+	switch c.Kind {
+	case dexCellQuery, dexCellCheck, dexCellWatch:
+		if c.ConnectionID == "" && c.Engine != "" {
+			return []dexNbServer{{ConnectionID: ":" + c.Engine, Engine: c.Engine}}
+		}
+		return []dexNbServer{{c.ConnectionID, c.Connection, c.Engine}}
+	case dexCellRun:
+		out := []dexNbServer{{c.ConnectionID, c.Connection, c.Engine}}
+		for _, s := range c.Servers {
+			out = append(out, s)
+		}
+		sort.Slice(out[1:], func(i, j int) bool { return out[i+1].ConnectionID < out[j+1].ConnectionID })
+		return out
+	}
+	return nil
+}
+
 // dexNbMap finds, for each connection a notebook names, the one that stands in for it in another
 // stack: the same node when the stack is a copy, else the same name, else the same kind of
 // endpoint, else what an application would connect to. nil where that stack has no such engine.
 func dexNbMap(cells []dexNbCell, to []dexConnection) map[string]*dexConnection {
 	out := map[string]*dexConnection{}
 	used := map[string]bool{}
-	for _, c := range cells {
-		if c.Kind != dexCellQuery && c.Kind != dexCellCheck || c.ConnectionID == "" {
-			continue
-		}
-		if _, done := out[c.ConnectionID]; done {
-			continue
-		}
-		ref, _ := dexParseID(c.ConnectionID)
-		label := c.Connection
-		if i := strings.LastIndex(label, " · "); i >= 0 {
-			label = label[i+len(" · "):]
-		}
-		var best *dexConnection
-		score := 0
-		for i := range to {
-			t := &to[i]
-			if t.Engine != c.Engine {
+	for i := range cells {
+		for _, ask := range dexNbAsks(&cells[i]) {
+			if _, done := out[ask.ConnectionID]; done || ask.ConnectionID == "" {
 				continue
 			}
-			tr, _ := dexParseID(t.ID)
-			s := 1
-			switch {
-			case tr.Shape == ref.Shape && tr.Target == ref.Target && tr.Extra == ref.Extra:
-				s = 40
-			case label != "" && t.Label == label:
-				s = 30
-			case tr.Shape == ref.Shape && tr.Extra == ref.Extra:
-				s = 20
-			case t.Preferred:
-				s = 10
+			best := dexNbStandIn(ask, to, used)
+			if best != nil {
+				used[best.ID] = true
 			}
-			if !used[t.ID] {
-				s += 2 // two nodes stay two nodes where there are two
-			}
-			if s > score {
-				best, score = t, s
-			}
+			out[ask.ConnectionID] = best
 		}
-		if best != nil {
-			used[best.ID] = true
-		}
-		out[c.ConnectionID] = best
 	}
 	return out
+}
+
+func dexNbStandIn(c dexNbServer, to []dexConnection, used map[string]bool) *dexConnection {
+	ref, _ := dexParseID(c.ConnectionID)
+	label := c.Connection
+	if i := strings.LastIndex(label, " · "); i >= 0 {
+		label = label[i+len(" · "):]
+	}
+	var best *dexConnection
+	score := 0
+	for i := range to {
+		t := &to[i]
+		if t.Engine != c.Engine {
+			continue
+		}
+		tr, _ := dexParseID(t.ID)
+		s := 1
+		switch {
+		case tr.Shape == ref.Shape && tr.Target == ref.Target && tr.Extra == ref.Extra:
+			s = 40
+		case label != "" && (t.Label == label || strings.HasSuffix(t.Label, " · "+label)):
+			s = 30
+		case tr.Shape == ref.Shape && tr.Extra == ref.Extra:
+			s = 20
+		case t.Preferred:
+			s = 10
+		}
+		if !used[t.ID] {
+			s += 2 // two nodes stay two nodes where there are two
+		}
+		if s > score {
+			best, score = t, s
+		}
+	}
+	return best
 }
 
 // ---------------------------------------------------------------- HTTP
 
 func dexNotebookRoutes() []apiRoute {
-	return []apiRoute{
+	return append(dexNbCellRoutes(), []apiRoute{
 		{Method: "GET", Path: "/api/dbexplorer/notebooks", Group: gExplorer, Handler: m((*App).handleDexNotebooks),
 			Summary: "Your Database Explorer notebooks, the one changed last first."},
 		{Method: "POST", Path: "/api/dbexplorer/notebooks", Group: gExplorer, Handler: m((*App).handleDexNotebookNew),
 			Summary: "Make a notebook, empty with a {\"title\"} or from a notebook's file; it gets an id of its own."},
 		{Method: "GET", Path: "/api/dbexplorer/notebooks/{nb}", Group: gExplorer, Handler: m((*App).handleDexNotebook),
-			Summary: "One notebook with its cells and the results they kept."},
+			Summary: "One notebook with its cells and the results they kept. With ?since=REV and nothing saved since, only {\"rev\", \"same\": true}."},
 		{Method: "PUT", Path: "/api/dbexplorer/notebooks/{nb}", Group: gExplorer, Handler: m((*App).handleDexNotebookSave),
 			Summary: "Save a notebook. Send the rev it was read at: when it was changed since, the answer is 409 and nothing is written."},
 		{Method: "DELETE", Path: "/api/dbexplorer/notebooks/{nb}", Group: gExplorer, Handler: m((*App).handleDexNotebookDelete),
@@ -406,8 +516,8 @@ func dexNotebookRoutes() []apiRoute {
 		{Method: "GET", Path: "/api/dbexplorer/tabs", Group: gExplorer, Handler: m((*App).handleDexTabs),
 			Summary: "The Explorer page's query tabs as they were left: connection, database and text, never results or sessions."},
 		{Method: "PUT", Path: "/api/dbexplorer/tabs", Group: gExplorer, Handler: m((*App).handleDexSaveTabs),
-			Summary: "Keep the Explorer page's query tabs, so they come back after a reload."},
-	}
+			Summary: "Keep a window's query tabs, so they come back after a reload: the ones it changed in {\"tabs\"}, the ids it closed in {\"closed\"}. Tabs of other windows stay, and one that two windows changed is kept as a copy."},
+	}...)
 }
 
 func (a *App) dexNbErr(w http.ResponseWriter, err error) {
@@ -449,7 +559,7 @@ func (a *App) handleDexNotebookNew(w http.ResponseWriter, r *http.Request) {
 		a.dexNbErr(w, err)
 		return
 	}
-	a.dexNbAnswer(w, nb.ID)
+	a.dexNbAnswer(w, r, nb.ID)
 }
 
 func (a *App) dexNbCreate(nb *dexNotebook) error {
@@ -459,8 +569,18 @@ func (a *App) dexNbCreate(nb *dexNotebook) error {
 }
 
 // dexNbAnswer sends a notebook as it was kept, with the statements as typed.
-func (a *App) dexNbAnswer(w http.ResponseWriter, id string) {
-	nb, err := a.dexNbLoad(id)
+func (a *App) dexNbAnswer(w http.ResponseWriter, r *http.Request, id string) {
+	load := a.dexNbLoad
+	if dexNbHides(r) {
+		load = func(id string) (dexNotebook, error) {
+			nb, err := dexNbRead(id)
+			for i := range nb.Cells {
+				nb.Cells[i].Masked = dexNbMasked(&nb.Cells[i])
+			}
+			return nb, err
+		}
+	}
+	nb, err := load(id)
 	if err != nil {
 		a.dexNbErr(w, err)
 		return
@@ -475,7 +595,12 @@ func (a *App) handleDexNotebook(w http.ResponseWriter, r *http.Request) {
 	}
 	dexNbMu.Lock()
 	defer dexNbMu.Unlock()
-	a.dexNbAnswer(w, r.PathValue("nb"))
+	id := r.PathValue("nb")
+	if since, err := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64); err == nil && dexNbIsAt(id, since) {
+		writeJSON(w, http.StatusOK, map[string]any{"id": id, "rev": since, "same": true})
+		return
+	}
+	a.dexNbAnswer(w, r, id)
 }
 
 func (a *App) handleDexNotebookSave(w http.ResponseWriter, r *http.Request) {
@@ -495,11 +620,12 @@ func (a *App) handleDexNotebookSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nb.ID, nb.CreatedAt = was.ID, was.CreatedAt
+	a.dexNbRestore(&nb)
 	if err := a.dexNbStore(&nb); err != nil {
 		a.dexNbErr(w, err)
 		return
 	}
-	a.dexNbAnswer(w, nb.ID)
+	a.dexNbAnswer(w, r, nb.ID)
 }
 
 func (a *App) handleDexNotebookDelete(w http.ResponseWriter, r *http.Request) {

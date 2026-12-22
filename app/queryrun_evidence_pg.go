@@ -5,6 +5,7 @@ package main
 // log, and the run's settings (ALTER SYSTEM, reloaded, and put back after).
 
 import (
+	"encoding/json"
 	"fmt"
 	"path"
 	"strconv"
@@ -55,12 +56,13 @@ func (s *qrEvServer) pgInit() {
 	} else {
 		s.note("evidence: %s writes no log file (logging_collector is %s), so its server log cannot be read here", s.label, settings["logging_collector"])
 	}
+	s.at, _ = s.one(dexServerPG)
 	s.prev = map[string]float64{}
 	s.pgCounters()
 }
 
-// pgCounters is pg_stat_database summed over databases, as deltas, with the collector's
-// own transactions taken out of xact_commit.
+// pgCounters is pg_stat_database summed over databases, as deltas, with what
+// DBCanvas sent to look taken out of xact_commit: each is a transaction of its own.
 func (s *qrEvServer) pgCounters() (map[string]float64, error) {
 	rows, cancel, err := s.q(`SELECT sum(xact_commit), sum(xact_rollback), sum(deadlocks), sum(conflicts),
 		sum(tup_returned), sum(tup_fetched), sum(tup_inserted), sum(tup_updated), sum(tup_deleted),
@@ -84,8 +86,8 @@ func (s *qrEvServer) pgCounters() (map[string]float64, error) {
 	for i, n := range names {
 		cur[n] = vals[i]
 	}
-	own := map[string]float64{"xact_commit": float64(s.own)}
-	s.own, s.ownSelect = 0, 0
+	all, _ := s.ownSent()
+	own := map[string]float64{"xact_commit": all}
 	d := qrEvDeltas(s.prev, cur, nil, own)
 	s.prev = cur
 	return d, nil
@@ -95,55 +97,18 @@ func (s *qrEvServer) pgSecond() (qrLaneSecond, []qrEvLogLine) {
 	ls := qrLaneSecond{Values: map[string]float64{}, States: map[string]int{}}
 	var errs []string
 	if s.has("activity") || s.has("processlist") {
-		rows, cancel, err := s.q(`SELECT COALESCE(state,''), COALESCE(wait_event_type,''), COALESCE(wait_event,''), count(*),
-			COALESCE(max(EXTRACT(EPOCH FROM clock_timestamp() - xact_start)), 0)
-			FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
-			AND COALESCE(query,'') NOT LIKE $1 GROUP BY 1, 2, 3`, "%"+qrMarker+"-poll-%")
+		// The tools' own sessions are left out, but one idle in a transaction (dexobserve.go).
+		raw, err := s.one(lockReadPGStates + " AND " + dexNotObserverPG)
 		if err == nil {
-			waiting := 0
-			for rows.Next() {
-				var st, wt, we string
-				var n int
-				var oldest float64
-				if rows.Scan(&st, &wt, &we, &n, &oldest) != nil {
-					continue
-				}
-				key := st
-				if wt != "" {
-					key += " · " + wt + ":" + we
-				}
-				if key == "" {
-					key = "(no state)"
-				}
-				if st != "idle" {
-					ls.States[key] += n
-				}
-				ls.Values["backends"] += float64(n)
-				switch st {
-				case "active":
-					ls.Values["active"] += float64(n)
-				case "idle in transaction", "idle in transaction (aborted)":
-					ls.Values["idle_in_txn"] += float64(n)
-				}
-				if wt == "Lock" {
-					waiting += n
-				}
-				if oldest > ls.Values["xact_oldest_s"] {
-					ls.Values["xact_oldest_s"] = round2(oldest)
-				}
-			}
-			rows.Close()
-			cancel()
-			ls.Values["waiting_lock"] = float64(waiting)
-			if waiting > 0 {
-				ls.Blocked = s.pgBlocked()
-			}
+			var list []lockPGSession
+			decodeNum(json.RawMessage(raw), &list)
+			qrEvPgFold(&ls, list)
 		} else {
 			errs = append(errs, "activity: "+err.Error())
 		}
 	}
 	if s.has("locks") {
-		rows, cancel, err := s.q("SELECT count(*) FILTER (WHERE NOT granted), count(*) FROM pg_locks")
+		rows, cancel, err := s.q(lockReadPGLockCount)
 		if err == nil {
 			var w, n float64
 			if rows.Next() {
@@ -169,37 +134,47 @@ func (s *qrEvServer) pgSecond() (qrLaneSecond, []qrEvLogLine) {
 	return ls, nil
 }
 
-// pgBlocked is each waiting backend with the backends that block it.
-func (s *qrEvServer) pgBlocked() [][2]int64 {
-	rows, cancel, err := s.q("SELECT pid, unnest(pg_blocking_pids(pid)) FROM pg_stat_activity WHERE wait_event_type = 'Lock' LIMIT 200")
-	if err != nil {
-		return nil
-	}
-	defer cancel()
-	defer rows.Close()
-	var out [][2]int64
-	for rows.Next() {
-		var a, b int64
-		if rows.Scan(&a, &b) == nil {
-			out = append(out, [2]int64{a, b})
+// qrEvPgFold counts the sessions of one second into its lane.
+func qrEvPgFold(ls *qrLaneSecond, list []lockPGSession) {
+	waiting := 0
+	for _, x := range list {
+		key := x.Cmd
+		if x.Wtype != "" {
+			key += " · " + x.Wtype + ":" + x.Wait
+		}
+		if key == "" {
+			key = "(no state)"
+		}
+		if x.Cmd != "idle" {
+			ls.States[key]++
+		}
+		ls.Values["backends"]++
+		switch x.Cmd {
+		case "active":
+			ls.Values["active"]++
+		case "idle in transaction", "idle in transaction (aborted)":
+			ls.Values["idle_in_txn"]++
+		}
+		if x.Wtype == "Lock" {
+			waiting++
+		}
+		if age := numP(x.TrxAge); age != nil && *age > ls.Values["xact_oldest_s"] {
+			ls.Values["xact_oldest_s"] = round2(*age)
 		}
 	}
-	return out
+	ls.Values["waiting_lock"] = float64(waiting)
+	if waiting > 0 {
+		ls.Blocked = lockPairs(list, 200)
+	}
 }
 
 func (s *qrEvServer) pgSnapshot(why []string) []qrEvSection {
 	var out []qrEvSection
 	if s.has("activity") || s.has("processlist") {
-		out = append(out, s.table("Sessions", `SELECT pid, usename, datname, state, wait_event_type, wait_event,
-			backend_xid, round(EXTRACT(EPOCH FROM clock_timestamp() - xact_start)::numeric, 1) AS xact_s,
-			round(EXTRACT(EPOCH FROM clock_timestamp() - query_start)::numeric, 1) AS query_s,
-			pg_blocking_pids(pid)::text AS blocked_by, query
-			FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() ORDER BY xact_start NULLS LAST`))
+		out = append(out, s.table("Sessions", lockReadPGSnapshot))
 	}
 	if s.has("locks") {
-		out = append(out, s.table("Locks", `SELECT l.pid, l.locktype, COALESCE(c.relname, l.relation::text) AS relation, l.mode, l.granted,
-			l.transactionid::text, l.virtualxid FROM pg_locks l LEFT JOIN pg_class c ON c.oid = l.relation
-			WHERE l.pid <> pg_backend_pid() ORDER BY l.granted, l.pid`))
+		out = append(out, s.table("Locks", lockReadPGLocks))
 	}
 	if s.has("database") || s.has("status") {
 		out = append(out, s.table("Database", `SELECT datname, xact_commit, xact_rollback, deadlocks, conflicts, temp_files,
@@ -208,7 +183,7 @@ func (s *qrEvServer) pgSnapshot(why []string) []qrEvSection {
 	edge := len(why) > 0 && (why[0] == "run start" || why[0] == "run end")
 	if s.pgStmts && edge && s.has("statements") {
 		out = append(out, s.table("pg_stat_statements", `SELECT calls, round(total_exec_time::numeric, 1) AS total_ms,
-			round(mean_exec_time::numeric, 2) AS mean_ms, rows, query FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 30`))
+			round(mean_exec_time::numeric, 2) AS mean_ms, rows, query FROM pg_stat_statements WHERE `+dexNotObserver(dexPostgres, "query")+` ORDER BY total_exec_time DESC LIMIT 30`))
 	}
 	return out
 }

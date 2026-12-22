@@ -26,6 +26,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -40,21 +41,29 @@ const (
 func dexMembersRoutes() []apiRoute {
 	const base = "/api/dbexplorer/connections/{cid}/members"
 	return []apiRoute{
-		{Method: "GET", Path: base, Group: gExplorer, Handler: m((*App).handleDexMembers),
+		{Method: "GET", Path: base, Group: gExplorer, Handler: dexShown(m((*App).handleDexMembers)),
 			Summary: "The members of the cluster a connection belongs to, each with the role and lag its server reports, and the cluster's state as one row per value. brief=1 lists them without asking the servers."},
 		{Method: "POST", Path: "/api/dbexplorer/members/run", Group: gExplorer, Handler: m((*App).handleDexMembersRun),
 			Summary: "Run one statement on every member of a connection's cluster, at the same time: a query submission plus {\"members\"}. A write needs {\"writes\": true, \"writer\"} and runs on that member only; a server setting may take {\"each\": true}."},
-		{Method: "GET", Path: base + "/settings", Group: gExplorer, Handler: m((*App).handleDexMembersSettings),
+		{Method: "GET", Path: base + "/settings", Group: gExplorer, Handler: dexShown(m((*App).handleDexMembersSettings)),
 			Summary: "Every server setting, one row per name and one value per member, saying which differ and which are expected to."},
-		{Method: "GET", Path: base + "/users", Group: gExplorer, Handler: m((*App).handleDexMembersUsers),
-			Summary: "The accounts and privileges of each member side by side. Passwords are compared, never returned."},
-		{Method: "GET", Path: base + "/schema", Group: gExplorer, Handler: m((*App).handleDexMembersSchema),
-			Summary: "What differs between the members' tables in one database: missing tables, columns, indexes and options."},
-		{Method: "GET", Path: base + "/counts", Group: gExplorer, Handler: m((*App).handleDexMembersCounts),
+		{Method: "GET", Path: base + "/users", Group: gExplorer, Handler: dexShown(m((*App).handleDexMembersUsers)),
+			Summary: "The accounts and privileges of each member side by side. Passwords are compared, never returned. The note says which grants or passwords were not read."},
+		{Method: "GET", Path: base + "/proxyusers", Group: gExplorer, Handler: dexShown(m((*App).handleDexMembersProxyUsers)),
+			Summary: "The users of the ProxySQL or PgBouncer in front of a cluster, an operator's pods included, against the servers' accounts: missing, locked, or with another password. Passwords are compared, never returned."},
+		{Method: "GET", Path: base + "/schema", Group: gExplorer, Handler: dexShown(m((*App).handleDexMembersSchema)),
+			Summary: "What differs between the members' definitions in one database, or in one table with name (and schema on PostgreSQL): tables with everything on them, views, routines and the rest, as the comparison of two schemas reads them. The note names what is not compared."},
+		{Method: "GET", Path: base + "/counts", Group: gExplorer, Handler: dexShown(m((*App).handleDexMembersCounts)),
 			Summary: "The row count of every table in a database on each member: the server's estimate, or counted with exact=1."},
-		{Method: "GET", Path: base + "/data", Group: gExplorer, Handler: m((*App).handleDexMembersData),
+		{Method: "GET", Path: base + "/data", Group: gExplorer, Handler: dexShown(m((*App).handleDexMembersData)),
 			Summary: "Compare one table's rows between members by checksums over ranges of its primary key, and name the rows that differ. Reads the whole table on every member."},
-		{Method: "GET", Path: base + "/keys", Group: gExplorer, Handler: m((*App).handleDexMembersKeys),
+		{Method: "GET", Path: base + "/key", Group: gExplorer, Handler: dexShown(m((*App).handleDexMembersKey)),
+			Summary: "One Valkey key on every member that holds it: its type, expiry, size and whether the content is the same."},
+		{Method: "GET", Path: base + "/activity", Group: gExplorer, Handler: m((*App).handleDexMembersActivity),
+			Summary: "What every member is doing now, in one list: sessions, who blocks whom (across members on Galera, where it can be known), open transactions and schema changes, each with its member."},
+		{Method: "POST", Path: "/api/dbexplorer/members/check", Group: gExplorer, ReadOnly: true, Handler: m((*App).handleDexMembersCheck),
+			Summary: "Run one check on every member of a connection's cluster: {\"connectionId\", \"checkId\", \"database\", \"scope\", \"members\"}. One result with a member column, the notes beside its rows, and why a member has no answer."},
+		{Method: "GET", Path: base + "/keys", Group: gExplorer, Handler: dexShown(m((*App).handleDexMembersKeys)),
 			Summary: "Keys matching a pattern across every shard of a Valkey cluster, each with the member that holds it."},
 	}
 }
@@ -69,6 +78,14 @@ type dexMember struct {
 	Set string `json:"set,omitempty"`
 	// Router is a mongos: it holds no data of its own.
 	Router bool `json:"router,omitempty"`
+	// Config is a config server: it holds the cluster's metadata, not the user's data.
+	Config bool `json:"config,omitempty"`
+	// Proxy is a proxy's column, beside the servers' (dexmembers_proxy.go).
+	Proxy bool `json:"proxy,omitempty"`
+	// Hidden: the tree has no connection for it, so no tab can be opened on it.
+	Hidden bool `json:"hidden,omitempty"`
+	// Linked says how a member of another cluster is joined to this one by a replication line.
+	Linked string `json:"linked,omitempty"`
 	// What the server says, "" where it was not asked or did not answer.
 	Role   string    `json:"role,omitempty"`
 	Writer bool      `json:"writer,omitempty"`
@@ -89,13 +106,24 @@ type dexCluster struct {
 	Engine  string      `json:"engine"`
 	Members []dexMember `json:"members"`
 	Absent  []dexAbsent `json:"absent,omitempty"`
+	// Linked are the members of other clusters that replication lines join to this one. They take
+	// part only when they are asked for by id.
+	Linked []dexMember `json:"linked,omitempty"`
 	// Sharded: members hold different rows, so results are worth merging and data is not compared
 	// between them.
 	Sharded bool `json:"sharded,omitempty"`
 	// MultiWriter: every member takes writes (Galera, Spock).
 	MultiWriter bool `json:"multiWriter,omitempty"`
+	// Mixed: members of more than one cluster were asked for, so what counts within one cluster (a
+	// Galera sequence number, one primary) says nothing here.
+	Mixed bool `json:"mixed,omitempty"`
 	// Why there is nothing to run across, "" when there is.
 	Why string `json:"why,omitempty"`
+	// Proxies is how many proxies with users of their own stand in front of it.
+	Proxies int `json:"proxies,omitempty"`
+
+	design string       // the frame, or the node that stands alone, it was read from
+	pods   *k8sEndpoint // an operator's cluster: where its pods are
 }
 
 // dexClusterOf finds the cluster t belongs to. It reads the design only.
@@ -124,6 +152,10 @@ func (a *App) dexClusterOf(ctx context.Context, t dexTarget) dexCluster {
 	case dexShapeProxySQL:
 		if f, _, ok := backendFrameForProxySQL(doc, ref.Target); ok {
 			frame = f
+		} else if kind, f, n, ok := proxysqlPGBackend(doc, ref.Target); ok {
+			if frame = f; kind == "pg" {
+				alone = n.ID
+			}
 		}
 	case dexShapePgBounce:
 		if kind, f, n, ok := pgBouncerBackend(doc, ref.Target); ok {
@@ -134,31 +166,49 @@ func (a *App) dexClusterOf(ctx context.Context, t dexTarget) dexCluster {
 	case dexShapeAIO:
 		return a.dexAIOCluster(ctx, t, ref, c)
 	case dexShapeK8s:
-		c.Why = "This is a Service inside Kubernetes. Its pods have no address DBCanvas can reach one by one, so they cannot be compared here."
-		return c
+		return a.dexPodCluster(ctx, t, c)
 	default:
 		c.Why = "This connection is not part of a cluster."
 		return c
 	}
 	c.Name, c.Kind = frame.Label, frame.Type
-	in := map[string]designNode{}
+	in, linked := map[string]designNode{}, map[string]string{}
+	c.design = firstNonEmpty(frame.ID, alone)
+	c.Proxies = len(a.dexProxiesOf(ctx, t.Stack, c))
+	joined := dexLinks(doc, c.design)
 	for _, n := range doc.Nodes {
-		if frame.ID != "" && n.FrameID == frame.ID || frame.ID == "" && n.ID == alone {
+		how := joined[firstNonEmpty(n.FrameID, n.ID)]
+		switch {
+		case frame.ID != "" && n.FrameID == frame.ID || frame.ID == "" && n.ID == alone:
 			in[n.ID] = n
+		case how != "" && frame.ID == "" && n.FrameID == "":
+			// A source and its replicas drawn as nodes of their own are one group.
+			in[n.ID], c.Kind = n, "replication"
+		case how != "":
+			linked[n.ID] = how
 		}
 	}
 	c.Sharded = frame.Type == "psmdb" || frame.Type == "valkeycluster" && frame.ValkeyMode != "sentinel"
 	c.MultiWriter = frame.Type == "pxc" || frame.Type == "mariadbgalera" || frame.Type == "spock"
 	have := map[string]bool{}
-	for _, m := range a.dexStackTargets(ctx, t.Stack) {
+	for _, m := range append(a.dexStackTargets(ctx, t.Stack), a.dexConfigTargets(t.Stack)...) {
 		r, err := dexParseID(m.Conn.ID)
-		n, ok := in[m.Conn.NodeID]
-		if err != nil || r.Shape != dexShapeNode || !ok {
+		if err != nil || r.Shape != dexShapeNode || m.Conn.Engine != c.Engine {
+			continue
+		}
+		mem := dexMember{ID: m.Conn.ID, NodeID: r.Target, Label: m.Conn.Label, Host: m.Conn.Host, Router: m.Conn.Role == "router",
+			Config: m.Conn.Role == "config"}
+		if how := linked[r.Target]; how != "" {
+			mem.Linked = how
+			c.Linked = append(c.Linked, mem)
+			continue
+		}
+		n, ok := in[r.Target]
+		if !ok {
 			continue
 		}
 		have[n.ID] = true
-		c.Product = m.Conn.Product
-		mem := dexMember{ID: m.Conn.ID, NodeID: n.ID, Label: n.Label, Host: m.Conn.Host, Router: m.Conn.Role == "router"}
+		c.Product, mem.Label = m.Conn.Product, n.Label
 		if c.Sharded {
 			mem.Set = m.ReplicaSet
 		}
@@ -169,11 +219,8 @@ func (a *App) dexClusterOf(ctx context.Context, t dexTarget) dexCluster {
 			continue
 		}
 		why := "not running"
-		switch {
-		case n.Role == "arbitrator":
+		if n.Role == "arbitrator" {
 			why = "an arbitrator, which holds no data"
-		case n.Role == "config":
-			why = "a config server, which the Explorer does not open"
 		}
 		c.Absent = append(c.Absent, dexAbsent{Label: n.Label, Why: why})
 	}
@@ -184,7 +231,7 @@ func (a *App) dexClusterOf(ctx context.Context, t dexTarget) dexCluster {
 func (c *dexCluster) explain() {
 	if len(c.Members) == 0 {
 		c.Why = "No member of this cluster is running."
-	} else if len(c.Members) == 1 && len(c.Absent) == 0 {
+	} else if len(c.Members) == 1 && len(c.Absent) == 0 && len(c.Linked) == 0 {
 		c.Why = "This server stands alone: it is not a member of a cluster in this stack."
 	}
 }
@@ -196,21 +243,36 @@ func (a *App) dexAIOCluster(ctx context.Context, t dexTarget, ref dexRef, c dexC
 		c.Why = "This connection is not part of a cluster."
 		return c
 	}
-	own, ok := aioFindInstance(dep, ref.Extra)
+	inst, _ := dexAIOInst(t)
+	own, ok := aioFindInstance(dep, inst)
+	if ok && t.proxy() != "" { // the cluster is what the proxy is in front of
+		var cfg aioConfig
+		_ = json.Unmarshal(dep.Config, &cfg)
+		n := nodeByID(buildDoc(t.Stack), ref.Target)
+		if decl := dexAIODecl(n, own); decl != nil {
+			var behind []aioInstanceRuntime
+			if _, behind, ok = aioProxyBackend(n, cfg, *decl); ok {
+				own = behind[0]
+			}
+		}
+	}
 	if !ok || own.Group == "" {
-		c.Name = ref.Extra
+		c.Name = firstNonEmpty(own.Inst, ref.Extra)
 		c.Why = "This server stands alone: it is not a member of a cluster in this stack."
 		return c
 	}
 	c.Name, c.Kind = own.Group, own.Kind
+	c.design = aioJoinTarget(ref.Target, own.Group)
+	c.Proxies = len(a.dexProxiesOf(ctx, t.Stack, c))
 	c.Sharded = own.Kind == "psmdbsharded"
-	for _, m := range aioTargetableInstances(dep) {
-		if m.Group != own.Group || aioEngineForKind(m.Kind) != c.Engine {
+	for _, m := range aioRuntimeInstances(dep) {
+		if !m.Ready || m.Group != own.Group || aioEngineForKind(m.Kind) != c.Engine {
 			continue
 		}
 		c.Members = append(c.Members, dexMember{
 			ID:     dexRef{StackID: t.Stack.ID, Shape: dexShapeAIO, Target: ref.Target, Extra: m.Inst}.String(),
 			NodeID: ref.Target, Label: m.Inst, Host: m.FQDN, Router: m.Role == "mongos",
+			Config: m.Role == "config",
 		})
 	}
 	c.explain()
@@ -231,10 +293,11 @@ func (c *dexCluster) pick(ids []string) error {
 		want[id] = true
 	}
 	var out []dexMember
-	for _, m := range c.Members {
+	for _, m := range append(slices.Clone(c.Members), c.Linked...) {
 		if want[m.ID] {
 			out = append(out, m)
 			delete(want, m.ID)
+			c.Mixed = c.Mixed || m.Linked != ""
 		}
 	}
 	if len(want) > 0 {
@@ -283,6 +346,7 @@ func dexFan[T any](ctx context.Context, a *App, ms []dexMember, limit time.Durat
 					return err
 				}
 				defer ad.Close()
+				mctx := dexAskedOn(mctx, ms[i].ID)
 				at := time.Now()
 				r.AtMs = float64(at.Sub(t0).Microseconds()) / 1000
 				r.Val, err = fn(mctx, i, t, ad)
@@ -481,8 +545,8 @@ func dexDoes(engine string, req dexQueryRequest) (kind, word string) {
 			}
 		}
 	default:
-		for _, st := range dexSplitSQL(req.SQL) {
-			verb := dexVerbOf(st.Text)
+		for _, st := range dexSplitFor(engine, req.SQL) {
+			verb := st.Verb
 			up := strings.ToUpper(strings.TrimSpace(dexStripLeadingComments(st.Text)))
 			switch {
 			case dexReadVerbs[verb]:
@@ -542,6 +606,10 @@ type dexMembersRunRequest struct {
 	Writes bool   `json:"writes"`
 	Writer string `json:"writer"`
 	Each   bool   `json:"each"`
+	// RunAs is another account DBCanvas holds on the members, as a tab's.
+	RunAs string `json:"runAs"`
+	// Watch is one reading of many: it reads, and leaves no line in the history.
+	Watch bool `json:"watch"`
 }
 
 type dexMemberRun struct {
@@ -603,11 +671,27 @@ func (a *App) handleDexMembersRun(w http.ResponseWriter, r *http.Request) {
 			req.Members = []string{req.Writer}
 		}
 	}
+	if req.Watch && !readOnly {
+		writeErr(w, http.StatusBadRequest, "only a statement that reads can be watched")
+		return
+	}
 	if err := c.pick(req.Members); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	fan := dexFan(ctx, a, c.Members, time.Duration(req.TimeoutS+15)*time.Second, func(ctx context.Context, i int, t dexTarget, ad dexAdapter) (dexResult, error) {
+		if req.RunAs != "" {
+			as, err := a.dexRunAs(ctx, t, req.RunAs)
+			if err != nil {
+				return dexResult{}, err
+			}
+			own, err := a.dexOpen(ctx, as)
+			if err != nil {
+				return dexResult{}, err
+			}
+			defer own.Close()
+			t, ad = as, own
+		}
 		return a.dexRunOnMember(ctx, t, ad, req.dexQueryRequest, readOnly)
 	})
 	out := make([]dexMemberRun, len(fan))
@@ -629,6 +713,10 @@ func (a *App) handleDexMembersRun(w http.ResponseWriter, r *http.Request) {
 		if e := out[i].Result.Error; e != nil && sum.Error == nil {
 			sum.Error = &dexError{Message: m.Label + ": " + e.Message, Display: m.Label + ": " + cmp.Or(e.Display, e.Message)}
 		}
+	}
+	if req.Watch {
+		writeJSON(w, http.StatusOK, map[string]any{"members": out, "does": does, "sharded": c.Sharded, "at": time.Now().UnixMilli()})
+		return
 	}
 	// One line in the history, not one per member.
 	where := fmt.Sprintf("%d members", len(c.Members))

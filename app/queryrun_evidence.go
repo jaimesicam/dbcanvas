@@ -173,6 +173,17 @@ type qrEvServer struct {
 	slowFile      string
 	pgStmts       bool
 	dbName        string
+	at            string // the server in dexServerOf's words
+}
+
+// ownSent is how many statements DBCanvas has sent to look at the server since the last call, and
+// how many of them are SELECTs: this collector's, the gate poller's and the Explorer's.
+func (s *qrEvServer) ownSent() (all, selects float64) {
+	poll := s.srv.sent.Swap(0)
+	dexAll, dexSelects := dexObsTake(s.at)
+	all, selects = float64(s.own+poll+dexAll), float64(s.ownSelect+poll+dexSelects)
+	s.own, s.ownSelect = 0, 0
+	return all, selects
 }
 
 // qrEvidenceState is a run's evidence collector.
@@ -220,6 +231,7 @@ func (run *qrRun) evidencePrepare() {
 		return
 	}
 	ev := &qrEvidenceState{spec: spec, stop: make(chan struct{})}
+	dexObsWatch(true)
 	for _, t := range spec.Triggers {
 		c := qrEvCompiled{t: t}
 		var err error
@@ -441,6 +453,7 @@ func (run *qrRun) evidenceStop() {
 		return
 	}
 	ev.stopped = true
+	defer dexObsWatch(false)
 	close(ev.stop)
 	ev.wg.Wait()
 	var wg sync.WaitGroup
@@ -490,9 +503,9 @@ func (s *qrEvServer) q(sqlText string, args ...any) (*sql.Rows, context.CancelFu
 	if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(sqlText)), "SELECT") {
 		s.ownSelect++
 	}
-	rows, err := s.conn.QueryContext(ctx, "/* "+qrEvToken+" */ "+sqlText, args...)
+	rows, err := s.conn.QueryContext(ctx, dexTaggedLook(s.engine, sqlText, qrEvToken), args...)
 	if err != nil && qrEvConnGone(err) && s.reconnect() {
-		rows, err = s.conn.QueryContext(ctx, "/* "+qrEvToken+" */ "+sqlText, args...)
+		rows, err = s.conn.QueryContext(ctx, dexTaggedLook(s.engine, sqlText, qrEvToken), args...)
 	}
 	if err != nil {
 		cancel()
@@ -551,9 +564,9 @@ func (s *qrEvServer) exec(sqlText string, args ...any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), qrEvQueryTimeout)
 	defer cancel()
 	s.own++
-	_, err := s.conn.ExecContext(ctx, "/* "+qrEvToken+" */ "+sqlText, args...)
+	_, err := s.conn.ExecContext(ctx, dexTaggedLook(s.engine, sqlText, qrEvToken), args...)
 	if err != nil && qrEvConnGone(err) && s.reconnect() {
-		_, err = s.conn.ExecContext(ctx, "/* "+qrEvToken+" */ "+sqlText, args...)
+		_, err = s.conn.ExecContext(ctx, dexTaggedLook(s.engine, sqlText, qrEvToken), args...)
 	}
 	return err
 }

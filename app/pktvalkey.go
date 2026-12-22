@@ -406,6 +406,9 @@ func pktValkeyCommand(p *pktPacket, c *pktConn, dir *pktDirState, v respValue, t
 		c.stream.Queries++
 	}
 	p.Command = name
+	if !valkeyIsChatter(name) {
+		p.stmt = dexInValkey(p.stmt, append([]string{name}, args...))
+	}
 	key := ""
 	if len(args) > 0 {
 		key = args[0]

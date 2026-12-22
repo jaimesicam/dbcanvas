@@ -5,9 +5,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../Icons.jsx'
 import { Badge, Button, EmptyState, inputCls } from '../../ui.jsx'
+import { keyIs } from '../../../lib/dbxKeys.js'
 import { copyText, download, fmtBytes, fmtNumber } from '../../../lib/dbxApi.js'
 import { errText, schemaApi } from './api.js'
 import { DETAILS, layoutSchema, mermaid, neighbourhood } from './layout.js'
+import { Queries } from '../Queries.jsx'
+import { KeepButton } from '../KeepButton.jsx'
+import { pictureCell } from '../../../lib/dbxKeep.js'
 
 const FONT = 'ui-monospace, SFMono-Regular, Menlo, monospace'
 const SANS = 'ui-sans-serif, system-ui, sans-serif'
@@ -15,11 +19,11 @@ const SANS = 'ui-sans-serif, system-ui, sans-serif'
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const sizeOf = (t) => [t.rows != null ? `~${fmtNumber(t.rows)} rows` : '', t.bytes != null ? fmtBytes(t.bytes) : ''].filter(Boolean).join(' · ')
 
-export function Picture({ conn, where, openObject, say }) {
+export function Picture({ conn, where, start = '', openObject, say }) {
   const [cat, setCat] = useState(null)
   const [err, setErr] = useState('')
   const [gen, setGen] = useState(0)
-  const [around, setAround] = useState('') // a table that is not among the ones read
+  const [around, setAround] = useState(start) // a table to draw it around, among the ones read or not
   useEffect(() => {
     setCat(null); setErr('')
     if (!conn || !where.database) return undefined
@@ -39,11 +43,11 @@ export function Picture({ conn, where, openObject, say }) {
   }
   if (!cat) return <div role="status" className="p-6 text-sm text-muted">Reading the tables of {where.database}…</div>
   if (!cat.tables.length) return <EmptyState icon={<Icon.Table size={18} />} title={`No tables in ${where.schema || where.database}`} text="Create one, or pick another database." />
-  return <PictureView key={`${where.database}/${where.schema}/${around}`} cat={cat} start={around} onRefresh={() => setGen((g) => g + 1)} onAround={setAround} say={say}
+  return <PictureView conn={conn} key={`${where.database}/${where.schema}/${around}`} cat={cat} start={around} onRefresh={() => setGen((g) => g + 1)} onAround={setAround} say={say}
     onOpen={(t) => openObject(conn, { database: where.database, schema: t.schema || where.schema || '', name: t.name, kind: t.kind })} />
 }
 
-export function PictureView({ cat, start = '', onOpen, onRefresh, onAround, say = () => {} }) {
+export function PictureView({ conn, cat, start = '', onOpen, onRefresh, onAround, say = () => {} }) {
   const many = cat.tables.length > 60
   const [detail, setDetail] = useState(many ? 'names' : 'keys')
   const [q, setQ] = useState('')
@@ -120,10 +124,11 @@ export function PictureView({ cat, start = '', onOpen, onRefresh, onAround, say 
   }
 
   const name = `${cat.schema || cat.database}-schema`.replace(/[^\w.-]+/g, '-')
-  const saveSVG = () => {
+  const drawn = () => {
     const css = getComputedStyle(document.documentElement)
-    download(`${name}.svg`, svgFile(scene.current.innerHTML, lay, (v) => css.getPropertyValue(v).trim()), 'image/svg+xml')
+    return svgFile(scene.current.innerHTML, lay, (v) => css.getPropertyValue(v).trim())
   }
+  const saveSVG = () => download(`${name}.svg`, drawn(), 'image/svg+xml')
   const saveText = () => mermaid(shown.tables, shown.refs, detail)
 
   const guesses = cat.refs.some((r) => r.guess)
@@ -175,6 +180,7 @@ export function PictureView({ cat, start = '', onOpen, onRefresh, onAround, say 
         <Button size="sm" variant="subtle" onClick={saveSVG} title="Save what is drawn as an SVG file">SVG</Button>
         <Button size="sm" variant="subtle" onClick={async () => say(await copyText(saveText()) ? 'Copied as Mermaid text.' : 'The browser did not allow copying.')} title="Copy what is drawn as Mermaid text, which GitHub, GitLab and most wikis draw">Copy as text</Button>
         <Button size="sm" variant="subtle" onClick={() => download(`${name}.mmd`, saveText())} title="Save the Mermaid text as a file">Save text</Button>
+        {conn && <KeepButton cell={() => pictureCell({ conn, cat, text: saveText(), svg: drawn() })} />}
         <button type="button" aria-label="Read the tables again" title="Read the tables again" onClick={onRefresh} className="rounded-md border p-1.5 hover:bg-surface2"><Icon.Refresh size={12} /></button>
       </div>
       {(cat.total > cat.tables.filter((t) => !t.outside).length || (cat.notes || []).length > 0) && (
@@ -213,6 +219,7 @@ export function PictureView({ cat, start = '', onOpen, onRefresh, onAround, say 
             onFocus={() => setFocus({ id: chosen.id, depth: 1 })} />
         )}
       </div>
+      <div className="shrink-0 border-t px-3 py-1.5 empty:hidden"><Queries list={cat.queries} more={cat.queriesMore} conn={conn} database={cat.database} say={say} /></div>
     </div>
   )
 }
@@ -283,9 +290,9 @@ function TableBox({ n, share, selected, dim, onSelect, onOpen, onFocus }) {
       role="button" tabIndex={0} aria-label={`${n.id}${size ? `, ${size}` : ''}`} aria-pressed={selected}
       onClick={onSelect} onDoubleClick={onOpen}
       onKeyDown={(e) => {
-        if (e.key === ' ') { e.preventDefault(); onSelect() }
-        if (e.key === 'Enter') onOpen()
-        if (e.key === 'f' && !e.metaKey && !e.ctrlKey) onFocus()
+        if (keyIs(e, 'tablePick')) { e.preventDefault(); onSelect() }
+        else if (keyIs(e, 'tableOpen')) onOpen()
+        else if (keyIs(e, 'tableFocus')) onFocus()
       }}>
       <title>{`${n.id}${size ? `\n${size}` : ''}`}</title>
       <rect width={n.w} height={n.h} rx="6" fill="var(--surface)" stroke={selected ? 'var(--primary)' : 'var(--border)'} strokeWidth={selected ? 2 : 1} strokeDasharray={t.outside ? '4 3' : undefined} />

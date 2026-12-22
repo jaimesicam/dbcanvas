@@ -102,7 +102,7 @@ func pktKnownPortRoles() map[int]string {
 	return map[int]string{
 		3306: pktRoleMySQL, 6033: pktRoleMySQL, 6032: pktRoleMySQL, // MySQL, ProxySQL client and admin
 		4567: pktRoleGaleraGCS, 4568: pktRoleGaleraIST, 4444: pktRoleGaleraSST,
-		5432: pktRolePostgres, 6432: pktRolePostgres, // PostgreSQL, PgBouncer
+		5432: pktRolePostgres, 6432: pktRolePostgres, 6133: pktRolePostgres, // PostgreSQL, PgBouncer, ProxySQL
 		8008: pktRolePatroniREST, 2379: pktRoleEtcdClient, 2380: pktRoleEtcdPeer,
 		27017: pktRoleMongo,
 		6379:  pktRoleValkey, 16379: pktRoleValkeyBus, 26379: pktRoleSentinel,

@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -30,9 +31,26 @@ func dexPGUnqualify(text, schema, with string) string {
 
 var dexPGPlain = regexp.MustCompile(`^[a-z_][a-z0-9_$]*$`)
 
+// dexPGWords are the keywords that a name is quoted for (pg_get_keywords, all but the unreserved).
+var dexPGWords = func() map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.Fields("all analyse analyze and any array as asc asymmetric authorization between bigint binary bit boolean both case cast char character check coalesce " +
+		"collate collation column concurrently constraint create cross current_catalog current_date current_role current_schema current_time current_timestamp " +
+		"current_user dec decimal default deferrable desc distinct do else end except exists extract false fetch float for foreign freeze from full grant " +
+		"greatest group grouping having ilike in initially inner inout int integer intersect interval into is isnull join json json_array json_arrayagg " +
+		"json_exists json_object json_objectagg json_query json_scalar json_serialize json_table json_value lateral leading least left like limit localtime " +
+		"localtimestamp merge_action national natural nchar none normalize not notnull null nullif numeric offset on only or order out outer overlaps overlay " +
+		"placing position precision primary real references returning right row select session_user setof similar smallint some substring symmetric system_user " +
+		"table tablesample then time timestamp to trailing treat trim true union unique user using values varchar variadic verbose when where window with " +
+		"xmlattributes xmlconcat xmlelement xmlexists xmlforest xmlnamespaces xmlparse xmlpi xmlroot xmlserialize xmltable") {
+		out[w] = true
+	}
+	return out
+}()
+
 // dexPGIdent quotes a name as the server's own output does: only where it must.
 func dexPGIdent(n string) string {
-	if dexPGPlain.MatchString(n) {
+	if dexPGPlain.MatchString(n) && !dexPGWords[n] {
 		return n
 	}
 	return dexQuoteIdent(dexPostgres, n)
@@ -40,16 +58,33 @@ func dexPGIdent(n string) string {
 
 func dexPGRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 	in := dexPGUserSchema(s.Schema)
+	rel := in // the tables to read, and what is on them
+	if s.only != "" {
+		rel += " AND c.relname = " + dexQuoteLiteral(dexPostgres, s.only)
+	}
 	read := func(q string) ([]map[string]any, error) {
 		rows, cut, err := dexCatRead(ctx, ad, s.Database, dexPGBare+q)
 		if cut {
-			err = fmt.Errorf("the database has more objects than can be read at once; pick one schema")
+			err = fmt.Errorf("the database has more objects than can be read at once")
+			if s.Schema == "" && s.max == 0 {
+				err = fmt.Errorf("%w; pick one schema", err)
+			}
 		}
 		return rows, err
 	}
-	opt := func(what string, err error) {
+	// all is a read of what does not belong to one table.
+	all := func(q string) ([]map[string]any, error) {
+		if s.only != "" {
+			return nil, nil
+		}
+		return read(q)
+	}
+	opt := func(what string, err error, kinds ...string) {
 		if err != nil {
 			s.notes = append(s.notes, what+" could not be read: "+err.Error())
+			for _, k := range kinds {
+				s.skip(k, "")
+			}
 		}
 	}
 	norm := func(t string) string {
@@ -81,42 +116,45 @@ func dexPGRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 	if s.Schema != "" && len(rows) == 0 {
 		return fmt.Errorf("there is no schema %s in %s", s.Schema, s.Database)
 	}
-	if s.Schema == "" {
+	if s.Schema == "" && s.only == "" {
 		for _, r := range rows {
 			n := dexCatStr(r["n"])
 			d := "CREATE SCHEMA " + dexPGIdent(n)
 			s.objs = append(s.objs, dexCmpObj{Kind: "schema", Schema: n, Base: n, Name: n, Def: d, Norm: d})
 		}
 	}
-	rows, err = read(`SELECT pg_encoding_to_char(d.encoding) AS e, d.datcollate AS c, d.datctype AS t FROM dex, pg_catalog.pg_database d WHERE d.datname = current_database()`)
+	rows, err = all(`SELECT pg_encoding_to_char(d.encoding) AS e, d.datcollate AS c, d.datctype AS t FROM dex, pg_catalog.pg_database d WHERE d.datname = current_database()`)
 	opt("The database's encoding", err)
 	for _, r := range rows {
 		for _, p := range [][2]string{{"encoding", "e"}, {"collation", "c"}, {"character type", "t"}} {
 			s.options = append(s.options, dexCmpItem{Kind: "option", Name: p[0], Def: dexCatStr(r[p[1]]), Norm: strings.ToLower(strings.ReplaceAll(dexCatStr(r[p[1]]), "-", ""))})
 		}
 	}
-	rows, err = read(`SELECT x.extname AS n, x.extversion AS v FROM dex, pg_catalog.pg_extension x ORDER BY 1`)
-	opt("Extensions", err)
+	rows, err = all(`SELECT x.extname AS n, x.extversion AS v FROM dex, pg_catalog.pg_extension x ORDER BY 1`)
+	opt("Extensions", err, "extension")
 	for _, r := range rows {
 		n := dexCatStr(r["n"])
 		s.objs = append(s.objs, dexCmpObj{Kind: "extension", Base: n, Name: n, Def: "CREATE EXTENSION " + dexPGIdent(n) + " VERSION '" + dexCatStr(r["v"]) + "'",
 			Norm: dexCatStr(r["v"]), Parts: map[string]string{"version": dexCatStr(r["v"])}})
 	}
-	rows, err = read(`SELECT n.nspname AS s, t.typname AS n, (SELECT json_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_catalog.pg_enum e WHERE e.enumtypid = t.oid)::text AS l
+	rows, err = all(`SELECT t.oid::bigint AS o, n.nspname AS s, t.typname AS n, (SELECT json_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_catalog.pg_enum e WHERE e.enumtypid = t.oid)::text AS l
 	  FROM dex, pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE t.typtype = 'e' AND ` + in + notExt("pg_type", "t.oid") + ` ORDER BY 1, 2`)
-	opt("Types", err)
+	opt("Types", err, "type")
 	for _, r := range rows {
 		labels := dexCatList(r["l"])
-		obj("type", r, "CREATE TYPE "+qual(r)+" AS ENUM ("+dexInList(dexPostgres, labels)+")").Parts["labels"] = strings.Join(labels, "\x00")
+		p := obj("type", r, "CREATE TYPE "+qual(r)+" AS ENUM ("+dexInList(dexPostgres, labels)+")").Parts
+		p["labels"], p["oid"] = strings.Join(labels, "\x00"), dexCatStr(r["o"])
 	}
-	rows, err = read(`SELECT n.nspname AS s, c.relname AS n, pg_catalog.format_type(q.seqtypid, NULL) AS ty, q.seqstart AS st, q.seqincrement AS inc, q.seqmin AS mi, q.seqmax AS ma, q.seqcycle AS cy,
+	opt("Composite types", dexPGReadComposites(in, notExt("pg_type", "t.oid"), all, norm, obj, qual), "composite type")
+	opt("Range types", dexPGReadRanges(in, notExt("pg_type", "t.oid"), all, obj, qual), "range type")
+	rows, err = all(`SELECT n.nspname AS s, c.relname AS n, pg_catalog.format_type(q.seqtypid, NULL) AS ty, q.seqstart AS st, q.seqincrement AS inc, q.seqmin AS mi, q.seqmax AS ma, q.seqcycle AS cy,
 	    (SELECT json_build_array(tn.nspname, t.relname, a.attname)::text FROM pg_catalog.pg_depend d
 	       JOIN pg_catalog.pg_class t ON t.oid = d.refobjid JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
 	       JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid
 	       WHERE d.classid = 'pg_catalog.pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'a' LIMIT 1) AS own
 	  FROM dex, pg_catalog.pg_sequence q JOIN pg_catalog.pg_class c ON c.oid = q.seqrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 	  WHERE ` + in + ` AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_catalog.pg_class'::regclass AND d.objid = c.oid AND d.deptype IN ('i','e')) ORDER BY 1, 2`)
-	opt("Sequences", err)
+	opt("Sequences", err, "sequence")
 	for _, r := range rows {
 		cycle := ""
 		if on, _ := dexBool(r["cy"]); on {
@@ -131,14 +169,15 @@ func dexPGRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 		}
 	}
 
-	if err := dexPGReadTables(s, in, notExt("pg_class", "c.oid"), read, norm, obj, qual); err != nil {
+	if err := dexPGReadTables(s, rel, notExt("pg_class", "c.oid"), read, norm, obj, qual); err != nil {
 		return err
 	}
 
-	rows, err = read(`SELECT n.nspname AS s, p.proname AS b, p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS n, p.prokind::text AS k,
+	rows, err = all(`SELECT n.nspname AS s, p.proname AS b, p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS n, p.prokind::text AS k,
 	    pg_catalog.pg_get_functiondef(p.oid) AS d, COALESCE(pg_catalog.pg_get_function_result(p.oid), '') AS res
-	  FROM dex, pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE p.prokind IN ('f','p','w') AND ` + in + notExt("pg_proc", "p.oid") + ` ORDER BY 1, 3`)
-	opt("Routines", err)
+	  FROM dex, pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE p.prokind IN ('f','p','w') AND ` + in + notExt("pg_proc", "p.oid") + `
+	    AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_catalog.pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'i') ORDER BY 1, 3`) // a range type makes its own
+	opt("Routines", err, "function", "procedure")
 	for _, r := range rows {
 		kind := "function"
 		if dexCatStr(r["k"]) == "p" {
@@ -151,18 +190,39 @@ func dexPGRead(ctx context.Context, ad dexAdapter, s *dexCmpSide) error {
 		o.Parts["result"] = dexCatStr(r["res"])
 		o.Parts["drop"] = "DROP " + strings.ToUpper(kind) + " " + dexPGIdent(o.Schema) + "." + dexPGIdent(o.Base) + args
 	}
-	rows, err = read(`SELECT n.nspname AS s, c.relname AS t, g.tgname AS n, pg_catalog.pg_get_triggerdef(g.oid) AS d
+	rows, err = read(`SELECT n.nspname AS s, c.relname AS t, g.tgname AS n, pg_catalog.pg_get_triggerdef(g.oid) AS d, g.tgenabled::text AS e
 	  FROM dex, pg_catalog.pg_trigger g JOIN pg_catalog.pg_class c ON c.oid = g.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-	  WHERE NOT g.tgisinternal AND NOT c.relispartition AND ` + in + ` ORDER BY 1, 2, 3`)
-	opt("Triggers", err)
+	  WHERE NOT g.tgisinternal AND g.tgparentid = 0 AND ` + rel + notExt("pg_class", "c.oid") + ` ORDER BY 1, 2, 3`)
+	opt("Triggers", err, "trigger")
 	for _, r := range rows {
 		o := obj("trigger", r, dexCatStr(r["d"]))
 		o.Table = name(o.Schema, dexCatStr(r["t"]))
 		o.Name = o.Base + " on " + o.Table
 		o.Parts["drop"] = "DROP TRIGGER " + dexPGIdent(o.Base) + " ON " + dexPGIdent(o.Schema) + "." + dexPGIdent(dexCatStr(r["t"]))
+		dexPGState(o, r)
 	}
-	s.notes = append(s.notes, "Domains, aggregates, row security policies, privileges, owners and comments are not compared.")
+	opt("Rules", dexPGReadRules(rel, notExt("pg_class", "c.oid"), read, obj, name), "rule")
+	opt("Extended statistics", dexPGReadStatistics(rel, notExt("pg_class", "c.oid"), read, obj, name), "statistics")
+	if s.Schema == "" {
+		opt("Publications", dexPGReadPublications(s, all), "publication")
+	}
+	opt("Domains", dexPGReadDomains(in, notExt("pg_type", "t.oid"), all, obj, qual), "domain")
+	opt("Comments, owners, privileges and row security", dexPGReadMeta(s, in, rel, read, norm), "comment", "owner", "privilege", "row security", "policy")
+	s.notes = append(s.notes, dexPGNotCompared(s))
 	return nil
+}
+
+// dexPGNotCompared names what the reader above leaves out.
+func dexPGNotCompared(s *dexCmpSide) string {
+	const table = "the storage, compression and statistics target of a column, the options of an identity column's sequence, a table's replica identity, access method and tablespace, and security labels"
+	if s.only != "" {
+		return "Not compared: " + table + ". The types and functions a table uses are compared with the whole database."
+	}
+	n := "Not compared: aggregates, operators, casts, base types, collations, text search objects, languages, event triggers, subscriptions, foreign servers and user mappings, default privileges"
+	if s.Schema != "" {
+		n += ", publications (they belong to the database, and are compared when no schema is picked)"
+	}
+	return n + ", the owner and comment of a trigger, rule, statistics object or publication, " + table + "."
 }
 
 func dexPGReadTables(s *dexCmpSide, in, notExt string, read func(string) ([]map[string]any, error), norm func(string) string,
@@ -171,9 +231,10 @@ func dexPGReadTables(s *dexCmpSide, in, notExt string, read func(string) ([]map[
 	    CASE WHEN c.relkind = 'p' THEN pg_catalog.pg_get_partkeydef(c.oid) END AS pk, CASE WHEN c.relispartition THEN pg_catalog.pg_get_expr(c.relpartbound, c.oid) END AS bound,
 	    (SELECT quote_ident(pn.nspname) || '.' || quote_ident(p.relname) FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class p ON p.oid = i.inhparent
 	       JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE i.inhrelid = c.oid ORDER BY i.inhseqno LIMIT 1) AS parent,
-	    CASE WHEN c.relkind IN ('v','m') THEN pg_catalog.pg_get_viewdef(c.oid) END AS d
+	    CASE WHEN c.relkind IN ('v','m') THEN pg_catalog.pg_get_viewdef(c.oid) END AS d, fs.srvname AS srv, ` + dexPGOptionsOf("ft.ftoptions") + ` AS fo
 	  FROM dex, pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-	  WHERE c.relkind IN ('r','p','v','m') AND ` + in + notExt + ` ORDER BY c.relispartition, 2, 3`)
+	  LEFT JOIN pg_catalog.pg_foreign_table ft ON ft.ftrelid = c.oid LEFT JOIN pg_catalog.pg_foreign_server fs ON fs.oid = ft.ftserver
+	  WHERE c.relkind IN ('r','p','v','m','f') AND ` + in + notExt + ` ORDER BY c.relispartition, 2, 3`)
 	if err != nil {
 		return err
 	}
@@ -195,7 +256,11 @@ func dexPGReadTables(s *dexCmpSide, in, notExt string, read func(string) ([]map[
 			o = obj(kind, r, head+qual(r)+with+" AS\n"+strings.TrimSuffix(strings.TrimSpace(dexCatStr(r["d"])), ";"))
 		default:
 			tables++
-			o = obj("table", r, "")
+			kind := "table"
+			if dexCatStr(r["k"]) == "f" {
+				kind = "foreign table"
+			}
+			o = obj(kind, r, "")
 			o.Norm = ""
 			o.Parts["parent"], o.Parts["bound"], o.Parts["partkey"] = dexCatStr(r["parent"]), dexCatStr(r["bound"]), dexCatStr(r["pk"])
 			for _, p := range []struct{ name, val, def string }{
@@ -215,11 +280,23 @@ func dexPGReadTables(s *dexCmpSide, in, notExt string, read func(string) ([]map[
 					}
 				}
 			}
+			if kind == "foreign table" {
+				d := "SERVER " + dexPGIdent(dexCatStr(r["srv"]))
+				o.Items = append(o.Items, dexCmpItem{Kind: "option", Name: "SERVER", Def: d, Norm: d})
+				if fo := dexPGPairs(r["fo"]); len(fo) > 0 {
+					d := dexPGOptions(fo)
+					o.Items = append(o.Items, dexCmpItem{Kind: "option", Name: "OPTIONS", Def: d, Norm: d, Parts: map[string]string{"options": dexCatStr(r["fo"])}})
+				}
+			}
 		}
 		at[dexCatStr(r["o"])] = len(s.objs) - 1
 	}
-	if tables > dexCmpMaxTables {
-		return fmt.Errorf("there are %d tables to compare; up to %d are compared, so pick one schema", tables, dexCmpMaxTables)
+	if tables > s.most() {
+		pick := ", so pick one schema"
+		if s.max > 0 {
+			pick = ""
+		}
+		return fmt.Errorf("there are %d tables to compare; up to %d are compared%s", tables, s.most(), pick)
 	}
 	// Each item goes to its table; one of a table that is not read (an extension's) goes nowhere.
 	item := func(r map[string]any, it dexCmpItem) {
@@ -228,20 +305,25 @@ func dexPGReadTables(s *dexCmpSide, in, notExt string, read func(string) ([]map[
 		}
 	}
 	rows, err = read(`SELECT a.attrelid::bigint AS o, a.attname AS n, pg_catalog.format_type(a.atttypid, a.atttypmod) AS ty, a.attnotnull AS nn, a.attidentity::text AS id, a.attgenerated::text AS ge,
-	    pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS de, CASE WHEN a.attcollation <> t.typcollation THEN quote_ident(cn.nspname) || '.' || quote_ident(co.collname) END AS co
+	    pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS de, CASE WHEN a.attcollation <> t.typcollation THEN quote_ident(cn.nspname) || '.' || quote_ident(co.collname) END AS co, ` + dexPGOptionsOf("a.attfdwoptions") + ` AS fo
 	  FROM dex, pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 	  JOIN pg_catalog.pg_type t ON t.oid = a.atttypid LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
 	  LEFT JOIN pg_catalog.pg_collation co ON co.oid = a.attcollation LEFT JOIN pg_catalog.pg_namespace cn ON cn.oid = co.collnamespace
-	  WHERE c.relkind IN ('r','p') AND a.attnum > 0 AND NOT a.attisdropped AND ` + in + ` ORDER BY a.attrelid, a.attnum`)
+	  WHERE c.relkind IN ('r','p','f') AND a.attnum > 0 AND NOT a.attisdropped AND ` + in + ` ORDER BY a.attrelid, a.attnum`)
 	if err != nil {
 		return err
 	}
 	for _, r := range rows {
 		p := map[string]string{"type": dexCatStr(r["ty"]), "default": dexCatStr(r["de"])}
+		def := p["type"]
+		if fo := dexPGPairs(r["fo"]); len(fo) > 0 {
+			def += " " + dexPGOptions(fo)
+			p["options"] = dexCatStr(r["fo"])
+		}
 		if c := dexCatStr(r["co"]); c != "" {
 			p["type"] += " COLLATE " + c
+			def += " COLLATE " + c
 		}
-		def := p["type"]
 		switch {
 		case dexCatStr(r["ge"]) == "s":
 			p["generated"] = "GENERATED ALWAYS AS (" + p["default"] + ") STORED"
@@ -298,11 +380,14 @@ func dexPGReadTables(s *dexCmpSide, in, notExt string, read func(string) ([]map[
 		if ok, _ := dexBool(r["v"]); !ok {
 			s.notes = append(s.notes, "On "+s.Connection+", the index "+n+" is not valid: its build failed or is still running.")
 		}
-		item(r, dexCmpItem{Kind: "index", Name: n, Def: def, Norm: norm(def),
-			Parts: map[string]string{"drop": "DROP INDEX " + qual(r), "body": norm(strings.Replace(def, "INDEX "+dexPGIdent(n)+" ON", "INDEX ON", 1))}})
+		parts := map[string]string{"drop": "DROP INDEX " + qual(r), "body": norm(strings.Replace(def, "INDEX "+dexPGIdent(n)+" ON", "INDEX ON", 1))}
+		if ok, _ := dexBool(r["v"]); !ok {
+			parts["invalid"] = "1"
+		}
+		item(r, dexCmpItem{Kind: "index", Name: n, Def: def, Norm: norm(def), Parts: parts})
 	}
 	for _, i := range at {
-		if o := &s.objs[i]; o.Kind == "table" {
+		if o := &s.objs[i]; o.Kind == "table" || o.Kind == "foreign table" {
 			o.Def = dexPGCreate(o, true)
 		}
 	}
@@ -339,6 +424,9 @@ func dexPGCreate(o *dexCmpObj, all bool) string {
 			}
 		}
 	}
+	if o.Kind == "foreign table" {
+		unlogged = "FOREIGN "
+	}
 	sql := "CREATE " + unlogged + "TABLE " + table
 	if o.Parts["bound"] != "" {
 		sql += " PARTITION OF " + o.Parts["parent"]
@@ -365,14 +453,22 @@ func dexPGScriptTo(from, to *dexCmpSide) []dexCmpStmt {
 		}
 		return dexPGUnqualify(s, from.Schema, to.Schema)
 	}
-	var early, drop, tables, late, fks, code, last []dexCmpStmt
+	var first, drop, early, tables, late, fks, code, last []dexCmpStmt
 	add := func(l *[]dexCmpStmt, obj, sql, loses string) { *l = append(*l, dexCmpStmt{obj, sql + ";", loses}) }
 	for _, d := range dexCmpItems(from.options, to.options) {
 		early = append(early, dexCmpStmt{Object: to.Database, SQL: "-- The " + d.Name + " is " + d.Left + " there and " + d.Right + " here. It is fixed when a database is created."})
 	}
-	var views []*dexCmpObj
+	// What is dropped and made again loses its triggers and rules.
+	remade := map[string]bool{}
 	for i := range from.objs {
 		o := &from.objs[i]
+		if p := to.find(o.Kind, o.Name); p != nil && (o.Kind == "view" || o.Kind == "matview") && p.Norm != o.Norm ||
+			p != nil && o.Kind == "foreign table" && dexPGServer(o) != dexPGServer(p) {
+			remade[o.Name] = true
+		}
+	}
+	var views []*dexCmpObj
+	for _, o := range dexPGByAge(from.objs) {
 		p := to.find(o.Kind, o.Name)
 		same := p != nil && p.Norm == o.Norm
 		switch o.Kind {
@@ -392,6 +488,32 @@ func dexPGScriptTo(from, to *dexCmpSide) []dexCmpStmt {
 			} else if !same {
 				early = append(early, dexPGEnum(o, p)...)
 			}
+		case "composite type":
+			if p == nil {
+				add(&early, o.Name, re(o.Def), "")
+			} else {
+				early = append(early, dexPGComposite(o, p, re)...)
+			}
+		case "range type":
+			if same {
+				continue
+			}
+			if p != nil || strings.Contains(o.Def, "CANONICAL = ") {
+				early = append(early, dexCmpStmt{Object: o.Name, SQL: "-- " + strings.ReplaceAll(re(o.Def), "\n", " ") + "\n-- A range type cannot be changed, and one with a canonical function needs that function first: make it by hand."})
+				continue
+			}
+			for i := range from.objs { // the function that measures its ranges is needed first
+				if f := &from.objs[i]; f.Kind == "function" && strings.Contains(o.Def, " SUBTYPE_DIFF = "+dexPGIdent(f.Schema)+"."+dexPGIdent(f.Base)) {
+					add(&early, f.Name, re(f.Def), "")
+				}
+			}
+			add(&early, o.Name, re(o.Def), "")
+		case "domain":
+			if p == nil {
+				add(&early, o.Name, re(o.Def), "")
+			} else {
+				early = append(early, dexPGDomain(o, p, re)...)
+			}
 		case "sequence":
 			if p == nil {
 				add(&early, o.Name, re(o.Def), "")
@@ -401,7 +523,11 @@ func dexPGScriptTo(from, to *dexCmpSide) []dexCmpStmt {
 			} else if !same {
 				add(&early, o.Name, strings.Replace(re(o.Def), "CREATE SEQUENCE", "ALTER SEQUENCE", 1), "")
 			}
-		case "table":
+		case "table", "foreign table":
+			if p != nil && remade[o.Name] {
+				add(&tables, o.Name, "DROP FOREIGN TABLE "+dexPGIdent(p.Schema)+"."+dexPGIdent(p.Base), "")
+				p = nil
+			}
 			if p == nil {
 				add(&tables, o.Name, re(dexPGCreate(o, false)), "")
 				for _, it := range o.Items {
@@ -423,29 +549,68 @@ func dexPGScriptTo(from, to *dexCmpSide) []dexCmpStmt {
 			} else if o.Kind == "matview" {
 				dexPGAlter(o, p, re, &drop, &tables, &late, &fks)
 			}
-		default: // function, procedure, trigger
+		case "trigger", "rule", "statistics":
+			gone := remade[o.Table]
+			if !same || gone {
+				if p != nil && !gone {
+					add(&first, o.Name, p.Parts["drop"], "")
+				}
+				add(&last, o.Name, re(o.Def), "")
+				p = nil
+			}
+			if want := dexPGStateSQL(o); p == nil && want != "ENABLE" || p != nil && want != dexPGStateSQL(p) {
+				on := dexPGIdent(o.Schema) + "." + dexPGIdent(o.Parts["on"])
+				add(&last, o.Name, re("ALTER TABLE "+on+" "+want+" "+strings.ToUpper(o.Kind)+" "+dexPGIdent(o.Base)), "")
+			}
+		case "publication":
+			if p != nil && dexPGAllTables(o) != dexPGAllTables(p) {
+				add(&first, o.Name, "DROP PUBLICATION "+dexPGIdent(o.Name), "")
+				p = nil
+			}
+			if p == nil {
+				add(&last, o.Name, o.Def, "")
+			} else {
+				last = append(last, dexPGPublicationAlter(o, p)...)
+			}
+		default: // function, procedure
 			if same {
 				continue
 			}
-			if p != nil && (o.Kind == "trigger" || p.Parts["result"] != o.Parts["result"]) {
+			if p != nil && p.Parts["result"] != o.Parts["result"] {
 				add(&drop, o.Name, p.Parts["drop"], "")
 			}
-			if o.Kind == "trigger" {
-				add(&last, o.Name, re(o.Def), "")
-			} else {
-				add(&code, o.Name, re(o.Def), "")
-			}
+			add(&code, o.Name, re(o.Def), "")
 		}
 	}
 	for _, v := range dexCmpViewOrder(views) {
 		add(&code, v.Name, re(v.Def), "")
 		for _, it := range v.Items {
+			if it.Kind != "index" {
+				continue
+			}
 			add(&code, v.Name, re(it.Def), "")
 		}
 	}
-	var tableDrops, typeDrops []dexCmpStmt
-	for i := range to.objs {
-		o := &to.objs[i]
+	// Last of all, when everything they are about is there. A view that is made again lost them.
+	var meta []dexCmpStmt
+	for i := range from.objs {
+		o := &from.objs[i]
+		p := to.find(o.Kind, o.Name)
+		at := p
+		if p == nil || remade[o.Name] {
+			p = nil
+			made := *o
+			if from.Schema != to.Schema && made.Schema == from.Schema {
+				made.Schema = to.Schema
+				made.Parts = map[string]string{"drop": re(o.Parts["drop"])}
+			}
+			at = &made
+		}
+		meta = append(meta, dexPGMetaScript(o, p, at, re)...)
+	}
+	var tableDrops, seqDrops, typeDrops, fnDrops, endDrops []dexCmpStmt
+	before := func(l *[]dexCmpStmt, obj, sql string) { *l = append([]dexCmpStmt{{obj, sql + ";", ""}}, *l...) }
+	for _, o := range dexPGByAge(to.objs) {
 		if from.find(o.Kind, o.Name) != nil {
 			continue
 		}
@@ -461,28 +626,42 @@ func dexPGScriptTo(from, to *dexCmpSide) []dexCmpStmt {
 			tableDrops = append([]dexCmpStmt{{o.Name, "DROP TABLE " + n + ";", "the table and its rows"}}, tableDrops...)
 		case "view", "matview":
 			add(&drop, o.Name, dexPGDropView(o), "")
-		case "trigger":
-			if from.find("table", o.Table) != nil {
-				add(&drop, o.Name, o.Parts["drop"], "")
+		case "foreign table":
+			tableDrops = append([]dexCmpStmt{{o.Name, "DROP FOREIGN TABLE " + n + ";", ""}}, tableDrops...)
+		case "publication":
+			add(&first, o.Name, "DROP PUBLICATION "+dexPGIdent(o.Name), "")
+		case "trigger", "rule", "statistics":
+			if dexPGHas(from, o.Table) && !remade[o.Table] {
+				add(&first, o.Name, o.Parts["drop"], "")
 			}
 		case "function", "procedure":
-			add(&last, o.Name, o.Parts["drop"], "")
+			// After what is made of it, else before what it takes and returns.
+			used := slices.ContainsFunc(to.objs, func(x dexCmpObj) bool {
+				return (x.Kind == "table" || x.Kind == "foreign table" || dexPGTypeKinds[x.Kind]) && dexHasWord(x.Def, dexPGIdent(o.Schema)+"."+dexPGIdent(o.Base))
+			})
+			if used {
+				add(&fnDrops, o.Name, o.Parts["drop"], "")
+			} else {
+				add(&last, o.Name, o.Parts["drop"], "")
+			}
 		case "sequence":
 			// One that a column owns goes with the column.
 			t := from.find("table", o.Table)
 			if o.Parts["owner"] == "" || (t != nil && dexIndexOf(dexCmpColumns(t.Items), o.Parts["column"]) >= 0) {
-				add(&typeDrops, o.Name, "DROP SEQUENCE "+n, "the sequence's position")
+				add(&seqDrops, o.Name, "DROP SEQUENCE "+n, "the sequence's position")
 			}
-		case "type":
-			add(&typeDrops, o.Name, "DROP TYPE "+n, "")
+		case "type", "composite type", "range type":
+			before(&typeDrops, o.Name, "DROP TYPE "+n) // a type goes before those it is made of
+		case "domain":
+			before(&typeDrops, o.Name, "DROP DOMAIN "+n)
 		case "extension":
-			add(&typeDrops, o.Name, "DROP EXTENSION "+dexPGIdent(o.Name), "")
+			before(&endDrops, o.Name, "DROP EXTENSION "+dexPGIdent(o.Name))
 		case "schema":
-			add(&typeDrops, o.Name, "DROP SCHEMA "+dexPGIdent(o.Name), "")
+			before(&endDrops, o.Name, "DROP SCHEMA "+dexPGIdent(o.Name))
 		}
 	}
 	var out []dexCmpStmt
-	for _, l := range [][]dexCmpStmt{drop, early, tables, late, fks, code, last, tableDrops, typeDrops} {
+	for _, l := range [][]dexCmpStmt{first, drop, early, tables, late, fks, code, last, meta, tableDrops, seqDrops, typeDrops, fnDrops, endDrops} {
 		out = append(out, l...)
 	}
 	return out
@@ -523,7 +702,11 @@ func dexPGEnum(o, p *dexCmpObj) []dexCmpStmt {
 
 func dexPGAlter(o, p *dexCmpObj, re func(string) string, drop, tables, late, fks *[]dexCmpStmt) {
 	n := dexPGIdent(p.Schema) + "." + dexPGIdent(p.Base)
+	foreign := o.Kind == "foreign table"
 	table := "ALTER TABLE " + n
+	if foreign {
+		table = "ALTER FOREIGN TABLE " + n
+	}
 	put := func(l *[]dexCmpStmt, sql, loses string) { *l = append(*l, dexCmpStmt{o.Name, sql + ";", loses}) }
 	get := func(items []dexCmpItem, kind, name string) dexCmpItem {
 		for _, it := range items {
@@ -538,7 +721,7 @@ func dexPGAlter(o, p *dexCmpObj, re func(string) string, drop, tables, late, fks
 		a, b := get(o.Items, d.Kind, d.Name), get(p.Items, d.Kind, d.Name)
 		col := table + " ALTER COLUMN " + dexPGIdent(d.Name) + " "
 		switch {
-		case d.State == dexCmpRenamed || d.State == dexCmpOrder:
+		case d.State == dexCmpRenamed || d.State == dexCmpOrder || dexPGMetaKinds[d.Kind]:
 		case d.Kind == "index":
 			if have {
 				put(drop, b.Parts["drop"], "")
@@ -571,7 +754,14 @@ func dexPGAlter(o, p *dexCmpObj, re func(string) string, drop, tables, late, fks
 				put(tables, col+"DROP DEFAULT", "")
 			}
 			if retype {
-				put(tables, col+"TYPE "+re(x["type"])+" USING "+dexPGIdent(d.Name)+"::"+re(strings.SplitN(x["type"], " COLLATE ", 2)[0]), "")
+				using := " USING " + dexPGIdent(d.Name) + "::" + re(strings.SplitN(x["type"], " COLLATE ", 2)[0])
+				if foreign { // it has no rows here to convert
+					using = ""
+				}
+				put(tables, col+"TYPE "+re(x["type"])+using, "")
+			}
+			if sql := dexPGOptionsAlter(x["options"], y["options"]); sql != "" {
+				put(tables, col+sql, "")
 			}
 			if x["default"] != "" && (retype || re(x["default"]) != y["default"]) {
 				put(tables, col+"SET DEFAULT "+re(x["default"]), "")
@@ -589,6 +779,8 @@ func dexPGAlter(o, p *dexCmpObj, re func(string) string, drop, tables, late, fks
 					put(tables, col+"SET "+strings.TrimSuffix(x["identity"], " AS IDENTITY"), "")
 				}
 			}
+		case d.Name == "OPTIONS":
+			put(tables, table+" "+dexPGOptionsAlter(a.Parts["options"], b.Parts["options"]), "")
 		case d.Name == "UNLOGGED":
 			put(tables, table+" SET "+map[bool]string{true: "UNLOGGED", false: "LOGGED"}[want], "")
 		case d.Name == "storage parameters":

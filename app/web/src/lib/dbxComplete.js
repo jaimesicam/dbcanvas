@@ -2,10 +2,11 @@
 // the text (completionContext) is pure; the names come through `source`, which the editor caches
 // per connection (components/dbx/editor/source.js).
 //
-// An option is {label, insert, kind, detail, info, from, to, caret}: the text it puts between from
-// and to. A context is null where nothing should be offered, a string or a comment.
-import { splitStatements } from './dbxApi.js'
+// An option is {label, insert, kind, detail, info, from, to, caret, select}: the text it puts between
+// from and to, and what of it is selected then. A context is null where nothing should be offered, a string or a comment.
+import { splitStatements } from './dbxSplit.js'
 import { mongoStatements, tokenAt, tokenize } from './dbxTokens.js'
+import { METHOD_DOCS, OPERATOR_DOCS, STAGE_DOCS } from './dbxMongoDocs.js'
 
 const unquote = (s) => (/^[`"]/.test(s) ? s.slice(1, s.length > 1 && s.endsWith(s[0]) ? -1 : undefined).replaceAll(s[0] + s[0], s[0]) : s)
 
@@ -58,8 +59,18 @@ export function tablesIn(text, tokens, named = false) {
   return out.filter((t, i) => out.findIndex((o) => o.name === t.name && o.alias === t.alias && o.schema === t.schema) === i)
 }
 
+// stretchAt is the statement at the caret, or what lies between two of them: a comment, or nothing yet.
+function stretchAt(text, caret, engine) {
+  const all = splitStatements(text, engine)
+  const b = all.find((x) => caret >= x.start && caret <= x.end)
+  if (b) return b
+  const before = all.filter((x) => x.end <= caret).pop()
+  const after = all.find((x) => x.start > caret)
+  return { start: before ? Math.min(caret, before.end + (before.own ? 0 : before.delim.length)) : 0, end: after ? after.start : text.length }
+}
+
 export function sqlContext(text, caret, engine) {
-  const b = splitStatements(text).find((x) => caret >= x.start && caret <= x.end) || { start: caret, end: caret }
+  const b = stretchAt(text, caret, engine)
   const src = text.slice(b.start, b.end)
   const at = caret - b.start
   const tokens = tokenize(src, engine)
@@ -196,7 +207,7 @@ async function sqlOptions(ctx, { engine, database, schema, source }) {
       return list.map((x) => ({ label: x.name, insert: x.name, kind: x.kind, detail: x.value, info: x.info }))
     }
     case 'database': return engine === 'postgres' ? [] : database_(0)
-    case 'start': return keyword([...STARTERS, ...words.keywords], 0)
+    case 'start': return [...keyword(STARTERS, 0), ...keyword(words.keywords.filter((k) => !STARTERS.includes(k)), 5)]
     case 'member': {
       const q = ctx.qualifier.toLowerCase()
       const own = ctx.tables.filter((t) => (t.alias || t.name).toLowerCase() === q || t.name.toLowerCase() === q)
@@ -227,14 +238,22 @@ async function sqlOptions(ctx, { engine, database, schema, source }) {
 
 const list = (s) => s.trim().split(/\s+/)
 export const MONGO_METHODS = list('find findOne aggregate countDocuments estimatedDocumentCount distinct insertOne insertMany updateOne updateMany replaceOne deleteOne deleteMany findOneAndUpdate findOneAndReplace findOneAndDelete getIndexes createIndex dropIndex hideIndex unhideIndex stats validate drop explain')
-const MONGO_CURSOR = list('sort limit skip projection hint collation maxTimeMS allowDiskUse count explain toArray')
-const MONGO_DB = list('getCollection getSiblingDB runCommand adminCommand getCollectionNames getCollectionInfos createCollection createView aggregate stats serverStatus hello currentOp killOp getProfilingStatus setProfilingLevel version dropDatabase')
-export const MONGO_STAGES = list('$match $group $project $sort $limit $skip $unwind $lookup $addFields $set $unset $count $facet $bucket $bucketAuto $sortByCount $replaceRoot $replaceWith $sample $graphLookup $unionWith $setWindowFields $densify $fill $geoNear $indexStats $collStats $out $merge')
-const MONGO_OPS = list(`$eq $ne $gt $gte $lt $lte $in $nin $and $or $nor $not $exists $type $expr $regex $options $elemMatch $all $size $mod $jsonSchema $text $search $where
-$inc $mul $rename $setOnInsert $min $max $currentDate $push $addToSet $pull $pop $each $position $slice $bit
+export const MONGO_CURSOR = list('sort limit skip projection hint collation maxTimeMS allowDiskUse count explain toArray')
+export const MONGO_DB = list('getCollection getSiblingDB runCommand adminCommand getCollectionNames getCollectionInfos createCollection createView aggregate stats serverStatus hello currentOp killOp getProfilingStatus setProfilingLevel version dropDatabase')
+export const MONGO_STAGES = list('$match $group $project $sort $limit $skip $unwind $lookup $addFields $set $unset $count $facet $bucket $bucketAuto $sortByCount $replaceRoot $replaceWith $sample $graphLookup $unionWith $setWindowFields $densify $fill $geoNear $indexStats $collStats $currentOp $out $merge')
+export const MONGO_OPS = list(`$eq $ne $gt $gte $lt $lte $in $nin $and $or $nor $not $exists $type $expr $regex $options $elemMatch $all $size $mod $jsonSchema $text $search $where
+$set $unset $inc $mul $rename $setOnInsert $min $max $currentDate $push $addToSet $pull $pop $each $position $slice $bit
 $sum $avg $first $last $stdDevPop $stdDevSamp $cond $ifNull $switch $add $subtract $multiply $divide $round $abs $ceil $floor $concat $substrCP $toLower $toUpper $trim $split $strLenCP
 $arrayElemAt $filter $map $reduce $concatArrays $isArray $dateToString $dateTrunc $dateDiff $dateAdd $year $month $dayOfMonth $hour $toInt $toLong $toDouble $toString $toDate $toObjectId $mergeObjects $objectToArray $arrayToObject`)
 const MONGO_VALUES = ['ObjectId("")', 'ISODate("")', 'new Date()', 'NumberLong("")', 'NumberDecimal("")', 'UUID("")', 'true', 'false', 'null']
+
+// collectionIn is the collection a statement is about, and where its name is written.
+function collectionIn(src) {
+  const m = /^db\s*(?:\.\s*getSiblingDB\([^)]*\)\s*)?(?:\.\s*getCollection\(\s*["']([^"']+)["']\s*\)|\[\s*["']([^"']+)["']\s*\]|\.\s*([\w$.]+?)(?=\s*\.\s*[\w$]+\s*\(|\s*\.\s*[\w$]*$|$))/.exec(src)
+  const name = m ? m[1] || m[2] || m[3] : ''
+  const s = m ? m[0].lastIndexOf(name) : -1
+  return { name, s, e: s + name.length }
+}
 
 export function mongoContext(text, caret) {
   // The blank after the last word still belongs to the statement on this line.
@@ -248,8 +267,7 @@ export function mongoContext(text, caret) {
   if (cur && ['com', 'num', 'regex'].includes(cur.t)) return null
   const before = tokens.filter((k) => k.t !== 'com' && k.e <= (cur ? cur.s : at))
   const v = (k) => (k ? src.slice(k.s, k.e) : '')
-  const m = /^db\s*(?:\.\s*getSiblingDB\([^)]*\)\s*)?(?:\.\s*getCollection\(\s*["']([^"']+)["']\s*\)|\[\s*["']([^"']+)["']\s*\]|\.\s*([\w$.]+?)(?=\s*\.\s*[\w$]+\s*\(|\s*\.\s*[\w$]*$|$))/.exec(src)
-  const collection = m ? m[1] || m[2] || m[3] : ''
+  const collection = collectionIn(src).name
   let depth = 0
   for (const k of before) { if (k.t === 'punct') { const c = v(k); if ('([{'.includes(c)) depth += 1; else if (')]}'.includes(c)) depth -= 1 } }
   const base = (kind, from, prefix, more) => ({ kind, prefix, from: b.start + from, to: caret, collection, ...more })
@@ -279,7 +297,7 @@ export function mongoContext(text, caret) {
 
 const BARE = /^[A-Za-z_$][\w$]*$/
 async function mongoOptions(ctx, { database, source }) {
-  const names = (arr, kind, group, insert = (x) => x, caret) => arr.map((l) => ({ label: l, insert: insert(l), kind, group, caret }))
+  const names = (arr, kind, group, insert = (x) => x, caret) => arr.map((l) => ({ label: l, insert: insert(l), kind, group, caret, info: (kind === 'keyword' ? STAGE_DOCS[l] : '') || OPERATOR_DOCS[l] || METHOD_DOCS[l] }))
   const call = (x) => `${x}()`
   const fields = async (group) => (ctx.collection && database ? await source.fields(database, ctx.collection) : [])
     .map((f) => ({ label: f.name, kind: 'column', detail: f.detail, info: f.info, group, insert: ctx.quoted ? f.name : `${BARE.test(f.name) ? f.name : `"${f.name}"`}: ` }))
@@ -292,7 +310,7 @@ async function mongoOptions(ctx, { database, source }) {
     }
     case 'method': return names(MONGO_METHODS, 'function', 0, call, -1)
     case 'cursor': return names(MONGO_CURSOR, 'function', 0, call, -1)
-    case 'operator': return [...(ctx.pipeline ? names(MONGO_STAGES, 'keyword', 0, (x) => `${x}: `) : []), ...names(MONGO_OPS, 'function', 1, (x) => `${x}: `)]
+    case 'operator': return [...(ctx.pipeline ? names(MONGO_STAGES, 'keyword', 0, (x) => `${x}: `) : []), ...names(MONGO_OPS.filter((x) => !ctx.pipeline || !MONGO_STAGES.includes(x)), 'function', 1, (x) => `${x}: `)]
     case 'field': return fields(0)
     case 'key': return [...await fields(0), ...(ctx.prefix ? [] : ctx.pipeline ? names(MONGO_STAGES, 'keyword', 1, (x) => `${x}: `) : names(MONGO_OPS.slice(0, 21), 'function', 1, (x) => `${x}: `))]
     default: return names(MONGO_VALUES, 'keyword', 0, undefined, undefined).map((o) => (o.label.endsWith('("")') ? { ...o, caret: -2 } : o))
@@ -345,13 +363,34 @@ export function completionContext(text, caret, engine) {
   return sqlContext(text, caret, engine)
 }
 
+// phraseAt is the words typed at the start of a statement, which is where a snippet, a check or a
+// saved query goes in: {from, text}, or null elsewhere.
+function phraseAt(text, caret, engine) {
+  let from = caret
+  if (engine === 'valkey') from = text.lastIndexOf('\n', caret - 1) + 1
+  else {
+    const list = engine === 'mongodb' ? mongoStatements(text).map((b) => ({ code: b.start, end: b.end })) : splitStatements(text, engine)
+    const b = list.find((x) => caret > x.code && (caret <= x.end || (engine === 'mongodb' && /^[ \t]+$/.test(text.slice(x.end, caret)))))
+    if (b) from = b.code
+  }
+  const said = text.slice(from, caret)
+  const rest = text.slice(caret).split('\n')[0].trim()
+  return /^[\w-]*(?: [\w-]+)* ?$/.test(said) && said.length < 80 && (!rest || rest === ';') ? { from, text: said } : null
+}
+
 // complete is the options at the caret, best first. opts: {engine, database, schema, source}.
 export async function complete(text, caret, opts) {
   const ctx = completionContext(text, caret, opts.engine)
-  if (!ctx) return []
+  const said = opts.source.library ? phraseAt(text, caret, opts.engine) : null
+  const several = !!said && said.text.trim().includes(' ')
+  if (!ctx && !several) return []
+  const kept = said && (several || said.from === ctx.from) ? (await opts.source.library(opts.engine)).map((o) => ({ ...o, group: 1 })) : []
+  const at = (list, from, to) => list.map((o) => ({ ...o, from, to }))
+  const named = several ? at(rank(kept, said.text.trimEnd()), said.from, caret) : []
+  if (!ctx) return named
   const options = await (opts.engine === 'mongodb' ? mongoOptions : opts.engine === 'valkey' ? valkeyOptions : sqlOptions)(ctx, opts)
   const p = ctx.kind === 'argument' ? ctx.prefix.replace(/^["']/, '') : ctx.prefix
-  const out = rank(options, p).map((o) => ({ ...o, from: ctx.from, to: ctx.to }))
+  const out = [...named, ...at(rank(several ? options : [...options, ...kept], p, p || !kept.length ? 60 : 250), ctx.from, ctx.to)]
   // A word that is already whole is not offered back.
   return out.length === 1 && out[0].insert.trim() === ctx.prefix ? [] : out
 }
@@ -360,23 +399,26 @@ export async function complete(text, caret, opts) {
 
 // describeAt is what the name at an offset is: {title, lines: [[label, value]], text, open}, or null.
 export async function describeAt(text, at, { engine, database, schema, source }) {
-  if (engine === 'mongodb') return null
-  if (engine === 'valkey') {
-    const c = valkeyContext(text, at)
-    const doc = c && c.index === 0 ? commandDoc(await source.commands(), c.words) : null
-    return doc && commandCard(doc)
-  }
-  const b = splitStatements(text).find((x) => at >= x.start && at <= x.end)
+  if (engine === 'mongodb') return describeMongo(text, at, { database, source })
+  if (engine === 'valkey') return describeValkey(text, at, { database, source })
+  const b = splitStatements(text, engine).find((x) => at >= x.start && at <= x.end)
   if (!b) return null
   const src = text.slice(b.start, b.end)
   const tokens = tokenize(src, engine).filter((k) => k.t !== 'com')
   const i = tokens.findIndex((k) => at - b.start >= k.s && at - b.start < k.e)
   const k = tokens[i]
-  if (!k || !['word', 'id', 'var', 'kw'].includes(k.t)) return null
+  if (!k || !['word', 'id', 'var', 'kw', 'str'].includes(k.t)) return null
   const raw = src.slice(k.s, k.e)
   const variable = async (n) => {
-    const x = (await source.variables(database)).find((y) => y.name.toLowerCase() === n.toLowerCase())
+    let x = (await source.variables(database)).find((y) => y.name.toLowerCase() === n.toLowerCase())
+    // MySQL lists its variables without saying which can change: it is asked about this one.
+    if (x && !x.dynamic && source.variable) x = { ...x, ...Object.fromEntries(Object.entries(await source.variable(x.name) || {}).filter(([key, v]) => ['dynamic', 'info'].includes(key) && v)) }
     return x ? { title: x.name, kind: 'variable', text: x.info, lines: [['Value', x.value === '' ? 'empty' : x.value], ['Scope', x.scope], ['Can change while running', x.dynamic]].filter((l) => l[1]) } : null
+  }
+  if (k.t === 'str') { // SHOW STATUS LIKE 'Threads_running'
+    if (!/^SHOW$/i.test(src.slice(tokens[0].s, tokens[0].e)) || !i || !/^LIKE$/i.test(src.slice(tokens[i - 1].s, tokens[i - 1].e))) return null
+    const x = /\bSTATUS\b/i.test(src) ? (await source.status(database)).find((y) => y.name.toLowerCase() === raw.slice(1, -1).toLowerCase()) : null
+    return x ? { title: x.name, kind: 'status value', lines: [['Value', x.value === '' ? 'empty' : x.value]] } : variable(raw.slice(1, -1))
   }
   if (k.t === 'var') return raw.startsWith('@@') ? variable(raw.replace(/^@@((global|session|local|persist)\.)?/i, '')) : null
   if (/^(SHOW|SET|RESET)$/i.test(src.slice(tokens[0].s, tokens[0].e)) && k.t !== 'kw') { const x = await variable(raw); if (x) return x }
@@ -389,7 +431,11 @@ export async function describeAt(text, at, { engine, database, schema, source })
   const owner = dotted ? unquote(src.slice(tokens[i - 2].s, tokens[i - 2].e)) : ''
   if (isCall && !tables.some((t) => same(t.name, name))) {
     const f = await source.func(database, name)
-    return f.length ? { title: f[0].name, kind: 'function', text: f[0].info, code: f.map((x) => x.detail).join('\n') } : null
+    if (f.length) return { title: f[0].name, kind: 'function', text: f[0].info, code: f.map((x) => x.detail).join('\n') }
+    // One of the database's own: the server's help does not have it.
+    const own = (await source.words(database)).functions.find((x) => x.detail && same(x.name, name))
+    const called = i > 0 && /^CALL$/i.test(src.slice(tokens[0].s, tokens[0].e)) ? 'procedure' : 'function'
+    return own ? { title: own.name, kind: called, code: own.detail, open: engine === 'mysql' && !owner ? { name: own.name, database, schema: '', kind: called } : undefined } : null
   }
   const tbl = tables.find((t) => !t.derived && (same(t.name, name) || same(t.alias, name)) && (!owner || same(t.schema, owner)))
   if (tbl) {
@@ -407,7 +453,85 @@ export async function describeAt(text, at, { engine, database, schema, source })
     const c = (await source.columns(database, t.schema, t.name)).find((x) => same(x.name, name))
     if (c) return { title: `${t.name}.${c.name}`, kind: 'column', text: c.info, lines: [['Type', c.detail], ['Index', c.key || 'none starts with it']] }
   }
+  if (tokens[i + 1] && src[tokens[i + 1].s] === '.') {
+    const list = engine === 'postgres' ? await source.schemas(database) : await source.databases()
+    if (list.some((d) => same(d, name))) return { title: name, kind: engine === 'postgres' ? 'schema' : 'database' }
+  }
   return null
+}
+
+async function describeMongo(text, at, { database, source }) {
+  const all = mongoStatements(text)
+  const b = all.find((x) => at >= x.start && at < x.end)
+  if (!b) return null
+  const src = text.slice(b.start, b.end)
+  const off = at - b.start
+  // The database the statement is on: its own, the one an earlier `use` picked, or the tab's.
+  const used = all.filter((x) => x.end <= b.start).map((x) => /^use\s+["']?([^\s"';]+)/.exec(text.slice(x.start, x.end))).filter(Boolean).pop()
+  const db = (/^db\s*\.\s*getSiblingDB\(\s*["']([^"']+)/.exec(src) || used || [])[1] || database
+  const coll = collectionIn(src)
+  const fields = coll.name && db ? () => source.fields(db, coll.name) : async () => []
+  if (coll.name && off >= coll.s && off < coll.e) {
+    const found = db ? (await source.tables(db, '', coll.name)).find((t) => t.name === coll.name) : null
+    const has = await fields()
+    if (!found && !has.length) return null
+    return { title: coll.name, kind: found ? found.kind : 'collection', unit: 'documents', rows: found && found.rows, columns: has,
+      text: has.length ? 'Its fields, from a sample of its documents:' : 'No document was found to read its fields from.',
+      open: { name: coll.name, database: db, schema: '', kind: found ? found.kind : 'collection' } }
+  }
+  const tokens = tokenize(src, 'mongodb').filter((k) => k.t !== 'com')
+  const i = tokens.findIndex((k) => off >= k.s && off < k.e)
+  const k = tokens[i]
+  if (!k || !['word', 'var', 'str', 'kw'].includes(k.t)) return null
+  const v = (n) => (tokens[n] ? src.slice(tokens[n].s, tokens[n].e) : '')
+  const plain = (n) => (tokens[n].t === 'str' ? v(n).slice(1, -1) : v(n))
+  const name = plain(i)
+  if (name[0] === '$' && v(i + 1) === ':') {
+    // $set and a few others are a stage in a pipeline and an operator elsewhere.
+    const stage = /\.\s*aggregate\s*\(/.test(src) && STAGE_DOCS[name]
+    return stage || OPERATOR_DOCS[name] || STAGE_DOCS[name] ? { title: name, kind: stage || !OPERATOR_DOCS[name] ? 'stage' : 'operator', text: stage || OPERATOR_DOCS[name] || STAGE_DOCS[name] } : null
+  }
+  if (v(i + 1) === '(' && v(i - 1) === '.' && METHOD_DOCS[name]) {
+    const m = /^(\(.*?\)) (.*)$/.exec(METHOD_DOCS[name])
+    return { title: name, kind: 'method', code: m ? `${name}${m[1]}` : name, text: m ? m[2] : METHOD_DOCS[name] }
+  }
+  // A field: a key, "$field" as a value, or distinct("field"). A key inside another's document has
+  // that one's name before it.
+  const value = k.t === 'str' && name[0] === '$' && name[1] !== '$'
+  if (!value && v(i + 1) !== ':' && !(k.t === 'str' && /distinct$/.test(v(i - 2)))) return null
+  const path = []
+  for (let n = i - 1, depth = 0; n >= 0 && !value; n -= 1) {
+    if (tokens[n].t !== 'punct') continue
+    if ('}])'.includes(v(n))) depth += 1
+    else if ('{[('.includes(v(n))) {
+      if (depth) depth -= 1
+      else if (v(n) === '{' && v(n - 1) === ':' && plain(n - 2)[0] !== '$') path.unshift(plain(n - 2))
+    }
+  }
+  const own = value ? name.slice(1) : name
+  const list = await fields()
+  const f = list.find((x) => x.name === [...path, own].join('.')) || list.find((x) => x.name === own)
+  return f ? { title: `${coll.name}.${f.name}`, kind: 'field', lines: [['Type', f.detail], ['Seen', f.info], ['Index', f.key || 'none starts with it']].filter((l) => l[1]) } : null
+}
+
+async function describeValkey(text, at, { database, source }) {
+  const all = tokenize(text, 'valkey')
+  const i = all.findIndex((k) => at >= k.s && at < k.e)
+  if (i < 0 || all[i].t === 'com') return null
+  let first = i
+  while (first > 0 && all[first - 1].t !== 'com' && !text.slice(all[first - 1].e, all[first].s).includes('\n')) first -= 1
+  const v = (n) => { const w = all[n] ? text.slice(all[n].s, all[n].e) : ''; return all[n] && all[n].t === 'str' ? w.slice(1, -1) : w }
+  const doc = commandDoc(await source.commands(), [v(first), v(first + 1)].map((w) => w.toUpperCase()))
+  if (!doc) return null
+  const n = i - first - (doc.name.includes(' ') ? 1 : 0)
+  if (n <= 0) return commandCard(doc)
+  const word = v(i)
+  if (/\bkey\b/.test(doc.detail || '') && (n === 1 || /\[key …\]/.test(doc.detail))) {
+    const key = (await source.keys(database, word)).find((x) => x.name === word)
+    if (key) return { title: key.name, kind: 'key', lines: [['Type', key.detail]].filter((l) => l[1]), open: { name: key.name, database, schema: '', kind: 'key' } }
+  }
+  // An option of the command, such as NX: the command's help says where it goes.
+  return /^[A-Z]+$/.test(word.toUpperCase()) && new RegExp(`\\b${word.toUpperCase()}\\b`).test(doc.detail || '') ? commandCard(doc) : null
 }
 
 export const commandCard = (doc) => ({ title: doc.name, kind: 'command', text: doc.info, code: doc.detail, lines: [['Cost', doc.complexity], ['Since', doc.since]].filter((l) => l[1]) })

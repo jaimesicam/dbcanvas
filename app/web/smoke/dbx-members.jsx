@@ -4,7 +4,13 @@ import { MembersPane, MemberChip } from '../src/components/dbx/MembersPane.jsx'
 import { MemberGrid } from '../src/components/dbx/members/MemberGrid.jsx'
 import { AskWrite, PlanOut, RunOut } from '../src/components/dbx/members/RunView.jsx'
 import { DataResult, StateView } from '../src/components/dbx/members/CompareViews.jsx'
-import { WhoAnswered } from '../src/components/dbx/members/WhoAnswered.jsx'
+import { MemberChecks } from '../src/components/dbx/ChecksPane.jsx'
+import { ActivityView } from '../src/components/dbx/ActivityPane.jsx'
+import { TableMembersView } from '../src/components/dbx/members/TableMembers.jsx'
+import { submissionFor, watchRuns } from '../src/components/dbx/members/across.js'
+import { watchStep } from '../src/components/dbx/measure/lib.js'
+import { connKind, proxyOf, roleText } from '../src/components/dbx/schema/connections.js'
+import { WhoAnswered, WhoList } from '../src/components/dbx/members/WhoAnswered.jsx'
 import { alignRuns, mergeRuns, oddCells, planGroups, whoText } from '../src/components/dbx/members/lib.js'
 
 const ok = (c, m) => { if (!c) throw new Error(m) }
@@ -72,5 +78,51 @@ export const checks = [
     ok(whoText(who) === 'Probably answered by ps-2 (replica, 4 s behind)', whoText(who))
     ok(html(<WhoAnswered who={who} />).includes('probably'), 'line')
     ok(html(<WhoAnswered />) === '', 'nothing')
+  }],
+  ['a watch has a line per member, matched by name between readings', () => {
+    const at = (a, b) => watchRuns([run('a', vars, [['x', a], ['y', 1]]), run('b', vars, [['x', b], ['y', 1]]), run('c', [], null, { message: 'gone' })])
+    const one = at(10, 5)
+    ok(one.rows.map((r) => r[0]).join() === 'a,b,a,b' && one.columns.join() === 'member,Variable_name,Value', JSON.stringify(one))
+    const two = watchStep(watchStep(null, one, 0), at(30, 5), 2000)
+    ok(two.rows[0].cells[2].rate === 10 && two.rows[0].changed && !two.rows[1].changed, JSON.stringify(two.rows[0]))
+    const single = watchRuns([run('a', [col('n')], [[1]]), run('b', [col('n')], [[2]])])
+    ok(single.rows.length === 2 && single.keys[0] !== single.keys[1], JSON.stringify(single))
+  }],
+  ['a statement goes where its engine reads it, as the tab', () => {
+    const t = { database: 'd', limit: 5, runAs: 'app' }
+    ok(submissionFor({ id: 'c', engine: 'mongodb' }, t, 'db.x.find({})').command === 'db.x.find({})', 'mongo')
+    const m = submissionFor({ id: 'c', engine: 'mysql' }, t, 'SELECT 1')
+    ok(m.sql === 'SELECT 1' && m.runAs === 'app' && m.limit === 5, JSON.stringify(m))
+  }],
+  ['settings held against their files have a filter and a reading', () => {
+    const rows = [{ name: 'max_connections', cells: ['100', '200'], odd: [0, 1], differs: true, reading: 'Refused after a failover.', notes: { 1: 'changed and not restarted: the file has 100' } }, { name: 'port', cells: ['1', '1'] }]
+    const h = html(<MemberGrid members={members} rows={rows} noted="Not as in the file" />)
+    ok(h.includes('Not as in the file 1') && h.includes('changed and not restarted') && h.includes('Refused after a failover.'), h)
+  }],
+  ['a table on every member says what is the same', () => {
+    const cluster = { members }
+    const p = { members, onRun() {}, onData() {} }
+    ok(html(<TableMembersView {...p} out={{}} />).includes('Not read yet.'), 'empty')
+    const h = html(<TableMembersView {...p} out={{ schema: { d: { cluster: { members: members.map(({ id, label }) => ({ id, label })) }, rows: [], same: 1, note: 'Not compared: the next AUTO_INCREMENT value.' } }, counts: { d: { cluster, note: 'Counted.', rows: [{ name: 't', cells: ['5', '6'], differs: true, odd: [0, 1] }] } }, data: { d: { cluster, differ: 0, ranges: 1, read: 5, rows: [], note: 'One position.', ms: 1 } } }} />)
+    ok(h.includes('Not compared: the next') && h.includes('differs') && h.includes('One position.'), h)
+    ok(html(<TableMembersView {...p} out={{ schema: { d: { cluster: { members: [members[0], { ...members[1], error: { message: 'refused' } }] }, rows: [], same: 0 } } }} />).includes('Fewer than two members'), 'one member read is not the same')
+    ok(html(<TableMembersView {...p} out={{ schema: { d: { cluster: { members: members.map(({ id, label }) => ({ id, label })) }, rows: [], note: 'b: the definition could not be read.' } } }} />).includes('not fully read'), 'a definition that was refused is not the same')
+    ok(html(<TableMembersView {...p} sharded out={{ schema: { error: 'refused' } }} />).includes('Each shard holds its own rows'), 'sharded')
+    ok(html(<TableMembersView {...p} kv out={{ key: { busy: true } }} />).includes('Reading every member'), 'key')
+  }],
+  ['every member in one activity list, and why a check has no answer', () => {
+    const d = { cluster: { name: 'pxc', members: [members[0], { ...members[1], error: { message: 'refused' } }] }, sessions: [{ id: 'pxc-1:7', member: 'pxc-1', memberSession: '7', user: 'u', command: 'Query', timeSec: 2, statement: 'x', killable: true }, { id: 'pxc-2:9', member: 'pxc-2', memberSession: '9', user: 'u', command: 'Query', timeSec: 2, state: 'wsrep', killable: true }], waits: [{ waiter: 'pxc-2:9', blocker: 'pxc-1:7', kind: 'cluster', object: 'flow control: pxc-1 has 12 write sets waiting' }], ddl: [], held: [], canEnd: true }
+    const a = { kill() {}, explain() {}, killable: true, member: true, highlight: '', busy: '' }
+    const h = html(<ActivityView d={d} conn={{ engine: 'mysql', label: 'x' }} view="blocking" setView={() => {}} a={a} setFrozen={() => {}} all choose={{ every: true, n: 2 }} />)
+    ok(h.includes('all 2 members') && h.includes('for flow control: pxc-1') && !h.includes('cluster lock') && h.includes('pxc-2 could not be read'), h)
+    ok(html(<ActivityView d={d} conn={{ engine: 'mysql' }} view="sessions" setView={() => {}} a={a} setFrozen={() => {}} all />).includes('MEMBER'), 'column')
+    ok(html(<MemberChecks list={[{ id: '1', label: 'a', reason: 'Off.' }, { id: '2', label: 'b', rows: 1, notes: 1, verified: false, server: 'MySQL 9.9' }]} />).includes('Not verified on MySQL 9.9'), 'checks')
+  }],
+  ['the list of who answered, and what a config server and a Sentinel group are', () => {
+    ok(html(<WhoList steps={[{ id: '1', at: 1, sql: 'SELECT 1', who: { label: 'ps-2', role: 'replica', hostgroup: '20', rule: '200' } }, { id: '2', at: 2, sql: 'x' }]} />).includes('hostgroup 20'), 'list')
+    ok(html(<WhoList steps={[]} />) === '', 'none')
+    ok(['proxysql', 'k8s-proxysql', 'k8s-pgbouncer-app', 'k8s-haproxy', 'haproxy-read', 'router-rw', 'k8s-router', 'k8s-primary', 'k8s-pod', 'psmdb'].map((kind) => proxyOf({ kind })).join() === 'proxysql,proxysql,pgbouncer,haproxy,haproxy,router,router,,,', 'proxies')
+    ok(connKind({ kind: 'k8s-haproxy', id: '1~k8s~f~c-haproxy' }) === 'proxy' && roleText({ kind: 'k8s-haproxy', role: 'replica' }).text === 'reads' && roleText({ kind: 'k8s-proxysql', role: 'proxy' }).text === 'reads and writes', 'an operator’s proxies')
+    ok(connKind({ kind: 'valkeysentinel', id: '1~vkc~f' }) === 'cluster' && roleText({ role: 'config', kind: 'psmdb', id: '1~n~x' }).text === 'config server', 'kinds')
   }],
 ]

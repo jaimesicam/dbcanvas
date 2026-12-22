@@ -48,6 +48,7 @@ var paramDoc = map[string]string{
 	"cid":      "A Database Explorer connection id, as returned by GET /api/dbexplorer/connections. It is an opaque token that is re-resolved and re-authorized on every request.",
 	"hid":      "A Database Explorer history entry's numeric id.",
 	"sid":      "A saved Database Explorer query's numeric id.",
+	"snap":     "A saved schema snapshot's id, as GET /api/dbexplorer/snapshots lists it.",
 	"ses":      "A Database Explorer session's id, as POST /api/dbexplorer/sessions returned it.",
 	"check":    "A check of your own, by its id as GET /api/dbexplorer/checks lists it (own:<name>).",
 	"nb":       "A Database Explorer notebook's id, as GET /api/dbexplorer/notebooks lists it.",
@@ -60,6 +61,7 @@ var paramDoc = map[string]string{
 var paramDocByPrefix = map[string]map[string]string{
 	"/api/users":                {"id": "The account's numeric id.", "sid": "A session's id, as listed by GET /api/users/{id}/sessions."},
 	"/api/templates":            {"id": "The template's id — a number, or `builtin:<name>` for one that ships with the app."},
+	"/api/dbexplorer/notebooks": {"run": "A Query Runner run's id, as POST /api/dbexplorer/notebooks/runs returned it."},
 	"/api/queryrun/runs":        {"id": "The query run's id."},
 	"/api/benchmark/runs":       {"id": "The benchmark run's id."},
 	"/api/pktinspect/captures":  {"id": "The capture's id."},

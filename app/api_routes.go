@@ -815,7 +815,7 @@ func buildAPIRoutes() []apiRoute {
 		{Method: "GET", Path: "/api/dbexplorer/saved", Group: gExplorer, Handler: m((*App).handleDexSavedList),
 			Summary: "Your saved Database Explorer queries and snippets."},
 		{Method: "POST", Path: "/api/dbexplorer/saved", Group: gExplorer, Handler: m((*App).handleDexSaveQuery),
-			Summary: "Save a query or snippet under a name, with the engine it is written for."},
+			Summary: "Save a query or snippet under a name, with its engine, folder, description and the values of its parameters. With an id, change the one that is there."},
 		{Method: "DELETE", Path: "/api/dbexplorer/saved/{sid}", Group: gExplorer, Handler: m((*App).handleDexDeleteSaved),
 			Summary: "Delete one of your saved Database Explorer queries."},
 

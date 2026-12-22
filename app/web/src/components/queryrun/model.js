@@ -17,7 +17,7 @@ export const newCardId = () => `c${Date.now().toString(36)}${(seq++).toString(36
 
 export function newCard(n, base = {}) {
   return {
-    id: newCardId(), label: `Query ${n}`, stackId: 0, nodeId: '', database: '',
+    id: newCardId(), label: `Query ${n}`, stackId: 0, nodeId: '', database: '', account: '',
     setupSQL: '', sql: 'SELECT 1', teardownSQL: '',
     txn: { mode: '', isolation: '', end: '' },
     threads: 1, count: 1, timeLimitS: 60,
@@ -71,7 +71,7 @@ export function normalizeScenario(sc) {
 export function cardToSpec(c) {
   const g = c.gate || {}
   const spec = {
-    id: c.id, label: (c.label || '').trim(), stackId: num(c.stackId), nodeId: c.nodeId || '', database: c.database || '',
+    id: c.id, label: (c.label || '').trim(), stackId: num(c.stackId), nodeId: c.nodeId || '', database: c.database || '', account: c.account || '',
     setupSQL: c.setupSQL || '', sql: c.sql || '', teardownSQL: c.teardownSQL || '',
     threads: num(c.threads), count: num(c.count), timeLimitS: num(c.timeLimitS),
     keepResults: num(c.keepResults), leaveRunning: !!c.leaveRunning, skip: !!c.skip,
@@ -195,7 +195,7 @@ export function scenarioToFile(sc) {
   out.cards = sc.cards.map((c) => {
     const s = cardToSpec(c)
     // The server's ids stay; the defaults go, so a file reads as what was set.
-    for (const k of ['setupSQL', 'teardownSQL', 'database']) if (!s[k]) delete s[k]
+    for (const k of ['setupSQL', 'teardownSQL', 'database', 'account']) if (!s[k]) delete s[k]
     if (!s.leaveRunning) delete s.leaveRunning
     if (!s.skip) delete s.skip
     return s

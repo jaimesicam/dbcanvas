@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -319,7 +320,7 @@ func TestDexSuggestLive(t *testing.T) {
 			}
 			f, name, dyn := ask("function", "", "date_trunc"), "work_mem", "yes"
 			if engine == dexMySQL {
-				f, name, dyn = ask("function", "", "date_format"), "sort_buffer_size", "not reported by this server"
+				f, name, dyn = ask("function", "", "date_format"), "sort_buffer_size", "" // asked about one at a time
 			}
 			if len(f) == 0 || !strings.Contains(f[0].Detail, "(") || f[0].Info == "" {
 				t.Errorf("function: %+v", f)
@@ -407,4 +408,92 @@ func TestDexValkeyManyLive(t *testing.T) {
 		t.Errorf("another database in the same session: %+v %v", res.Sets, res.Error)
 	}
 	a.dexSessionQuery(ctx, s, dexQueryRequest{Command: "DEL editor:a", Database: "0"})
+}
+
+func TestDexSuggestVariableLive(t *testing.T) {
+	a, tg := dexLive(t, dexMySQL)
+	ctx := context.Background()
+	ad, err := a.dexOpen(ctx, tg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ad.Close()
+	state := func() string {
+		r, _ := ad.Query(ctx, dexQueryRequest{Limit: 1000, SQL: "SELECT GROUP_CONCAT(VARIABLE_NAME) FROM performance_schema.variables_info WHERE VARIABLE_SOURCE = 'DYNAMIC'; SHOW GLOBAL VARIABLES"})
+		var out []string
+		for _, s := range r.Sets {
+			for _, row := range s.Rows {
+				if n := dexStr(row[0]); !strings.HasPrefix(n, "gtid_") {
+					out = append(out, strings.Join([]string{n, dexStr(row[len(row)-1])}, "="))
+				}
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	before := state()
+	for name, want := range map[string]string{
+		"max_connections": "yes", "sql_mode": "yes", "innodb_buffer_pool_size": "yes", "sql_log_bin": "yes", "timestamp": "yes",
+		"port": "no,", "version": "no,", "innodb_buffer_pool_instances": "no,", "datadir": "no,", "external_user": "no,",
+		"no_such_variable": "not known", "x'; DROP": "not known",
+	} {
+		items, _, err := dexSuggest(ctx, ad, dexMySQL, dexSuggestAsk{What: "variable", Q: name})
+		if err != nil || len(items) != 1 || !strings.HasPrefix(items[0].Dynamic, want) {
+			t.Errorf("%s: %+v %v, want %s", name, items, err, want)
+		}
+	}
+	if after := state(); after != before {
+		t.Error("asking changed a variable")
+	}
+	items, _, _ := dexSuggest(ctx, ad, dexMySQL, dexSuggestAsk{What: "variable", Q: "port", Kind: "proxysql"})
+	if len(items) != 1 || !strings.Contains(items[0].Dynamic, "ProxySQL") {
+		t.Errorf("%+v", items)
+	}
+}
+
+// The editor's own snippets: those that only read are run, with values in place of their names.
+func TestDexSnippetsLive(t *testing.T) {
+	raw, err := os.ReadFile("web/src/lib/dbxSnippets.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []struct {
+		Engine, Label, Text string
+		Try                 map[string]any
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range list {
+		switch s.Engine {
+		case dexMongoDB:
+			if _, err := dexShParse(s.Text); err != nil {
+				t.Errorf("%s: %v", s.Label, err)
+			}
+		case dexValkey:
+			if _, err := dexValkeyLines(s.Text); err != nil {
+				t.Errorf("%s: %v", s.Label, err)
+			}
+		}
+	}
+	for _, engine := range []string{dexMySQL, dexPostgres} {
+		t.Run(engine, func(t *testing.T) {
+			ad := dexSplitLive(t, engine)
+			for _, s := range list {
+				if s.Engine != engine || s.Try == nil {
+					continue
+				}
+				q := s.Text
+				for k, v := range s.Try {
+					lit := fmt.Sprint(v)
+					if x, ok := v.(string); ok {
+						lit = dexQuoteLiteral(engine, x)
+					}
+					q = strings.ReplaceAll(q, ":"+k, lit)
+				}
+				if r, _ := ad.Query(context.Background(), dexQueryRequest{SQL: q, Limit: 10}); r.Error != nil {
+					t.Errorf("%s: %v", s.Label, r.Error)
+				}
+			}
+		})
+	}
 }

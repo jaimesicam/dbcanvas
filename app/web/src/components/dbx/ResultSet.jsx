@@ -7,13 +7,19 @@ import { Badge, Button, inputCls } from '../ui.jsx'
 import { DbxGrid } from '../DbxGrid.jsx'
 import { cellText, dbxApi, fmtBytes, fmtDuration, fmtNumber, isBinary, isNull, request } from '../../lib/dbxApi.js'
 import {
-  FILTER_OPS, clientText, columnSummary, compareResults, conditionText, identityKey, keyColumns, pastedRows,
-  quoteIdent, readsTable, rowIdentity, shapeSQL, sqlLiteral, stageCell, stageCounts, stageDelete, stageInsert, tableName,
+  FILTER_OPS, columnSummary, compareResults, conditionText, keyColumns, pastedRows,
+  quoteIdent, readsTable, rowIdentity, shapeSQL, sqlLiteral, stageCell, stageInsert,
 } from '../../lib/dbxText.js'
+import { tokenize } from '../../lib/dbxTokens.js'
+import { mergeDocs, mongoLit, mongoShapeable, mongoSummary, typedLit } from '../../lib/dbxMongoShape.js'
+import { DocDialog, KeyAddDialog, KeyMenu, StagedBar, computed, textOf, useStaging } from './Staging.jsx'
+import { Queries } from './Queries.jsx'
+import { Box, Pre, Problem, errText } from './ResultParts.jsx'
 
+export { computed }
 export const resultsApi = {
-  page: (req) => request('POST', '/api/dbexplorer/page', req),
-  stage: (req) => request('POST', '/api/dbexplorer/stage', req),
+  more: (req) => request('POST', '/api/dbexplorer/more', req),
+  count: (req) => request('POST', '/api/dbexplorer/count', req),
   references: (req) => request('POST', '/api/dbexplorer/references', req),
   exportNew: (req) => request('POST', '/api/dbexplorer/exports', req),
   exportGet: (id) => request('GET', `/api/dbexplorer/exports/${id}`),
@@ -21,10 +27,9 @@ export const resultsApi = {
 }
 
 // The most rows a page holds. Past it a browser tab is the wrong place, and the export is offered.
-const MAX_DOCS = 50000 // what one MongoDB run may return
 const MAX_LOADED = 100000
 const SQL_ENGINES = ['mysql', 'postgres']
-const errText = (e) => (e && (e.display || e.message)) || 'it failed'
+const READS = /^\s*(SELECT|WITH|TABLE|VALUES|SHOW)\b/i
 
 // autoMode is how a result opens when the person has not said: one row is read vertically, as
 // SHOW REPLICA STATUS is, unless it is one short value.
@@ -38,16 +43,39 @@ export function autoMode(set) {
 // table when it is all of one, or the statement itself. null: not something that can be read again.
 export function shapeOf(tab, set, engine, ref) {
   const stmt = (set.statement || '').trim()
-  if (!SQL_ENGINES.includes(engine) || !stmt) return null
+  if (!stmt || (!SQL_ENGINES.includes(engine) && engine !== 'mongodb')) return null
   if (tab.shape && tab.shape.sql.trim() === stmt) return tab.shape.shape
+  if (engine === 'mongodb') return mongoShapeable(stmt) ? { mongo: stmt, where: [], order: [] } : null
   if (readsTable(stmt, ref, engine) && !/\b(WHERE|ORDER\s+BY|OFFSET)\b/i.test(stmt)) return { ref, where: [], order: [] }
   return /^\s*(SELECT|WITH|TABLE|VALUES)\b/i.test(stmt) ? { sql: stmt, where: [], order: [] } : null
 }
 
-// computed are the columns a server fills in itself and refuses in an INSERT.
-export const computed = (detail, engine) => ((detail && detail.columns) || [])
-  .filter((c) => (engine === 'mysql' ? /\b(STORED|VIRTUAL|PERSISTENT)\s+GENERATED\b/i.test(c.extra || '') : c.extra === 'generated' && c.default))
-  .map((c) => c.name)
+// whyNotServer is why the header's sort and the filter cannot be the server's for a result, '' when
+// they can.
+export function whyNotServer(set, engine, shape, only) {
+  if (shape && !shape.sql) return ''
+  if (!only) return 'This run had several statements. Run one alone to sort or filter it on the server.'
+  if (engine === 'valkey') return 'A Valkey command cannot be asked to sort or filter what it returns.'
+  if (engine === 'clickhouse') return 'ClickHouse statements are not rewritten here. Add ORDER BY and WHERE in the editor.'
+  if (engine === 'mongodb') return 'Only a find, or an aggregate without $out and $merge, can be rewritten.'
+  if (!shape) {
+    const verb = tokenize(set.statement || '', engine).find((k) => k.t !== 'com')
+    return `${verb ? set.statement.slice(verb.s, verb.e).toUpperCase() : 'This statement'} cannot be rewritten: only a SELECT can be asked for its rows in another order.`
+  }
+  const words = tokenize(shape.sql, engine).filter((k) => k.t === 'kw').map((k) => shape.sql.slice(k.s, k.e).toUpperCase())
+  if (words[0] === 'WITH' && words.some((w) => ['INSERT', 'UPDATE', 'DELETE', 'MERGE'].includes(w))) return 'This statement changes data, so it is not run again.'
+  const names = set.columns.map((c) => (engine === 'mysql' ? c.name.toLowerCase() : c.name))
+  const twice = names.find((n, i) => names.indexOf(n) !== i)
+  return twice !== undefined ? `Two columns are called ${twice}. Name them apart with AS to sort or filter on the server.` : ''
+}
+
+// anyColumn is the filter box as a condition: the text in any column that reads as text.
+const NOT_TEXT = /blob|binary|bytea|geometry|geography|point|polygon|linestring|vector|^bit/i
+export function anyColumn(set, engine, text) {
+  const cols = (set.columns || []).filter((c) => (engine === 'mongodb' ? c.semanticType !== 'document' : c.semanticType !== 'binary' && !NOT_TEXT.test(c.databaseType || '')))
+  if (!text || !cols.length) return null
+  return { op: 'any', text, names: cols.map((c) => c.name), ...(engine === 'mongodb' ? { plain: cols.filter((c) => !['string', 'array'].includes(c.semanticType)).map((c) => c.name) } : {}) }
+}
 
 export function ResultSet({ tab, conn, set, index, only, res, detail, patch, onRun, onOpenValue, onEditRow, ensureSession, say }) {
   const engine = conn ? conn.engine : ''
@@ -61,103 +89,100 @@ export function ResultSet({ tab, conn, set, index, only, res, detail, patch, onR
   // A row of the table, and not of a join that has its columns: what editing and links rest on.
   const ofTable = !!detail && !!ref && readsTable(set.statement, ref, engine)
   const mode = tab.vertical ? 'records' : tab.rowsView || autoMode(set)
+  const st = useStaging({ tab, conn, set, detail, ofTable, patch })
 
   const runShape = (next) => {
     const sql = shapeSQL(engine, next, { limit: next.ref ? tab.limit : 0 })
-    patch({ shape: { sql, shape: next }, ...(next.ref ? { sql } : {}) })
+    patch({ shape: { sql, shape: next }, ...(next.ref ? { sql } : next.mongo && tab.object ? { command: sql } : {}) })
     return onRun({ sql })
   }
 
   // ---- more rows
 
   const mongo = engine === 'mongodb' && readsDocs(set.statement)
+  // The view of a key, opened from the list: what the console returned is what its command said.
+  const key = engine === 'valkey' && ref && !set.statement ? ref.name : ''
   const limit = Number(tab.limit) || 500
   const full = set.truncated || (!!shape && !!shape.ref && !set.atEnd && rows.length > 0 && rows.length % limit === 0)
-  const readable = mongo || (SQL_ENGINES.includes(engine) && /^\s*(SELECT|WITH|TABLE|VALUES|SHOW)\b/i.test(set.statement || ''))
+  const readable = mongo || !!key || (engine !== 'mongodb' && engine !== 'valkey' && READS.test(set.statement || ''))
+  const kept = set.more || null // {id, how, note, total}: the cursor the last page came from
   const put = (next) => patch({ result: { ...tab.result, sets: tab.result.sets.map((s, i) => (i === index ? { ...s, ...next } : s)) } })
-  const loadMore = async () => {
+  const reading = (have) => {
+    const base = { connectionId: tab.connectionId, runAs: tab.runAs || undefined, database: tab.database, schema: tab.schema, limit, have, cursor: kept ? kept.id : '', queryId: `more-${Date.now()}` }
+    if (mongo) return { ...base, command: set.statement }
+    if (key) return { ...base, key, mongo: { collection: key } }
+    if (!shape || !shape.ref) return { ...base, sql: set.statement }
+    // Without an order a server may return the pages of a table in any, so where the statement has
+    // to be run again it is in the order of the key.
+    const order = shape.order.length ? shape.order : keyColumns(detail).map((name) => ({ name, dir: 'asc' }))
+    return { ...base, sql: shapeSQL(engine, shape), again: shapeSQL(engine, { ...shape, order }, { limit: have + limit + 1 }) }
+  }
+  const asking = async (fn) => {
     setBusy(true)
     try {
-      const ses = conn.engine === 'mongodb' ? {} : await ensureSession()
+      const ses = await ensureSession()
       if (ses.error) { say(errText(ses.error)); return }
-      const base = { connectionId: tab.connectionId, database: tab.database, schema: tab.schema, sessionId: ses.session ? ses.session.id : '', limit, queryId: `more-${Date.now()}` }
-      let r
-      let from = rows.length
-      if (mongo) {
-        // From the start again: the columns are the fields of all the documents shown, so a page
-        // read on its own would have others.
-        from = 0
-        r = await dbxApi.query({ ...base, limit: rows.length + limit, command: set.statement })
-      } else if (shape && shape.ref) {
-        // Without an order a server may return the pages of a table in any, so the key gives one,
-        // and the first page is read again in it.
-        let s = shape
-        if (!shape.order.length && keyColumns(detail).length) { s = { ...shape, order: keyColumns(detail).map((name) => ({ name, dir: 'asc' })) }; from = 0 }
-        const n = from ? limit : rows.length + limit
-        r = await dbxApi.query({ ...base, limit: n, sql: shapeSQL(engine, s, { limit: n, offset: from }) })
-        if (!r.error && s !== shape) {
-          const sql = shapeSQL(engine, s, { limit })
-          patch({ sql, shape: { sql, shape: s } })
-          r.sets[0].statement = sql
-        }
-      } else {
-        r = await resultsApi.page({ ...base, sql: set.statement, offset: from })
-      }
+      const r = await fn(ses.session ? ses.session.id : '')
       if (r.session) patch({ session: r.sessionEnded ? null : r.session })
-      if (r.error) { say(errText(r.error)); return }
-      const got = r.sets[0]
-      const same = !(got.rows || []).length || got.columns.length === set.columns.length
-      if (!same) { say('The statement now returns other columns. Run it again.'); return }
-      const next = from ? [...rows, ...(got.rows || [])] : got.rows
-      put({
-        rows: next, rowCount: next.length, truncated: got.truncated, atEnd: next.length < (from + (from ? limit : rows.length + limit)),
-        ...(from ? {} : { statement: got.statement }),
-        ...(set.documents ? { documents: [...set.documents, ...(got.documents || [])] } : {}),
-      })
+      if (r.error) say(errText(r.error)); else return r
     } catch (e) { say(e.message) } finally { setBusy(false) }
   }
-  const estimate = shape && shape.ref && !shape.where.length && detail && detail.rowEstimate != null ? Number(detail.rowEstimate) : null
-  const more = full && readable && rows.length < (mongo ? MAX_DOCS : MAX_LOADED) ? {
+  const loadMore = async () => {
+    const r = await asking((sessionId) => resultsApi.more({ ...reading(rows.length), sessionId }))
+    if (!r) return
+    const got = r.sets[0]
+    const m = r.extra.more
+    const merged = mongo && m.from ? mergeDocs(set, { ...got, rows: got.rows || [] }) : null
+    if (!merged && (got.rows || []).length && got.columns.length !== set.columns.length && !mongo) { say('The statement now returns other columns. Run it again.'); return }
+    const all = merged ? merged.rows : m.from ? [...rows, ...(got.rows || [])] : got.rows || []
+    put({
+      ...(merged || (m.from ? {} : { columns: got.columns && got.columns.length ? got.columns : set.columns, ...(got.documents ? { documents: got.documents } : {}) })),
+      rows: all, rowCount: all.length, truncated: got.truncated, atEnd: !got.truncated, more: { id: m.id || '', how: m.how, note: m.note, total: m.total ?? (kept ? kept.total : null) },
+    })
+  }
+  const count = async () => {
+    const r = await asking((sessionId) => resultsApi.count({ ...reading(rows.length), sessionId }))
+    if (r) put({ more: { ...(kept || { id: '', how: '', note: '' }), total: r.rows, counted: r.queries } })
+  }
+  const guess = detail && detail.rowEstimate != null && Number(detail.rowEstimate) >= rows.length
+    && (key ? !['string', 'stream'].includes(st.type) : shape && !shape.where.length && (shape.ref || (mongo && tab.object && /\.find\(\s*(\{\s*\})?\s*\)$/.test(set.statement.trim().replace(/;$/, ''))))) ? Number(detail.rowEstimate) : null
+  const total = kept && kept.total != null ? Number(kept.total) : null
+  const n0 = (v) => Number(v).toLocaleString('en')
+  const more = full && readable && rows.length < MAX_LOADED ? {
     label: `Next ${fmtNumber(limit)} rows`, busy, onClick: loadMore,
-    title: mongo ? 'Runs the statement again for more documents. Without a sort the server may return them in another order.'
-      : shape && shape.ref ? `Reads on in the order of ${shape.order.length ? shape.order.map((o) => o.name).join(', ') : (keyColumns(detail).join(', ') || 'the server, which may change between pages')}.${estimate !== null ? ` The table has about ${fmtNumber(estimate)} rows.` : ''}`
-        : 'Runs the statement again and skips the rows already here. Without an ORDER BY the server may return them in another order.',
+    title: kept && kept.id ? kept.note : key ? 'Reads on in the key.' : 'Reads on from one run of the statement where the server can keep it open, and runs it again for each page where it cannot. It then says which.',
   } : null
+  const howMany = (more || total !== null) && rows.length > 0 ? (
+    <span className="flex items-center gap-2 text-xs text-muted">
+      {total !== null ? <span className="tabular-nums" title={kept.counted && kept.counted.length ? `Counted with: ${kept.counted[0].text}` : undefined}>of {n0(total)}</span> : guess !== null ? <span className="tabular-nums" title={key ? 'Counted by the server.' : 'The server\u2019s estimate, not a count.'}>of {key ? '' : 'about '}{n0(guess)}</span> : null}
+      {more && total === null && !key && engine !== 'clickhouse' && <button className="text-primary hover:underline disabled:opacity-50" disabled={busy} onClick={count} title="Runs the statement to count what it returns">Count</button>}
+      {kept && kept.how && <span title={kept.note}>{kept.how === 'again' ? 'run again for each page' : kept.how === 'open' ? 'kept open on a second connection' : kept.how === 'scan' ? 'read on in the key' : 'from one cursor'}</span>}
+    </span>
+  ) : null
 
   // ---- staged edits
 
-  const owner = ref ? tableName(engine, ref) : ''
-  const staged = tab.staged && tab.staged.table === owner ? tab.staged.list : []
-  const setStaged = (list) => patch({ staged: list.length ? { table: owner, list } : null })
-  const canStage = ofTable && detail.editable && SQL_ENGINES.includes(engine)
-  const stage = useMemo(() => {
-    if (!canStage) return null
-    const byKey = new Map(staged.map((x) => [x.key, x]))
-    const infos = new Map(detail.columns.map((c) => [c.name, c]))
-    const made = new Set(computed(detail, engine))
-    const keyOf = (row) => identityKey(rowIdentity(detail, set.columns, row, engine))
-    return {
-      key: keyOf,
-      change: (row) => (staged.length ? byKey.get(keyOf(row)) : null) || null,
-      nullable: (i) => !!infos.get(set.columns[i].name)?.nullable,
-      canEdit: (i, row) => infos.has(set.columns[i].name) && !made.has(set.columns[i].name) && !isBinary(row[i])
-        && !/^(bit|geometry|binary|varbinary|bytea|\w*blob)$/i.test(set.columns[i].databaseType || '') && !!keyOf(row),
-      edit: (row, i, text) => {
-        const col = set.columns[i]
-        setStaged(stageCell(staged, rowIdentity(detail, set.columns, row, engine), col.name, text, textOf(row[i], col, engine)))
+  const { stage, staged, setStaged } = st
+  const reload = async () => {
+    if (!key) { onRun({ sql: set.statement }); return }
+    try {
+      const at = { database: ref.database, schema: '', name: key, kind: 'key', allowWrites: tab.armed ? '1' : '' }
+      const [d, v] = await Promise.all([dbxApi.object(tab.connectionId, at), dbxApi.viewData(tab.connectionId, { ...at, limit })])
+      patch({ object: { ref, detail: d.error ? null : d, error: d.error }, result: v.result })
+    } catch (e) { say(e.message) }
+  }
+  const openRowForm = (m, row) => {
+    if (st.kind === 'mongo') { setDialog({ kind: 'doc', identity: row ? stage.identity(row) : null }); return }
+    if (st.kind === 'key') { setDialog({ kind: 'keyAdd' }); return }
+    onEditRow({
+      mode: m, tab, conn, detail, row, columns: set.columns,
+      stage: (values) => {
+        if (m === 'insert') { setStaged(stageInsert(staged, values)); return }
+        const id = rowIdentity(detail, set.columns, row, engine)
+        setStaged(set.columns.reduce((l, c, i) => (c.name in values ? stageCell(l, id, c.name, values[c.name], isBinary(row[i]) ? row[i] : textOf(row[i], c, engine)) : l), staged))
       },
-      remove: (row) => setStaged(stageDelete(staged, rowIdentity(detail, set.columns, row, engine))),
-    }
-  }, [canStage, staged, detail, set.columns, engine]) // eslint-disable-line react-hooks/exhaustive-deps
-  const openRowForm = (m, row) => onEditRow({
-    mode: m, tab, conn, detail, row, columns: set.columns,
-    // Collected with the others; the form of an engine without staged edits applies by itself.
-    ...(stage ? { stage: (values) => {
-      if (m === 'insert') { setStaged(stageInsert(staged, values)); return }
-      const id = rowIdentity(detail, set.columns, row, engine)
-      setStaged(set.columns.reduce((l, c, i) => (c.name in values ? stageCell(l, id, c.name, values[c.name], textOf(row[i], c, engine)) : l), staged))
-    } } : {}),
-  })
+    })
+  }
 
   // ---- following a foreign key
 
@@ -172,7 +197,7 @@ export function ResultSet({ tab, conn, set, index, only, res, detail, patch, onR
       shape: { sql, shape: to }, result: null, rowsView: '', vertical: false, view: 'results',
     })
     const [d] = await Promise.all([
-      dbxApi.object(tab.connectionId, { database: next.database, schema: next.schema, name: next.name, kind: 'table', allowWrites: tab.armed ? '1' : '' }).catch((e) => ({ error: { message: e.message } })),
+      dbxApi.object(tab.connectionId, { database: next.database, schema: next.schema, name: next.name, kind: 'table', allowWrites: tab.armed ? '1' : '', runAs: tab.runAs || '' }).catch((e) => ({ error: { message: e.message } })),
       onRun({ sql }),
     ])
     patch({ object: { ref: next, detail: d && d.error ? null : d, error: d && d.error } })
@@ -199,35 +224,53 @@ export function ResultSet({ tab, conn, set, index, only, res, detail, patch, onR
 
   // ---- the server's sort and filter
 
-  const canShape = !!shape && !tab.running
+  const why = useMemo(() => whyNotServer(set, engine, shape, only), [set, engine, shape, only])
+  const canShape = !why && !!shape && !tab.running
   const guard = (fn) => (...a) => (staged.length ? say('Apply or discard the staged changes first.') : fn(...a))
-  const serverSort = canShape ? guard((i, dir) => runShape({ ...shape, order: [{ name: set.columns[i].name, dir }] })) : null
+  const serverSort = canShape ? guard((i, dir) => runShape({ ...shape, order: dir ? [{ name: set.columns[i].name, dir }] : [] })) : null
+  const litOf = (value, col) => (mongo ? mongoLit(/^(document|array)$/.test(col.semanticType) ? JSON.parse(value) : value) : sqlLiteral(value, col, engine))
   const filterByValue = canShape ? guard(({ col, value }) => runShape({
-    ...shape, where: [...shape.where, isNull(value) ? { name: col.name, op: 'null' } : { name: col.name, op: '=', lit: sqlLiteral(value, col, engine), text: textOf(value, col, engine).slice(0, 60) }],
+    ...shape, where: [...shape.where, isNull(value) ? { name: col.name, op: 'null' } : { name: col.name, op: '=', lit: litOf(value, col), text: textOf(value, col, engine).slice(0, 60) }],
   })) : null
+  const addWhere = (w) => {
+    setNarrow(false)
+    const i = set.columns.findIndex((c) => c.name === w.name)
+    const lit = mongo && w.text !== undefined && w.op !== 'like' ? { lit: typedLit(w.text, set.columns[i], (rows.find((r) => !isNull(r[i])) || [])[i]) } : {}
+    guard(runShape)({ ...shape, where: [...shape.where, { ...w, ...lit }] })
+  }
 
+  const asked = shape ? shape.where.find((w) => w.op === 'any') : null
+  const server = {
+    on: tab.rowsOn === 'server', why, order: (shape && shape.order[0]) || null, term: asked ? asked.text : '',
+    onSwitch: (on) => patch({ rowsOn: on ? 'server' : '' }), onSort: (i, dir) => serverSort && serverSort(i, dir),
+    onFilter: guard((text) => {
+      const w = anyColumn(set, engine, text)
+      return runShape({ ...shape, where: [...shape.where.filter((x) => x.op !== 'any'), ...(w ? [w] : [])] })
+    }),
+  }
   const grid = (
-    <DbxGrid
+    <DbxGrid server={server}
       columns={set.columns} rows={rows} truncated={set.truncated} rowLimit={rows.length} engine={engine}
       name={tab.title} table={ref ? ref.name : ''}
       mode={mode} onMode={(m) => patch({ rowsView: m, vertical: false })}
-      editable={!!(detail && detail.editable && (ofTable || !SQL_ENGINES.includes(engine)))} stage={stage} link={link}
+      editable={!!stage} stage={stage} link={link} howMany={howMany} insertLabel={{ mongo: 'Document', key: 'Add' }[st.kind] || 'Row'}
       onReferences={ofTable && SQL_ENGINES.includes(engine) ? (row) => setDialog({ kind: 'references', row }) : null}
       onServerSort={serverSort} onFilterByValue={filterByValue}
       onSummary={(i) => setDialog({ kind: 'summary', i })}
       more={more} onExport={canExport(conn, tab, set) ? () => setDialog({ kind: 'export' }) : null}
       onOpenValue={onOpenValue}
-      onInsertRow={() => openRowForm('insert')}
-      onPasteRows={stage ? () => setDialog({ kind: 'paste' }) : null}
-      onEditRow={(row) => openRowForm('update', row)}
+      onInsertRow={st.kind === 'key' && st.type === 'string' ? null : () => openRowForm('insert')}
+      onPasteRows={st.kind === 'sql' ? () => setDialog({ kind: 'paste' }) : null}
+      onEditRow={st.kind === 'key' ? null : (row) => openRowForm('update', row)}
       footerExtra={(
         <>
+          {st.kind === 'key' && <KeyMenu st={st} detail={detail} />}
           {detail && !detail.editable && detail.editReason && <span className="text-[11px] text-muted" title={detail.editReason}>rows cannot be edited</span>}
           {detail && detail.editable && ref && SQL_ENGINES.includes(engine) && !ofTable && (
             <span className="text-[11px] text-muted" title={`Rows can be edited when the statement is SELECT * FROM ${ref.name}, with a WHERE or an ORDER BY if you like.`}>not rows of {ref.name}</span>
           )}
           {canShape && <button onClick={() => setNarrow((v) => !v)} aria-expanded={narrow} className="rounded-md border px-2 py-1 text-xs hover:bg-surface2" title="Narrow the rows on the server, not only the ones fetched">Where</button>}
-          {!tab.pinned && index === 0 && <button onClick={() => patch({ pinned: { set, title: tab.title } })} className="rounded-md border px-2 py-1 text-xs hover:bg-surface2" title="Keep this result beside the next one, to compare them"><Icon.Pin size={11} className="inline" /> Pin</button>}
+          {!tab.pinned && index === 0 && <button onClick={() => patch({ pinned: { set, title: tab.title }, pinnedStatement: '' })} className="rounded-md border px-2 py-1 text-xs hover:bg-surface2" title="Keep this result beside the next one, to compare them"><Icon.Pin size={11} className="inline" /> Pin</button>}
         </>
       )}
     />
@@ -237,17 +280,10 @@ export function ResultSet({ tab, conn, set, index, only, res, detail, patch, onR
     <div className="flex h-full min-h-0 flex-col">
       {index === 0 && tab.trail && tab.trail.length > 0 && <Trail tab={tab} patch={patch} here={crumbLabel(tab, shape)} blocked={staged.length > 0} say={say} />}
       {shape && (narrow || shape.where.length > 0 || shape.order.length > 0) && (
-        <ShapeBar columns={set.columns} shape={shape} adding={narrow} onAdd={(w) => { setNarrow(false); guard(runShape)({ ...shape, where: [...shape.where, w] }) }} onShape={guard(runShape)} />
+        <ShapeBar columns={set.columns} shape={shape} adding={narrow} onAdd={addWhere} onShape={guard(runShape)} />
       )}
-      {staged.length > 0 && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-3 py-1.5 text-xs">
-          <span className="font-medium text-warning">{staged.length} {staged.length === 1 ? 'row' : 'rows'} staged</span>
-          <span className="text-muted">{stageCounts(staged)}. Nothing is written until you apply.</span>
-          <div className="flex-1" />
-          <Button size="sm" variant="subtle" onClick={() => setStaged([])}>Discard</Button>
-          <Button size="sm" onClick={() => setDialog({ kind: 'review' })}>Review and apply</Button>
-        </div>
-      )}
+      {kept && kept.counted && kept.counted.length > 0 && <div className="shrink-0 border-b px-3 py-1"><Queries list={kept.counted} say={say} label="Show the query of the count" /></div>}
+      <StagedBar st={st} tab={tab} conn={conn} patch={patch} ensureSession={ensureSession} say={say} onWritten={reload} />
       {tab.pinned && index === 0 ? (
         <div className="flex min-h-0 flex-1">
           <div className="flex min-h-0 w-1/2 flex-col border-r">
@@ -263,17 +299,8 @@ export function ResultSet({ tab, conn, set, index, only, res, detail, patch, onR
         </div>
       ) : <div className="min-h-0 flex-1">{grid}</div>}
 
-      {dialog && dialog.kind === 'review' && (
-        <ReviewDialog tab={tab} conn={conn} refTo={ref} list={staged} ensureSession={ensureSession} onClose={() => setDialog(null)}
-          onDrop={(k) => { const l = staged.filter((x) => x.key !== k); setStaged(l); if (!l.length) setDialog(null) }}
-          onSession={(s) => patch({ session: s })}
-          onApplied={(r) => {
-            setDialog(null)
-            patch({ staged: null })
-            say(`${r.affectedRows} ${r.affectedRows === 1 ? 'row' : 'rows'} written${r.open ? ', in the transaction this tab has open. Commit to keep them.' : ' and committed.'}`)
-            onRun({ sql: set.statement })
-          }} />
-      )}
+      {dialog && dialog.kind === 'doc' && <DocDialog st={st} tab={tab} conn={conn} identity={dialog.identity} ensureSession={ensureSession} onClose={() => setDialog(null)} />}
+      {dialog && dialog.kind === 'keyAdd' && <KeyAddDialog st={st} onClose={() => setDialog(null)} />}
       {dialog && dialog.kind === 'paste' && (
         <PasteDialog detail={detail} skip={computed(detail, engine)} onClose={() => setDialog(null)}
           onAdd={(list) => { setStaged(list.reduce((l, v) => stageInsert(l, v), staged)); setDialog(null) }} />
@@ -298,8 +325,6 @@ export function ResultSet({ tab, conn, set, index, only, res, detail, patch, onR
     </div>
   )
 }
-
-const textOf = (v, col, engine) => (isNull(v) ? null : clientText(v, col, engine))
 
 const canExport = (conn, tab, set) => !!conn && conn.transport !== 'exec' && (
   (SQL_ENGINES.includes(conn.engine) && /^\s*(SELECT|WITH|TABLE|VALUES|SHOW)\b/i.test(set.statement || ''))
@@ -368,80 +393,6 @@ function ShapeBar({ columns, shape, adding, onAdd, onShape }) {
 
 // ------------------------------------------------------------------ dialogs
 
-function Box({ title, sub, onClose, children, footer, wide }) {
-  useEffect(() => {
-    const key = (e) => { if (e.key === 'Escape') onClose() }
-    addEventListener('keydown', key)
-    return () => removeEventListener('keydown', key)
-  }, [onClose])
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
-        className={`flex max-h-[85vh] w-full flex-col rounded-xl border bg-surface shadow-2xl ${wide ? 'max-w-4xl' : 'max-w-2xl'}`}>
-        <div className="flex items-start justify-between gap-3 border-b px-4 py-2.5">
-          <div className="min-w-0"><h3 className="text-sm font-semibold">{title}</h3>{sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}</div>
-          <Button aria-label="Close" size="sm" variant="ghost" onClick={onClose}><Icon.Close size={14} /></Button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto p-4 text-xs">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 border-t px-4 py-2.5">{footer}</div>}
-      </div>
-    </div>
-  )
-}
-const Problem = ({ children }) => <div role="alert" className="mt-3 whitespace-pre-wrap rounded-lg border border-danger/40 bg-danger/5 p-2 text-xs text-danger">{children}</div>
-const Pre = ({ children }) => <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-bg p-2 font-mono text-[11px]">{children}</pre>
-
-export function ReviewDialog({ tab, conn, refTo, list, ensureSession, onClose, onDrop, onSession, onApplied, initial = null }) {
-  const [state, setState] = useState(initial || { busy: true })
-  const req = (preview, sessionId) => ({
-    connectionId: tab.connectionId, sessionId, database: refTo.database, schema: refTo.schema, object: refTo.name, preview,
-    allowWrites: !!(tab.armed && conn.unlockable),
-    changes: list.map((x) => ({ op: x.op, values: x.values, identity: x.identity })),
-  })
-  const send = async (preview) => {
-    setState((s) => ({ ...s, busy: true, error: null }))
-    try {
-      const ses = await ensureSession()
-      if (ses.error || !ses.session) {
-        setState({ error: { message: ses.error ? errText(ses.error) : 'Changes are applied in one transaction on a connection the tab holds, and this route cannot hold one.' } })
-        return
-      }
-      const r = await resultsApi.stage(req(preview, ses.session.id))
-      if (r.session) onSession(r.sessionEnded ? null : r.session)
-      if (r.applied) { onApplied(r); return }
-      setState((s) => ({ statements: r.statements && r.statements.length === list.length ? r.statements : s.statements, error: r.error, failed: r.failed, warnings: r.warnings, tried: !preview }))
-    } catch (e) { setState((s) => ({ ...s, busy: false, error: { message: e.message } })) }
-  }
-  useEffect(() => { if (!initial) send(true) }, [list.length]) // eslint-disable-line react-hooks/exhaustive-deps
-  const open = tab.session && tab.session.tx && tab.session.tx.state === 'open'
-  return (
-    <Box wide title="Review the changes" onClose={onClose}
-      sub={open ? 'They go into the transaction this tab has open, and are kept when you commit it.' : 'All of them in one transaction, or none.'}
-      footer={(
-        <>
-          <Button size="sm" variant="subtle" onClick={onClose}>Not yet</Button>
-          <Button size="sm" disabled={state.busy || !state.statements} why={state.busy ? 'Reading the statements.' : 'The changes could not be written as statements.'} onClick={() => send(false)}>
-            Apply {list.length} {list.length === 1 ? 'change' : 'changes'}
-          </Button>
-        </>
-      )}>
-      {state.error && (
-        <Problem>{state.tried ? 'Nothing was written. ' : ''}{errText(state.error)}{state.error.detail ? `\n${state.error.detail}` : ''}{state.error.hint ? `\n${state.error.hint}` : ''}</Problem>
-      )}
-      <ol className="mt-1 space-y-1">
-        {list.map((x, i) => (
-          <li key={x.key} className={`flex items-start gap-2 rounded-md border p-2 ${state.failed === i + 1 ? 'border-danger/60 bg-danger/5' : ''}`}>
-            <span className="w-6 shrink-0 text-right tabular-nums text-muted">{i + 1}</span>
-            <code className="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-[11px]">{state.statements ? state.statements[i] : `${x.op}…`}</code>
-            <button aria-label={`Drop change ${i + 1}`} title="Drop this change" className="shrink-0 text-muted hover:text-danger" onClick={() => onDrop(x.key)}><Icon.Close size={12} /></button>
-          </li>
-        ))}
-      </ol>
-      {state.warnings && state.warnings.length > 0 && <p className="mt-3 text-warning">{state.warnings.join('\n')}</p>}
-    </Box>
-  )
-}
-
 export function PasteDialog({ detail, skip, onClose, onAdd, initial = '' }) {
   const [text, setText] = useState(initial)
   const got = useMemo(() => pastedRows(text, (detail.columns || []).filter((c) => !skip.includes(c.name))), [text, detail, skip])
@@ -461,7 +412,7 @@ export function ReferencesDialog({ tab, engine, refTo, set, row, onClose, onOpen
   useEffect(() => {
     if (initial) return
     const values = Object.fromEntries(set.columns.map((c, i) => [c.name, isBinary(row[i]) ? row[i] : textOf(row[i], c, engine)]))
-    resultsApi.references({ connectionId: tab.connectionId, database: refTo.database, schema: refTo.schema, name: refTo.name, row: values })
+    resultsApi.references({ connectionId: tab.connectionId, runAs: tab.runAs || undefined, database: refTo.database, schema: refTo.schema, name: refTo.name, row: values })
       .then(setD).catch((e) => setD({ error: { message: e.message } }))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -480,6 +431,7 @@ export function ReferencesDialog({ tab, engine, refTo, set, row, onClose, onOpen
           <span className="shrink-0 tabular-nums">{f.count != null ? `${Number(f.count).toLocaleString('en')}${f.more ? ' or more' : ''} ${f.count === 1 ? 'row' : 'rows'}` : 'not counted'}</span>
         </button>
       ))}
+      {d && <div className="mt-3"><Queries list={d.queries} more={d.queriesMore} /></div>}
     </Box>
   )
 }
@@ -506,7 +458,7 @@ export function ExportDialog({ tab, conn, engine, set, shape, detail, ensureSess
       const ses = mongo ? {} : await ensureSession()
       if (ses.error) { setErr(errText(ses.error)); return }
       const r = await resultsApi.exportNew({
-        connectionId: tab.connectionId, sessionId: ses.session ? ses.session.id : '', database: tab.database, sql, format, table,
+        connectionId: tab.connectionId, runAs: tab.runAs || undefined, sessionId: ses.session ? ses.session.id : '', database: tab.database, sql, format, table,
         skip: format === 'sql' ? computed(detail, engine) : [], name: tab.title,
         ...(mongo ? { command: set.statement } : {}),
       })
@@ -553,15 +505,24 @@ export function SummaryDialog({ tab, engine, set, i, shape, ensureSession, onClo
   const s = useMemo(() => columnSummary(set.rows || [], i, col, engine), [set, i, col, engine])
   const [all, setAll] = useState(null)
   const c = quoteIdent(engine, col.name)
-  const sql = shape ? `SELECT COUNT(*) AS n, COUNT(${c}) AS filled, COUNT(DISTINCT ${c}) AS distinct_values, MIN(${c}) AS lowest, MAX(${c}) AS highest\n${shapeSQL(engine, { ...shape, order: [] }).replace(/^SELECT \* /, '')}` : ''
+  const mongo = !!shape && !!shape.mongo
+  const sql = mongo ? mongoSummary(shape, col.name) : shape ? `SELECT COUNT(*) AS n, COUNT(${c}) AS filled, COUNT(DISTINCT ${c}) AS distinct_values, MIN(${c}) AS lowest, MAX(${c}) AS highest\n${shapeSQL(engine, { ...shape, order: [] }).replace(/^SELECT \* /, '')}` : ''
   const live = useRef(true)
   useEffect(() => { live.current = true; return () => { live.current = false } }, [])
   const measure = async () => {
     setAll({ busy: true })
     try {
       const ses = await ensureSession()
-      const r = ses.error ? { error: ses.error } : await dbxApi.query({ connectionId: tab.connectionId, sessionId: ses.session ? ses.session.id : '', database: tab.database, sql, limit: 1 })
-      if (live.current) setAll(r.error ? { error: errText(r.error) } : { row: r.sets[0].rows[0], columns: r.sets[0].columns })
+      const r = ses.error ? { error: ses.error } : await dbxApi.query({ connectionId: tab.connectionId, runAs: tab.runAs || undefined, sessionId: ses.session ? ses.session.id : '', database: tab.database, ...(mongo ? { command: sql } : { sql }), limit: 1 })
+      if (!live.current) return
+      if (r.error) setAll({ error: errText(r.error) })
+      else if (mongo) {
+        const d = r.sets[0].documents[0]
+        const g = d.all[0] || { n: 0, filled: 0, lowest: null, highest: null }
+        const c = { name: col.name, semanticType: 'unknown' }
+        const v = (x) => (x && typeof x === 'object' ? JSON.stringify(x) : x)
+        setAll({ row: [g.n, g.filled, (d.values[0] || { n: 0 }).n, v(g.lowest), v(g.highest)], columns: [c, c, c, c, c] })
+      } else setAll({ row: r.sets[0].rows[0], columns: r.sets[0].columns })
     } catch (e) { if (live.current) setAll({ error: e.message }) }
   }
   const top = Math.max(1, ...s.bins.map((b) => b.n))
@@ -585,7 +546,7 @@ export function SummaryDialog({ tab, engine, set, i, shape, ensureSession, onClo
       {shape && (
         <div className="mt-4 border-t pt-3">
           <div className="flex items-center gap-3">
-            <Button size="sm" variant="subtle" disabled={!!(all && all.busy) || tab.running} why="The tab is running a statement." onClick={measure}>{shape.ref ? 'Read the whole table' : 'Read the whole result'}</Button>
+            <Button size="sm" variant="subtle" disabled={!!(all && all.busy) || tab.running} why="The tab is running a statement." onClick={measure}>{shape.ref ? 'Read the whole table' : mongo ? 'Read every document' : 'Read the whole result'}</Button>
             <span className="text-muted">Runs this, which reads every row:</span>
           </div>
           <div className="mt-2"><Pre>{sql}</Pre></div>

@@ -13,7 +13,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icons.jsx'
 import { Badge, Button, ConfirmButton, EmptyState, inputCls } from '../ui.jsx'
 import { DbxGrid } from '../DbxGrid.jsx'
+import { useAcross } from './members/across.js'
+import { errText, membersApi } from './members/lib.js'
 import { ENGINE_LABEL, fmtDuration, request } from '../../lib/dbxApi.js'
+import { checkCell } from '../../lib/dbxKeep.js'
+import { KeepButton } from './KeepButton.jsx'
 
 export const checksApi = {
   list: (connectionId) => request('GET', `/api/dbexplorer/checks${connectionId ? `?connectionId=${encodeURIComponent(connectionId)}` : ''}`),
@@ -54,6 +58,7 @@ export function tabFor(engine, connectionId, database, title, statement) {
   const t = { connectionId, database: database || '', title }
   if (engine === 'valkey') return { ...t, command: statement }
   if (engine === 'mongodb') {
+    if (!/^\s*\{/.test(statement)) return { ...t, command: statement }
     return { ...t, mongo: { collection: '', operation: 'command', filter: statement, projection: '', sort: '', pipeline: '[]', skip: 0 } }
   }
   return { ...t, sql: statement }
@@ -67,7 +72,8 @@ export function looksFrom(text) {
   })
 }
 
-export function ChecksPane({ conn, tab, openTab, say, onOpenValue }) {
+// checkDraft is a saved query on its way to becoming a check (SavedPanel.jsx); it is taken once.
+export function ChecksPane({ conn, tab, openTab, say, onOpenValue, checkDraft }) {
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
   const [term, setTerm] = useState('')
@@ -75,6 +81,7 @@ export function ChecksPane({ conn, tab, openTab, say, onOpenValue }) {
   const [edit, setEdit] = useState(null)
   const [out, setOut] = useState({}) // by check id: {running} or a result
   const id = conn ? conn.id : ''
+  const across = useAcross(conn, tab || {}, !!conn)
 
   const load = useCallback(async () => {
     try {
@@ -84,15 +91,17 @@ export function ChecksPane({ conn, tab, openTab, say, onOpenValue }) {
   }, [id])
   useEffect(() => { setData(null); setOut({}); setEdit(null); load() }, [load])
 
+  useEffect(() => { if (checkDraft && !checkDraft.taken) { checkDraft.taken = true; setEdit(checkDraft.draft) } }, [checkDraft, load])
+
   const groups = useMemo(() => findChecks(data && data.checks, term), [data, term])
   const check = ((data && data.checks) || []).find((c) => c.id === picked) || null
 
-  const run = async (c, scope) => {
+  const run = async (c, scope, every) => {
     setPicked(c.id)
     setOut((o) => ({ ...o, [c.id]: { running: true } }))
     let r
     try {
-      r = await checksApi.run({ connectionId: id, checkId: c.id, database: (tab && tab.connectionId === id && tab.database) || '', scope })
+      r = await (every ? membersApi.check : checksApi.run)({ connectionId: id, checkId: c.id, database: (tab && tab.connectionId === id && tab.database) || '', scope })
       if (r.error) r = { failed: r.error.display || r.error.message }
     } catch (e) { r = { failed: e.message } }
     setOut((o) => ({ ...o, [c.id]: r }))
@@ -144,25 +153,25 @@ export function ChecksPane({ conn, tab, openTab, say, onOpenValue }) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {err && <div className="border-b border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">{err}</div>}
         {edit ? (
-          <CheckForm draft={edit} onCancel={() => setEdit(null)}
+          <CheckForm key={edit.id || edit.title} draft={edit} onCancel={() => setEdit(null)}
             onSaved={async (c) => { setEdit(null); await load(); setPicked(c.id); say('Saved.') }} />
         ) : check ? (
           <CheckView key={check.id} check={check} conn={conn} tab={tab} out={out[check.id]} server={data.server}
-            onRun={(scope) => run(check, scope)} openTab={openTab} onOpenValue={onOpenValue}
+            across={across} onRun={(scope, every) => run(check, scope, every)} openTab={openTab} onOpenValue={onOpenValue}
             onEdit={() => setEdit({ ...check, look: (check.look || []).map((l) => `${l.when}: ${l.note}`).join('\n') })}
             onDelete={async () => {
               try { await checksApi.remove(check.id); setPicked(''); load() } catch (e) { say(e.message) }
             }} />
         ) : (
           <EmptyState icon={<Icon.Check size={18} />} title={conn ? 'Pick a check' : 'Pick a connection to run a check'}
-            text="Each check is a question with the statement that answers it. Checks only read, and run on this one server." />
+            text="Each check is a question with the statement that answers it. Checks only read. They run on this one server, or on every member of its cluster." />
         )}
       </div>
     </div>
   )
 }
 
-export function CheckView({ check: c, conn, tab, out, server, onRun, onEdit, onDelete, openTab, onOpenValue }) {
+export function CheckView({ check: c, conn, tab, out, server, across, onRun, onEdit, onDelete, openTab, onOpenValue }) {
   const pgOrMy = conn && tab && tab.connectionId === conn.id
   const place = !pgOrMy ? '' : conn.engine === 'postgres' ? tab.schema : tab.database
   const [only, setOnly] = useState(false)
@@ -184,6 +193,7 @@ export function CheckView({ check: c, conn, tab, out, server, onRun, onEdit, onD
           {c.own && <ConfirmButton size="sm" variant="ghost" onConfirm={onDelete} confirmLabel="Delete it?">Delete</ConfirmButton>}
           <Button size="sm" variant="outline" disabled={!conn || c.several} why={!conn ? 'Pick a connection first' : 'It takes several commands, so there is no one statement to open'}
             onClick={() => openTab(tabFor(c.engine, conn.id, c.database || (pgOrMy && tab.database) || '', c.title, statement))}>Open in a query tab</Button>
+          {across && <Button size="sm" variant="outline" disabled={!conn || running} why={running ? 'It is running' : 'Pick a connection first'} onClick={() => onRun(only ? place : '', true)} title="One result, with the member each row is from">Run on every member</Button>}
           <Button size="sm" disabled={!!why} why={why} onClick={() => onRun(only ? place : '')}><Icon.Play size={12} /> {running ? 'Running…' : 'Run'}</Button>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -212,6 +222,7 @@ export function CheckView({ check: c, conn, tab, out, server, onRun, onEdit, onD
         {!out && <div className="p-4 text-xs text-muted">{c.why ? '' : 'Not run yet.'}</div>}
         {running && <div role="status" className="p-4 text-xs text-muted">Running…</div>}
         {out && out.failed && <div className="p-4 text-xs text-danger">{out.failed}</div>}
+        {out && out.members && <MemberChecks list={out.members} />}
         {out && out.reason && <div className="px-3 pt-3 text-xs">{out.reason}</div>}
         {res && res.error && <div className="whitespace-pre-wrap p-3 font-mono text-xs text-danger">{res.error.display || res.error.message}</div>}
         {set && (
@@ -220,15 +231,30 @@ export function CheckView({ check: c, conn, tab, out, server, onRun, onEdit, onD
               {out.notes.length > 0
                 ? <span className="text-warning">{countRows(out.notes)} of {set.rowCount} {set.rowCount === 1 ? 'row is' : 'rows are'} worth a look.</span>
                 : <span className="text-muted">{set.rowCount ? 'Nothing here passes the check\'s own thresholds.' : 'No rows: there is nothing to report.'}</span>}
-              <span className="ml-2 text-muted">{fmtDuration(res.durationMs)}</span>
+              <span className="ml-2 mr-2 text-muted">{fmtDuration(res.durationMs)}</span>
+              {conn && <KeepButton cell={() => checkCell({ conn, check: c, out, database: (pgOrMy && tab.database) || '' })} />}
             </div>
             <div className="min-h-0 flex-1">
-              <DbxGrid {...withNotes(set, out.notes)} truncated={set.truncated} rowLimit={res.limit} name={c.id.replace(/\W+/g, '-')} onOpenValue={onOpenValue} emptyLabel="No rows." />
+              <DbxGrid {...withNotes(set, out.notes)} truncated={set.truncated} rowLimit={res.limit} name={c.id.replace(/\W+/g, '-')} engine={c.engine} keepMode="checks" onOpenValue={onOpenValue} emptyLabel="No rows." />
             </div>
           </>
         )}
       </div>
     </>
+  )
+}
+
+// MemberChecks: what each member made of the check, and why one has no answer.
+export function MemberChecks({ list }) {
+  return (
+    <ul className="shrink-0 space-y-0.5 border-b px-3 py-1.5 text-xs">
+      {list.map((m) => (
+        <li key={m.id}><b className="font-medium">{m.label}</b> {m.error
+          ? <span className="text-danger">{errText(m.error)}</span>
+          : m.reason ? <span className="text-muted">{m.reason}</span>
+            : <span className="text-muted">{m.rows} {m.rows === 1 ? 'row' : 'rows'}{m.notes ? <span className="text-warning">, {m.notes} worth a look</span> : ''}{m.verified ? '' : `. Not verified on ${m.server}`}</span>}</li>
+      ))}
+    </ul>
   )
 }
 
@@ -242,7 +268,7 @@ function Verified({ check: c, server }) {
 }
 
 const STATEMENT_HINT = {
-  mongodb: 'A database command as JSON, such as {"serverStatus": 1}. It may only read.',
+  mongodb: 'A database command as JSON, such as {"serverStatus": 1}, or one statement as mongosh takes it. It may only read.',
   valkey: 'One command, such as INFO memory. It may only read.',
 }
 

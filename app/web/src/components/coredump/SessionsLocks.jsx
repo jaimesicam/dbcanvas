@@ -11,6 +11,8 @@ import { Marked, KindChip, CopyButton } from './Sections.jsx'
 import {
   lockQueues, sessionList, sessionDetail, queueDomId, queuesAsText, secText, LOCK_KIND_LABEL, cellOf, show,
 } from '../../lib/coreModel.js'
+import { sessionStatement } from '../../lib/coreSessions.js'
+import { OpenInExplorer } from '../dbx/OpenInExplorer.jsx'
 
 const card = 'ui-card rounded-xl border bg-surface'
 const linkBtn = 'rounded text-primary underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
@@ -36,8 +38,15 @@ function Who({ entry, onSession }) {
   return <span>{entry.who}</span>
 }
 
+// StatementOf opens what a session runs, or ran last, in the Database Explorer.
+function StatementOf({ s, opens }) {
+  return s && opens ? <OpenInExplorer {...opens} {...sessionStatement(s)} title={`${TITLE[s.engine] || 'Session'} ${s.id}`} /> : null
+}
+
 // LockQueues: every locked object with its queue. envs: { rid: envelope }.
-export function LockQueues({ envs, graph, now, engine, focusKey, onSession, limit = 40 }) {
+export function LockQueues({ envs, graph, now, engine, focusKey, onSession, opens, limit = 40 }) {
+  // Each session of a queue with what it runs.
+  const said = useMemo(() => new Map(opens ? sessionList(envs, graph, { now }).map((s) => [s.ref, s]) : []), [envs, graph, now, opens])
   const { queues, none, notListed = [] } = useMemo(() => lockQueues(envs, graph, { now, engine }), [envs, graph, now, engine])
   const [all, setAll] = useState(false)
   const withWaiters = queues.filter((q) => q.waiting.length).length
@@ -78,7 +87,7 @@ export function LockQueues({ envs, graph, now, engine, focusKey, onSession, limi
               {q.granted.map((g, i) => (
                 <li key={`g${i}`} className="flex flex-wrap items-center gap-x-1.5 border-t py-1.5">
                   <StateWord /> <span className="font-mono">{g.mode}</span>
-                  <span aria-hidden="true">·</span> <Who entry={g} onSession={onSession} />
+                  <span aria-hidden="true">·</span> <Who entry={g} onSession={onSession} /> <StatementOf s={said.get(g.ref)} opens={opens} />
                   {g.duration && <><span aria-hidden="true">·</span><span>{g.duration.toLowerCase()} duration</span></>}
                   <span aria-hidden="true">·</span><span className="text-muted">since</span> <Marked cell={g.since} />
                   {g.note && <><span aria-hidden="true">·</span><span className="text-muted">{g.note}</span></>}
@@ -87,7 +96,7 @@ export function LockQueues({ envs, graph, now, engine, focusKey, onSession, limi
               {q.waiting.map((w, i) => (
                 <li key={`w${i}`} className="flex flex-wrap items-center gap-x-1.5 border-t py-1.5">
                   <StateWord waiting /> <span className="text-muted">#{i + 1}</span> <span className="font-mono">{w.mode}</span>
-                  <span aria-hidden="true">·</span> <Who entry={w} onSession={onSession} />
+                  <span aria-hidden="true">·</span> <Who entry={w} onSession={onSession} /> <StatementOf s={said.get(w.ref)} opens={opens} />
                   <span aria-hidden="true">·</span><span className="text-muted">waited</span> <Marked cell={w.waited} />
                   {w.note && <><span aria-hidden="true">·</span><span className="text-muted">{w.note}</span></>}
                 </li>
@@ -113,7 +122,7 @@ const TITLE = { mysql: 'Session', postgres: 'Backend pid', mongodb: 'Operation',
 // SessionsPage: the list (longest wait first) and the open session.
 //   selected: a session id ("97") or a graph ref ("backend:20381"); onSelect(ref, id)
 //   onQueue(queueKey): open the object's queue on the Locks tab; onThread(lwp): its stack.
-export function SessionsPage({ envs, graph, verdict, now, selected, onSelect, onQueue, onThread }) {
+export function SessionsPage({ envs, graph, verdict, now, selected, onSelect, onQueue, onThread, opens }) {
   const list = useMemo(() => sessionList(envs, graph, { now }), [envs, graph, now])
   const queues = useMemo(() => lockQueues(envs, graph, { now }).queues, [envs, graph, now])
   const sel = list.find((s) => s.ref === selected || (selected != null && String(s.id) === String(selected) && s.engine === 'mysql')) ||
@@ -170,7 +179,7 @@ export function SessionsPage({ envs, graph, verdict, now, selected, onSelect, on
           </div>
         </div>
       </section>
-      {detail && <SessionDetail d={detail} onQueue={onQueue} onThread={onThread} onSession={(ref) => { const s = list.find((x) => x.ref === ref); if (s) pick(s) }} />}
+      {detail && <SessionDetail d={detail} open={<StatementOf s={sel} opens={opens} />} onQueue={onQueue} onThread={onThread} onSession={(ref) => { const s = list.find((x) => x.ref === ref); if (s) pick(s) }} />}
     </div>
   )
 }
@@ -197,7 +206,7 @@ function HoldList({ title, items, empty, onQueue, onSession }) {
 }
 
 // SessionDetail: one session's page.
-export function SessionDetail({ d, onQueue, onThread, onSession }) {
+export function SessionDetail({ d, onQueue, onThread, onSession, open }) {
   const st = cellOf(d.statement)
   return (
     <section aria-label={`${TITLE[d.engine] || 'Session'} ${d.id}`} className={`${card} flex min-w-0 flex-[1.4_1_34rem] flex-col gap-3.5 p-4`}>
@@ -213,7 +222,7 @@ export function SessionDetail({ d, onQueue, onThread, onSession }) {
       </div>
       {d.lead && <p className="text-sm leading-relaxed text-fg">{d.lead}</p>}
       <div>
-        <h3 className="mb-1.5 text-xs font-semibold text-fg">Statement</h3>
+        <div className="mb-1.5 flex items-baseline gap-3 text-xs"><h3 className="font-semibold text-fg">Statement</h3>{open}</div>
         {st.state === 'absent'
           ? <p className="text-xs"><Marked cell={st} /></p>
           : <pre className="whitespace-pre-wrap break-words rounded-lg border bg-surface2/60 px-3 py-2 font-mono text-xs leading-relaxed">{show(st.value) || '(no statement)'}</pre>}

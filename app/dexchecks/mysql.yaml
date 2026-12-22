@@ -1,0 +1,1102 @@
+# The built-in checks for the MySQL family: MySQL and Percona Server, PXC and MariaDB. Where the
+# products keep a thing in different places a check has a statement for each; the first whose flavour
+# and versions fit the server is used.
+#
+# "verified" lists the versions the statement has been run on. A check that fails on another one is
+# reported as not verified there. {db} is the chosen database; {id:x}, {json:x} and {arg:x} in a fix
+# are the row's value quoted as a name, a JSON string and a Valkey argument.
+
+# ---- Sessions and locks
+- id: mysql-long-transactions
+  title: Long transactions
+  category: Sessions and locks
+  answers: Which transactions have been open the longest, and what are they doing?
+  statements:
+  - text: |-
+      SELECT t.trx_mysql_thread_id AS session_id, TIMESTAMPDIFF(SECOND, t.trx_started, NOW()) AS seconds,
+             t.trx_state AS state, p.USER AS account, p.HOST AS client, p.COMMAND AS command,
+             t.trx_rows_locked AS rows_locked, t.trx_rows_modified AS rows_modified,
+             t.trx_isolation_level AS isolation, LEFT(COALESCE(t.trx_query, ''), 500) AS statement
+      FROM information_schema.INNODB_TRX t
+      LEFT JOIN information_schema.PROCESSLIST p ON p.ID = t.trx_mysql_thread_id
+      ORDER BY t.trx_started
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: seconds
+    means: How long the transaction has been open.
+  - name: state
+    means: RUNNING, or LOCK WAIT while it waits for a row.
+  - name: command
+    means: Sleep means the client has the transaction open and is not running anything.
+  - name: rows_locked
+    means: Rows it holds locks on, roughly.
+  - name: rows_modified
+    means: Rows it changed, which a rollback would have to undo.
+  look:
+  - when: seconds > 60
+    note: Open for {seconds} s. Old row versions are kept for as long as it is open, and its locks are held.
+  - when: rows_modified > 100000
+    note: '{rows_modified} rows changed and not committed. A rollback takes about as long as the changes did.'
+- id: mysql-idle-in-transaction
+  title: Idle with a transaction open
+  category: Sessions and locks
+  answers: Which clients opened a transaction and then stopped sending statements?
+  statements:
+  - text: |-
+      SELECT p.ID AS session_id, p.USER AS account, p.HOST AS client, p.TIME AS idle_seconds,
+             TIMESTAMPDIFF(SECOND, t.trx_started, NOW()) AS transaction_seconds,
+             t.trx_rows_locked AS rows_locked, t.trx_rows_modified AS rows_modified
+      FROM information_schema.INNODB_TRX t
+      JOIN information_schema.PROCESSLIST p ON p.ID = t.trx_mysql_thread_id
+      WHERE p.COMMAND = 'Sleep'
+      ORDER BY p.TIME DESC
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: idle_seconds
+    means: Since the client last sent a statement.
+  - name: transaction_seconds
+    means: Since the transaction began.
+  - name: rows_locked
+    means: Rows other sessions may be waiting for.
+  look:
+  - when: idle_seconds > 10
+    note: 'Idle for {idle_seconds} s with a transaction open: usually an application that does something else before
+      it commits.'
+- id: mysql-lock-waits
+  title: Sessions waiting on row locks
+  category: Sessions and locks
+  answers: Who waits for a row, and which session holds it?
+  statements:
+  - flavor: mysql
+    from: '8.0'
+    text: |-
+      SELECT TIMESTAMPDIFF(SECOND, w.trx_wait_started, NOW()) AS waiting_seconds,
+             w.trx_mysql_thread_id AS waiting_session, LEFT(COALESCE(w.trx_query, ''), 300) AS waiting_statement,
+             b.trx_mysql_thread_id AS blocking_session, LEFT(COALESCE(b.trx_query, ''), 300) AS blocking_statement,
+             TIMESTAMPDIFF(SECOND, b.trx_started, NOW()) AS blocking_seconds,
+             l.OBJECT_SCHEMA AS database_name, l.OBJECT_NAME AS table_name, l.INDEX_NAME AS index_name,
+             l.LOCK_MODE AS lock_mode, l.LOCK_DATA AS lock_data
+      FROM performance_schema.data_lock_waits d
+      JOIN information_schema.INNODB_TRX w ON w.trx_id = d.REQUESTING_ENGINE_TRANSACTION_ID
+      JOIN information_schema.INNODB_TRX b ON b.trx_id = d.BLOCKING_ENGINE_TRANSACTION_ID
+      JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = d.REQUESTING_ENGINE_LOCK_ID AND l.ENGINE = d.ENGINE
+      ORDER BY waiting_seconds DESC
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 9.7]
+  - text: |-
+      SELECT TIMESTAMPDIFF(SECOND, w.trx_wait_started, NOW()) AS waiting_seconds,
+             w.trx_mysql_thread_id AS waiting_session, LEFT(COALESCE(w.trx_query, ''), 300) AS waiting_statement,
+             b.trx_mysql_thread_id AS blocking_session, LEFT(COALESCE(b.trx_query, ''), 300) AS blocking_statement,
+             TIMESTAMPDIFF(SECOND, b.trx_started, NOW()) AS blocking_seconds,
+             l.lock_table AS table_name, l.lock_index AS index_name, l.lock_mode, l.lock_data
+      FROM information_schema.INNODB_LOCK_WAITS d
+      JOIN information_schema.INNODB_TRX w ON w.trx_id = d.requesting_trx_id
+      JOIN information_schema.INNODB_TRX b ON b.trx_id = d.blocking_trx_id
+      JOIN information_schema.INNODB_LOCKS l ON l.lock_id = d.requested_lock_id
+      ORDER BY waiting_seconds DESC
+    verified: [MariaDB 11.4, MySQL 5.7, MariaDB 10.11]
+  columns:
+  - name: waiting_statement
+    means: What cannot go on.
+  - name: blocking_statement
+    means: 'What the holder runs now. Empty: it is idle, and the statement that took the lock is over.'
+  - name: lock_mode
+    means: X is exclusive, S shared; GAP locks the space before a row.
+  - name: lock_data
+    means: The key of the row.
+  look:
+  - when: 'blocking_statement = '
+    note: 'Session {blocking_session} holds the lock and runs nothing: it has to commit, roll back or be ended.'
+  - when: waiting_seconds > 5
+    note: Waiting for {waiting_seconds} s. It gives up at innodb_lock_wait_timeout (50 s unless changed).
+- id: mysql-metadata-locks
+  title: Metadata lock waits
+  category: Sessions and locks
+  answers: Which statements wait for a table's definition, such as an ALTER behind an open transaction?
+  statements:
+  - text: |-
+      SELECT w.OBJECT_SCHEMA AS database_name, w.OBJECT_NAME AS table_name,
+             wt.PROCESSLIST_ID AS waiting_session, w.LOCK_TYPE AS wants, wt.PROCESSLIST_TIME AS waiting_seconds,
+             LEFT(COALESCE(wt.PROCESSLIST_INFO, ''), 300) AS waiting_statement,
+             ht.PROCESSLIST_ID AS holding_session, h.LOCK_TYPE AS holds, ht.PROCESSLIST_COMMAND AS holder_command
+      FROM performance_schema.metadata_locks w
+      JOIN performance_schema.metadata_locks h ON h.OBJECT_TYPE = w.OBJECT_TYPE AND h.OBJECT_SCHEMA <=> w.OBJECT_SCHEMA
+           AND h.OBJECT_NAME <=> w.OBJECT_NAME AND h.LOCK_STATUS = 'GRANTED' AND h.OWNER_THREAD_ID <> w.OWNER_THREAD_ID
+      JOIN performance_schema.threads wt ON wt.THREAD_ID = w.OWNER_THREAD_ID
+      JOIN performance_schema.threads ht ON ht.THREAD_ID = h.OWNER_THREAD_ID
+      WHERE w.LOCK_STATUS = 'PENDING' AND w.OBJECT_TYPE = 'TABLE'
+      ORDER BY waiting_seconds DESC
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: wants
+    means: 'The lock asked for: EXCLUSIVE for a change of the table.'
+  - name: holds
+    means: The lock in the way. Any open transaction that read the table has one.
+  - name: holder_command
+    means: Sleep means the holder is idle in its transaction.
+  look:
+  - note: Everything that uses {database_name}.{table_name} after this one waits as well, reads included.
+- id: mysql-running-now
+  title: Statements running now
+  category: Sessions and locks
+  answers: What is the server working on, longest first?
+  statements:
+  - text: |-
+      SELECT ID AS session_id, USER AS account, HOST AS client, DB AS database_name, TIME AS seconds,
+             STATE AS state, LEFT(INFO, 500) AS statement
+      FROM information_schema.PROCESSLIST
+      WHERE COMMAND NOT IN ('Sleep', 'Daemon', 'Binlog Dump', 'Binlog Dump GTID') AND ID <> CONNECTION_ID()
+        AND {not_tools:INFO}
+      ORDER BY TIME DESC
+    verified: [MySQL 8.0, MySQL 5.7, MySQL 8.4, MySQL 9.7, MariaDB 11.4, MariaDB 10.11]
+  columns:
+  - name: seconds
+    means: In the current state. For a replication thread, how far behind it is.
+  - name: state
+    means: What the server says it is doing, such as Sending data or Waiting for table metadata lock.
+  look:
+  - when: seconds > 30 and account != system user and account != event_scheduler
+    note: Running for {seconds} s.
+  - when: state ~ waiting for
+    note: 'Not working: {state}.'
+- id: mysql-sessions-by-account
+  title: Sessions by account and client
+  category: Sessions and locks
+  answers: Who is connected, from where, and how many are only idle?
+  statements:
+  - text: |-
+      SELECT USER AS account, SUBSTRING_INDEX(HOST, ':', 1) AS client, COUNT(*) AS sessions,
+             SUM(COMMAND = 'Sleep') AS idle, MAX(IF(COMMAND = 'Sleep', TIME, 0)) AS longest_idle_seconds
+      FROM information_schema.PROCESSLIST
+      GROUP BY account, client ORDER BY sessions DESC
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: sessions
+    means: Connections open now.
+  - name: idle
+    means: Of them, how many run nothing.
+- id: mysql-connection-use
+  title: Connections against the limit
+  category: Sessions and locks
+  answers: How close has the server been to refusing connections?
+  statements:
+  - text: |-
+      SELECT CAST(MAX(IF(s.VARIABLE_NAME = 'Threads_connected', s.VARIABLE_VALUE, 0)) AS UNSIGNED) AS connected,
+             CAST(MAX(IF(s.VARIABLE_NAME = 'Threads_running', s.VARIABLE_VALUE, 0)) AS UNSIGNED) AS running,
+             CAST(MAX(IF(s.VARIABLE_NAME = 'Max_used_connections', s.VARIABLE_VALUE, 0)) AS UNSIGNED) AS most_ever,
+             @@GLOBAL.max_connections AS max_connections,
+             ROUND(100 * MAX(IF(s.VARIABLE_NAME = 'Max_used_connections', s.VARIABLE_VALUE, 0)) / @@GLOBAL.max_connections, 1) AS most_ever_percent,
+             CAST(MAX(IF(s.VARIABLE_NAME = 'Connection_errors_max_connections', s.VARIABLE_VALUE, 0)) AS UNSIGNED) AS refused
+      FROM {status} s
+      WHERE s.VARIABLE_NAME IN ('Threads_connected', 'Threads_running', 'Max_used_connections', 'Connection_errors_max_connections')
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: most_ever
+    means: The most at one time since the server started.
+  - name: refused
+    means: Connections turned away because the limit was reached.
+  look:
+  - when: refused > 0
+    note: '{refused} connections were refused with "Too many connections".'
+  - when: most_ever_percent > 80
+    note: The server has been at {most_ever_percent} % of max_connections.
+- id: mysql-connection-errors
+  title: Failed and dropped connections
+  category: Sessions and locks
+  answers: Are clients failing to connect, or leaving without saying so?
+  statements:
+  - text: |-
+      SELECT VARIABLE_NAME AS name, CAST(VARIABLE_VALUE AS UNSIGNED) AS value
+      FROM {status} WHERE VARIABLE_NAME LIKE 'Aborted%' OR VARIABLE_NAME LIKE 'Connection_errors%' ORDER BY name
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: value
+    means: Counted since the server started. Aborted_connects never got in; Aborted_clients got in and then vanished.
+  look:
+  - when: name = Aborted_connects and value > 0
+    note: '{value} attempts did not get in: a wrong password, no privilege on the database, or a broken handshake.
+      The error log says which at log_error_verbosity 3.'
+  - when: name = Aborted_clients and value > 0
+    note: '{value} clients went without closing: killed, timed out by wait_timeout, or a packet over max_allowed_packet.'
+- id: mysql-xa-prepared
+  title: Prepared XA transactions
+  category: Sessions and locks
+  answers: Is a distributed transaction prepared and never finished?
+  statements:
+  - text: XA RECOVER
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: data
+    means: The transaction's name, for XA COMMIT or XA ROLLBACK.
+  look:
+  - note: Prepared and waiting for XA COMMIT or XA ROLLBACK. It keeps its locks, over a restart too.
+
+# ---- Statements
+- id: mysql-top-statements
+  title: Top statements by time
+  category: Statements
+  answers: Which statements has the server spent the most time on?
+  statements:
+  - text: |-
+      SELECT SCHEMA_NAME AS database_name, COUNT_STAR AS runs, ROUND(SUM_TIMER_WAIT / 1e12, 3) AS total_seconds,
+             ROUND(AVG_TIMER_WAIT / 1e9, 2) AS average_ms, ROUND(MAX_TIMER_WAIT / 1e9, 2) AS longest_ms,
+             SUM_ROWS_EXAMINED AS rows_examined, SUM_ROWS_SENT AS rows_sent, LEFT(DIGEST_TEXT, 500) AS statement, LAST_SEEN AS last_seen
+      FROM performance_schema.events_statements_summary_by_digest
+      WHERE DIGEST_TEXT IS NOT NULL
+        AND {not_tools_digest}
+      ORDER BY SUM_TIMER_WAIT DESC LIMIT 25
+    verified: [MySQL 8.0, MySQL 5.7, MySQL 8.4, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: total_seconds
+    means: Over every run since the statistics were last cleared.
+  - name: rows_examined
+    means: Rows read to find the ones sent.
+  - name: statement
+    means: With its values taken out, so every run of one statement counts together. DBCanvas's own reads are left
+      out. MySQL 5.7 and MariaDB keep no text to know them by, so there every statement on the server's own tables that
+      was run without a database is left out, and SHOW statements stay in.
+  look:
+  - when: average_ms > 1000
+    note: Takes {average_ms} ms on average.
+- id: mysql-full-scans
+  title: Statements that read far more than they return
+  category: Statements
+  answers: Which statements examine many rows for each one they send, or use no index?
+  statements:
+  - text: |-
+      SELECT SCHEMA_NAME AS database_name, COUNT_STAR AS runs, SUM_NO_INDEX_USED AS runs_without_index,
+             ROUND(SUM_ROWS_EXAMINED / COUNT_STAR) AS examined_per_run, ROUND(SUM_ROWS_SENT / COUNT_STAR, 1) AS sent_per_run,
+             ROUND(SUM_ROWS_EXAMINED / GREATEST(SUM_ROWS_SENT, 1)) AS examined_per_sent, LEFT(DIGEST_TEXT, 500) AS statement
+      FROM performance_schema.events_statements_summary_by_digest
+      WHERE COALESCE(SCHEMA_NAME, '') {db} AND SUM_ROWS_EXAMINED > 0 AND (SUM_NO_INDEX_USED > 0 OR SUM_ROWS_EXAMINED > 100 * GREATEST(SUM_ROWS_SENT, 1))
+        AND {not_tools_digest}
+      ORDER BY SUM_ROWS_EXAMINED DESC LIMIT 25
+    verified: [MySQL 8.0, MySQL 5.7, MySQL 8.4, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: runs_without_index
+    means: Runs that read a whole table.
+  - name: examined_per_sent
+    means: Rows read for each row returned. A COUNT or a SUM reads many by nature.
+  look:
+  - when: examined_per_run > 10000
+    note: Reads {examined_per_run} rows a run. An index on what it filters by may help; ask for its plan.
+- id: mysql-disk-temp
+  title: Statements that write temporary tables to disk
+  category: Statements
+  answers: Which statements sort or group more than fits in memory?
+  statements:
+  - text: |-
+      SELECT SCHEMA_NAME AS database_name, COUNT_STAR AS runs, SUM_CREATED_TMP_TABLES AS temporary_tables,
+             SUM_CREATED_TMP_DISK_TABLES AS on_disk, SUM_SORT_MERGE_PASSES AS sort_merge_passes, SUM_SORT_ROWS AS rows_sorted,
+             LEFT(DIGEST_TEXT, 500) AS statement
+      FROM performance_schema.events_statements_summary_by_digest
+      WHERE COALESCE(SCHEMA_NAME, '') {db} AND (SUM_CREATED_TMP_DISK_TABLES > 0 OR SUM_SORT_MERGE_PASSES > 0)
+        AND {not_tools_digest}
+      ORDER BY SUM_CREATED_TMP_DISK_TABLES DESC, SUM_SORT_MERGE_PASSES DESC LIMIT 25
+    verified: [MySQL 8.0, MySQL 5.7, MySQL 8.4, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: on_disk
+    means: Temporary tables that did not fit in memory. MySQL 8.0's TempTable engine can spill to a mapped file
+      without counting it here.
+  - name: sort_merge_passes
+    means: Sorts that did not fit in sort_buffer_size.
+  look:
+  - when: on_disk > 0
+    note: '{on_disk} temporary tables went to disk in {runs} runs.'
+- id: mysql-statement-errors
+  title: Statements that fail or warn
+  category: Statements
+  answers: Which statements end in an error or a warning, and how often?
+  statements:
+  - text: |-
+      SELECT SCHEMA_NAME AS database_name, COUNT_STAR AS runs, SUM_ERRORS AS errors, SUM_WARNINGS AS warnings,
+             LEFT(DIGEST_TEXT, 500) AS statement, LAST_SEEN AS last_seen
+      FROM performance_schema.events_statements_summary_by_digest
+      WHERE COALESCE(SCHEMA_NAME, '') {db} AND (SUM_ERRORS > 0 OR SUM_WARNINGS > 0)
+        AND {not_tools_digest}
+      ORDER BY SUM_ERRORS DESC, SUM_WARNINGS DESC LIMIT 25
+    verified: [MySQL 8.0, MySQL 5.7, MySQL 8.4, MySQL 9.7, MariaDB 10.11]
+  look:
+  - when: errors > 0
+    note: '{errors} of {runs} runs failed. The errors themselves are in the application''s log.'
+- id: mysql-scan-counters
+  title: How rows are being read
+  category: Statements
+  answers: Does the server mostly look rows up, or scan for them?
+  statements:
+  - text: |-
+      SELECT VARIABLE_NAME AS name, CAST(VARIABLE_VALUE AS UNSIGNED) AS value FROM {status}
+      WHERE VARIABLE_NAME IN ('Handler_read_key', 'Handler_read_next', 'Handler_read_rnd', 'Handler_read_rnd_next', 'Handler_read_first',
+        'Select_scan', 'Select_full_join', 'Select_range_check', 'Sort_merge_passes', 'Created_tmp_tables', 'Created_tmp_disk_tables')
+      ORDER BY name
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: value
+    means: Since the server started. Handler_read_key is a lookup by an index; Handler_read_rnd_next is the next
+      row of a scan.
+  look:
+  - when: name = Select_full_join and value > 0
+    note: '{value} joins read a whole table for each row of another: an index on the joined column is missing.'
+  - when: name = Select_range_check and value > 0
+    note: '{value} joins looked for a usable index again for every row.'
+
+# ---- InnoDB
+- id: mysql-buffer-pool
+  title: Buffer pool use
+  category: InnoDB
+  answers: Is the data that is being read in memory?
+  statements:
+  - text: |-
+      SELECT ROUND(@@GLOBAL.innodb_buffer_pool_size / 1048576) AS size_mb,
+             ROUND(100 * v.data / NULLIF(v.total, 0), 1) AS data_percent, ROUND(100 * v.dirty / NULLIF(v.total, 0), 1) AS dirty_percent,
+             v.requests AS read_requests, v.disk AS read_from_disk, ROUND(100 - 100 * v.disk / NULLIF(v.requests, 0), 3) AS hit_percent, v.waits AS waits_for_free
+      FROM (SELECT MAX(IF(VARIABLE_NAME = 'Innodb_buffer_pool_pages_data', VARIABLE_VALUE + 0, 0)) AS data,
+                   MAX(IF(VARIABLE_NAME = 'Innodb_buffer_pool_pages_total', VARIABLE_VALUE + 0, 0)) AS total,
+                   MAX(IF(VARIABLE_NAME = 'Innodb_buffer_pool_pages_dirty', VARIABLE_VALUE + 0, 0)) AS dirty,
+                   MAX(IF(VARIABLE_NAME = 'Innodb_buffer_pool_read_requests', VARIABLE_VALUE + 0, 0)) AS requests,
+                   MAX(IF(VARIABLE_NAME = 'Innodb_buffer_pool_reads', VARIABLE_VALUE + 0, 0)) AS disk,
+                   MAX(IF(VARIABLE_NAME = 'Innodb_buffer_pool_wait_free', VARIABLE_VALUE + 0, 0)) AS waits
+            FROM {status} WHERE VARIABLE_NAME LIKE 'Innodb_buffer_pool%') v
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: hit_percent
+    means: Reads answered from memory, since the server started. Low just after a start, whatever the size.
+  - name: dirty_percent
+    means: Pages changed and not yet written.
+  - name: waits_for_free
+    means: Times a statement had to wait for a page to be written out first.
+  look:
+  - when: waits_for_free > 0
+    note: 'Statements waited {waits_for_free} times for a free page: writes come faster than pages are flushed.'
+  - when: hit_percent < 95 and read_requests > 1000000
+    note: '{hit_percent} % of reads came from memory. The data in use may be larger than the buffer pool.'
+- id: mysql-redo-log
+  title: Redo log
+  category: InnoDB
+  answers: Is the redo log large enough for the writes?
+  statements:
+  - text: |-
+      SELECT VARIABLE_NAME AS name, VARIABLE_VALUE AS value FROM {status}
+      WHERE VARIABLE_NAME IN ('Innodb_os_log_written', 'Innodb_log_waits', 'Innodb_log_write_requests', 'Innodb_redo_log_capacity_resized', 'Innodb_redo_log_logical_size', 'Uptime')
+      UNION ALL
+      SELECT VARIABLE_NAME, VARIABLE_VALUE FROM {variables}
+      WHERE VARIABLE_NAME IN ('innodb_redo_log_capacity', 'innodb_log_file_size', 'innodb_log_files_in_group', 'innodb_log_buffer_size')
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: value
+    means: 'Innodb_os_log_written is bytes since the start: over Uptime, it is how fast the log fills. innodb_redo_log_capacity
+      replaced the file size and count in 8.0.30.'
+  look:
+  - when: name = Innodb_log_waits and value > 0
+    note: Statements waited {value} times for room in the log buffer (innodb_log_buffer_size).
+- id: mysql-history-list
+  title: History list length
+  category: InnoDB
+  answers: Is purge keeping up with old row versions?
+  statements:
+  - text: |-
+      SELECT NAME AS name, COUNT AS value
+      FROM information_schema.INNODB_METRICS WHERE NAME IN ('trx_rseg_history_len', 'purge_del_mark_records', 'purge_dml_delay_usec')
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: value
+    means: 'trx_rseg_history_len: transactions whose old row versions are not removed yet. Reads get slower as it
+      grows.'
+  look:
+  - when: name = trx_rseg_history_len and value > 100000
+    note: '{value} transactions are waiting for purge. Look for the oldest open transaction first.'
+- id: mysql-innodb-status
+  title: InnoDB status, by section
+  category: InnoDB
+  answers: 'What does the InnoDB monitor say: semaphores, the latest deadlock, transactions, log and buffer pool?'
+  statements:
+  - text: SHOW ENGINE INNODB STATUS
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  shape: innodb
+  columns:
+  - name: section
+    means: One part of the report.
+  - name: text
+    means: As the server wrote it. Open the cell to read it.
+  look:
+  - when: section ~ DEADLOCK
+    note: The last deadlock only. Set innodb_print_all_deadlocks to have each one in the error log.
+  - when: section ~ FOREIGN KEY ERROR
+    note: The last statement that broke a foreign key.
+- id: mysql-table-io
+  title: Busiest tables
+  category: InnoDB
+  answers: Which tables do reads and writes go to?
+  statements:
+  - text: |-
+      SELECT OBJECT_SCHEMA AS database_name, OBJECT_NAME AS table_name, COUNT_READ AS rows_read, COUNT_INSERT AS inserted,
+             COUNT_UPDATE AS updated, COUNT_DELETE AS deleted, ROUND(SUM_TIMER_WAIT / 1e12, 3) AS seconds
+      FROM performance_schema.table_io_waits_summary_by_table
+      WHERE OBJECT_SCHEMA {db} AND COUNT_STAR > 0 ORDER BY SUM_TIMER_WAIT DESC LIMIT 50
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: seconds
+    means: Spent on this table's rows since the statistics began, waits for locks included.
+- id: mysql-file-io
+  title: Busiest files
+  category: InnoDB
+  answers: Which files is the server reading and writing?
+  statements:
+  - text: |-
+      SELECT SUBSTRING_INDEX(FILE_NAME, '/', -2) AS file, SUBSTRING_INDEX(EVENT_NAME, '/', -1) AS kind, COUNT_READ AS n_reads, ROUND(SUM_NUMBER_OF_BYTES_READ / 1048576, 1) AS read_mb,
+             COUNT_WRITE AS n_writes, ROUND(SUM_NUMBER_OF_BYTES_WRITE / 1048576, 1) AS written_mb, COUNT_MISC AS syncs_and_others, ROUND(SUM_TIMER_WAIT / 1e12, 3) AS seconds
+      FROM performance_schema.file_summary_by_instance WHERE COUNT_STAR > 0 ORDER BY SUM_TIMER_WAIT DESC LIMIT 25
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: file
+    means: The last two parts of the path.
+  - name: kind
+    means: What the server uses the file for.
+- id: mysql-memory
+  title: Memory by component
+  category: InnoDB
+  answers: What holds the server's memory?
+  statements:
+  - flavor: mysql
+    text: |-
+      SELECT SUBSTRING_INDEX(EVENT_NAME, 'memory/', -1) AS component, ROUND(CURRENT_NUMBER_OF_BYTES_USED / 1048576, 1) AS used_mb,
+             ROUND(HIGH_NUMBER_OF_BYTES_USED / 1048576, 1) AS most_mb, CURRENT_COUNT_USED AS allocations
+      FROM performance_schema.memory_summary_global_by_event_name
+      WHERE CURRENT_NUMBER_OF_BYTES_USED > 0 ORDER BY CURRENT_NUMBER_OF_BYTES_USED DESC LIMIT 30
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 5.7, MySQL 9.7]
+  - flavor: mariadb
+    from: '10.5'
+    text: |-
+      SELECT SUBSTRING_INDEX(EVENT_NAME, 'memory/', -1) AS component, ROUND(CURRENT_NUMBER_OF_BYTES_USED / 1048576, 1) AS used_mb,
+             ROUND(HIGH_NUMBER_OF_BYTES_USED / 1048576, 1) AS most_mb, CURRENT_COUNT_USED AS allocations
+      FROM performance_schema.memory_summary_global_by_event_name
+      WHERE CURRENT_NUMBER_OF_BYTES_USED > 0 ORDER BY CURRENT_NUMBER_OF_BYTES_USED DESC LIMIT 30
+    verified: [MariaDB 10.11]
+  needs: MariaDB counts memory by component from 10.5.
+  columns:
+  - name: used_mb
+    means: Now. Only what the server's own instruments count, so the process can be larger.
+  - name: most_mb
+    means: The most at one time.
+- id: mysql-table-cache
+  title: Table cache
+  category: InnoDB
+  answers: Are tables being opened again and again?
+  statements:
+  - text: |-
+      SELECT VARIABLE_NAME AS name, VARIABLE_VALUE AS value FROM {status}
+      WHERE VARIABLE_NAME IN ('Open_tables', 'Opened_tables', 'Table_open_cache_hits', 'Table_open_cache_misses', 'Table_open_cache_overflows', 'Uptime')
+      UNION ALL SELECT VARIABLE_NAME, VARIABLE_VALUE FROM {variables} WHERE VARIABLE_NAME IN ('table_open_cache', 'table_definition_cache', 'open_files_limit')
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: value
+    means: Opened_tables counts since the start; Open_tables is now.
+  look:
+  - when: name = Table_open_cache_overflows and value > 0
+    note: '{value} tables were closed to make room (table_open_cache).'
+
+# ---- Tables and indexes
+- id: mysql-largest-tables
+  title: Largest tables
+  category: Tables and indexes
+  answers: What takes the space, and is it rows or indexes?
+  statements:
+  - text: |-
+      SELECT TABLE_SCHEMA AS database_name, TABLE_NAME AS table_name, ENGINE AS engine, TABLE_ROWS AS rows_estimate,
+             ROUND(DATA_LENGTH / 1048576, 1) AS data_mb, ROUND(INDEX_LENGTH / 1048576, 1) AS index_mb, ROUND((DATA_LENGTH + INDEX_LENGTH) / 1048576, 1) AS total_mb
+      FROM information_schema.TABLES WHERE TABLE_SCHEMA {db} AND TABLE_TYPE = 'BASE TABLE'
+      ORDER BY DATA_LENGTH + INDEX_LENGTH DESC LIMIT 50
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: rows_estimate
+    means: InnoDB's estimate; it can be far off.
+  - name: data_mb
+    means: The rows, in primary key order.
+  - name: index_mb
+    means: Every other index.
+  look:
+  - when: index_mb > 1000
+    note: '{index_mb} MB of secondary indexes: see which are unused.'
+- id: mysql-database-sizes
+  title: Size by database
+  category: Tables and indexes
+  answers: How large is each database?
+  statements:
+  - text: |-
+      SELECT TABLE_SCHEMA AS database_name, COUNT(*) AS objects, ROUND(SUM(DATA_LENGTH) / 1048576, 1) AS data_mb,
+             ROUND(SUM(INDEX_LENGTH) / 1048576, 1) AS index_mb, ROUND(SUM(DATA_FREE) / 1048576, 1) AS free_mb
+      FROM information_schema.TABLES GROUP BY TABLE_SCHEMA ORDER BY SUM(DATA_LENGTH + INDEX_LENGTH) DESC
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: free_mb
+    means: Space inside the files that no row uses. For tables in the shared tablespace every table repeats the
+      same figure.
+- id: mysql-no-primary-key
+  title: Tables without a primary key
+  category: Tables and indexes
+  answers: Which tables have no primary key?
+  statements:
+  - text: |-
+      SELECT t.TABLE_SCHEMA AS database_name, t.TABLE_NAME AS table_name, t.ENGINE AS engine, t.TABLE_ROWS AS rows_estimate
+      FROM information_schema.TABLES t
+      LEFT JOIN information_schema.TABLE_CONSTRAINTS c ON c.TABLE_SCHEMA = t.TABLE_SCHEMA AND c.TABLE_NAME = t.TABLE_NAME AND c.CONSTRAINT_TYPE = 'PRIMARY KEY'
+      WHERE t.TABLE_TYPE = 'BASE TABLE' AND t.TABLE_SCHEMA {db} AND c.CONSTRAINT_NAME IS NULL
+      ORDER BY t.TABLE_ROWS DESC
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  look:
+  - note: '{database_name}.{table_name} has no primary key.'
+  note:
+    heading: No primary key
+    why: 'Row changes on a replica are matched by the primary key; without one a large change can read the whole
+      table for each row. Galera and Group Replication need it to tell which rows two members changed: Galera does
+      not support DELETE without one, and Group Replication refuses the writes.'
+    fix: ALTER TABLE {id:database_name}.{id:table_name} ADD COLUMN `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT
+      PRIMARY KEY;
+    beside: If a column already identifies each row, make that the primary key instead. This rebuilds the table,
+      and an INSERT that names no columns stops working.
+- id: mysql-unused-indexes
+  title: Unused indexes
+  category: Tables and indexes
+  answers: Which indexes has nothing read since the server started?
+  statements:
+  - text: |-
+      SELECT u.OBJECT_SCHEMA AS database_name, u.OBJECT_NAME AS table_name, u.INDEX_NAME AS index_name,
+             GROUP_CONCAT(s.COLUMN_NAME ORDER BY s.SEQ_IN_INDEX) AS columns_in_index, MAX(s.CARDINALITY) AS cardinality
+      FROM performance_schema.table_io_waits_summary_by_index_usage u
+      JOIN information_schema.STATISTICS s ON s.TABLE_SCHEMA = u.OBJECT_SCHEMA AND s.TABLE_NAME = u.OBJECT_NAME AND s.INDEX_NAME = u.INDEX_NAME
+      WHERE u.INDEX_NAME IS NOT NULL AND u.INDEX_NAME <> 'PRIMARY' AND u.COUNT_STAR = 0 AND u.OBJECT_SCHEMA {db} AND s.NON_UNIQUE = 1
+      GROUP BY u.OBJECT_SCHEMA, u.OBJECT_NAME, u.INDEX_NAME ORDER BY 1, 2, 3
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: columns_in_index
+    means: 'In order. Unique indexes are left out: they keep a rule whether or not they are read.'
+  look:
+  - note: '{index_name} on {database_name}.{table_name} ({columns_in_index}) has not been read since the server
+      started.'
+  note:
+    heading: Unused index
+    why: 'An index is written on every insert and delete, and takes room in memory. The count starts again at each
+      restart, and it is this server''s only: a replica may use the index, a monthly report may need it, and a foreign
+      key needs an index of its own.'
+    fix: ALTER TABLE {id:database_name}.{id:table_name} ALTER INDEX {id:index_name} INVISIBLE;
+    beside: Making it invisible first (MySQL 8.0) shows what misses it, and is undone at once with VISIBLE. MariaDB
+      calls it IGNORED (10.6). When nothing does, DROP INDEX.
+- id: mysql-duplicate-indexes
+  title: Duplicate indexes
+  category: Tables and indexes
+  answers: Which indexes are the beginning of another one?
+  statements:
+  - text: |-
+      SELECT a.TABLE_SCHEMA AS database_name, a.TABLE_NAME AS table_name, a.INDEX_NAME AS index_name, a.cols AS columns_in_index,
+             b.INDEX_NAME AS covered_by, b.cols AS covering_columns
+      FROM (SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, MAX(NON_UNIQUE) AS nu, MAX(INDEX_TYPE) AS kind,
+                   GROUP_CONCAT(CONCAT(COALESCE(COLUMN_NAME, '(expression)'), IF(SUB_PART IS NULL, '', CONCAT('(', SUB_PART, ')'))) ORDER BY SEQ_IN_INDEX) AS cols
+            FROM information_schema.STATISTICS WHERE TABLE_SCHEMA {db} GROUP BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME) a
+      JOIN (SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, MAX(NON_UNIQUE) AS nu, MAX(INDEX_TYPE) AS kind,
+                   GROUP_CONCAT(CONCAT(COALESCE(COLUMN_NAME, '(expression)'), IF(SUB_PART IS NULL, '', CONCAT('(', SUB_PART, ')'))) ORDER BY SEQ_IN_INDEX) AS cols
+            FROM information_schema.STATISTICS WHERE TABLE_SCHEMA {db} GROUP BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME) b
+        ON b.TABLE_SCHEMA = a.TABLE_SCHEMA AND b.TABLE_NAME = a.TABLE_NAME AND b.INDEX_NAME <> a.INDEX_NAME AND b.kind = a.kind
+      WHERE a.INDEX_NAME <> 'PRIMARY' AND a.cols NOT LIKE '%(expression)%'
+        AND (a.nu = 1 AND CONCAT(b.cols, ',') LIKE CONCAT(REPLACE(a.cols, '_', '\\_'), ',%') OR a.nu = 0 AND b.nu = 0 AND a.cols = b.cols)
+        AND NOT (a.cols = b.cols AND a.nu = b.nu AND b.INDEX_NAME <> 'PRIMARY' AND a.INDEX_NAME < b.INDEX_NAME)
+      ORDER BY 1, 2, 3
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: index_name
+    means: The one that can go.
+  - name: covered_by
+    means: The index that already answers for it.
+  look:
+  - note: '{index_name} ({columns_in_index}) is the beginning of {covered_by} ({covering_columns}).'
+  note:
+    heading: Duplicate index
+    why: The longer index can do what the shorter one does, so the shorter one is mostly paid for on writes. It
+      is worth keeping only when it is much narrower and read very often.
+    fix: ALTER TABLE {id:database_name}.{id:table_name} DROP INDEX {id:index_name};
+    beside: A hint that names the index (FORCE INDEX) fails once it is gone.
+- id: mysql-not-innodb
+  title: Tables not in InnoDB
+  category: Tables and indexes
+  answers: Which tables use another storage engine?
+  statements:
+  - text: |-
+      SELECT TABLE_SCHEMA AS database_name, TABLE_NAME AS table_name, ENGINE AS engine, TABLE_ROWS AS rows_estimate
+      FROM information_schema.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_SCHEMA {db} AND ENGINE <> 'InnoDB' ORDER BY 1, 2
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  look:
+  - note: '{database_name}.{table_name} is {engine}.'
+  note:
+    heading: Not InnoDB
+    why: MyISAM and the like lock the whole table for a write, have no transactions and can be damaged by a crash.
+      Galera copies InnoDB rows only, and Group Replication refuses writes to anything else.
+    fix: ALTER TABLE {id:database_name}.{id:table_name} ENGINE=InnoDB;
+    beside: This rebuilds the table.
+- id: mysql-key-headroom
+  title: Integer keys running out
+  category: Tables and indexes
+  answers: How much of its range has each AUTO_INCREMENT column used?
+  statements:
+  - text: |-
+      SELECT c.TABLE_SCHEMA AS database_name, c.TABLE_NAME AS table_name, c.COLUMN_NAME AS column_name, c.COLUMN_TYPE AS type,
+             t.AUTO_INCREMENT AS next_value, m.max_value, ROUND(100 * t.AUTO_INCREMENT / m.max_value, 2) AS used_percent
+      FROM information_schema.COLUMNS c
+      JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
+      JOIN (SELECT 'tinyint' AS t, 0 AS u, 127 AS max_value UNION ALL SELECT 'tinyint', 1, 255 UNION ALL SELECT 'smallint', 0, 32767 UNION ALL SELECT 'smallint', 1, 65535
+            UNION ALL SELECT 'mediumint', 0, 8388607 UNION ALL SELECT 'mediumint', 1, 16777215 UNION ALL SELECT 'int', 0, 2147483647 UNION ALL SELECT 'int', 1, 4294967295
+            UNION ALL SELECT 'bigint', 0, 9223372036854775807 UNION ALL SELECT 'bigint', 1, 18446744073709551615) m
+        ON m.t = c.DATA_TYPE AND m.u = (c.COLUMN_TYPE LIKE '%unsigned%')
+      WHERE c.EXTRA LIKE '%auto_increment%' AND c.TABLE_SCHEMA {db} AND t.AUTO_INCREMENT IS NOT NULL
+      ORDER BY used_percent DESC LIMIT 100
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: next_value
+    means: What the next row gets. MySQL 8.0 keeps this figure for up to a day (information_schema_stats_expiry),
+      so it can be old.
+  - name: used_percent
+    means: Of the largest value the type holds.
+  look:
+  - when: used_percent > 60
+    note: '{database_name}.{table_name}.{column_name} ({type}) has used {used_percent} % of its range: the next
+      value is {next_value} of {max_value}.'
+  note:
+    heading: Integer key running out
+    why: When the range is used up every INSERT fails with a duplicate key. Changing the type copies the table,
+      so it is better done long before.
+    fix: ALTER TABLE {id:database_name}.{id:table_name} MODIFY COLUMN {id:column_name} {bigint:type} NOT NULL AUTO_INCREMENT;
+    beside: This copies the table and blocks writes while it does. Columns that refer to this one in other tables
+      need the same change.
+- id: mysql-joined-collations
+  title: Joined columns with different collations
+  category: Tables and indexes
+  answers: Which columns do statements join that differ in character set or collation?
+  statements:
+  - text: SELECT SCHEMA_NAME, DIGEST_TEXT, COUNT_STAR FROM performance_schema.events_statements_summary_by_digest ORDER BY
+      COUNT_STAR DESC LIMIT 2000, with the collations in information_schema.COLUMNS
+    verified: [MySQL 8.0, MySQL 5.7, MySQL 8.4, MySQL 9.7, MariaDB 10.11]
+  read: mysql-joined-collations
+  columns:
+  - name: runs
+    means: How often statements with this join ran, since the server started or its digests were cleared.
+  - name: statement
+    means: One of them, as the server keeps it, without its values.
+  look:
+  - note: '{finding}'
+  note:
+    heading: Joined columns with different collations
+    why: The server converts one of the two for each row it compares, so the index on that column cannot be used, or the
+      statement fails with "Illegal mix of collations". Read from the statements the server has run, so a join that has
+      not run yet is not here.
+    fix: SHOW CREATE TABLE {id:database_name}.{id:table_name};
+    beside: Which of them should change is a choice. ALTER TABLE … CONVERT TO CHARACTER SET … COLLATE … changes
+      a whole table and copies it.
+- id: mysql-mixed-collations
+  title: Mixed collations
+  category: Tables and indexes
+  answers: Which columns have the same name and different collations?
+  statements:
+  - text: |-
+      SELECT a.TABLE_SCHEMA AS database_name, a.TABLE_NAME AS table_name, a.COLUMN_NAME AS column_name, a.COLUMN_TYPE AS type, a.CHARACTER_SET_NAME AS charset, a.COLLATION_NAME AS collation_name,
+             COUNT(*) AS others, MIN(CONCAT(b.TABLE_NAME, ' (', b.COLLATION_NAME, ')')) AS for_example
+      FROM information_schema.COLUMNS a
+      JOIN information_schema.COLUMNS b ON b.TABLE_SCHEMA = a.TABLE_SCHEMA AND b.COLUMN_NAME = a.COLUMN_NAME AND b.TABLE_NAME <> a.TABLE_NAME
+           AND b.COLLATION_NAME IS NOT NULL AND b.COLLATION_NAME <> a.COLLATION_NAME
+      WHERE a.COLLATION_NAME IS NOT NULL AND a.TABLE_SCHEMA {db}
+      GROUP BY a.TABLE_SCHEMA, a.TABLE_NAME, a.COLUMN_NAME, a.COLUMN_TYPE, a.CHARACTER_SET_NAME, a.COLLATION_NAME ORDER BY 1, 3, 2 LIMIT 200
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: others
+    means: Tables whose column of this name has another collation.
+  - name: for_example
+    means: One of them.
+  look:
+  - note: '{table_name}.{column_name} is {collation_name}; in {for_example} it is not.'
+  note:
+    heading: Same name, different collations
+    why: Joining two columns with different character sets or collations converts one of them for each row, so its
+      index cannot be used, or the statement fails with "Illegal mix of collations". Columns are paired here by
+      name only. Those that statements do join are under Joined columns with different collations.
+    fix: SHOW CREATE TABLE {id:database_name}.{id:table_name};
+    beside: Which of them should change is a choice. ALTER TABLE … CONVERT TO CHARACTER SET … COLLATE … changes
+      a whole table and copies it.
+- id: mysql-utf8mb3
+  title: Tables still in utf8mb3 or latin1
+  category: Tables and indexes
+  answers: Which tables cannot store every character?
+  statements:
+  - text: |-
+      SELECT TABLE_SCHEMA AS database_name, TABLE_NAME AS table_name, CHARACTER_SET_NAME AS charset, COUNT(*) AS n_columns
+      FROM information_schema.COLUMNS WHERE TABLE_SCHEMA {db} AND CHARACTER_SET_NAME IN ('utf8', 'utf8mb3', 'latin1') GROUP BY 1, 2, 3 ORDER BY 1, 2
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: charset
+    means: 'utf8 is another name for utf8mb3, which holds three bytes a character: no emoji, and some names are
+      cut.'
+- id: mysql-stale-statistics
+  title: Old index statistics
+  category: Tables and indexes
+  answers: When were the statistics the optimizer plans with last gathered?
+  statements:
+  - text: |-
+      SELECT s.database_name, s.table_name, s.last_update, TIMESTAMPDIFF(DAY, s.last_update, NOW()) AS days, s.n_rows AS rows_in_statistics, t.UPDATE_TIME AS last_write
+      FROM mysql.innodb_table_stats s
+      JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.database_name AND t.TABLE_NAME = s.table_name
+      WHERE s.database_name {db} ORDER BY s.last_update LIMIT 100
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: last_update
+    means: InnoDB gathers them again when about a tenth of the rows have changed.
+  - name: last_write
+    means: 'Empty: no write since the server started.'
+  look:
+  - when: 'days > 90 and last_write != '
+    note: Statistics of {database_name}.{table_name} are {days} days old and the table has been written since.
+  note:
+    heading: Old statistics
+    why: The optimizer picks indexes by these figures. When the data has moved on and they have not, it can pick
+      a bad one.
+    fix: ANALYZE TABLE {id:database_name}.{id:table_name};
+    beside: Quick, but on versions before 8.0.24 it can hold up new statements on the table while a long one runs.
+- id: mysql-free-space
+  title: Unused space in tables
+  category: Tables and indexes
+  answers: Which tables hold much more file than data?
+  statements:
+  - text: |-
+      SELECT TABLE_SCHEMA AS database_name, TABLE_NAME AS table_name, ROUND((DATA_LENGTH + INDEX_LENGTH) / 1048576, 1) AS used_mb, ROUND(DATA_FREE / 1048576, 1) AS free_mb,
+             ROUND(100 * DATA_FREE / (DATA_LENGTH + INDEX_LENGTH + DATA_FREE), 1) AS free_percent
+      FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA {db} AND TABLE_TYPE = 'BASE TABLE' AND ENGINE = 'InnoDB' AND DATA_FREE > 10485760 AND @@GLOBAL.innodb_file_per_table = 1
+      ORDER BY DATA_FREE DESC LIMIT 50
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: free_mb
+    means: Whole extents with nothing in them. Pages that are only half full do not count.
+  look:
+  - when: free_percent > 30 and free_mb > 100
+    note: '{free_mb} MB of {database_name}.{table_name} is free ({free_percent} %).'
+  note:
+    heading: Unused space
+    why: Deleted rows leave room that this table can use again, and nothing else can. It only matters when the table
+      will not grow back into it.
+    fix: ALTER TABLE {id:database_name}.{id:table_name} ENGINE=InnoDB;
+    beside: This rebuilds the table, and needs room for a second copy while it does.
+
+# ---- Replication
+- id: mysql-replica-status
+  title: Replica status
+  category: Replication
+  answers: Is this server a replica, does it run, and how far behind is it?
+  statements:
+  - flavor: mysql
+    from: '8.0'
+    text: SHOW REPLICA STATUS
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 9.7]
+  - flavor: mariadb
+    text: SHOW ALL SLAVES STATUS
+    verified: [MariaDB 11.4, MariaDB 10.11]
+  - text: SHOW SLAVE STATUS
+    verified: [MySQL 5.7]
+  columns:
+  - name: Seconds_Behind_Source
+    means: 'The age of the event being applied. Empty: not running.'
+  - name: Last_SQL_Error
+    means: Why applying stopped.
+  - name: Last_IO_Error
+    means: Why reading from the source stopped.
+  look:
+  - when: Replica_SQL_Running = No
+    note: 'The applier is stopped: {Last_SQL_Error}'
+  - when: Replica_IO_Running = No
+    note: 'The receiver is stopped: {Last_IO_Error}'
+  - when: Slave_SQL_Running = No
+    note: 'The applier is stopped: {Last_SQL_Error}'
+  - when: Slave_IO_Running = No
+    note: 'The receiver is stopped: {Last_IO_Error}'
+  - when: Seconds_Behind_Source > 10
+    note: '{Seconds_Behind_Source} s behind its source.'
+  - when: Seconds_Behind_Master > 10
+    note: '{Seconds_Behind_Master} s behind its source.'
+- id: mysql-applier-workers
+  title: Replica applier workers
+  category: Replication
+  answers: Do the applier's workers share the work, and has one failed?
+  statements:
+  - flavor: mysql
+    from: '8.0'
+    text: |-
+      SELECT CHANNEL_NAME AS channel, WORKER_ID AS worker, SERVICE_STATE AS state, APPLYING_TRANSACTION AS applying,
+             TIMESTAMPDIFF(SECOND, NULLIF(APPLYING_TRANSACTION_ORIGINAL_COMMIT_TIMESTAMP, 0), NOW()) AS behind_seconds,
+             LAST_APPLIED_TRANSACTION AS last_applied, LAST_ERROR_NUMBER AS error_number, LAST_ERROR_MESSAGE AS error
+      FROM performance_schema.replication_applier_status_by_worker ORDER BY 1, 2
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 9.7]
+  - flavor: mysql
+    before: '8.0'
+    text: |-
+      SELECT CHANNEL_NAME AS channel, WORKER_ID AS worker, SERVICE_STATE AS state,
+             LAST_SEEN_TRANSACTION AS last_seen, LAST_ERROR_NUMBER AS error_number, LAST_ERROR_MESSAGE AS error
+      FROM performance_schema.replication_applier_status_by_worker ORDER BY 1, 2
+    verified: [MySQL 5.7]
+  - flavor: mariadb
+    text: |-
+      SELECT ID AS worker, COMMAND AS thread, TIME AS seconds, STATE AS state, LEFT(COALESCE(INFO, ''), 300) AS statement
+      FROM information_schema.PROCESSLIST WHERE COMMAND LIKE 'Slave%' ORDER BY COMMAND, ID
+    verified: [MariaDB 10.11, MariaDB 11.4]
+  look:
+  - when: error_number > 0
+    note: 'Worker {worker} stopped: {error}'
+  - when: behind_seconds > 10
+    note: Worker {worker} applies something committed {behind_seconds} s ago.
+- id: mysql-replicas-connected
+  title: Replicas connected to this server
+  category: Replication
+  answers: Which replicas read this server's binary log?
+  statements:
+  - text: |-
+      SELECT ID AS session_id, USER AS account, HOST AS client, COMMAND AS command, TIME AS connected_seconds, STATE AS state
+      FROM information_schema.PROCESSLIST WHERE COMMAND LIKE 'Binlog Dump%' ORDER BY TIME DESC
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: state
+    means: '"has sent all binlog" means the replica has received everything. It may still be applying it.'
+- id: mysql-binary-logs
+  title: Binary logs
+  category: Replication
+  answers: Which binary logs are kept, and how large are they?
+  statements:
+  - text: SHOW BINARY LOGS
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  columns:
+  - name: File_size
+    means: 'Bytes. They are removed by age: binlog_expire_logs_seconds, or expire_logs_days on older versions.'
+- id: mysql-gtid
+  title: GTID state
+  category: Replication
+  answers: What has this server executed, and what can it no longer give a replica?
+  statements:
+  - flavor: mysql
+    text: |-
+      SELECT VARIABLE_NAME AS name, VARIABLE_VALUE AS value FROM {variables}
+      WHERE VARIABLE_NAME IN ('gtid_mode', 'enforce_gtid_consistency', 'gtid_executed', 'gtid_purged', 'gtid_owned', 'server_uuid') ORDER BY name
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 5.7, MySQL 9.7]
+  - flavor: mariadb
+    text: |-
+      SELECT VARIABLE_NAME AS name, VARIABLE_VALUE AS value FROM {variables}
+      WHERE VARIABLE_NAME IN ('GTID_BINLOG_POS', 'GTID_BINLOG_STATE', 'GTID_CURRENT_POS', 'GTID_SLAVE_POS', 'GTID_DOMAIN_ID', 'GTID_STRICT_MODE') ORDER BY name
+    verified: [MariaDB 11.4, MariaDB 10.11]
+  columns:
+  - name: value
+    means: 'gtid_purged is what was executed and is no longer in a binary log here: a new replica has to start from
+      a copy that has it.'
+  look:
+  - when: name = gtid_mode and value = OFF
+    note: 'GTIDs are off: replicas follow a file and a position.'
+- id: mysql-group-replication
+  title: Group Replication members
+  category: Replication
+  answers: Is every member online, and who takes writes?
+  statements:
+  - flavor: mysql
+    from: '8.0'
+    text: |-
+      SELECT m.MEMBER_HOST AS host, m.MEMBER_PORT AS port, m.MEMBER_STATE AS state, m.MEMBER_ROLE AS role, m.MEMBER_VERSION AS version,
+             s.COUNT_TRANSACTIONS_IN_QUEUE AS waiting_to_check, s.COUNT_TRANSACTIONS_REMOTE_IN_APPLIER_QUEUE AS waiting_to_apply, s.COUNT_CONFLICTS_DETECTED AS conflicts
+      FROM performance_schema.replication_group_members m
+      LEFT JOIN performance_schema.replication_group_member_stats s ON s.MEMBER_ID = m.MEMBER_ID AND s.CHANNEL_NAME = m.CHANNEL_NAME
+      ORDER BY m.MEMBER_ROLE, m.MEMBER_HOST
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 9.7]
+  - flavor: mysql
+    before: '8.0'
+    text: |-
+      SELECT m.MEMBER_HOST AS host, m.MEMBER_PORT AS port, m.MEMBER_STATE AS state,
+             s.COUNT_TRANSACTIONS_IN_QUEUE AS waiting_to_check, s.COUNT_CONFLICTS_DETECTED AS conflicts
+      FROM performance_schema.replication_group_members m
+      LEFT JOIN performance_schema.replication_group_member_stats s ON s.MEMBER_ID = m.MEMBER_ID AND s.CHANNEL_NAME = m.CHANNEL_NAME
+      ORDER BY m.MEMBER_HOST
+    verified: [MySQL 5.7]
+  needs: MariaDB does not have Group Replication.
+  columns:
+  - name: state
+    means: ONLINE is well; RECOVERING is catching up; ERROR and UNREACHABLE are not in the group's work.
+  - name: waiting_to_apply
+    means: At 25,000 the whole group is slowed down (flow control), unless changed.
+  look:
+  - when: state != ONLINE
+    note: '{host} is {state}.'
+  - when: waiting_to_apply > 1000
+    note: '{host} has {waiting_to_apply} transactions to apply.'
+  - when: conflicts > 0
+    note: '{host} has rolled back {conflicts} transactions that changed rows another member changed first.'
+- id: mysql-galera-state
+  title: Galera state
+  category: Replication
+  answers: Is this member in the cluster, and is it holding the others back?
+  galera: true
+  statements:
+  - text: |-
+      SELECT VARIABLE_NAME AS name, VARIABLE_VALUE AS value FROM {status}
+      WHERE VARIABLE_NAME IN ('wsrep_cluster_status', 'wsrep_cluster_size', 'wsrep_local_state_comment', 'wsrep_ready', 'wsrep_connected', 'wsrep_flow_control_paused', 'wsrep_flow_control_sent',
+        'wsrep_flow_control_recv', 'wsrep_local_recv_queue', 'wsrep_local_recv_queue_avg', 'wsrep_local_send_queue_avg', 'wsrep_cert_deps_distance', 'wsrep_last_committed', 'wsrep_local_cached_downto')
+      ORDER BY name
+    verified: [MySQL 8.4, MariaDB 11.4]
+  columns:
+  - name: value
+    means: wsrep_flow_control_paused is the part of the time writes were stopped, 0 to 1, since the last FLUSH STATUS
+      or start.
+  look:
+  - when: name = wsrep_cluster_status and value != Primary
+    note: 'This member is not in the primary component: it does not answer queries.'
+  - when: name = wsrep_ready and value != ON
+    note: This member refuses queries.
+  - when: name = wsrep_local_state_comment and value != Synced
+    note: This member is {value}.
+  - when: name = wsrep_flow_control_paused and value > 0.05
+    note: 'Writes were stopped for this part of the time: {value}. The member with the longest receive queue is
+      the one that asked.'
+  - when: name = wsrep_local_recv_queue and value > 100
+    note: '{value} write sets are waiting to be applied here.'
+- id: mysql-galera-conflicts
+  title: Galera write conflicts
+  category: Replication
+  answers: Are transactions being rolled back because two members changed the same rows?
+  galera: true
+  statements:
+  - text: |-
+      SELECT VARIABLE_NAME AS name, CAST(VARIABLE_VALUE AS UNSIGNED) AS value FROM {status}
+      WHERE VARIABLE_NAME IN ('wsrep_local_cert_failures', 'wsrep_local_bf_aborts', 'wsrep_local_commits', 'wsrep_replicated', 'wsrep_received') ORDER BY name
+    verified: [MySQL 8.4, MariaDB 11.4]
+  look:
+  - when: name = wsrep_local_cert_failures and value > 0
+    note: '{value} transactions failed at commit: another member had changed the same rows.'
+  - when: name = wsrep_local_bf_aborts and value > 0
+    note: '{value} local transactions were ended to let a change from another member in.'
+
+# ---- Settings
+- id: mysql-changed-settings
+  title: Settings changed from their defaults
+  category: Settings
+  answers: What is set differently from what the server ships with, and where?
+  statements:
+  - flavor: mysql
+    from: '8.0'
+    text: |-
+      SELECT i.VARIABLE_NAME AS name, LEFT(g.VARIABLE_VALUE, 500) AS value, i.VARIABLE_SOURCE AS source, i.VARIABLE_PATH AS file, i.SET_TIME AS set_at, i.SET_USER AS set_by
+      FROM performance_schema.variables_info i JOIN performance_schema.global_variables g ON g.VARIABLE_NAME = i.VARIABLE_NAME
+      WHERE i.VARIABLE_SOURCE <> 'COMPILED' ORDER BY i.VARIABLE_SOURCE, i.VARIABLE_NAME
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 9.7]
+  - flavor: mariadb
+    text: |-
+      SELECT VARIABLE_NAME AS name, LEFT(GLOBAL_VALUE, 500) AS value, GLOBAL_VALUE_ORIGIN AS source, DEFAULT_VALUE AS default_value
+      FROM information_schema.SYSTEM_VARIABLES WHERE GLOBAL_VALUE_ORIGIN <> 'COMPILE-TIME' ORDER BY 3, 1
+    verified: [MariaDB 11.4, MariaDB 10.11]
+  needs: MySQL 5.7 does not say where a setting came from.
+  columns:
+  - name: source
+    means: GLOBAL, SERVER, EXPLICIT and the like are configuration files; COMMAND_LINE the start command; PERSISTED
+      mysqld-auto.cnf; DYNAMIC or SQL a SET GLOBAL.
+  - name: file
+    means: The file it came from.
+  look:
+  - when: source = DYNAMIC
+    note: 'Set while running: the next start forgets it.'
+- id: mysql-unsaved-settings
+  title: Settings a restart would change
+  category: Settings
+  answers: Which settings were changed with SET GLOBAL and are in no file?
+  statements:
+  - flavor: mysql
+    from: '8.0'
+    text: |-
+      SELECT i.VARIABLE_NAME AS name, LEFT(g.VARIABLE_VALUE, 500) AS value, p.VARIABLE_VALUE AS value_persisted, i.SET_TIME AS set_at, i.SET_USER AS set_by
+      FROM performance_schema.variables_info i JOIN performance_schema.global_variables g ON g.VARIABLE_NAME = i.VARIABLE_NAME
+      LEFT JOIN performance_schema.persisted_variables p ON p.VARIABLE_NAME = i.VARIABLE_NAME
+      WHERE i.VARIABLE_SOURCE = 'DYNAMIC' AND NOT (g.VARIABLE_VALUE <=> p.VARIABLE_VALUE) ORDER BY i.SET_TIME DESC
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 9.7]
+  - flavor: mariadb
+    text: SELECT VARIABLE_NAME AS name, LEFT(GLOBAL_VALUE, 500) AS value, DEFAULT_VALUE AS default_value FROM information_schema.SYSTEM_VARIABLES
+      WHERE GLOBAL_VALUE_ORIGIN = 'SQL' ORDER BY 1
+    verified: [MariaDB 11.4, MariaDB 10.11]
+  needs: MySQL 5.7 does not say where a setting came from.
+  columns:
+  - name: value_persisted
+    means: In mysqld-auto.cnf (SET PERSIST), when it differs from what is running.
+  look:
+  - note: '{name} goes back to what its file says, or to the default, at the next start.'
+- id: mysql-config-file
+  title: Settings that differ from the configuration file
+  category: Settings
+  answers: What is running that the configuration file does not say, and what in the file is not running?
+  statements:
+  - text: SHOW GLOBAL VARIABLES, against my.cnf with the files it includes, and mysqld-auto.cnf
+    verified: [MySQL 8.0, MySQL 5.7, MySQL 8.4, MySQL 9.7, MariaDB 11.4, MariaDB 10.11]
+  read: config-file
+  columns:
+  - name: value
+    means: Running now. A password is not shown.
+  - name: finding
+    means: Whether it is lost at the next restart, waits for one, or was set to something else when the server started. MySQL
+      5.7 does not say where a value came from, so there the times of the file and of the start decide.
+  - name: files
+    means: The files that were read, in the server's own container or pod.
+  look:
+  - note: '{name}: {finding}.'
+- id: mysql-durability
+  title: What a crash could lose
+  category: Settings
+  answers: Do the settings keep every committed transaction?
+  statements:
+  - text: |-
+      SELECT VARIABLE_NAME AS name, VARIABLE_VALUE AS value FROM {variables}
+      WHERE VARIABLE_NAME IN ('innodb_flush_log_at_trx_commit', 'sync_binlog', 'innodb_doublewrite', 'log_bin', 'innodb_flush_method', 'binlog_format', 'relay_log_recovery', 'innodb_force_recovery', 'innodb_fast_shutdown') ORDER BY name
+    verified: [MySQL 8.0, MySQL 8.4, MariaDB 11.4, MySQL 5.7, MySQL 9.7, MariaDB 10.11]
+  look:
+  - when: name = innodb_flush_log_at_trx_commit and value != 1
+    note: '{value} is not 1: up to about a second of commits can be lost.'
+  - when: name = sync_binlog and value != 1
+    note: '{value} is not 1: the binary log can miss transactions the tables have, and replicas with it.'
+  - when: name = innodb_doublewrite and value = OFF
+    note: A page half written in a crash cannot be repaired.
+  - when: name = innodb_force_recovery and value != 0
+    note: 'Recovery mode {value}: InnoDB skips part of its work, and from 4 refuses writes.'
+
+# ---- Accounts
+- id: mysql-accounts
+  title: Accounts and how they sign in
+  category: Accounts
+  answers: Which accounts have no password, an old plugin, or can come from anywhere?
+  statements:
+  - flavor: mysql
+    text: |-
+      SELECT User AS account, Host AS host, plugin, IF(authentication_string = '' OR authentication_string IS NULL, 'no', 'yes') AS has_password, account_locked AS locked,
+             password_expired AS expired, Super_priv AS super FROM mysql.user ORDER BY User, Host
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 5.7, MySQL 9.7]
+  - text: |-
+      SELECT User AS account, Host AS host, plugin, IF(authentication_string = '' OR authentication_string IS NULL, 'no', 'yes') AS has_password,
+             password_expired AS expired, Super_priv AS super FROM mysql.user ORDER BY User, Host
+    verified: [MariaDB 11.4, MariaDB 10.11]
+  columns:
+  - name: plugin
+    means: How the password is checked. mysql_native_password is off in 8.4 and gone in 9.0. A socket, LDAP or certificate
+      plugin needs no password here.
+  - name: has_password
+    means: Whether one is stored. The hash itself is never read.
+  look:
+  - when: has_password = no and plugin ~ password and locked != Y
+    note: '''{account}''@''{host}'' signs in without a password.'
+  - when: plugin = mysql_native_password
+    note: '''{account}''@''{host}'' uses mysql_native_password, which 8.4 has off and 9.0 has not.'
+
+# ---- Server
+- id: mysql-error-log
+  title: Recent errors and warnings in the log
+  category: Server
+  answers: What has the server complained about lately?
+  statements:
+  - flavor: mysql
+    from: '8.0'
+    text: |-
+      SELECT LOGGED AS logged, PRIO AS level, ERROR_CODE AS code, SUBSYSTEM AS subsystem, LEFT(DATA, 1000) AS message
+      FROM performance_schema.error_log WHERE PRIO IN ('Error', 'Warning') ORDER BY LOGGED DESC LIMIT 100
+    verified: [MySQL 8.0, MySQL 8.4, MySQL 9.7]
+  needs: The error log can be read with SQL from MySQL 8.0.22.
+  look:
+  - when: level = Error
+    note: '{message}'

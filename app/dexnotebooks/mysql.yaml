@@ -1,0 +1,33 @@
+# The health notebook for MySQL, Percona Server, PXC and MariaDB: checks of dexchecks/mysql.yaml, by id.
+title: Health checks, MySQL
+note: |-
+  Checks that only read, in the order a person looks: can clients connect and does anyone wait,
+  does replication keep up, does memory fit, which statements and tables cost most, and what a
+  restart or a crash would change.
+
+  A check that does not apply to this server says why, and Run all goes on to the next. Notes
+  beside a result name the rows worth a look.
+checks:
+- mysql-connection-use
+- mysql-long-transactions
+- mysql-lock-waits
+- mysql-metadata-locks
+- mysql-replica-status
+- mysql-galera-state
+- mysql-galera-conflicts
+- mysql-group-replication
+- mysql-buffer-pool
+- mysql-redo-log
+- mysql-history-list
+- mysql-top-statements
+- mysql-full-scans
+- mysql-largest-tables
+- mysql-no-primary-key
+- mysql-unused-indexes
+- mysql-duplicate-indexes
+- mysql-key-headroom
+- mysql-changed-settings
+- mysql-unsaved-settings
+- mysql-config-file
+- mysql-durability
+- mysql-error-log

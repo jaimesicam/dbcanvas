@@ -21,101 +21,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 )
-
-// dexStmt is one statement out of a submission, with the offset it started at so an
-// error position reported against the statement can be mapped back to the editor.
-type dexStmt struct {
-	Text   string
-	Offset int
-	Verb   string // the leading keyword, upper-cased
-}
-
-// dexSplitSQL splits a submission into statements on semicolons, respecting string
-// literals, quoted identifiers, dollar-quoting, and both comment styles.
-//
-// It exists for two reasons that pull the same way. The grid needs to know which
-// statement produced which result set, and a read-only connection needs to inspect
-// *every* statement rather than the first — "SELECT 1; DROP TABLE x" is the oldest
-// trick there is, and a classifier that reads only as far as the first semicolon
-// waves it through.
-func dexSplitSQL(src string) []dexStmt {
-	var out []dexStmt
-	start := 0
-	i := 0
-	n := len(src)
-	flush := func(end int) {
-		frag := src[start:end]
-		if t := strings.TrimSpace(frag); t != "" {
-			out = append(out, dexStmt{Text: t, Offset: start + (len(frag) - len(strings.TrimLeft(frag, " \t\r\n"))), Verb: dexVerbOf(t)})
-		}
-		start = end + 1
-	}
-	for i < n {
-		c := src[i]
-		switch {
-		case c == '\'' || c == '"' || c == '`':
-			q := c
-			i++
-			for i < n {
-				if src[i] == '\\' && q != '`' && i+1 < n {
-					i += 2
-					continue
-				}
-				if src[i] == q {
-					// A doubled quote is an escaped quote, not the end.
-					if i+1 < n && src[i+1] == q {
-						i += 2
-						continue
-					}
-					i++
-					break
-				}
-				i++
-			}
-		case c == '$':
-			// PostgreSQL dollar-quoting: $tag$ … $tag$.
-			if j := strings.IndexByte(src[i+1:], '$'); j >= 0 && dexIsDollarTag(src[i+1:i+1+j]) {
-				tag := src[i : i+1+j+1]
-				if k := strings.Index(src[i+len(tag):], tag); k >= 0 {
-					i += len(tag) + k + len(tag)
-					continue
-				}
-			}
-			i++
-		case c == '-' && i+1 < n && src[i+1] == '-':
-			for i < n && src[i] != '\n' {
-				i++
-			}
-		case c == '#' && i+1 < n && (src[i+1] == ' ' || src[i+1] == '\t'):
-			// MySQL's hash comment. Guarded on whitespace so a `#` inside an
-			// unquoted identifier does not swallow the rest of the line.
-			for i < n && src[i] != '\n' {
-				i++
-			}
-		case c == '/' && i+1 < n && src[i+1] == '*':
-			if j := strings.Index(src[i+2:], "*/"); j >= 0 {
-				i += 2 + j + 2
-			} else {
-				i = n
-			}
-		case c == ';':
-			flush(i)
-			i++
-		default:
-			i++
-		}
-	}
-	if start < n {
-		flush(n)
-	}
-	return out
-}
 
 // dexErrorPos turns a position in one statement (characters, from 1; 0 is unknown) into one in the
 // text that was submitted, counted as the editor counts (UTF-16 units, from 1). at is where the
@@ -143,29 +55,31 @@ func dexCountsRows(stmt string) bool {
 	return false
 }
 
+// dexReStores matches a statement whose own text the server keeps, to its last character: MySQL's
+// routines, triggers and events. A tag on it would stay in the object.
+var dexReStores = regexp.MustCompile(`(?is)^(?:\s|--[^\n]*\n|#[^\n]*\n|/\*[^!M].*?\*/|/\*M?!\d*)*(?:create|alter)\s+(?:or\s+replace\s+)?(?:definer\s*=\s*(?:'[^']*'|"[^"]*"|` + "`[^`]*`" + `|[\w$.%-]+|\s*@\s*|\(\s*\))+\s+)?(?:aggregate\s+)?(?:procedure|function|trigger|event|package)\b`)
+
+// dexReStoresDump is the same as mysqldump writes it: /*!50003 CREATE*/ /*!50017 DEFINER=…*/ …
+var dexReStoresDump = regexp.MustCompile(`(?i)^\s*/\*!\d+\s+CREATE\s*\*/`)
+
 // dexTagged puts the Explorer's tag in a comment after a statement: after, so an error position
 // still counts from the statement's own first character, and on a line of its own, so a trailing
 // "--" comment does not swallow it.
 func dexTagged(stmt, tag string) string {
-	if tag == "" {
+	if tag == "" || dexReStores.MatchString(stmt) || dexReStoresDump.MatchString(stmt) {
 		return stmt
 	}
 	return stmt + "\n/* " + tag + " */"
 }
 
-func dexIsDollarTag(s string) bool {
-	for _, r := range s {
-		if !(r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
-			return false
-		}
-	}
-	return true
-}
+// dexReRunComment is the opening of a comment that MySQL runs, where a statement starts with one:
+// /*!40101 SET …*/ is a SET.
+var dexReRunComment = regexp.MustCompile(`^((?:\s|--[^\n]*\n|/\*[^!M][^*]*\*/)*)/\*M?!\d*`)
 
 // dexVerbOf is the leading keyword of a statement, with leading comments and any
 // CTE preamble skipped — a WITH … SELECT is a read, and a WITH … DELETE is not.
 func dexVerbOf(s string) string {
-	s = dexStripLeadingComments(s)
+	s = dexStripLeadingComments(dexReRunComment.ReplaceAllString(s, "$1"))
 	f := dexFirstWord(s)
 	if f != "WITH" {
 		return f
@@ -185,7 +99,7 @@ func dexStripLeadingComments(s string) string {
 	for {
 		s = strings.TrimLeft(s, " \t\r\n")
 		switch {
-		case strings.HasPrefix(s, "--"):
+		case strings.HasPrefix(s, "--"), strings.HasPrefix(s, "#"):
 			if i := strings.IndexByte(s, '\n'); i >= 0 {
 				s = s[i+1:]
 				continue
@@ -253,7 +167,7 @@ var dexReadVerbs = map[string]bool{
 // must not run, or nil. It reports the first offending statement by name, which is
 // what makes the message useful: "rejected: DROP" says what to remove.
 func dexReadOnlyRefusal(engine, src string) *dexError {
-	stmts := dexSplitSQL(src)
+	stmts := dexSplitFor(engine, src)
 	if len(stmts) == 0 {
 		return nil
 	}
@@ -475,54 +389,19 @@ func dexFloat32(x float64) float64 {
 // reads past the limit is what makes "truncated" honest — without it, a result of
 // exactly `limit` rows is indistinguishable from a result that was cut.
 func dexScanRows(rows *sql.Rows, limit int) (dexResultSet, error) {
-	cts, err := rows.ColumnTypes()
+	sc, err := newDexScanner(rows)
 	if err != nil {
 		return dexResultSet{}, err
 	}
-	set := dexResultSet{Kind: dexSetRows, Rows: [][]any{}}
-	sems := make([]string, len(cts))
-	vecs := make([]bool, len(cts))
-	for i, ct := range cts {
-		dbt := ct.DatabaseTypeName()
-		sems[i] = dexSemanticOf(dbt)
-		vecs[i] = strings.EqualFold(dbt, "VECTOR")
-		col := dexColumn{Name: ct.Name(), DatabaseType: dbt, SemanticType: sems[i]}
-		if sems[i] == dexSemDateTime {
-			if _, scale, ok := ct.DecimalSize(); ok {
-				col.Decimals = int(scale)
-			}
-		}
-		set.Columns = append(set.Columns, col)
-	}
+	set := dexResultSet{Kind: dexSetRows, Rows: [][]any{}, Columns: sc.cols}
 	for rows.Next() {
 		if len(set.Rows) >= limit {
 			set.Truncated = true
 			break
 		}
-		hold := make([]any, len(cts))
-		ptr := make([]any, len(cts))
-		for i := range hold {
-			ptr[i] = &hold[i]
-		}
-		if err := rows.Scan(ptr...); err != nil {
+		row, err := sc.row(rows)
+		if err != nil {
 			return set, err
-		}
-		row := make([]any, len(cts))
-		for i := range hold {
-			if b, ok := hold[i].([]byte); ok && vecs[i] {
-				if s, ok := dexVectorText(b); ok {
-					row[i] = s
-					continue
-				}
-			}
-			if x, ok := hold[i].(float64); ok && set.Columns[i].DatabaseType == "FLOAT4" {
-				hold[i] = float32(x)
-			}
-			if b, ok := hold[i].([]byte); ok && set.Columns[i].DatabaseType == "BIT" {
-				row[i] = dexBinaryCell(b) // MySQL sends BIT(8) 0x41 as the byte "A"
-				continue
-			}
-			row[i] = dexCell(hold[i], sems[i])
 		}
 		set.Rows = append(set.Rows, row)
 	}
@@ -531,6 +410,61 @@ func dexScanRows(rows *sql.Rows, limit int) (dexResultSet, error) {
 	}
 	set.RowCount = len(set.Rows)
 	return set, nil
+}
+
+// dexScanner reads the rows of a result one at a time, as cells.
+type dexScanner struct {
+	cols []dexColumn
+	vecs []bool
+}
+
+func newDexScanner(rows *sql.Rows) (*dexScanner, error) {
+	cts, err := rows.ColumnTypes()
+	if err != nil {
+		return nil, err
+	}
+	sc := &dexScanner{vecs: make([]bool, len(cts))}
+	for i, ct := range cts {
+		dbt := ct.DatabaseTypeName()
+		sc.vecs[i] = strings.EqualFold(dbt, "VECTOR")
+		col := dexColumn{Name: ct.Name(), DatabaseType: dbt, SemanticType: dexSemanticOf(dbt)}
+		if col.SemanticType == dexSemDateTime {
+			if _, scale, ok := ct.DecimalSize(); ok {
+				col.Decimals = int(scale)
+			}
+		}
+		sc.cols = append(sc.cols, col)
+	}
+	return sc, nil
+}
+
+func (sc *dexScanner) row(rows *sql.Rows) ([]any, error) {
+	hold, ptr := make([]any, len(sc.cols)), make([]any, len(sc.cols))
+	for i := range hold {
+		ptr[i] = &hold[i]
+	}
+	if err := rows.Scan(ptr...); err != nil {
+		return nil, err
+	}
+	row := make([]any, len(sc.cols))
+	for i, v := range hold {
+		b, isBytes := v.([]byte)
+		if isBytes && sc.vecs[i] {
+			if s, ok := dexVectorText(b); ok {
+				row[i] = s
+				continue
+			}
+		}
+		if x, ok := v.(float64); ok && sc.cols[i].DatabaseType == "FLOAT4" {
+			v = float32(x)
+		}
+		if isBytes && sc.cols[i].DatabaseType == "BIT" {
+			row[i] = dexBinaryCell(b) // MySQL sends BIT(8) 0x41 as the byte "A"
+			continue
+		}
+		row[i] = dexCell(v, sc.cols[i].SemanticType)
+	}
+	return row, nil
 }
 
 // dexVectorText renders a MySQL VECTOR value, which the server sends as its stored form

@@ -12,16 +12,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"go.mongodb.org/mongo-driver/bson"
 )
 
 func dexSuggestRoutes() []apiRoute {
 	return []apiRoute{
 		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/suggest", Group: gExplorer, Handler: m((*App).handleDexSuggest),
-			Summary: "Names for the editor to complete: ?what=tables, columns, words, function, variables, status, keys, commands or fields, with database, schema, table and q (what has been typed)."},
+			Summary: "Names for the editor to complete: ?what=tables, columns, words, function, variables, variable (one, by q, with whether it can change), status, keys, commands or fields, with database, schema, table and q (what has been typed)."},
 		{Method: "POST", Path: "/api/dbexplorer/connections/{cid}/pipeline", Group: gExplorer, ReadOnly: true, Handler: m((*App).handleDexPipeline),
 			Summary: "Run a MongoDB aggregation one more stage at a time: {\"database\", \"command\": \"db.orders.aggregate([…])\"} returns the number of documents and a sample after each stage. Stages that write are not run."},
 	}
@@ -49,14 +52,17 @@ type dexSuggestItem struct {
 	Subs       []string `json:"subs,omitempty"`
 }
 
-type dexSuggestAsk struct{ What, Database, Schema, Table, Q string }
+type dexSuggestAsk struct {
+	What, Database, Schema, Table, Q string
+	Kind                             string // of the connection
+}
 
 const dexSuggestMax = 2000
 
 func (a *App) handleDexSuggest(w http.ResponseWriter, r *http.Request) {
 	a.dexWithConn(w, r, r.PathValue("cid"), 20, func(ctx context.Context, ad dexAdapter, t dexTarget) {
 		q := r.URL.Query()
-		ask := dexSuggestAsk{What: q.Get("what"), Database: q.Get("database"), Schema: q.Get("schema"), Table: q.Get("table"), Q: q.Get("q")}
+		ask := dexSuggestAsk{What: q.Get("what"), Database: q.Get("database"), Schema: q.Get("schema"), Table: q.Get("table"), Q: q.Get("q"), Kind: t.Conn.Kind}
 		items, cut, err := dexSuggest(ctx, ad, t.Conn.Engine, ask)
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"items": []dexSuggestItem{}, "error": dexAsDexError(t.Conn.Engine, err)})
@@ -253,6 +259,11 @@ func dexSuggestSQL(ctx context.Context, ad dexAdapter, engine string, ask dexSug
 		return dexSuggestFunction(engine, ask, run)
 	case "variables":
 		return dexSuggestVariables(engine, run)
+	case "variable":
+		if engine != dexMySQL {
+			return nil, false, nil
+		}
+		return []dexSuggestItem{dexSuggestVariable(strings.ToLower(ask.Q), ask.Kind, run)}, false, nil
 	case "status":
 		if engine != dexMySQL {
 			return nil, false, nil
@@ -393,7 +404,7 @@ func dexSuggestVariables(engine string, run dexSuggestRun) ([]dexSuggestItem, bo
 		global := names("SHOW GLOBAL VARIABLES")
 		session := names("SELECT VARIABLE_NAME FROM performance_schema.variables_by_thread WHERE THREAD_ID = (SELECT THREAD_ID FROM performance_schema.threads WHERE PROCESSLIST_ID = CONNECTION_ID())")
 		for _, r := range rows {
-			it := dexSuggestItem{Name: strings.ToLower(dexStr(r[0])), Kind: "variable", Value: dexStr(r[1]), Dynamic: "not reported by this server"}
+			it := dexSuggestItem{Name: strings.ToLower(dexStr(r[0])), Kind: "variable", Value: dexStr(r[1])}
 			switch {
 			case len(global) == 0:
 			case !global[it.Name]:
@@ -450,6 +461,59 @@ func dexSuggestVariables(engine string, run dexSuggestRun) ([]dexSuggestItem, bo
 	return out, false, nil
 }
 
+var (
+	dexSuggestVarName  = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)?$`)
+	dexSuggestVarFixed = regexp.MustCompile(`'([^']+)'`)
+	dexSuggestVarFrom  = map[string]string{"COMPILED": "It has its default value.", "GLOBAL": "Set in a configuration file.", "SERVER": "Set in a configuration file.",
+		"EXPLICIT": "Set in the file given with --defaults-file.", "EXTRA": "Set in the file given with --defaults-extra-file.", "USER": "Set in a user's configuration file.",
+		"LOGIN": "Set in a login file.", "COMMAND_LINE": "Set on the server's command line.", "PERSISTED": "Set with SET PERSIST.", "DYNAMIC": "Changed since the server started."}
+)
+
+// dexSuggestVariable says whether a MySQL variable can change while the server runs, which no table
+// of MySQL has. The server is asked with a SET that cannot take effect: it looks at every assignment
+// before it makes any (sql_set_variables), refuses the first that names a read-only variable, and
+// the last one here always does.
+func dexSuggestVariable(name, kind string, run dexSuggestRun) dexSuggestItem {
+	it := dexSuggestItem{Name: name, Kind: "variable"}
+	switch {
+	case !dexSuggestVarName.MatchString(name):
+		it.Dynamic = "not known"
+		return it
+	case dexProxyKind(kind) == "proxysql": // it would read the SET itself, and tie the connection to one member
+		it.Dynamic = "not known through ProxySQL: ask a member"
+		return it
+	}
+	for _, scope := range []string{"GLOBAL", "SESSION"} {
+		_, _, err := run("SET @@" + scope + "." + name + " = DEFAULT, @@GLOBAL.version = DEFAULT")
+		e := dexAsDexError(dexMySQL, err)
+		if err == nil || e == nil {
+			break
+		}
+		if e.Code == "1228" && scope == "GLOBAL" { // a session's own variable
+			continue
+		}
+		if m := dexSuggestVarFixed.FindStringSubmatch(e.Message); e.Code == "1238" && m != nil {
+			switch {
+			case strings.EqualFold(m[1], name):
+				it.Dynamic = "no, it is set when the server starts"
+				if scope == "SESSION" {
+					it.Dynamic = "no, the server sets it"
+				}
+			case strings.EqualFold(m[1], "version"):
+				it.Dynamic = "yes"
+			}
+		}
+		break
+	}
+	if it.Dynamic == "" {
+		it.Dynamic = "not known: this server does not say"
+	}
+	if rows, _, err := run("SELECT VARIABLE_SOURCE FROM performance_schema.variables_info WHERE VARIABLE_NAME = " + dexQuoteLiteral(dexMySQL, name)); err == nil && len(rows) > 0 {
+		it.Info = dexSuggestVarFrom[dexStr(rows[0][0])]
+	}
+	return it
+}
+
 // ---------------------------------------------------------------- MongoDB fields
 
 // dexSuggestFields is the fields seen in a sample of a collection, nested ones by their path.
@@ -463,7 +527,33 @@ func dexSuggestFields(ctx context.Context, ad dexAdapter, ask dexSuggestAsk) ([]
 	if err != nil || len(res.Sets) == 0 {
 		return nil, false, err
 	}
-	return dexFieldPaths(res.Sets[0].Documents), false, nil
+	out := dexFieldPaths(res.Sets[0].Documents)
+	if mg, ok := ad.(*dexMongoAdapter); ok {
+		if cur, err := mg.client.Database(ask.Database).Collection(ask.Table).Indexes().List(ctx); err == nil {
+			var specs []struct {
+				Key    bson.D `bson:"key"`
+				Unique bool   `bson:"unique"`
+			}
+			if cur.All(ctx, &specs) == nil {
+				first := map[string]string{}
+				for _, s := range specs {
+					if len(s.Key) == 0 {
+						continue
+					}
+					k := s.Key[0].Key
+					if s.Unique && len(s.Key) == 1 || k == "_id" {
+						first[k] = "unique"
+					} else if first[k] == "" {
+						first[k] = "indexed"
+					}
+				}
+				for i := range out {
+					out[i].Key = first[out[i].Name]
+				}
+			}
+		}
+	}
+	return out, false, nil
 }
 
 const dexFieldMax = 500
@@ -582,12 +672,46 @@ func dexSuggestValkey(ctx context.Context, ad dexAdapter, ask dexSuggestAsk) ([]
 }
 
 // dexSuggestKeys looks for key names with SCAN, for as long as a person waits for a list: 40
-// rounds or half a second. cut says there may be more.
+// rounds or half a second. cut says there may be more. SCAN answers for the server it is sent to
+// only, so on a cluster's own connection every shard is asked, each for its part of the time.
 func dexSuggestKeys(ctx context.Context, c *dexRESPConn, prefix string) ([]dexSuggestItem, bool, error) {
 	const most = 50
+	var out []dexSuggestItem
+	cut := false
+	err := dexVKEach(ctx, c, func(c *dexRESPConn, _, shards int) error {
+		names, more, err := dexSuggestScan(ctx, c, prefix, most, time.Now().Add(500*time.Millisecond/time.Duration(shards)))
+		if err != nil {
+			return err
+		}
+		cut = cut || more
+		for _, k := range names {
+			it := dexSuggestItem{Name: k, Kind: "key"}
+			if t, err := c.do(ctx, "TYPE", k); err == nil {
+				it.Detail = t.text()
+			}
+			out = append(out, it)
+		}
+		return nil
+	})
+	if err != nil && len(out) == 0 {
+		return nil, false, err
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	cut = cut || err != nil || len(out) > most // a shard that did not answer has keys as well
+	if len(out) > most {
+		out = out[:most]
+	}
+	if out == nil {
+		out = []dexSuggestItem{}
+	}
+	return out, cut, nil
+}
+
+// dexSuggestScan is the names one server has, sorted, at most most of them.
+func dexSuggestScan(ctx context.Context, c *dexRESPConn, prefix string, most int, until time.Time) (names []string, more bool, err error) {
 	match := strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, "]", `\]`).Replace(prefix) + "*"
-	seen, cursor, until := map[string]bool{}, "0", time.Now().Add(500*time.Millisecond)
-	for round := 0; round < 40 && len(seen) < most && time.Now().Before(until); round++ {
+	seen, cursor := map[string]bool{}, "0"
+	for round := 0; round < 40 && len(seen) < most && (round == 0 || time.Now().Before(until)); round++ {
 		r, err := c.do(ctx, "SCAN", cursor, "MATCH", match, "COUNT", "1000")
 		if err != nil {
 			return nil, false, err
@@ -602,21 +726,14 @@ func dexSuggestKeys(ctx context.Context, c *dexRESPConn, prefix string) ([]dexSu
 			break
 		}
 	}
-	names := make([]string, 0, len(seen))
 	for k := range seen {
 		names = append(names, k)
 	}
 	sort.Strings(names)
-	cut := cursor != "0" || len(names) > most
-	out := []dexSuggestItem{}
-	for _, k := range names[:min(most, len(names))] {
-		it := dexSuggestItem{Name: k, Kind: "key"}
-		if t, err := c.do(ctx, "TYPE", k); err == nil {
-			it.Detail = t.text()
-		}
-		out = append(out, it)
+	if more = cursor != "0" || len(names) > most; len(names) > most {
+		names = names[:most]
 	}
-	return out, cut, nil
+	return names, more, nil
 }
 
 // dexSuggestCommands is the server's own command list: COMMAND DOCS (7.0) for what each takes and

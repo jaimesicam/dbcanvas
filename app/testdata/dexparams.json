@@ -1,0 +1,243 @@
+[
+ {
+  "name": "where a value stands",
+  "engine": "mongodb",
+  "src": "db.o.find({a: :a, b:[:b, :c], c: {$gt::d}}).limit(:n)",
+  "names": [
+   "a",
+   "b",
+   "c",
+   "d",
+   "n"
+  ],
+  "params": {
+   "a": "x",
+   "b": "1",
+   "c": "true",
+   "d": "-2",
+   "n": "5"
+  },
+  "types": {
+   "c": "bool"
+  },
+  "want": "db.o.find({a: \"x\", b:[1, true], c: {$gt:-2}}).limit(5)"
+ },
+ {
+  "name": "not a key, a string, a comment or a regular expression",
+  "engine": "mongodb",
+  "src": "db.o.find({a:b, 'x:y': \":z\", r: /, :w/i, /* , :v */ k: 1}) // , :u\n",
+  "names": [],
+  "params": {},
+  "types": {},
+  "want": "db.o.find({a:b, 'x:y': \":z\", r: /, :w/i, /* , :v */ k: 1}) // , :u\n"
+ },
+ {
+  "name": "a comment before it",
+  "engine": "mongodb",
+  "src": "db.o.find({a: /* the id */ :id})",
+  "names": [
+   "id"
+  ],
+  "params": {
+   "id": "007"
+  },
+  "types": {},
+  "want": "db.o.find({a: /* the id */ \"007\"})"
+ },
+ {
+  "name": "quotes and escapes in the value",
+  "engine": "mongodb",
+  "src": "db.o.find({a: :a})",
+  "names": [
+   "a"
+  ],
+  "params": {
+   "a": "\"}) \\ \n\t'\u0001é"
+  },
+  "types": {},
+  "want": "db.o.find({a: \"\\\"}) \\\\ \\n\\t'\\x01é\"})"
+ },
+ {
+  "name": "a list is an array",
+  "engine": "mongodb",
+  "src": "db.o.find({a: {$in: :a}, b: {$in: [ :a ]}})",
+  "names": [
+   "a"
+  ],
+  "params": {
+   "a": "1, 'x', 007"
+  },
+  "types": {
+   "a": "list"
+  },
+  "want": "db.o.find({a: {$in: [1, \"x\", \"007\"]}, b: {$in: [ 1, \"x\", \"007\" ]}})"
+ },
+ {
+  "name": "null, and a long number",
+  "engine": "mongodb",
+  "src": "db.o.find({a: :a, b: :b, c: :c})",
+  "names": [
+   "a",
+   "b",
+   "c"
+  ],
+  "params": {
+   "b": "9007199254740993",
+   "c": "9007199254740991"
+  },
+  "types": {
+   "a": "null"
+  },
+  "want": "db.o.find({a: null, b: NumberLong(\"9007199254740993\"), c: 9007199254740991})"
+ },
+ {
+  "name": "inside a constructor",
+  "engine": "mongodb",
+  "src": "db.o.find({_id: ObjectId(:id)})",
+  "names": [
+   "id"
+  ],
+  "params": {
+   "id": "65f0c0ffee65f0c0ffee65f0"
+  },
+  "types": {},
+  "want": "db.o.find({_id: ObjectId(\"65f0c0ffee65f0c0ffee65f0\")})"
+ },
+ {
+  "name": "a request as JSON",
+  "engine": "mongodb",
+  "src": "{\"filter\": {\"a\": :a, \"b\": \"c:d\"}}",
+  "names": [
+   "a"
+  ],
+  "params": {
+   "a": "3"
+  },
+  "types": {},
+  "want": "{\"filter\": {\"a\": 3, \"b\": \"c:d\"}}"
+ },
+ {
+  "name": "an unclosed slash",
+  "engine": "mongodb",
+  "src": "db.o.find({a: / 2, b: :b})",
+  "names": [
+   "b"
+  ],
+  "params": {
+   "b": "1"
+  },
+  "types": {},
+  "want": "db.o.find({a: / 2, b: 1})"
+ },
+ {
+  "name": "no value stays",
+  "engine": "mongodb",
+  "src": "db.o.find({a: :a, b: :b})",
+  "names": [
+   "a",
+   "b"
+  ],
+  "params": {
+   "b": "1"
+  },
+  "types": {},
+  "want": "db.o.find({a: :a, b: 1})"
+ },
+ {
+  "name": "a whole argument",
+  "engine": "valkey",
+  "src": "SET :key :v EX :n\nGET user:1\nGET x:key\nGET \":q\"\nGET \"a\":b\nGET ::c\nGET :d-e",
+  "names": [
+   "key",
+   "v",
+   "n"
+  ],
+  "params": {
+   "key": "a b",
+   "v": "say \"hi\"\\\nbye",
+   "n": "60"
+  },
+  "types": {},
+  "want": "SET \"a b\" \"say \\\"hi\\\"\\\\\nbye\" EX 60\nGET user:1\nGET x:key\nGET \":q\"\nGET \"a\":b\nGET ::c\nGET :d-e"
+ },
+ {
+  "name": "not the command, and not in a note",
+  "engine": "valkey",
+  "src": ":cmd a\n# GET :x\n  // GET :y\nGET :z",
+  "names": [
+   "z"
+  ],
+  "params": {
+   "z": "1"
+  },
+  "types": {},
+  "want": ":cmd a\n# GET :x\n  // GET :y\nGET 1"
+ },
+ {
+  "name": "a list is several arguments",
+  "engine": "valkey",
+  "src": "DEL :keys",
+  "names": [
+   "keys"
+  ],
+  "params": {
+   "keys": "a, 'b c', 3"
+  },
+  "types": {
+   "keys": "list"
+  },
+  "want": "DEL \"a\" \"b c\" 3"
+ },
+ {
+  "name": "a quote over two lines",
+  "engine": "valkey",
+  "src": "SET a \"x\n:b \"\nGET :c",
+  "names": [
+   "c"
+  ],
+  "params": {
+   "c": "k"
+  },
+  "types": {},
+  "want": "SET a \"x\n:b \"\nGET \"k\""
+ },
+ {
+  "name": "SQL as it was",
+  "engine": "mysql",
+  "src": "SELECT :a, x::int, ':b' -- :c\n",
+  "names": [
+   "a"
+  ],
+  "params": {
+   "a": "it's"
+  },
+  "types": {},
+  "want": "SELECT 'it''s', x::int, ':b' -- :c\n"
+ },
+ {
+  "name": "SQL as it was",
+  "engine": "postgres",
+  "src": "SELECT :a, $$ :b $$, a[1:n]",
+  "names": [
+   "a"
+  ],
+  "params": {
+   "a": "\\'"
+  },
+  "types": {},
+  "want": "SELECT '\\''', $$ :b $$, a[1:n]"
+ },
+ {
+  "name": "SQL as it was",
+  "engine": "clickhouse",
+  "src": "SELECT :a, {b:UInt8} --:c\n",
+  "names": [
+   "a"
+  ],
+  "params": {
+   "a": "1"
+  },
+  "types": {},
+  "want": "SELECT 1, {b:UInt8} --:c\n"
+ }
+]

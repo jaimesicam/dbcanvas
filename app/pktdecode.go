@@ -119,8 +119,10 @@ type pktPacket struct {
 	// are the TCP/UDP payload and its offset in the frame, set only while the frame
 	// is being decoded so pktMarkSecret can place a secret (pktsecret.go).
 	secretRanges []pktRange
-	payload      []byte
-	payOff       int
+	// stmt is the statement as it was sent, for the Database Explorer (dexinbound.go).
+	stmt    *dexInStmt
+	payload []byte
+	payOff  int
 }
 
 // pktStream is one TCP connection seen in the capture.
@@ -582,6 +584,8 @@ type pktConn struct {
 	version        string
 	pendingCmd     string
 	pendingQuery   string
+	pendingStmt    *dexInStmt
+	prepared       map[uint32]*dexInStmt // MySQL prepared statements by the server's id
 	pendingTS      time.Time
 	pendingOpen    bool
 	synTS          time.Time

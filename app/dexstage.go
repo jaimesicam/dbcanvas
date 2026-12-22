@@ -9,9 +9,7 @@ package main
 // transaction the tab already has open is not ended: the edits go in behind a savepoint and are
 // committed when the person commits.
 //
-// The next page runs the statement again and skips what was already read. MySQL has no cursor a
-// client can hold beside other statements, so this is the one way that is the same everywhere; the
-// page says it.
+// The rows after the first page are read by dexmore.go.
 
 import (
 	"context"
@@ -26,11 +24,11 @@ import (
 
 func dexStageRoutes() []apiRoute {
 	return []apiRoute{
-		{Method: "POST", Path: "/api/dbexplorer/page", Group: gExplorer, Handler: m((*App).handleDexPage),
-			Summary: "Rows after the first page of a SELECT: runs the statement again and returns up to `limit` rows after the first `offset`."},
 		{Method: "POST", Path: "/api/dbexplorer/stage", Group: gExplorer, Handler: m((*App).handleDexStage),
-			Summary: "Apply several row changes to one table in one transaction on a session, or none of them. {\"preview\": true} returns the statements without running them."},
-		{Method: "POST", Path: "/api/dbexplorer/references", Group: gExplorer, ReadOnly: true, Handler: m((*App).handleDexReferences),
+			Summary: "Apply several changes to one table, collection or key together on a session: one transaction on MySQL, PostgreSQL and a MongoDB replica set, one by one on a standalone MongoDB, MULTI and EXEC on Valkey. {\"preview\": true} returns the statements without running them. Where some changes were written and others not, left numbers the others."},
+		{Method: "POST", Path: "/api/dbexplorer/document", Group: gExplorer, ReadOnly: true, Handler: m((*App).handleDexDocument),
+			Summary: "One MongoDB document as text to edit, written as mongosh writes it so that every type shows: {\"connectionId\", \"database\", \"collection\", \"id\"}, the id as Extended JSON, and \"sessionId\" to read it in the transaction that session has open."},
+		{Method: "POST", Path: "/api/dbexplorer/references", Group: gExplorer, ReadOnly: true, Handler: dexShown(m((*App).handleDexReferences)),
 			Summary: "The foreign keys of other tables that point at a table and, given one row's key values, how many rows hold them."},
 		{Method: "POST", Path: "/api/dbexplorer/exports", Group: gExplorer, Handler: m((*App).handleDexExportNew),
 			Summary: "Prepare a full export of a SELECT (csv, json or sql) or of a MongoDB find or aggregate (json). The result is read when its file is downloaded."},
@@ -81,6 +79,7 @@ func (a *App) dexSessionDo(ctx context.Context, s *dexSession, label string, fn 
 	}
 	s.running, s.runSince, s.stmt = true, time.Now(), label
 	s.mu.Unlock()
+	s.dropMore(ctx)
 
 	run, hard := context.WithCancel(context.WithoutCancel(ctx))
 	defer hard()
@@ -127,12 +126,12 @@ func (a *App) dexSessionDo(ctx context.Context, s *dexSession, label string, fn 
 }
 
 // dexSessionOr is the tab's session, or one opened for this and closed after it.
-func (a *App) dexSessionOr(ctx context.Context, id, connID, database string, allowWrites bool) (*dexSession, func(), error) {
+func (a *App) dexSessionOr(ctx context.Context, id, connID, runAs, database string, allowWrites bool) (*dexSession, func(), error) {
 	if id != "" {
 		s, err := dexSessionGet(id)
 		return s, func() {}, err
 	}
-	t, err := a.dexResolve(ctx, connID)
+	t, err := a.dexResolveAs(ctx, connID, runAs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -172,7 +171,7 @@ func dexRereadable(engine, src string) (string, *dexError) {
 	if engine != dexMySQL && engine != dexPostgres {
 		return "", dexStageErr(engine, "DBX_ENGINE", "this is offered for MySQL and PostgreSQL")
 	}
-	st := dexSplitSQL(src)
+	st := dexSplitFor(engine, src)
 	if len(st) != 1 {
 		return "", dexStageErr(engine, "DBX_REREAD", "one statement at a time")
 	}
@@ -183,75 +182,12 @@ func dexRereadable(engine, src string) (string, *dexError) {
 	return "", dexStageErr(engine, "DBX_REREAD", "only a statement that reads can be run again for more rows")
 }
 
-// POST /api/dbexplorer/page — a dexQueryRequest with an offset.
-func (a *App) handleDexPage(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.currentUser(r); !ok {
-		writeErr(w, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	var req dexQueryRequest
-	if err := decode(r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(dexClampTimeout(req.TimeoutS))*time.Second)
-	defer cancel()
-	id := dexSafeID(req.QueryID)
-	dexRegisterRun(id, cancel)
-	defer dexUnregisterRun(id)
-	s, done, err := a.dexSessionOr(ctx, req.SessionID, req.ConnectionID, req.Database, false)
-	if err != nil {
-		writeJSON(w, http.StatusOK, dexResult{Error: dexAsDexError("", err)})
-		return
-	}
-	defer done()
-	writeJSON(w, http.StatusOK, a.dexPage(ctx, s, req))
-}
-
-func (a *App) dexPage(ctx context.Context, s *dexSession, req dexQueryRequest) dexResult {
-	stmt, derr := dexRereadable(s.Engine, req.SQL)
-	if derr != nil {
-		return dexResult{Engine: s.Engine, Error: derr}
-	}
-	limit := dexClampLimit(req.Limit)
-	res := a.dexSessionDo(ctx, s, stmt, func(ctx context.Context, c *sql.Conn) dexResult {
-		if derr := dexSessionUse(ctx, s, c, req.Database); derr != nil {
-			return dexResult{Error: derr}
-		}
-		rows, err := c.QueryContext(ctx, dexTagged(stmt, "dbcanvas-dex-"+s.ID))
-		if err != nil {
-			return dexResult{Error: s.sqlError(err, ctx)}
-		}
-		defer rows.Close()
-		for i := 0; i < req.Offset; i++ {
-			if rows.Next() {
-				continue
-			}
-			if err := rows.Err(); err != nil {
-				return dexResult{Error: s.sqlError(err, ctx)}
-			}
-			return dexResult{Sets: []dexResultSet{{Kind: dexSetRows, Rows: [][]any{}, Statement: stmt}}}
-		}
-		set, err := dexScanRows(rows, limit)
-		if err != nil {
-			return dexResult{Error: s.sqlError(err, ctx)}
-		}
-		set.Statement = stmt
-		return dexResult{Sets: []dexResultSet{set}}
-	})
-	res.Limit = limit
-	if req.SessionID != "" {
-		in := s.info()
-		res.Session, res.SessionEnded = &in, in.Closed != ""
-	}
-	return res
-}
-
 // ---------------------------------------------------------------- staged edits
 
 type dexStageRequest struct {
 	ConnectionID string           `json:"connectionId"`
 	SessionID    string           `json:"sessionId"`
+	RunAs        string           `json:"runAs"`
 	Database     string           `json:"database"`
 	Schema       string           `json:"schema"`
 	Object       string           `json:"object"`
@@ -261,19 +197,38 @@ type dexStageRequest struct {
 }
 
 type dexStageChange struct {
-	Op       string                     `json:"op"` // insert | update | delete
+	Op       string                     `json:"op"` // insert | update | delete; Valkey also ttl and drop
 	Values   map[string]json.RawMessage `json:"values,omitempty"`
 	Identity map[string]json.RawMessage `json:"identity,omitempty"`
+	// MongoDB: Unset names fields to remove. Text is a whole document as mongosh writes it, and Was
+	// the one it was edited from (dexdoc.go).
+	Unset []string `json:"unset,omitempty"`
+	Text  string   `json:"text,omitempty"`
+	Was   string   `json:"was,omitempty"` // Valkey: the list element or set member as shown
+	// Valkey, as in dexMutateRequest (dexvkstage.go). Key is the object unless given.
+	Key     string `json:"key,omitempty"`
+	KeyType string `json:"keyType,omitempty"`
+	Field   string `json:"field,omitempty"`
+	Value   string `json:"value,omitempty"`
+	Member  string `json:"member,omitempty"`
+	Score   string `json:"score,omitempty"`
+	Index   int64  `json:"index,omitempty"`
+	TTL     int64  `json:"ttl,omitempty"`
 }
 
 type dexStageResult struct {
 	Statements []string `json:"statements"`
 	Applied    bool     `json:"applied"`
 	// Open says the changes went into a transaction the tab had open, and are not committed yet.
-	Open         bool         `json:"open,omitempty"`
-	AffectedRows int64        `json:"affectedRows"`
-	DurationMs   float64      `json:"durationMs"`
-	Failed       int          `json:"failed"` // the change that was refused, from 1; 0 for none
+	Open         bool    `json:"open,omitempty"`
+	AffectedRows int64   `json:"affectedRows"`
+	DurationMs   float64 `json:"durationMs"`
+	Failed       int     `json:"failed"` // the change that was refused, from 1; 0 for none
+	// How says how the changes are applied where it is not one transaction or none; Kept is how many
+	// stay although a later one failed.
+	How          string       `json:"how,omitempty"`
+	Kept         int          `json:"kept,omitempty"`
+	Left         []int        `json:"left,omitempty"` // the changes that were not written, from 1, where some were
 	Error        *dexError    `json:"error,omitempty"`
 	Warnings     []string     `json:"warnings,omitempty"`
 	Session      *dexSessInfo `json:"session,omitempty"`
@@ -298,7 +253,7 @@ func (a *App) handleDexStage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), dexMaxTimeoutS*time.Second)
 	defer cancel()
-	s, done, err := a.dexSessionOr(ctx, req.SessionID, req.ConnectionID, req.Database, req.AllowWrites)
+	s, done, err := a.dexSessionOr(ctx, req.SessionID, req.ConnectionID, req.RunAs, req.Database, req.AllowWrites)
 	if err != nil {
 		writeJSON(w, http.StatusOK, dexStageResult{Error: dexAsDexError("", err)})
 		return
@@ -315,13 +270,21 @@ func (a *App) dexStage(ctx context.Context, s *dexSession, req dexStageRequest) 
 		return fail(dexStageErr(s.Engine, "DBX_READONLY", "this connection is read-only"))
 	}
 	if s.Engine != dexMySQL && s.Engine != dexPostgres {
-		return fail(dexStageErr(s.Engine, "DBX_ENGINE", "staged changes are offered for MySQL and PostgreSQL"))
+		if s.Engine != dexMongoDB && s.Engine != dexValkey {
+			return fail(dexStageErr(s.Engine, "DBX_ENGINE", "changes cannot be staged on this engine"))
+		}
 	}
 	if len(req.Changes) == 0 {
 		return fail(dexStageErr(s.Engine, "DBX_EDIT", "there is nothing to apply"))
 	}
 	if len(req.Changes) > dexStageMax {
 		return fail(dexStageErr(s.Engine, "DBX_EDIT", fmt.Sprintf("%d changes are staged; at most %d are applied together", len(req.Changes), dexStageMax)))
+	}
+	switch s.Engine {
+	case dexMongoDB:
+		return a.dexStaged(s, req, a.dexStageMongo(ctx, s, req, out))
+	case dexValkey:
+		return a.dexStaged(s, req, a.dexStageValkey(ctx, s, req, out))
 	}
 	schema, qualified := "", dexQuoteIdent(s.Engine, req.Database)+"."+dexQuoteIdent(s.Engine, req.Object)
 	if s.Engine == dexPostgres {
@@ -341,6 +304,11 @@ func (a *App) dexStage(ctx context.Context, s *dexSession, req dexStageRequest) 
 	}
 	if len(detail.Columns) == 0 {
 		return fail(dexStageErr(s.Engine, "DBX_EDIT", "the table "+req.Object+" was not found"))
+	}
+	if s.Engine == dexMySQL {
+		if v, err := side.Version(ctx); err == nil {
+			detail.axisOrder = !strings.Contains(strings.ToLower(v), "mariadb") && dexMyVersionOf(v).atLeast(8, 0, 12)
+		}
 	}
 	if ok, why := dexEditableFrom(detail, true); !ok {
 		return fail(dexStageErr(s.Engine, "DBX_NO_IDENTITY", why))
@@ -418,13 +386,22 @@ func (a *App) dexStage(ctx context.Context, s *dexSession, req dexStageRequest) 
 		return dexResult{Sets: sets}
 	})
 	out.Error, out.DurationMs = res.Error, res.DurationMs
-	out.Applied = res.Error == nil
-	out.Open = out.Applied && inTx
+	out.Open = res.Error == nil && inTx
+	return a.dexStaged(s, req, out)
+}
+
+// dexStaged ends an application: what became of the session, and the history when anything was
+// written.
+func (a *App) dexStaged(s *dexSession, req dexStageRequest, out dexStageResult) dexStageResult {
+	if req.Preview {
+		return out
+	}
+	out.Applied = out.Error == nil
 	in := s.info()
 	out.Session, out.SessionEnded = &in, in.Closed != ""
-	if out.Applied {
+	if out.Applied || out.Kept > 0 {
 		a.dexRecordHistory(s.Target, dexQueryRequest{Database: req.Database, Schema: req.Schema},
-			dexResult{DurationMs: res.DurationMs, Sets: []dexResultSet{{AffectedRows: out.AffectedRows}}}, strings.Join(out.Statements, ";\n"))
+			dexResult{DurationMs: out.DurationMs, Error: out.Error, Sets: []dexResultSet{{AffectedRows: out.AffectedRows}}}, strings.Join(out.Statements, map[bool]string{true: "\n", false: ";\n"}[s.Engine == dexValkey]))
 	}
 	return out
 }
@@ -461,6 +438,7 @@ const dexRefCountMax = 1000
 func (a *App) handleDexReferences(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ConnectionID string                     `json:"connectionId"`
+		RunAs        string                     `json:"runAs"`
 		Database     string                     `json:"database"`
 		Schema       string                     `json:"schema"`
 		Name         string                     `json:"name"`
@@ -470,7 +448,7 @@ func (a *App) handleDexReferences(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "a table name is required")
 		return
 	}
-	a.dexWithConn(w, r, req.ConnectionID, 60, func(ctx context.Context, ad dexAdapter, t dexTarget) {
+	a.dexWithConn(w, dexWithRunAs(r, req.RunAs), req.ConnectionID, 60, func(ctx context.Context, ad dexAdapter, t dexTarget) {
 		refs, derr := dexReferences(ctx, ad, t.Conn.Engine, req.Database, req.Schema, req.Name)
 		if derr != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"error": derr})

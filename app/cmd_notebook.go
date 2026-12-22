@@ -13,7 +13,8 @@ import (
 
 // cmd_notebook.go — `dbcanvas notebook`: a Database Explorer notebook run from the command line, so
 // a write-up is a file and a line that proves it again on another stack. The cells run in order,
-// each connection on one session, and stop at the first that fails, as Run all does on the page:
+// each connection on one session, and stop at the first that fails, as Run all does on the page.
+// A check only reads, so the cells after one that failed still run:
 //
 //	0 every cell ran · 1 a cell failed · 2 the notebook could not run
 
@@ -89,6 +90,15 @@ func (c ctl) notebookRef(ref string) (dexNotebook, error) {
 			return nb, c.do("GET", "/api/dbexplorer/notebooks/"+url.PathEscape(n.ID), nil, &nb)
 		}
 	}
+	var ships []dexNotebook
+	if err := c.do("GET", "/api/dbexplorer/notebooks/builtin", nil, &ships); err != nil {
+		return nb, err
+	}
+	for _, n := range ships {
+		if n.ID == ref || strings.EqualFold(n.Title, ref) {
+			return n, nil
+		}
+	}
 	return nb, fmt.Errorf("there is no notebook file or notebook %q", ref)
 }
 
@@ -129,12 +139,35 @@ func cliNotebookRun(args []string) error {
 				return err
 			}
 			conns = d.Targets
+			// Both ids are kept as keys until every cell has moved: a stack can hold another's ids.
+			moved := map[string]*dexConnection{}
 			for i := range nb.Cells {
-				if t := conns[nb.Cells[i].ConnectionID]; t != nil {
-					nb.Cells[i].ConnectionID, nb.Cells[i].Connection = t.ID, t.StackName+" · "+t.Label
-					conns[t.ID] = t
+				c := &nb.Cells[i]
+				asks := dexNbAsks(c)
+				for _, s := range asks {
+					if s.ConnectionID != "" && conns[s.ConnectionID] == nil {
+						return fmt.Errorf("%s has nothing to stand in for %s", st.Name, firstNonEmpty(s.Connection, strings.TrimPrefix(s.ConnectionID, ":")))
+					}
+				}
+				if len(asks) == 0 || asks[0].ConnectionID == "" && len(c.Servers) == 0 {
+					continue
+				}
+				to := func(id string) dexNbServer {
+					t := conns[id]
+					if t == nil {
+						return dexNbServer{}
+					}
+					moved[t.ID] = t
+					return dexNbServer{t.ID, t.StackName + " · " + t.Label, t.Engine}
+				}
+				if s := to(asks[0].ConnectionID); s.ConnectionID != "" {
+					c.ConnectionID, c.Connection = s.ConnectionID, s.Connection
+				}
+				for id, s := range c.Servers {
+					c.Servers[id] = to(s.ConnectionID)
 				}
 			}
+			conns = moved
 		} else {
 			var d struct {
 				Stacks []dexConnGroup `json:"stacks"`
@@ -194,52 +227,168 @@ func dexNbRunCLI(c apiDoer, nb *dexNotebook, conns map[string]*dexConnection, sa
 			}
 		}
 	}()
+	runs := func(c *dexNbCell) bool {
+		return c.Kind == dexCellQuery || c.Kind == dexCellCheck || c.Kind == dexCellWatch || c.Kind == dexCellRun && (c.Spec != nil || c.Scenario != "")
+	}
 	for i := range nb.Cells {
-		nb.Cells[i].Other = nil
-		if k := nb.Cells[i].Kind; k == dexCellQuery || k == dexCellCheck {
-			nb.Cells[i].Result = nil
+		c := &nb.Cells[i]
+		c.Other = nil
+		if runs(c) {
+			c.Result, c.Watch, c.Run = nil, nil, nil
 		}
 		// A chart is drawn by the page: the old picture would be of another run.
-		if ch := nb.Cells[i].Chart; ch != nil {
+		if ch := c.Chart; ch != nil {
 			ch.Points = nil
 		}
 	}
+	versions := map[string]string{}
+	version := func(conn *dexConnection) string {
+		v, asked := versions[conn.ID]
+		if !asked {
+			var d struct {
+				Connection dexConnection `json:"connection"`
+			}
+			c.do("GET", "/api/dbexplorer/connections/"+url.PathEscape(conn.ID), nil, &d)
+			v = firstNonEmpty(d.Connection.Version, conn.Version)
+			versions[conn.ID] = v
+		}
+		return v
+	}
+	ok := true
 	for i := range nb.Cells {
 		cell := &nb.Cells[i]
-		if cell.Kind != dexCellQuery && cell.Kind != dexCellCheck {
+		if !runs(cell) {
 			continue
 		}
-		name := fmt.Sprintf("%d. %s", i+1, dexCut(strings.Join(strings.Fields(firstNonEmpty(cell.Title, cell.Text, cell.Ref)), " "), 60))
+		name := fmt.Sprintf("%d. %s", i+1, dexCut(strings.Join(strings.Fields(firstNonEmpty(cell.Title, cell.Text, cell.Scenario, cell.Ref, "Query Runner run")), " "), 60))
 		conn := conns[cell.ConnectionID]
 		fail := func(why string) bool {
 			say(name + ": " + why)
-			return false
+			ok = false
+			return cell.Kind == dexCellCheck // goes on
 		}
+		why := ""
+		text, missing := dexNbFill(cell)
 		switch {
-		case conn == nil:
-			return fail(firstNonEmpty(cell.Connection, "its connection") + " is not running, and nothing stands in for it")
-		case dexIsMasked(cell.Text) && cell.Kind == dexCellQuery:
-			return fail("a password in it is masked: write it in the file to run the cell")
+		case conn == nil && cell.Kind != dexCellRun:
+			why = firstNonEmpty(cell.Connection, "its connection") + " is not running, and nothing stands in for it"
+			if cell.ConnectionID == "" {
+				why = "it has no connection: name a stack with --stack"
+			}
+		case dexNbMasked(cell):
+			why = "a password in it is masked: write it in the file to run the cell"
+		case len(missing) > 0 && cell.Kind != dexCellCheck && cell.Kind != dexCellRun:
+			why = ":" + strings.Join(missing, ", :") + " has no value"
 		}
-		res, err := dexNbRunCell(c, cell, conn, sessions)
+		if why != "" {
+			if !fail(why) {
+				return false
+			}
+			continue
+		}
+		if cell.Kind == dexCellRun {
+			if err := dexNbRunScenario(c, cell); err != nil {
+				return fail(err.Error())
+			}
+			say(name + ": " + cell.Run.Outcome)
+			for _, e := range cell.Run.Expect {
+				if strings.HasPrefix(e, "Failed") {
+					return fail(e)
+				}
+			}
+			if cell.Run.Outcome == "failed" || cell.Run.Outcome == "stopped" {
+				return fail(firstNonEmpty(cell.Run.Message, "the run "+cell.Run.Outcome))
+			}
+			continue
+		}
+		res, err := dexNbRunCell(c, cell, text, conn, sessions)
 		if err != nil {
-			return fail(err.Error())
+			if !fail(err.Error()) {
+				return false
+			}
+			continue
 		}
 		r := &dexNbResult{At: time.Now().UTC().Format(time.RFC3339), Connection: conn.StackName + " · " + conn.Label, Product: conn.Product,
-			Version: conn.Version, Database: cell.Database, DurationMs: res.DurationMs, Sets: res.Sets, Warnings: res.Warnings, Error: res.Error}
+			Version: version(conn), Database: cell.Database, DurationMs: res.DurationMs, Sets: res.Sets, Warnings: res.Warnings, Error: res.Error}
 		if res.Session != nil {
 			r.Server = res.Session.Server
 		}
 		cell.Result = r
 		if res.Error != nil {
-			return fail(firstNonEmpty(res.Error.Display, res.Error.Message))
+			if !fail(firstNonEmpty(res.Error.Display, res.Error.Message)) {
+				return false
+			}
+			continue
+		}
+		if cell.Watch != nil {
+			say(fmt.Sprintf("%s: %d readings", name, cell.Watch.Readings))
+			continue
 		}
 		say(name + ": " + strconv.FormatFloat(res.DurationMs, 'f', 1, 64) + " ms")
 	}
-	return true
+	return ok
 }
 
-func dexNbRunCell(c apiDoer, cell *dexNbCell, conn *dexConnection, sessions map[string]string) (dexResult, error) {
+// dexNbRunScenario starts a Query Runner cell and waits for its end. Ctrl-C ends this command and
+// the run stops by its own limits.
+func dexNbRunScenario(c apiDoer, cell *dexNbCell) error {
+	var d struct {
+		RunID string `json:"runId"`
+	}
+	if err := c.do("POST", "/api/dbexplorer/notebooks/runs", map[string]any{"cell": cell}, &d); err != nil {
+		return err
+	}
+	cell.Ref = d.RunID
+	for {
+		var run dexNbRun
+		if err := c.do("GET", "/api/dbexplorer/notebooks/runs/"+d.RunID, nil, &run); err != nil {
+			return err
+		}
+		if run.Phase == "finished" {
+			cell.Run = &run
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// dexNbWatchCLI reads a watch cell's statement for as long as it says.
+func dexNbWatchCLI(c apiDoer, cell *dexNbCell, req map[string]any) (dexResult, error) {
+	every, dur := dexNbWatchTimes(cell)
+	var w dexNbWatcher
+	var first, last int64
+	start := time.Now()
+	for {
+		var d struct {
+			Result dexResult    `json:"result"`
+			At     int64        `json:"at"`
+			Error  *dexError    `json:"error"`
+			Ses    *dexSessInfo `json:"session"`
+		}
+		if err := c.do("POST", "/api/dbexplorer/sample", req, &d); err != nil {
+			return d.Result, err
+		}
+		if d.Error != nil {
+			d.Result.Error = d.Error
+		}
+		if d.Result.Error != nil {
+			return d.Result, nil
+		}
+		w.add(dexNbWatchTable(d.Result))
+		if first == 0 {
+			first = d.At
+		}
+		last = d.At
+		d.Result.Session = d.Ses
+		cell.Watch = w.result(every, dur, float64(last-first)/1000)
+		if time.Since(start)+time.Duration(every)*time.Second > time.Duration(dur)*time.Second {
+			return d.Result, nil
+		}
+		time.Sleep(time.Duration(every) * time.Second)
+	}
+}
+
+func dexNbRunCell(c apiDoer, cell *dexNbCell, text string, conn *dexConnection, sessions map[string]string) (dexResult, error) {
 	if cell.Kind == dexCellCheck {
 		var d struct {
 			Error     *dexError `json:"error"`
@@ -259,7 +408,8 @@ func dexNbRunCell(c apiDoer, cell *dexNbCell, conn *dexConnection, sessions map[
 			cell.Text = d.Statement
 		}
 		if d.Reason != "" {
-			d.Result.Warnings = append(d.Result.Warnings, d.Reason)
+			// It does not apply here, or was never tried here: neither is a failure.
+			d.Result.Warnings, d.Result.Error = append(d.Result.Warnings, d.Reason), nil
 		}
 		for _, n := range d.Notes {
 			d.Result.Warnings = append(d.Result.Warnings, fmt.Sprintf("Row %d: %s", n.Row+1, n.Text))
@@ -287,11 +437,26 @@ func dexNbRunCell(c apiDoer, cell *dexNbCell, conn *dexConnection, sessions map[
 		}
 		sessions[key] = ses
 	}
-	req, err := dexCLIRequest(*conn, cell.Text, cell.Database, cell.Limit)
+	req, err := dexCLIRequest(*conn, text, cell.Database, cell.Limit)
 	if err != nil {
 		return dexResult{}, err
 	}
 	req["schema"], req["explain"], req["sessionId"], req["timeoutS"] = cell.Schema, cell.Explain, ses, dexMaxTimeoutS
+	if cell.Kind == dexCellWatch {
+		return dexNbWatchCLI(c, cell, req)
+	}
+	if cell.Measured { // a write is run and rolled back
+		req["confirm"], req["explain"] = true, false
+		var d struct {
+			Result dexResult `json:"result"`
+			Error  *dexError `json:"error"`
+		}
+		err = c.do("POST", "/api/dbexplorer/plan/measure", req, &d)
+		if d.Error != nil {
+			d.Result.Error = d.Error
+		}
+		return d.Result, err
+	}
 	var res dexResult
 	err = c.do("POST", "/api/dbexplorer/query", req, &res)
 	return res, err

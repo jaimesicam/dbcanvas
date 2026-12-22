@@ -41,21 +41,49 @@ func dexActivityRoutes() []apiRoute {
 		{Method: "GET", Path: "/api/dbexplorer/connections/{cid}/activity", Group: gExplorer, Handler: m((*App).handleDexActivity),
 			Summary: "What the server is doing now: its sessions, who blocks whom, open transactions and running schema changes, with the Explorer's own sessions marked."},
 		{Method: "POST", Path: "/api/dbexplorer/connections/{cid}/activity/explain", Group: gExplorer, ReadOnly: true, Handler: m((*App).handleDexActivityExplain),
-			Summary: "The plan of the statement a session is running: {\"session\", \"statement\", \"database\"}. The statement is not run."},
+			Summary: "The plan of the statement a session is running: {\"session\", \"statement\", \"database\", \"server\"}, server as the activity answer named it. For MongoDB the statement is the session's commandDoc and the plan is explain's JSON. The statement is not run."},
 	}
 }
 
 func (a *App) handleDexActivity(w http.ResponseWriter, r *http.Request) {
 	a.dexWithConnRW(w, r, r.PathValue("cid"), 15, dexAsked(r), func(ctx context.Context, ad dexAdapter, t dexTarget) {
 		start := time.Now()
+		ad, t, why, done := a.dexOneServer(ctx, ad, t)
+		defer done()
 		v, err := dexActivity(ctx, ad, t, r.URL.Query().Get("database"))
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"error": dexAsDexError(t.Conn.Engine, err)})
 			return
 		}
+		if why != "" {
+			v.CanEnd, v.Notes = false, append(v.Notes, why)
+		}
 		v.At, v.CostMs = time.Now().UnixMilli(), time.Since(start).Milliseconds()
 		writeJSON(w, http.StatusOK, v)
 	})
+}
+
+// dexOneServer is the server behind a proxy, to read a page from whose ids all have to be one
+// server's: ProxySQL can send each question to another member. Where that server cannot be reached,
+// why says what follows from it.
+func (a *App) dexOneServer(ctx context.Context, ad dexAdapter, t dexTarget) (_ dexAdapter, _ dexTarget, why string, done func()) {
+	done = func() {}
+	if !dexThroughProxy(t) {
+		return ad, t, "", done
+	}
+	if m, ok := a.dexMemberByServer(ctx, t, dexServerOf(ctx, ad)); ok {
+		m.Conn.ReadOnly = t.Conn.ReadOnly
+		if usual, err := a.dexResolve(ctx, t.Conn.ID); err == nil && usual.User != t.User { // the tab runs as another account
+			m.User, m.Pass, m.Conn.User = t.User, t.Pass, t.User
+		}
+		if c, err := a.dexOpen(ctx, m); err == nil {
+			return c, m, "", func() { c.Close() }
+		}
+	}
+	if t.proxy() == "proxysql" {
+		why = "ProxySQL may have answered each question from another member, and the member itself could not be reached, so no session can be ended from this list. Use a member's own connection."
+	}
+	return ad, t, why, done
 }
 
 func dexActivity(ctx context.Context, ad dexAdapter, t dexTarget, database string) (*dexActivityView, error) {
@@ -138,9 +166,9 @@ func dexMarkOwn(s *actSnapshot, t dexTarget, server string) {
 		x.mu.Lock()
 		same := x.Target.Conn.ID == t.Conn.ID
 		if server != "" {
-			same = x.server == server && x.Target.Conn.StackID == t.Conn.StackID
+			same = dexSameServer(x.server, server) && x.Target.Conn.StackID == t.Conn.StackID
 		}
-		if same && x.Target.Conn.Kind != "proxysql" && x.serverID != "" {
+		if same && x.Target.proxy() != "proxysql" && x.serverID != "" {
 			tabs[x.serverID] = x.ID
 		}
 		if same && x.watch != nil && x.watch.sideID != "" {
@@ -156,18 +184,30 @@ func dexMarkOwn(s *actSnapshot, t dexTarget, server string) {
 		if id, ok := tabs[x.ID]; ok {
 			x.Owner = &actOwner{Tool: "explorer", Session: id}
 		}
+		if s.Engine == dexValkey && x.Owner != nil {
+			dexVkOwnText(s, x, list)
+		}
 		keep = append(keep, x)
 	}
 	s.Sessions = keep
 }
 
 func (a *App) handleDexActivityExplain(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Session, Statement, Database string }
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<18)).Decode(&in); err != nil || !dexNumericID.MatchString(in.Session) {
-		writeErr(w, http.StatusBadRequest, "session is a number")
+	var in struct{ Session, Statement, Database, Server string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<18)).Decode(&in); err != nil || !dexNumericID.MatchString(in.Session) && !dexMongoOpID.MatchString(in.Session) {
+		writeErr(w, http.StatusBadRequest, "session is an id as the activity list gives it")
 		return
 	}
 	a.dexWithConn(w, r, r.PathValue("cid"), 15, func(ctx context.Context, ad dexAdapter, t dexTarget) {
+		if in.Server != "" && dexThroughProxy(t) { // the session is that server's
+			m, err := a.dexOpenServer(ctx, t, in.Server)
+			if err != nil {
+				writeJSON(w, http.StatusOK, map[string]any{"error": dexAsDexError(t.Conn.Engine, err)})
+				return
+			}
+			defer m.Close()
+			ad = m
+		}
 		plan, err := dexExplainRunning(ctx, ad, in.Session, in.Statement, in.Database)
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"error": dexAsDexError(t.Conn.Engine, err)})
@@ -181,6 +221,12 @@ func dexExplainRunning(ctx context.Context, ad dexAdapter, session, stmt, databa
 	// EXPLAIN takes the locks the statement needs, so behind the same lock it would wait too.
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
+	if m, ok := ad.(*dexMongoAdapter); ok {
+		return dexMongoExplainRunning(ctx, m, session, stmt, database)
+	}
+	if !dexNumericID.MatchString(session) {
+		return "", fmt.Errorf("a session is named by its number")
+	}
 	r, err := dexReaderOn(ctx, ad, database)
 	if err != nil {
 		return "", err
@@ -223,7 +269,7 @@ func dexExplainRunning(ctx context.Context, ad dexAdapter, session, stmt, databa
 		return explainRefusal(fail, stmt), nil
 	case *dexPGAdapter:
 		stmt = strings.TrimSpace(strings.TrimRight(dexStripLeadingComments(stmt), "; \n"))
-		if stmt == "" || strings.Contains(stmt, "$1") || len(dexSplitSQL(stmt)) != 1 {
+		if stmt == "" || strings.Contains(stmt, "$1") || len(dexSplitFor(dexPostgres, stmt)) != 1 {
 			return "", fmt.Errorf("this statement cannot be explained from its text: it has bind parameters, or it is several statements")
 		}
 		// The first word decides, so that nothing given here turns EXPLAIN into EXPLAIN ANALYZE.
@@ -241,7 +287,7 @@ func dexExplainRunning(ctx context.Context, ad dexAdapter, session, stmt, databa
 		}
 		return text(set), nil
 	}
-	return "", fmt.Errorf("a running operation has no plan to show here; its plan summary is in its state")
+	return "", fmt.Errorf("Valkey runs each command one way, so it has no plan to show")
 }
 
 // dexIntText reads a figure for a comparison, 0 when it is not one.

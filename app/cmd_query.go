@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -40,13 +41,20 @@ func (c ctl) connections(st Stack) ([]dexConnection, error) {
 	return out, nil
 }
 
-// cliPickConn finds NODE among a stack's endpoints: an endpoint's own name first, then the node
-// that offers it, where the server itself comes before a proxy's port.
+// cliPickConn finds NODE among a stack's endpoints: an endpoint's own name first, then the node's
+// name on the canvas (a cluster's member is listed as "cluster · node", a proxy as "node · port"),
+// then its id.
 func cliPickConn(conns []dexConnection, ref string) (dexConnection, error) {
 	var names []string
 	for _, same := range []func(a, b string) bool{func(a, b string) bool { return a == b }, strings.EqualFold} {
 		for _, c := range conns {
 			if same(c.Label, ref) || c.ID == ref {
+				return c, nil
+			}
+		}
+		for _, c := range conns {
+			at := strings.Split(c.Label, " · ")
+			if same(at[len(at)-1], ref) || same(at[0], ref) && !cliIsMember(c) {
 				return c, nil
 			}
 		}
@@ -60,6 +68,12 @@ func cliPickConn(conns []dexConnection, ref string) (dexConnection, error) {
 		names = append(names, c.Label)
 	}
 	return dexConnection{}, fmt.Errorf("there is no database %q in this stack; it has: %s", ref, strings.Join(names, ", "))
+}
+
+// cliIsMember: the name before the dot is the cluster's, not the node's.
+func cliIsMember(c dexConnection) bool {
+	ref, err := dexParseID(c.ID)
+	return err == nil && (ref.Shape == dexShapeNode || ref.Shape == dexShapeAIO && dexProxyKind(c.Kind) == "")
 }
 
 func (c ctl) connection(stack, node string) (dexConnection, error) {
@@ -95,8 +109,87 @@ func cliTable(w io.Writer, md bool, head []string, rows [][]string) {
 	tw.Flush()
 }
 
-// cliResult prints a result; false when the database refused the statement.
-func cliResult(w io.Writer, md bool, r dexResult) bool {
+// cliWatch is what --watch read last, for the change per second of each number since.
+type cliWatch struct {
+	last map[string]cliReading // by the member and the result's place
+}
+
+type cliReading struct {
+	at    time.Time
+	names string
+	key   int
+	rows  map[string][]any
+}
+
+// rates adds a column after each one that has numbers: how much each changed per second since the
+// last reading of the same row. It is empty on the first, and where a number did not change.
+func (w *cliWatch) rates(what string, at time.Time, names []string, rows [][]any, shown [][]string) ([]string, [][]string) {
+	was := w.last[what]
+	now := cliReading{at: at, names: strings.Join(names, "\x00"), key: -1, rows: map[string][]any{}}
+	same := was.names == now.names && was.rows != nil
+	if same {
+		now.key = was.key
+	} else {
+		now.key = dexNbWatchKey(names, rows)
+	}
+	id := func(i int) string {
+		if now.key >= 0 {
+			return dexCellText(rows[i][now.key])
+		}
+		return fmt.Sprint(i)
+	}
+	num := make([]bool, len(names))
+	for i, r := range rows {
+		now.rows[id(i)] = r
+		for c, v := range r {
+			if _, ok := dexNbNum(v); ok && c != now.key {
+				num[c] = true
+			}
+		}
+	}
+	w.last[what] = now
+	secs := at.Sub(was.at).Seconds()
+	var outHead []string
+	out := make([][]string, len(rows))
+	for c := range names {
+		outHead = append(outHead, names[c])
+		if num[c] {
+			outHead = append(outHead, "per s")
+		}
+		for i, r := range rows {
+			out[i] = append(out[i], shown[i][c])
+			if !num[c] {
+				continue
+			}
+			rate := ""
+			if old, ok := was.rows[id(i)]; same && ok && secs > 0 {
+				a, aok := dexNbNum(old[c])
+				b, bok := dexNbNum(r[c])
+				if aok && bok && a != b {
+					rate = cliRate((b - a) / secs)
+				}
+			}
+			out[i] = append(out[i], rate)
+		}
+	}
+	return outHead, out
+}
+
+// cliRate is a change per second as the page writes it (fmtRate in measure/lib.js), without commas.
+func cliRate(v float64) string {
+	digits := 2
+	if a := math.Abs(v); a >= 100 || v == math.Trunc(v) {
+		digits = 0
+	} else if a >= 1 {
+		digits = 1
+	}
+	return fmt.Sprintf("%+.*f/s", digits, v)
+}
+
+// cliResult prints a result; false when the database refused the statement. watch is nil for one
+// that runs once, and what then names whose result it is.
+func cliResult(w io.Writer, md bool, r dexResult, watch *cliWatch, what string) bool {
+	at := time.Now()
 	for i, s := range r.Sets {
 		if i > 0 {
 			fmt.Fprintln(w)
@@ -106,7 +199,16 @@ func cliResult(w io.Writer, md bool, r dexResult) bool {
 			continue
 		}
 		// One value over several lines (SHOW ENGINE INNODB STATUS, a plan) is printed as it is.
-		if len(s.Columns) == 1 && len(s.Rows) == 1 && !md {
+		if watch != nil && len(s.Documents) == 1 { // serverStatus: a line for each field
+			if names, rows := dexNbWatchTable(dexResult{Sets: []dexResultSet{s}}); len(rows) > 0 {
+				s.Columns, s.Rows = []dexColumn{{Name: names[0]}, {Name: names[1]}}, rows
+			}
+		}
+		number := false
+		if len(s.Rows) == 1 {
+			_, number = dexNbNum(s.Rows[0][0])
+		}
+		if len(s.Columns) == 1 && len(s.Rows) == 1 && !md && !(watch != nil && number) {
 			fmt.Fprintln(w, dexCellText(s.Rows[0][0]))
 			continue
 		}
@@ -119,6 +221,9 @@ func cliResult(w io.Writer, md bool, r dexResult) bool {
 			for k, v := range row {
 				rows[j] = append(rows[j], dexShownCell(s.Columns[k], v))
 			}
+		}
+		if watch != nil {
+			head, rows = watch.rates(fmt.Sprintf("%s\x00%d", what, i), at, head, s.Rows, rows)
 		}
 		cliTable(w, md, head, rows)
 		if s.Truncated {
@@ -187,8 +292,12 @@ func cliQuery(args []string) error {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, os.Interrupt)
 		defer signal.Stop(sig)
+		var watch *cliWatch
+		if every > 0 {
+			watch = &cliWatch{last: map[string]cliReading{}}
+		}
 		for {
-			ok, err := c.query(req, flagBool(fs, "all-members"), md, asJSON)
+			ok, err := c.query(req, flagBool(fs, "all-members"), md, asJSON, watch)
 			if err != nil {
 				return err
 			}
@@ -213,7 +322,7 @@ func cliQuery(args []string) error {
 }
 
 // query runs one submission, on the node or on every member of its cluster, and prints it.
-func (c ctl) query(req map[string]any, all, md, asJSON bool) (bool, error) {
+func (c ctl) query(req map[string]any, all, md, asJSON bool, watch *cliWatch) (bool, error) {
 	if !all {
 		b, err := c.raw("POST", "/api/dbexplorer/query", req)
 		if err != nil {
@@ -227,7 +336,7 @@ func (c ctl) query(req map[string]any, all, md, asJSON bool) (bool, error) {
 			fmt.Println(strings.TrimSpace(string(b)))
 			return r.Error == nil, nil
 		}
-		return cliResult(os.Stdout, md, r), nil
+		return cliResult(os.Stdout, md, r, watch, ""), nil
 	}
 	b, err := c.raw("POST", "/api/dbexplorer/members/run", req)
 	if err != nil {
@@ -263,7 +372,7 @@ func (c ctl) query(req map[string]any, all, md, asJSON bool) (bool, error) {
 		} else {
 			fmt.Printf("== %s\n", m.Label)
 		}
-		if !cliResult(os.Stdout, md, m.Result) {
+		if !cliResult(os.Stdout, md, m.Result, watch, m.Label) {
 			ok = false
 		}
 	}
@@ -338,7 +447,7 @@ func cliCheck(args []string) error {
 			failed = d.Result.Error != nil
 			return nil
 		}
-		failed = !cliResult(os.Stdout, md, d.Result)
+		failed = !cliResult(os.Stdout, md, d.Result, nil, "")
 		if d.Reason != "" {
 			fmt.Println(d.Reason)
 		}

@@ -16,6 +16,7 @@ type qrCardView struct {
 	StackName  string       `json:"stackName,omitempty"`
 	NodeID     string       `json:"nodeId,omitempty"`
 	Database   string       `json:"database,omitempty"`
+	Account    string       `json:"account,omitempty"` // when not the server's usual one
 	SQL        string       `json:"sql,omitempty"`
 	Status     string       `json:"status"`
 	Why        string       `json:"why,omitempty"`
@@ -134,7 +135,7 @@ func (run *qrRun) snapshot(since int, full bool) qrRunView {
 func (c *qrCard) view(since int, full bool) qrCardView {
 	c.mu.Lock()
 	cv := qrCardView{ID: c.spec.ID, Label: c.label, Engine: c.target.engine, Server: c.target.label,
-		StackID: c.spec.StackID, StackName: c.target.stackName, NodeID: c.spec.NodeID, Database: c.spec.Database,
+		StackID: c.spec.StackID, StackName: c.target.stackName, NodeID: c.spec.NodeID, Database: c.spec.Database, Account: c.target.as,
 		SQL: c.spec.SQL, Status: c.status, Why: c.why, Threads: c.spec.Threads,
 		Left: append([]qrLeftStmt(nil), c.left...), Notes: append([]string(nil), c.notes...)}
 	if c.rec != nil {

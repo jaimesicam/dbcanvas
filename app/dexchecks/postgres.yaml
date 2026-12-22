@@ -1,0 +1,897 @@
+# The built-in checks for PostgreSQL. The catalogue is per database, so a check about tables answers
+# for the database it runs in.
+#
+# "verified" lists the versions the statement has been run on. A check that fails on another one is
+# reported as not verified there. {db} is the chosen database; {id:x}, {json:x} and {arg:x} in a fix
+# are the row's value quoted as a name, a JSON string and a Valkey argument.
+
+# ---- Sessions and locks
+- id: pg-long-transactions
+  title: Long transactions
+  category: Sessions and locks
+  answers: Which transactions have been open the longest?
+  statements:
+  - text: |-
+      SELECT pid, extract(epoch FROM now() - xact_start)::bigint AS seconds, state, usename AS account, datname AS database_name, application_name,
+             host(client_addr) AS client, age(backend_xmin) AS holds_back, wait_event_type, wait_event, left(query, 500) AS statement
+      FROM pg_stat_activity WHERE xact_start IS NOT NULL AND pid <> pg_backend_pid() AND {not_tools:query} ORDER BY xact_start
+    verified: [PostgreSQL 16, PostgreSQL 14, PostgreSQL 17, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: seconds
+    means: Since the transaction began.
+  - name: holds_back
+    means: Transactions since its snapshot. VACUUM cannot remove rows deleted after it, in any table of the database.
+  - name: state
+    means: idle in transaction means it runs nothing.
+  - name: statement
+    means: The one running, or the last one.
+  look:
+  - when: seconds > 60
+    note: Open for {seconds} s. VACUUM cannot clear rows that died since.
+- id: pg-idle-in-transaction
+  title: Idle with a transaction open
+  category: Sessions and locks
+  answers: Which clients opened a transaction and then stopped sending statements?
+  statements:
+  - text: |-
+      SELECT pid, usename AS account, datname AS database_name, application_name, state, extract(epoch FROM now() - state_change)::bigint AS idle_seconds,
+             extract(epoch FROM now() - xact_start)::bigint AS transaction_seconds,
+             (SELECT count(*) FROM pg_locks l WHERE l.pid = a.pid AND l.locktype = 'relation') AS tables_locked, left(query, 500) AS last_statement
+      FROM pg_stat_activity a WHERE state LIKE 'idle in transaction%' ORDER BY state_change
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: tables_locked
+    means: Tables and indexes it holds a lock on.
+  look:
+  - when: idle_seconds > 10
+    note: Idle for {idle_seconds} s with a transaction open. idle_in_transaction_session_timeout can end such sessions.
+  - when: state ~ aborted
+    note: A statement failed and the client has not rolled back.
+- id: pg-blocked
+  title: Sessions waiting on locks
+  category: Sessions and locks
+  answers: Who waits for a lock, and which session is in the way?
+  statements:
+  - text: |-
+      SELECT w.pid AS waiting_pid, extract(epoch FROM now() - w.query_start)::bigint AS seconds, w.wait_event AS waits_for, left(w.query, 300) AS waiting_statement,
+             b.pid AS blocking_pid, b.state AS blocking_state, b.usename AS blocking_account, left(b.query, 300) AS blocking_statement
+      FROM pg_stat_activity w CROSS JOIN LATERAL unnest(pg_blocking_pids(w.pid)) AS p(pid) JOIN pg_stat_activity b ON b.pid = p.pid
+      ORDER BY seconds DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: seconds
+    means: Since the statement began, not since the wait did.
+  - name: waits_for
+    means: 'transactionid: a row another transaction changed. relation: a table lock.'
+  - name: blocking_statement
+    means: The holder's latest statement, which need not be the one that took the lock.
+  look:
+  - when: blocking_state ~ idle in transaction
+    note: 'Process {blocking_pid} runs nothing: it has to commit, roll back or be ended.'
+  - when: waits_for = relation
+    note: 'A lock on a whole table: every later statement on it queues behind this one.'
+- id: pg-running-now
+  title: Statements running now
+  category: Sessions and locks
+  answers: What is the server working on, longest first?
+  statements:
+  - text: |-
+      SELECT pid, extract(epoch FROM now() - query_start)::numeric(12,1) AS seconds, usename AS account, datname AS database_name, application_name, backend_type,
+             wait_event_type, wait_event, left(query, 500) AS statement
+      FROM pg_stat_activity WHERE state = 'active' AND pid <> pg_backend_pid() AND {not_tools:query} ORDER BY query_start
+    verified: [PostgreSQL 16, PostgreSQL 14, PostgreSQL 17, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: wait_event
+    means: 'What it waits for at this moment. Empty: it is using the processor.'
+  look:
+  - when: seconds > 30 and backend_type = client backend
+    note: Running for {seconds} s.
+- id: pg-sessions-by-state
+  title: Sessions by account and state
+  category: Sessions and locks
+  answers: Who is connected, and how many are only idle?
+  statements:
+  - text: |-
+      SELECT usename AS account, datname AS database_name, application_name, state, count(*) AS sessions, max(extract(epoch FROM now() - state_change))::bigint AS longest_seconds
+      FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: longest_seconds
+    means: The longest any of them has been in this state.
+- id: pg-connection-use
+  title: Connections against the limit
+  category: Sessions and locks
+  answers: How close is the server to refusing connections?
+  statements:
+  - text: |-
+      SELECT count(*) AS connected, count(*) FILTER (WHERE state = 'active') AS active, count(*) FILTER (WHERE state = 'idle') AS idle,
+             current_setting('max_connections')::int AS max_connections, current_setting('superuser_reserved_connections')::int AS kept_for_superusers,
+             round(100.0 * count(*) / current_setting('max_connections')::int, 1) AS used_percent
+      FROM pg_stat_activity WHERE backend_type = 'client backend'
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  look:
+  - when: used_percent > 80
+    note: '{connected} of {max_connections} connections are in use.'
+- id: pg-wait-events
+  title: What sessions wait for now
+  category: Sessions and locks
+  answers: Is the server waiting for disk, for locks, or for its clients?
+  statements:
+  - text: |-
+      SELECT coalesce(wait_event_type, 'using the processor') AS kind, wait_event, state, count(*) AS sessions
+      FROM pg_stat_activity WHERE pid <> pg_backend_pid() GROUP BY 1, 2, 3 ORDER BY 4 DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: kind
+    means: 'Client: waiting for the application. Lock: another session. IO: disk. LWLock: something inside the server.
+      Activity: a background process with nothing to do.'
+  look:
+  - when: kind = Lock
+    note: '{sessions} sessions wait for a lock another session holds.'
+- id: pg-prepared-transactions
+  title: Prepared transactions
+  category: Sessions and locks
+  answers: Is a two-phase transaction prepared and never finished?
+  statements:
+  - text: SELECT gid, owner AS account, database AS database_name, prepared, extract(epoch FROM now() - prepared)::bigint
+      AS seconds, age(transaction) AS holds_back FROM pg_prepared_xacts ORDER BY prepared
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  look:
+  - note: Prepared {seconds} s ago. Until COMMIT PREPARED or ROLLBACK PREPARED it holds its locks and holds VACUUM
+      back, over a restart too.
+
+# ---- Statements
+- id: pg-top-statements
+  title: Top statements by time
+  category: Statements
+  answers: Which statements has the server spent the most time on?
+  statements:
+  - text: |-
+      SELECT d.datname AS database_name, s.calls, round((s.total_exec_time / 1000)::numeric, 3) AS total_seconds, round(s.mean_exec_time::numeric, 2) AS average_ms,
+             round(s.max_exec_time::numeric, 2) AS longest_ms, round(s.stddev_exec_time::numeric, 2) AS spread_ms, s.rows, left(s.query, 500) AS statement
+      FROM pg_stat_statements s LEFT JOIN pg_database d ON d.oid = s.dbid
+      WHERE {not_tools:s.query} ORDER BY s.total_exec_time DESC LIMIT 25
+    verified: [PostgreSQL 16, PostgreSQL 14, PostgreSQL 17, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: total_seconds
+    means: Over every run since the statistics were cleared. Planning is not in it.
+  - name: spread_ms
+    means: 'How much the runs differ. Large beside the average: the same statement is sometimes quick and sometimes
+      not.'
+  - name: statement
+    means: With its values taken out.
+  look:
+  - when: average_ms > 1000
+    note: Takes {average_ms} ms on average.
+- id: pg-statement-io
+  title: Statements that read the most from disk
+  category: Statements
+  answers: Which statements read blocks that were not in shared buffers, or write temporary files?
+  statements:
+  - text: |-
+      SELECT d.datname AS database_name, s.calls, s.shared_blks_read AS blocks_read, s.shared_blks_hit AS blocks_in_memory,
+             round(100.0 * s.shared_blks_hit / nullif(s.shared_blks_hit + s.shared_blks_read, 0), 1) AS hit_percent, s.temp_blks_written AS temporary_blocks_written, left(s.query, 500) AS statement
+      FROM pg_stat_statements s LEFT JOIN pg_database d ON d.oid = s.dbid
+      WHERE {not_tools:s.query} AND s.shared_blks_read + s.temp_blks_written > 0 ORDER BY s.shared_blks_read + s.temp_blks_written DESC LIMIT 25
+    verified: [PostgreSQL 16, PostgreSQL 14, PostgreSQL 17, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: blocks_read
+    means: 8 kB each. They may still have come from the operating system's cache.
+  - name: temporary_blocks_written
+    means: Sorts and hashes that did not fit in work_mem.
+  look:
+  - when: temporary_blocks_written > 0
+    note: 'Writes temporary files: {temporary_blocks_written} blocks over {calls} runs.'
+- id: pg-seq-scans
+  title: Tables read from end to end
+  category: Statements
+  answers: Which tables are mostly read by sequential scans?
+  statements:
+  - text: |-
+      SELECT schemaname AS schema_name, relname AS table_name, seq_scan AS sequential_scans, seq_tup_read AS rows_read_by_them, seq_tup_read / nullif(seq_scan, 0) AS rows_per_scan,
+             idx_scan AS index_scans, n_live_tup AS rows_estimate, round(pg_relation_size(relid) / 1048576.0, 1) AS table_mb
+      FROM pg_stat_user_tables WHERE seq_scan > 0 AND schemaname {db} ORDER BY seq_tup_read DESC LIMIT 50
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: rows_per_scan
+    means: On a small table a scan is the quickest way.
+  look:
+  - when: rows_per_scan > 10000 and sequential_scans > 50
+    note: '{sequential_scans} scans read {rows_per_scan} rows each.'
+
+# ---- Memory and disk
+- id: pg-database-stats
+  title: 'Databases: cache, temporary files and deadlocks'
+  category: Memory and disk
+  answers: How does each database use memory, and what goes wrong in it?
+  statements:
+  - text: |-
+      SELECT datname AS database_name, xact_commit AS commits, xact_rollback AS rollbacks, round(100.0 * blks_hit / nullif(blks_hit + blks_read, 0), 2) AS hit_percent,
+             temp_files AS temporary_files, round(temp_bytes / 1048576.0, 1) AS temporary_mb, deadlocks, conflicts, stats_reset AS since
+      FROM pg_stat_database WHERE datname IS NOT NULL ORDER BY xact_commit DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: hit_percent
+    means: Blocks found in shared buffers. A block from the operating system's cache counts as a miss.
+  - name: conflicts
+    means: Statements ended on a standby because the primary's changes could not wait.
+  - name: since
+    means: 'Empty: never cleared.'
+  look:
+  - when: deadlocks > 0
+    note: '{deadlocks} deadlocks in {database_name}. The server''s log has each one.'
+  - when: temporary_mb > 1000
+    note: '{temporary_mb} MB of temporary files: sorts and hashes that did not fit in work_mem.'
+  - when: conflicts > 0
+    note: '{conflicts} statements were ended here to let replication go on.'
+- id: pg-checkpoints
+  title: Checkpoints
+  category: Memory and disk
+  answers: Are checkpoints started by the clock, or by too much WAL?
+  statements:
+  - before: '17'
+    text: |-
+      SELECT checkpoints_timed AS by_time, checkpoints_req AS by_request, round(100.0 * checkpoints_req / nullif(checkpoints_timed + checkpoints_req, 0), 1) AS by_request_percent,
+             round((checkpoint_write_time / 1000)::numeric, 1) AS write_seconds, round((checkpoint_sync_time / 1000)::numeric, 1) AS sync_seconds, buffers_checkpoint AS buffers_written,
+             current_setting('checkpoint_timeout') AS checkpoint_timeout, current_setting('max_wal_size') AS max_wal_size, stats_reset AS since FROM pg_stat_bgwriter
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 13]
+  - from: '17'
+    text: |-
+      SELECT num_timed AS by_time, num_requested AS by_request, round(100.0 * num_requested / nullif(num_timed + num_requested, 0), 1) AS by_request_percent,
+             round((write_time / 1000)::numeric, 1) AS write_seconds, round((sync_time / 1000)::numeric, 1) AS sync_seconds, buffers_written,
+             current_setting('checkpoint_timeout') AS checkpoint_timeout, current_setting('max_wal_size') AS max_wal_size, stats_reset AS since FROM pg_stat_checkpointer
+    verified: [PostgreSQL 18, PostgreSQL 17]
+  columns:
+  - name: by_request
+    means: Started because max_wal_size was reached, or by a CHECKPOINT command or a backup.
+  look:
+  - when: by_request_percent > 50 and by_request > 10
+    note: '{by_request_percent} % of checkpoints did not wait for the clock: max_wal_size may be small for the writes.'
+- id: pg-wal
+  title: WAL written
+  category: Memory and disk
+  answers: How much write-ahead log is made, and how much of it is whole pages?
+  statements:
+  - from: '14'
+    text: |-
+      SELECT wal_records AS records, wal_fpi AS full_pages, round(wal_bytes / 1048576.0, 1) AS wal_mb, wal_buffers_full AS buffers_full,
+             round((wal_bytes / 1048576.0 / nullif(extract(epoch FROM now() - stats_reset), 0) * 60)::numeric, 2) AS mb_per_minute, stats_reset AS since FROM pg_stat_wal
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18]
+  needs: These counters came with PostgreSQL 14.
+  columns:
+  - name: full_pages
+    means: Pages written whole because it was their first change after a checkpoint. Checkpoints further apart make
+      fewer.
+  - name: buffers_full
+    means: Times WAL was written out because wal_buffers was full.
+  look:
+  - when: buffers_full > 1000
+    note: wal_buffers was full {buffers_full} times.
+- id: pg-io
+  title: Reads and writes by who did them
+  category: Memory and disk
+  answers: Which kind of process reads and writes the data files?
+  statements:
+  - from: '16'
+    text: |-
+      SELECT backend_type, object, context, reads, writes, extends, hits, evictions, fsyncs FROM pg_stat_io
+      WHERE coalesce(reads, 0) + coalesce(writes, 0) + coalesce(extends, 0) + coalesce(hits, 0) > 0 ORDER BY coalesce(reads, 0) + coalesce(writes, 0) DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 18]
+  needs: This view came with PostgreSQL 16.
+  columns:
+  - name: context
+    means: normal is shared buffers; bulkread, bulkwrite and vacuum use a small ring of their own.
+  - name: evictions
+    means: Blocks pushed out of shared buffers to make room.
+  look:
+  - when: backend_type = client backend and fsyncs > 0
+    note: 'Client sessions had to flush files themselves {fsyncs} times: the checkpointer does not keep up.'
+- id: pg-archiver
+  title: WAL archiving
+  category: Memory and disk
+  answers: Is WAL being archived, and has it failed?
+  statements:
+  - text: |-
+      SELECT current_setting('archive_mode') AS archive_mode, archived_count AS archived, last_archived_wal, last_archived_time, failed_count AS failed, last_failed_wal, last_failed_time,
+             (last_failed_time > coalesce(last_archived_time, '-infinity')) AS failing_now FROM pg_stat_archiver
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  look:
+  - when: failing_now = true
+    note: Archiving fails on {last_failed_wal}. WAL is kept until it works, and can fill the disk.
+
+# ---- Tables and indexes
+- id: pg-largest-tables
+  title: Largest tables
+  category: Tables and indexes
+  answers: What takes the space, and is it rows, indexes or long values?
+  statements:
+  - text: |-
+      SELECT n.nspname AS schema_name, c.relname AS table_name, c.reltuples::bigint AS rows_estimate, round(pg_relation_size(c.oid) / 1048576.0, 1) AS rows_mb,
+             round(pg_indexes_size(c.oid) / 1048576.0, 1) AS index_mb, round((pg_table_size(c.oid) - pg_relation_size(c.oid)) / 1048576.0, 1) AS toast_and_maps_mb, round(pg_total_relation_size(c.oid) / 1048576.0, 1) AS total_mb
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind IN ('r', 'm') AND n.nspname {db} ORDER BY pg_total_relation_size(c.oid) DESC LIMIT 50
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: rows_estimate
+    means: 'From the last VACUUM or ANALYZE. -1: neither has run.'
+  - name: toast_and_maps_mb
+    means: Long values kept outside the row, and the maps VACUUM uses.
+- id: pg-database-sizes
+  title: Size by database
+  category: Tables and indexes
+  answers: How large is each database?
+  statements:
+  - text: |-
+      SELECT datname AS database_name, pg_get_userbyid(datdba) AS owner, pg_encoding_to_char(encoding) AS encoding, datcollate AS collation_name,
+             round(pg_database_size(oid) / 1048576.0, 1) AS size_mb FROM pg_database WHERE datallowconn ORDER BY pg_database_size(oid) DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+- id: pg-no-primary-key
+  title: Tables without a primary key
+  category: Tables and indexes
+  answers: Which tables have no primary key?
+  statements:
+  - text: |-
+      SELECT n.nspname AS schema_name, c.relname AS table_name, c.reltuples::bigint AS rows_estimate,
+             CASE c.relreplident WHEN 'd' THEN 'default' WHEN 'n' THEN 'nothing' WHEN 'f' THEN 'full' ELSE 'index' END AS replica_identity
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND n.nspname {db} AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'p')
+      ORDER BY c.reltuples DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: replica_identity
+    means: How logical replication tells rows apart. default uses the primary key, so here it has nothing.
+  look:
+  - note: '{schema_name}.{table_name} has no primary key.'
+  note:
+    heading: No primary key
+    why: Nothing stops two rows from being the same, and one of them cannot be changed alone. Logical replication
+      refuses UPDATE and DELETE on such a table unless its replica identity is set.
+    fix: ALTER TABLE {id:schema_name}.{id:table_name} ADD COLUMN id bigint GENERATED ALWAYS AS IDENTITY PRIMARY
+      KEY;
+    beside: If a column already identifies each row, make that the primary key instead. This rewrites the table
+      and locks it while it does.
+- id: pg-unused-indexes
+  title: Unused indexes
+  category: Tables and indexes
+  answers: Which indexes has nothing read since the statistics began?
+  statements:
+  - text: |-
+      SELECT s.schemaname AS schema_name, s.relname AS table_name, s.indexrelname AS index_name, round(pg_relation_size(s.indexrelid) / 1048576.0, 2) AS index_mb, pg_get_indexdef(s.indexrelid) AS definition,
+             coalesce((SELECT stats_reset FROM pg_stat_database WHERE datname = current_database())::text, 'the statistics began') AS since
+      FROM pg_stat_user_indexes s JOIN pg_index i ON i.indexrelid = s.indexrelid
+      WHERE s.idx_scan = 0 AND NOT i.indisunique AND i.indisvalid AND s.schemaname {db} AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = s.indexrelid)
+      ORDER BY pg_relation_size(s.indexrelid) DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: since
+    means: When this database's counters were last cleared.
+  - name: index_mb
+    means: 'Unique indexes are left out: they keep a rule whether or not they are read.'
+  look:
+  - note: '{index_name} on {schema_name}.{table_name} ({index_mb} MB) has not been read since {since}.'
+  note:
+    heading: Unused index
+    why: 'An index is written on inserts and on most updates, and can stop an update from staying on its page. The
+      count is this server''s only: a standby may use the index, and a monthly report may need it.'
+    fix: DROP INDEX CONCURRENTLY {id:schema_name}.{id:index_name};
+    beside: Keep the definition to make it again. CONCURRENTLY does not block writes, and cannot run inside a transaction
+      or on a partitioned index.
+- id: pg-duplicate-indexes
+  title: Duplicate indexes
+  category: Tables and indexes
+  answers: Which indexes are the beginning of another one?
+  statements:
+  - text: |-
+      SELECT n.nspname AS schema_name, t.relname AS table_name, ca.relname AS index_name, pg_get_indexdef(a.indexrelid) AS definition, cb.relname AS covered_by, pg_get_indexdef(b.indexrelid) AS covering_definition,
+             round(pg_relation_size(a.indexrelid) / 1048576.0, 2) AS index_mb
+      FROM pg_index a JOIN pg_index b ON a.indrelid = b.indrelid AND a.indexrelid <> b.indexrelid
+      JOIN pg_class ca ON ca.oid = a.indexrelid JOIN pg_class cb ON cb.oid = b.indexrelid JOIN pg_class t ON t.oid = a.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE n.nspname {db} AND ca.relam = cb.relam AND (SELECT amname FROM pg_am WHERE oid = ca.relam) = 'btree' AND a.indexprs IS NULL AND b.indexprs IS NULL AND a.indpred IS NOT DISTINCT FROM b.indpred
+        AND NOT a.indisprimary AND (NOT a.indisunique OR a.indisunique AND b.indisunique AND a.indnkeyatts = b.indnkeyatts AND a.indkey::text = b.indkey::text) AND b.indisvalid
+        AND a.indnatts = a.indnkeyatts AND a.indnkeyatts <= b.indnkeyatts
+        AND (a.indkey::int2[])[0:a.indnkeyatts - 1] = (b.indkey::int2[])[0:a.indnkeyatts - 1] AND (a.indclass::oid[])[0:a.indnkeyatts - 1] = (b.indclass::oid[])[0:a.indnkeyatts - 1]
+        AND (a.indcollation::oid[])[0:a.indnkeyatts - 1] = (b.indcollation::oid[])[0:a.indnkeyatts - 1] AND (a.indoption::int2[])[0:a.indnkeyatts - 1] = (b.indoption::int2[])[0:a.indnkeyatts - 1]
+        AND NOT (a.indkey::text = b.indkey::text AND a.indisunique = b.indisunique AND NOT b.indisprimary AND a.indexrelid < b.indexrelid)
+      ORDER BY 1, 2, 3
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: index_name
+    means: The one that can go.
+  - name: covered_by
+    means: The index that already answers for it.
+  look:
+  - note: '{index_name} is the beginning of {covered_by}, or the same.'
+  note:
+    heading: Duplicate index
+    why: The longer index can do what the shorter one does, so the shorter one is mostly paid for on writes. It
+      is worth keeping only when it is much smaller and read very often.
+    fix: DROP INDEX CONCURRENTLY {id:schema_name}.{id:index_name};
+    beside: An index that belongs to a unique constraint is dropped with ALTER TABLE … DROP CONSTRAINT instead.
+- id: pg-invalid-indexes
+  title: Invalid indexes
+  category: Tables and indexes
+  answers: Did a CREATE INDEX CONCURRENTLY fail and leave something behind?
+  statements:
+  - text: |-
+      SELECT n.nspname AS schema_name, t.relname AS table_name, c.relname AS index_name, pg_get_indexdef(i.indexrelid) AS definition, i.indisready AS written_to
+      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE NOT i.indisvalid AND n.nspname {db} AND NOT EXISTS (SELECT 1 FROM pg_locks l WHERE l.relation = i.indexrelid)
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: written_to
+    means: 'true: every write still pays for it, though no query can use it.'
+  look:
+  - note: '{index_name} on {schema_name}.{table_name} is not valid: no query uses it.'
+  note:
+    heading: Invalid index
+    why: CREATE INDEX CONCURRENTLY stopped half way, by an error or a deadlock. Queries cannot use the index, and
+      writes may still have to keep it.
+    fix: REINDEX INDEX CONCURRENTLY {id:schema_name}.{id:index_name};
+    beside: 'Or drop it. If it was to be unique, look for duplicate rows first: they are the usual reason.'
+- id: pg-fk-without-index
+  title: Foreign keys without an index
+  category: Tables and indexes
+  answers: Which foreign keys make a delete in the parent read the whole child table?
+  statements:
+  - text: |-
+      SELECT n.nspname AS schema_name, c.relname AS table_name, k.conname AS constraint_name,
+             (SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY x.ord) FROM unnest(k.conkey) WITH ORDINALITY x(num, ord) JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = x.num) AS key_columns,
+             k.confrelid::regclass::text AS refers_to, c.reltuples::bigint AS rows_estimate
+      FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE k.contype = 'f' AND n.nspname {db} AND k.conparentid = 0 AND NOT EXISTS (
+        SELECT 1 FROM pg_index i WHERE i.indrelid = k.conrelid AND i.indisvalid AND i.indpred IS NULL AND (i.indkey::int2[])[0:array_length(k.conkey, 1) - 1] @> k.conkey)
+      ORDER BY c.reltuples DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  look:
+  - note: '{constraint_name} on {schema_name}.{table_name} ({key_columns}) has no index. It refers to {refers_to}.'
+  note:
+    heading: Foreign key without an index
+    why: PostgreSQL does not make one by itself. Each delete of a parent row, and each change of its key, then reads
+      the whole child table, holding its lock while it does.
+    fix: CREATE INDEX CONCURRENTLY ON {id:schema_name}.{id:table_name} ({key_columns});
+    beside: Not needed when parent rows are never deleted. CONCURRENTLY does not block writes, and cannot run inside
+      a transaction or on a partitioned table.
+- id: pg-mixed-collations
+  title: Mixed collations
+  category: Tables and indexes
+  answers: Which columns that belong together, by a foreign key or by their name, sort differently?
+  statements:
+  - text: |-
+      WITH c AS (
+        SELECT k.oid, a.attnum, n.nspname, k.relname, a.attname, format_type(a.atttypid, a.atttypmod) AS type, a.attcollation AS coll
+        FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace JOIN pg_attribute a ON a.attrelid = k.oid
+        WHERE k.relkind IN ('r', 'p') AND NOT k.relispartition AND n.nspname !~ '^(pg_|information_schema$)' AND a.attnum > 0 AND NOT a.attisdropped AND a.attcollation <> 0
+      ), fk AS (
+        SELECT x.child, x.num, x.parent, x.ref FROM (SELECT k.conrelid AS child, k.confrelid AS parent, unnest(k.conkey) AS num, unnest(k.confkey) AS ref FROM pg_constraint k WHERE k.contype = 'f' AND k.conparentid = 0) x
+      ), most AS (
+        SELECT attname, mode() WITHIN GROUP (ORDER BY coll) AS coll FROM c WHERE nspname {db} GROUP BY attname HAVING count(DISTINCT coll) > 1
+      ), found AS (
+        SELECT a.*, b.nspname AS bs, b.relname AS bt, b.attname AS bc, b.coll AS other, 'foreign key' AS paired_by
+        FROM fk JOIN c a ON a.oid = fk.child AND a.attnum = fk.num JOIN c b ON b.oid = fk.parent AND b.attnum = fk.ref WHERE a.coll <> b.coll AND a.nspname {db}
+        UNION ALL
+        SELECT a.*, b.nspname, b.relname, b.attname, b.coll, 'same name'
+        FROM c a JOIN most m ON m.attname = a.attname AND m.coll <> a.coll
+        CROSS JOIN LATERAL (SELECT * FROM c x WHERE x.attname = a.attname AND x.coll = m.coll AND x.nspname {db} ORDER BY x.nspname <> a.nspname, x.relname LIMIT 1) b
+        WHERE a.nspname {db} AND NOT EXISTS (SELECT 1 FROM fk WHERE fk.child = a.oid AND fk.num = a.attnum OR fk.parent = a.oid AND fk.ref = a.attnum)
+      )
+      SELECT nspname AS schema_name, relname AS table_name, attname AS column_name, type, coll::regcollation::text AS collation_name,
+             CASE WHEN bs = nspname THEN '' ELSE bs || '.' END || bt || '.' || bc AS goes_with, other::regcollation::text AS other_collation, paired_by,
+             CASE WHEN 'default'::regcollation IN (coll, other) THEN 'slow' ELSE 'fails' END AS effect
+      FROM found ORDER BY paired_by, 1, 2, 3 LIMIT 200
+    verified: [PostgreSQL 16, PostgreSQL 13, PostgreSQL 14, PostgreSQL 17, PostgreSQL 18]
+  columns:
+  - name: collation_name
+    means: The rules its text is compared and sorted by. "default" is the database's own.
+  - name: paired_by
+    means: 'A foreign key, or only the same name: the column then differs from most others of that name, and it matters
+      where the two are compared.'
+  - name: effect
+    means: 'slow: no index of the side with the default collation serves the comparison. fails: neither is
+      the default, so PostgreSQL refuses to compare the two unless the statement says COLLATE.'
+  look:
+  - when: effect = fails and paired_by = foreign key
+    note: '{table_name}.{column_name} is {collation_name} and refers to {goes_with}, which is {other_collation}. A join of the two fails.'
+  - when: effect = slow and paired_by = foreign key
+    note: '{table_name}.{column_name} is {collation_name} and refers to {goes_with}, which is {other_collation}.'
+  - when: paired_by = same name
+    note: '{table_name}.{column_name} is {collation_name}; in {goes_with} it is {other_collation}.'
+  note:
+    heading: Columns that belong together with different collations
+    why: PostgreSQL compares the two by one collation, and an index is in the order of its own column's. A join of them
+      then reads the whole table instead of using the index. Where both columns were given a collation, comparing them
+      fails with "could not determine which collation to use for string comparison", though the foreign key itself works.
+    fix: ALTER TABLE {id:schema_name}.{id:table_name} ALTER COLUMN {id:column_name} TYPE {type} COLLATE {other_collation};
+    beside: Which of the two should change is a choice. This makes the column's indexes again and blocks the table while
+      it does. For columns paired by name only, it matters if statements compare them.
+- id: pg-key-headroom
+  title: Integer keys running out
+  category: Tables and indexes
+  answers: How much of its range has each sequence, and the column it fills, used?
+  statements:
+  - text: |-
+      SELECT sn.nspname AS schema_name, tc.relname AS table_name, a.attname AS column_name, format_type(a.atttypid, NULL) AS type, sc.relname AS sequence_name, s.last_value,
+             least(s.max_value, CASE a.atttypid WHEN 'int2'::regtype THEN 32767 WHEN 'int4'::regtype THEN 2147483647 ELSE s.max_value END) AS max_value,
+             round(100.0 * s.last_value / least(s.max_value, CASE a.atttypid WHEN 'int2'::regtype THEN 32767 WHEN 'int4'::regtype THEN 2147483647 ELSE s.max_value END), 2) AS used_percent
+      FROM pg_class sc JOIN pg_namespace ssn ON ssn.oid = sc.relnamespace JOIN pg_sequences s ON s.schemaname = ssn.nspname AND s.sequencename = sc.relname
+      JOIN pg_depend d ON d.objid = sc.oid AND d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i')
+      JOIN pg_class tc ON tc.oid = d.refobjid JOIN pg_namespace sn ON sn.oid = tc.relnamespace JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+      WHERE sc.relkind = 'S' AND s.last_value IS NOT NULL AND sn.nspname {db} ORDER BY used_percent DESC LIMIT 100
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: max_value
+    means: The smaller of what the sequence and the column's type allow. serial makes a bigint sequence for an integer
+      column on old versions.
+  look:
+  - when: used_percent > 60
+    note: '{schema_name}.{table_name}.{column_name} ({type}) has used {used_percent} % of its range: {last_value}
+      of {max_value}.'
+  note:
+    heading: Integer key running out
+    why: When the range is used up every INSERT fails. Changing the type rewrites the table, so it is better done
+      long before.
+    fix: ALTER TABLE {id:schema_name}.{id:table_name} ALTER COLUMN {id:column_name} TYPE bigint;
+    beside: This rewrites the table and its indexes under a lock that stops reads too. The sequence, and columns
+      that refer to this one, may need the same change.
+
+# ---- Vacuum and bloat
+- id: pg-never-analyzed
+  title: Tables without fresh statistics
+  category: Vacuum and bloat
+  answers: Which tables has ANALYZE never seen, or not since many changes?
+  statements:
+  - text: |-
+      SELECT schemaname AS schema_name, relname AS table_name, n_live_tup AS rows_estimate, n_mod_since_analyze AS changes_since, greatest(last_analyze, last_autoanalyze) AS last_analyzed,
+             CASE WHEN greatest(last_analyze, last_autoanalyze) IS NULL THEN 'yes' ELSE 'no' END AS never,
+             round(100.0 * n_mod_since_analyze / greatest(n_live_tup, 1), 1) AS changed_percent
+      FROM pg_stat_user_tables WHERE schemaname {db} AND n_mod_since_analyze > 0 ORDER BY n_mod_since_analyze DESC LIMIT 100
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: changes_since
+    means: Rows inserted, changed or deleted since.
+  - name: never
+    means: 'yes: no ANALYZE is on record. The record is lost in a crash.'
+  look:
+  - when: never = yes and rows_estimate > 100
+    note: '{schema_name}.{table_name} has never been analysed (about {rows_estimate} rows).'
+  - when: never = no and changed_percent > 20 and rows_estimate > 1000
+    note: '{changed_percent} % of {schema_name}.{table_name} has changed since it was last analysed.'
+  note:
+    heading: No fresh statistics
+    why: The planner guesses how many rows a condition matches from these statistics. Without them it uses fixed
+      guesses, and can pick a slow plan.
+    fix: ANALYZE {id:schema_name}.{id:table_name};
+    beside: It samples the table, and does not block reads or writes.
+- id: pg-dead-rows
+  title: Dead rows
+  category: Vacuum and bloat
+  answers: Which tables carry many rows that are deleted and not yet cleared?
+  statements:
+  - text: |-
+      SELECT schemaname AS schema_name, relname AS table_name, n_live_tup AS live_rows, n_dead_tup AS dead_rows, round(100.0 * n_dead_tup / nullif(n_live_tup + n_dead_tup, 0), 1) AS dead_percent,
+             round(pg_relation_size(relid) / 1048576.0, 1) AS table_mb, last_vacuum, last_autovacuum, autovacuum_count AS autovacuums
+      FROM pg_stat_user_tables WHERE schemaname {db} AND n_dead_tup > 0 ORDER BY n_dead_tup DESC LIMIT 100
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: dead_rows
+    means: An estimate. Autovacuum starts at 50 rows plus 20 % of the table, unless changed.
+  look:
+  - when: dead_percent > 20 and dead_rows > 1000
+    note: '{dead_rows} dead rows in {schema_name}.{table_name} ({dead_percent} %).'
+  note:
+    heading: Dead rows
+    why: 'Every scan steps over them, and the table grows instead of using their room. If autovacuum has run and
+      they are still there, something holds it back: a long transaction, a replication slot or a prepared transaction.'
+    fix: VACUUM (VERBOSE, ANALYZE) {id:schema_name}.{id:table_name};
+    beside: It does not block reads or writes. It makes the room usable again; it seldom makes the file smaller.
+- id: pg-bloat
+  title: Estimated table bloat
+  category: Vacuum and bloat
+  answers: Which tables are much larger than their rows need?
+  statements:
+  - text: |-
+      SELECT schema_name, table_name, table_mb, round(greatest(table_mb - expected_mb, 0), 1) AS bloat_mb, round(100 * greatest(table_mb - expected_mb, 0) / nullif(table_mb, 0), 1) AS bloat_percent, fillfactor
+      FROM (SELECT n.nspname AS schema_name, c.relname AS table_name, round(pg_relation_size(c.oid) / 1048576.0, 1) AS table_mb,
+                   coalesce((SELECT split_part(o, '=', 2)::int FROM unnest(c.reloptions) o WHERE o LIKE 'fillfactor=%'), 100) AS fillfactor,
+                   (ceil(c.reltuples * (28 + s.width) / ((8192 - 24) * coalesce((SELECT split_part(o, '=', 2)::int FROM unnest(c.reloptions) o WHERE o LIKE 'fillfactor=%'), 100) / 100.0)) * 8192 / 1048576.0)::numeric AS expected_mb
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            JOIN LATERAL (SELECT sum((1 - st.null_frac) * st.avg_width) + 4 AS width, count(*) AS cols FROM pg_stats st WHERE st.schemaname = n.nspname AND st.tablename = c.relname) s ON s.cols > 0
+            WHERE c.relkind = 'r' AND c.reltuples > 0 AND n.nspname {db}) x
+      WHERE table_mb > 1 ORDER BY bloat_mb DESC LIMIT 50
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: bloat_mb
+    means: 'An estimate from the statistics: the size less what the rows should need. Padding between columns makes
+      it too high. pgstattuple measures it.'
+  - name: fillfactor
+    means: Room left on purpose for updates counts as needed.
+  look:
+  - when: bloat_percent > 40 and bloat_mb > 50
+    note: About {bloat_mb} MB of {schema_name}.{table_name} ({bloat_percent} %) may be empty.
+  note:
+    heading: Bloat
+    why: Scans read the empty pages too, and they take room in memory and in backups. This is an estimate; pgstattuple
+      gives the true figure.
+    fix: VACUUM (FULL, VERBOSE) {id:schema_name}.{id:table_name};
+    beside: VACUUM FULL writes the table again and blocks reads while it does. pg_repack does the same work with
+      short locks.
+- id: pg-vacuum-progress
+  title: Vacuums running now
+  category: Vacuum and bloat
+  answers: What is being vacuumed, and how far is it?
+  statements:
+  - text: |-
+      SELECT p.pid, p.datname AS database_name, CASE WHEN p.datid = (SELECT oid FROM pg_database WHERE datname = current_database()) THEN p.relid::regclass::text ELSE p.relid::text END AS table_name, p.phase, a.backend_type,
+             extract(epoch FROM now() - a.xact_start)::bigint AS seconds, round(100.0 * p.heap_blks_scanned / nullif(p.heap_blks_total, 0), 1) AS scanned_percent, p.index_vacuum_count AS index_passes, left(a.query, 200) AS statement
+      FROM pg_stat_progress_vacuum p JOIN pg_stat_activity a ON a.pid = p.pid ORDER BY seconds DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: index_passes
+    means: 'Times it had to go over the indexes. More than one: the list of dead rows did not fit in maintenance_work_mem.'
+  - name: statement
+    means: '"(to prevent wraparound)" is one that will not give way to other sessions.'
+  look:
+  - when: index_passes > 1
+    note: '{index_passes} passes over the indexes: maintenance_work_mem is small for this table.'
+  - when: statement ~ wraparound
+    note: 'This one has to finish: it stops the transaction ids from running out.'
+- id: pg-wraparound
+  title: Transaction id age by database
+  category: Vacuum and bloat
+  answers: How far is each database from running out of transaction ids?
+  statements:
+  - text: |-
+      SELECT datname AS database_name, age(datfrozenxid) AS age, round(100.0 * age(datfrozenxid) / 2147483648, 2) AS used_percent, mxid_age(datminmxid) AS multixact_age,
+             current_setting('autovacuum_freeze_max_age')::bigint AS autovacuum_starts_at FROM pg_database ORDER BY age(datfrozenxid) DESC
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: age
+    means: Transactions since the oldest row that is not frozen. Past two thousand million the server stops taking
+      writes.
+  look:
+  - when: used_percent > 25
+    note: '{database_name} has used {used_percent} % of its transaction ids since the last freeze.'
+- id: pg-wraparound-tables
+  title: Transaction id age by table
+  category: Vacuum and bloat
+  answers: Which tables hold the database's age back?
+  statements:
+  - text: |-
+      SELECT n.nspname AS schema_name, c.relname AS table_name, greatest(age(c.relfrozenxid), age(t.relfrozenxid)) AS age,
+             round(100.0 * greatest(age(c.relfrozenxid), age(t.relfrozenxid)) / 2147483648, 2) AS used_percent, round(pg_table_size(c.oid) / 1048576.0, 1) AS table_mb
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_class t ON t.oid = c.reltoastrelid
+      WHERE c.relkind IN ('r', 'm') AND n.nspname {db} ORDER BY 3 DESC LIMIT 50
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  look:
+  - when: used_percent > 25
+    note: '{schema_name}.{table_name} has used {used_percent} % of the transaction id range.'
+  note:
+    heading: Old transaction ids
+    why: Rows have to be frozen before the ids run out, or the server stops taking writes. Autovacuum does it from
+      200 million transactions on, unless something holds it back.
+    fix: VACUUM (FREEZE, VERBOSE) {id:schema_name}.{id:table_name};
+    beside: It reads the whole table once, and does not block reads or writes.
+
+# ---- Replication
+- id: pg-replicas
+  title: Standbys connected to this server
+  category: Replication
+  answers: Which standbys follow, and how far behind is each?
+  statements:
+  - text: |-
+      SELECT application_name, host(client_addr) AS client, state, sync_state, pg_wal_lsn_diff(sent_lsn, write_lsn)::bigint AS not_written_bytes, pg_wal_lsn_diff(write_lsn, flush_lsn)::bigint AS not_flushed_bytes,
+             pg_wal_lsn_diff(flush_lsn, replay_lsn)::bigint AS not_replayed_bytes, extract(epoch FROM replay_lag)::numeric(12,3) AS replay_lag_seconds FROM pg_stat_replication ORDER BY application_name
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: not_replayed_bytes
+    means: On its disk and not yet visible to its queries.
+  - name: replay_lag_seconds
+    means: Empty when the standby has caught up and nothing is written.
+  look:
+  - when: replay_lag_seconds > 10
+    note: '{application_name} is {replay_lag_seconds} s behind.'
+  - when: state != streaming
+    note: '{application_name} is in state {state}.'
+- id: pg-replication-slots
+  title: Replication slots
+  category: Replication
+  answers: Does a slot keep WAL, or old rows, for someone who does not read it?
+  statements:
+  - text: |-
+      SELECT slot_name, slot_type, database AS database_name, active, wal_status, round(pg_wal_lsn_diff(CASE WHEN pg_is_in_recovery() THEN pg_last_wal_receive_lsn() ELSE pg_current_wal_lsn() END, restart_lsn) / 1048576.0, 1) AS kept_mb,
+             round(safe_wal_size / 1048576.0, 1) AS left_mb, age(xmin) AS holds_back, age(catalog_xmin) AS holds_catalog_back FROM pg_replication_slots ORDER BY kept_mb DESC NULLS LAST
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: kept_mb
+    means: WAL kept because this slot has not read it.
+  - name: wal_status
+    means: 'lost: what the slot needs is gone, and its reader has to start over.'
+  - name: left_mb
+    means: 'Until the slot is lost. Empty: max_slot_wal_keep_size sets no limit.'
+  look:
+  - when: active = false
+    note: Nobody reads {slot_name}. It keeps {kept_mb} MB of WAL, and more all the time, until it is dropped.
+  - when: wal_status = lost
+    note: '{slot_name} has lost WAL it needs: its reader has to be built again.'
+- id: pg-receiver
+  title: This server as a standby
+  category: Replication
+  answers: Is this server a standby, and how old is what it shows?
+  statements:
+  - text: |-
+      SELECT pg_is_in_recovery() AS standby, r.status, r.sender_host, r.sender_port, r.slot_name, pg_last_wal_receive_lsn()::text AS received, pg_last_wal_replay_lsn()::text AS replayed,
+             pg_wal_lsn_diff(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn())::bigint AS not_replayed_bytes,
+             extract(epoch FROM now() - pg_last_xact_replay_timestamp())::numeric(12,1) AS last_change_seconds FROM (SELECT 1) one LEFT JOIN pg_stat_wal_receiver r ON true
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: last_change_seconds
+    means: Since the newest change shown here was committed. It grows on a quiet primary as well, so read it with
+      not_replayed_bytes.
+  look:
+  - when: 'standby = true and status = '
+    note: This is a standby and it is not connected to its primary.
+  - when: not_replayed_bytes > 16777216
+    note: '{not_replayed_bytes} bytes are received and not replayed. A long query here can hold replay up.'
+- id: pg-subscriptions
+  title: Logical subscriptions
+  category: Replication
+  answers: Do subscriptions run, and do they fail?
+  statements:
+  - from: '15'
+    text: |-
+      SELECT s.subname AS subscription, s.subenabled AS enabled, w.pid, w.received_lsn::text AS received, extract(epoch FROM now() - w.last_msg_receipt_time)::numeric(12,1) AS last_message_seconds,
+             e.apply_error_count AS apply_errors, e.sync_error_count AS copy_errors
+      FROM pg_subscription s LEFT JOIN pg_stat_subscription w ON w.subid = s.oid AND w.relid IS NULL LEFT JOIN pg_stat_subscription_stats e ON e.subid = s.oid
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 18]
+  - text: |-
+      SELECT s.subname AS subscription, s.subenabled AS enabled, w.pid, w.received_lsn::text AS received, extract(epoch FROM now() - w.last_msg_receipt_time)::numeric(12,1) AS last_message_seconds
+      FROM pg_subscription s LEFT JOIN pg_stat_subscription w ON w.subid = s.oid AND w.relid IS NULL
+    verified: [PostgreSQL 14, PostgreSQL 13]
+  look:
+  - when: 'enabled = true and pid = '
+    note: '{subscription} is enabled and nothing applies it: the server''s log says why.'
+  - when: apply_errors > 0
+    note: '{subscription} failed {apply_errors} times while applying.'
+  - when: enabled = false
+    note: '{subscription} is off.'
+
+# ---- Settings
+- id: pg-changed-settings
+  title: Settings changed from their defaults
+  category: Settings
+  answers: What is set differently from what the server ships with, and where?
+  statements:
+  - text: |-
+      SELECT name, setting AS value, unit, boot_val AS default_value, source, sourcefile AS file, pending_restart FROM pg_settings
+      WHERE source NOT IN ('default', 'override', 'client', 'session') AND setting IS DISTINCT FROM boot_val ORDER BY source, name
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: source
+    means: configuration file, command line, database, user, and so on.
+  - name: pending_restart
+    means: 'true: the file has a new value that waits for a restart.'
+  look:
+  - when: pending_restart = true
+    note: 'The file has another value for {name}: it needs a restart.'
+- id: pg-settings-files
+  title: Configuration lines not in effect
+  category: Settings
+  answers: Which lines of the configuration files are not in effect?
+  statements:
+  - text: |-
+      SELECT f.name, f.setting AS value_in_file, s.setting AS value_running, s.unit, s.source, f.sourcefile AS file, f.sourceline AS line, f.applied, f.error
+      FROM pg_file_settings f LEFT JOIN pg_settings s ON s.name = f.name WHERE NOT f.applied OR f.error IS NOT NULL ORDER BY f.name, f.seqno
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: applied
+    means: 'false: a later line sets it again, the value is wrong, or it needs a restart.'
+  - name: error
+    means: What the server would say on reading it.
+  look:
+  - when: 'error != '
+    note: '{name}: {error}'
+- id: pg-config-file
+  title: Settings that differ from the configuration file
+  category: Settings
+  answers: What is running that the configuration file does not say, and what in the file is not running?
+  statements:
+  - text: SELECT the settings of pg_settings against pg_file_settings
+    verified: [PostgreSQL 16, PostgreSQL 13, PostgreSQL 14, PostgreSQL 17, PostgreSQL 18]
+  read: config-file
+  columns:
+  - name: value
+    means: Running now. A password is not shown.
+  - name: finding
+    means: Whether it waits for a reload or a restart, was given on the command line, or has left the file.
+  - name: files
+    means: The files that were read, in the server's own container or pod.
+  look:
+  - note: '{name}: {finding}.'
+- id: pg-role-settings
+  title: Settings for one role or database
+  category: Settings
+  answers: Does an account or a database run with settings of its own?
+  statements:
+  - text: |-
+      SELECT coalesce(r.rolname, 'every role') AS account, coalesce(d.datname, 'every database') AS database_name, unnest(s.setconfig) AS setting
+      FROM pg_db_role_setting s LEFT JOIN pg_roles r ON r.oid = s.setrole LEFT JOIN pg_database d ON d.oid = s.setdatabase ORDER BY 1, 2, 3
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  columns:
+  - name: setting
+    means: Used from the account's next connection.
+- id: pg-durability
+  title: What a crash could lose
+  category: Settings
+  answers: Do the settings keep every committed transaction?
+  statements:
+  - text: SELECT name, setting AS value FROM pg_settings WHERE name IN ('fsync', 'synchronous_commit', 'full_page_writes',
+      'wal_level', 'data_checksums', 'synchronous_standby_names', 'autovacuum', 'zero_damaged_pages') ORDER BY name
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  look:
+  - when: name = fsync and value = off
+    note: A crash of the machine can damage the whole cluster.
+  - when: name = full_page_writes and value = off
+    note: A page half written in a crash cannot be repaired.
+  - when: name = synchronous_commit and value = off
+    note: The last commits before a crash can be lost, without damage.
+  - when: name = autovacuum and value = off
+    note: Nothing clears dead rows or gathers statistics.
+  - when: name = zero_damaged_pages and value = on
+    note: Damaged pages are emptied instead of reported.
+  - when: name = data_checksums and value = off
+    note: Damage on disk is not noticed when a page is read.
+- id: pg-extensions
+  title: Extensions
+  category: Settings
+  answers: What is installed in this database, and is it older than its files?
+  statements:
+  - text: |-
+      SELECT e.extname AS name, n.nspname AS schema_name, e.extversion AS installed, a.default_version AS available, (e.extversion IS DISTINCT FROM a.default_version) AS differs
+      FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace LEFT JOIN pg_available_extensions a ON a.name = e.extname ORDER BY 1
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  look:
+  - when: differs = true
+    note: '{name} is {installed}; the files are {available}. ALTER EXTENSION … UPDATE brings it up.'
+- id: pg-collation-versions
+  title: Collation versions
+  category: Settings
+  answers: Did the operating system's sort order change under the indexes?
+  statements:
+  - from: '15'
+    text: |-
+      SELECT datname AS database_name, datcollate AS collation_name, datcollversion AS made_with, pg_database_collation_actual_version(oid) AS now_is,
+             (datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid)) AS differs FROM pg_database WHERE datallowconn ORDER BY 1
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 18]
+  needs: A database's collation version is kept from PostgreSQL 15.
+  look:
+  - when: differs = true
+    note: '{database_name} was made with version {made_with} and the system has {now_is}. Text indexes may be in
+      the wrong order: REINDEX, then ALTER DATABASE … REFRESH COLLATION VERSION.'
+
+# ---- Accounts
+- id: pg-roles
+  title: Roles that can do more than most
+  category: Accounts
+  answers: Which roles are superusers, skip row security, or can replicate?
+  statements:
+  - text: |-
+      SELECT rolname AS account, rolcanlogin AS can_log_in, rolsuper AS superuser, rolcreaterole AS creates_roles, rolcreatedb AS creates_databases, rolreplication AS replication, rolbypassrls AS skips_row_security, rolvaliduntil AS valid_until
+      FROM pg_roles WHERE rolname !~ '^pg_' AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls) ORDER BY rolsuper DESC, rolname
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  look:
+  - when: superuser = true and can_log_in = true and account != postgres
+    note: '{account} can log in and is a superuser: no privilege check applies to it.'
+- id: pg-public-grants
+  title: What everyone may do
+  category: Accounts
+  answers: Which tables are open to every role?
+  statements:
+  - text: |-
+      SELECT n.nspname AS schema_name, c.relname AS table_name, string_agg(x.privilege_type, ', ' ORDER BY x.privilege_type) AS privileges
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(c.relacl) x
+      WHERE x.grantee = 0 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname {db} GROUP BY 1, 2 ORDER BY 1, 2
+    verified: [PostgreSQL 16, PostgreSQL 17, PostgreSQL 14, PostgreSQL 18, PostgreSQL 13]
+  look:
+  - when: privileges ~ INSERT
+    note: Every role may write to {schema_name}.{table_name}.
+  - when: privileges ~ DELETE
+    note: Every role may delete from {schema_name}.{table_name}.

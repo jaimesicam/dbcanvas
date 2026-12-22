@@ -98,11 +98,12 @@ export function CardEditor({ card, cards, targets, problems, readOnly, onChange,
           <Field label="Server" help={TOOL_HELP.qrServer}>
             <div className={readOnly ? 'pointer-events-none opacity-80' : ''}>
               <TargetPicker label="Server" targets={pickerTargets} value={value}
-                onChange={(t) => set({ stackId: t.src?.stackId ?? t.stackId, nodeId: t.src?.nodeId ?? t.node?.id })}
+                onChange={(t) => set({ stackId: t.src?.stackId ?? t.stackId, nodeId: t.src?.nodeId ?? t.node?.id, account: '' })}
                 adopt={!value && !lastServer} placeholder="Pick a running server" empty="No running MySQL/PXC or PostgreSQL server yet." />
             </div>
             <ProblemText problems={p('server')} />
           </Field>
+          <AccountField card={card} readOnly={readOnly} problems={p('account')} onChange={(account) => set({ account })} />
           {card.stackId && card.nodeId && (
             <NodeTools stackId={card.stackId} nodeId={card.nodeId} readOnly={readOnly}
               label={(targets || []).find((t) => String(t.stackId) === String(card.stackId) && t.nodeId === card.nodeId)?.label || card.nodeId} />
@@ -183,6 +184,33 @@ export function CardEditor({ card, cards, targets, problems, readOnly, onChange,
 }
 
 // RuleChip is a rule as a chip: its name, the rule as words, and a popover to change it.
+// AccountField is the account the card's sessions connect as: those DBCanvas holds a password for on
+// the server. Only the name is ever here. Nothing is drawn where there is no choice.
+export function AccountField({ card, readOnly, problems = [], onChange, held: given }) {
+  const [held, setHeld] = useState(given || null)
+  useEffect(() => {
+    if (given || !card.stackId || !card.nodeId) return undefined
+    let live = true
+    setHeld(null)
+    queryrunApi.accounts(card.stackId, card.nodeId).then((d) => { if (live) setHeld(d.accounts || []) }).catch(() => { if (live) setHeld([]) })
+    return () => { live = false }
+  }, [card.stackId, card.nodeId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const list = held || []
+  if (!card.account && list.length < 2 && !problems.length) return null
+  const usual = (list.find((h) => h.current) || {}).name || ''
+  return (
+    <Field label="Account">
+      <select value={card.account || ''} disabled={readOnly} onChange={(e) => onChange(e.target.value)} className={`${inputCls} ${bad(problems)}`} aria-invalid={problems.length > 0}
+        title="The account this card's sessions connect as. What the run reads and ends statements with stays the usual account.">
+        <option value="">{usual ? `${usual} (the usual one)` : 'The usual one'}</option>
+        {list.filter((h) => !h.current).map((h) => <option key={h.name} value={h.name}>{h.name} ({h.what})</option>)}
+        {card.account && !list.some((h) => h.name === card.account && !h.current) && <option value={card.account}>{card.account}{held ? ', not held for this server' : ''}</option>}
+      </select>
+      <ProblemText problems={problems} />
+    </Field>
+  )
+}
+
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 function RuleChip({ name, text, problems, open, onOpen, disabled, children }) {

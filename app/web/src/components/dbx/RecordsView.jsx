@@ -2,11 +2,26 @@
 // rows side by side, a line per column, with what differs between them marked.
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../Icons.jsx'
+import { keyIs } from '../../lib/dbxKeys.js'
 import { clientText } from '../../lib/dbxText.js'
 import { fmtNumber } from '../../lib/dbxApi.js'
-import { WideCell } from './CellParts.jsx'
+import { ColName, WideCell } from './CellParts.jsx'
 
 const PAGE = 20
+
+export const MODES = [['grid', 'Grid', 'A table'], ['records', 'Records', 'Every row vertically, as \\G and \\x print it'], ['transposed', 'Transposed', 'A few rows side by side, what differs marked']]
+
+// RowsSwitch is the choice between them, the same on every result.
+export function RowsSwitch({ mode, onMode }) {
+  return (
+    <div className="inline-flex shrink-0 overflow-hidden rounded-md border text-xs" role="group" aria-label="How to show the rows">
+      {MODES.map(([id, label, title], k) => (
+        <button key={id} type="button" aria-pressed={mode === id} onClick={() => onMode(id)} title={title}
+          className={`px-2 py-1 ${k ? 'border-l' : ''} ${mode === id ? 'bg-surface2 font-medium text-fg' : 'text-muted hover:bg-surface2'}`}>{label}</button>
+      ))}
+    </div>
+  )
+}
 
 export function RecordsView({ ctx, rows, cols, cur, setCur, picked, onPick, onLeave, onCopy, focus }) {
   const box = useRef(null)
@@ -23,10 +38,10 @@ export function RecordsView({ ctx, rows, cols, cur, setCur, picked, onPick, onLe
     }, 0)
   }
   const onKeyDown = (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return
-    const to = { j: cur + 1, ArrowDown: cur + 1, k: cur - 1, ArrowUp: cur - 1, Home: 0, End: rows.length - 1 }[e.key]
-    if (to !== undefined) { e.preventDefault(); walk(to) }
-    if (e.key === 'Escape') { e.preventDefault(); onLeave() }
+    for (const [id, to] of [['recordNext', cur + 1], ['recordBack', cur - 1], ['recordFirst', 0], ['recordLast', rows.length - 1]]) {
+      if (keyIs(e, id)) { e.preventDefault(); walk(to); return }
+    }
+    if (keyIs(e, 'toGrid')) { e.preventDefault(); onLeave() }
   }
   return (
     <div ref={box} tabIndex={0} onKeyDown={onKeyDown} aria-label="Records. The arrow keys, or j and k, move between them."
@@ -48,7 +63,7 @@ export function RecordsView({ ctx, rows, cols, cur, setCur, picked, onPick, onLe
             <dl className={`grid grid-cols-[minmax(6rem,max-content)_minmax(0,1fr)] gap-x-3 px-2 py-1 font-mono text-xs leading-5 ${gone ? 'line-through' : ''}`}>
               {cols.map((i) => (
                 <div key={i} className="contents">
-                  <dt className="max-w-[18rem] truncate text-right text-muted" title={`${ctx.columns[i].name}${ctx.columns[i].databaseType ? ` · ${ctx.columns[i].databaseType}` : ''}`}>{ctx.columns[i].name}</dt>
+                  <dt className="max-w-[18rem] truncate text-right text-muted" title={`${ctx.columns[i].name}${ctx.columns[i].databaseType ? ` · ${ctx.columns[i].databaseType}` : ''}`}><ColName col={ctx.columns[i]} engine={ctx.engine} /></dt>
                   <dd className="min-w-0"><WideCell ctx={ctx} row={row} i={i} /></dd>
                 </div>
               ))}
@@ -72,8 +87,9 @@ function RowActions({ ctx, row, gone, onCopy }) {
   return (
     <>
       {ctx.onReferences && <button className={cls} onClick={() => ctx.onReferences(row)} title="The rows of other tables that point at this one">Referenced by</button>}
-      <button className={cls} onClick={onCopy} title="Copy this row as the client prints it vertically"><Icon.Copy size={11} /> Copy</button>
-      {ctx.stage && ctx.stage.key(row) && (
+      {onCopy && <button className={cls} onClick={onCopy} title="Copy this row as the client prints it vertically"><Icon.Copy size={11} /> Copy</button>}
+      {ctx.onEditDoc && ctx.stage && ctx.stage.key(row) && <button className={cls} onClick={() => ctx.onEditDoc(row)} title="Edit the whole document"><Icon.Pencil size={11} /> Edit</button>}
+      {ctx.stage && ctx.stage.remove && ctx.stage.key(row) && (
         <button className={cls} onClick={() => ctx.stage.remove(row)} title={gone ? 'Keep this row' : 'Stage this row to be deleted'}>
           <Icon.Trash size={11} /> {gone ? 'Keep' : 'Delete'}
         </button>
@@ -84,7 +100,8 @@ function RowActions({ ctx, row, gone, onCopy }) {
 
 const SIDE = 8
 
-export function TransposedView({ ctx, rows, cols, picked, cur, zone }) {
+// what names a row: the rows of the grid, or the documents of the Documents view.
+export function TransposedView({ ctx, rows, cols, picked, cur, zone, what = 'Row', onCopy, hint = '' }) {
   const [onlyDiff, setOnlyDiff] = useState(false)
   // The rows picked, or three from where the reader is.
   const chosen = picked.size ? [...picked].sort((a, b) => a - b).filter((n) => rows[n])
@@ -97,10 +114,10 @@ export function TransposedView({ ctx, rows, cols, picked, cur, zone }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b px-2 py-1 text-xs text-muted">
         <span>
-          {picked.size ? `${fmtNumber(chosen.length)} selected ${chosen.length === 1 ? 'row' : 'rows'}` : 'Rows from the one you are on. Click row numbers in the grid to pick others.'}
+          {picked.size ? `${fmtNumber(chosen.length)} selected ${chosen.length === 1 ? what.toLowerCase() : `${what.toLowerCase()}s`}` : hint || (what === 'Row' ? 'Rows from the one you are on. Click row numbers in the grid to pick others.' : 'The first ones. Tick others in the list to compare them.')}
           {chosen.length > SIDE && `, the first ${SIDE} shown`}
         </span>
-        {shown.length > 1 && <span>{count ? `${count} of ${lines.length} columns differ` : 'These rows are the same in every column shown'}</span>}
+        {shown.length > 1 && <span>{count ? `${count} of ${lines.length} ${what === 'Row' ? 'columns' : 'fields'} differ` : what === 'Row' ? 'These rows are the same in every column shown' : 'These documents are the same in every field shown'}</span>}
         {count > 0 && (
           <label className="flex items-center gap-1"><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} /> Only what differs</label>
         )}
@@ -109,15 +126,23 @@ export function TransposedView({ ctx, rows, cols, picked, cur, zone }) {
         <table className="font-mono text-xs leading-5">
           <thead>
             <tr>
-              <th className="sticky left-0 top-0 z-20 border-b border-r bg-surface2 px-2 py-1 text-left font-medium text-muted">Column</th>
-              {shown.map((n) => <th key={n} className="sticky top-0 z-10 border-b border-r bg-surface2 px-2 py-1 text-left font-medium">Row {fmtNumber(n + 1)}</th>)}
+              <th className="sticky left-0 top-0 z-20 border-b border-r bg-surface2 px-2 py-1 text-left font-medium text-muted">{what === 'Row' ? 'Column' : 'Field'}</th>
+              {shown.map((n) => {
+                const gone = !!ctx.stage && (ctx.stage.change(rows[n]) || {}).op === 'delete'
+                return (
+                  <th key={n} className="sticky top-0 z-10 border-b border-r bg-surface2 px-2 py-1 text-left font-medium">
+                    <span className="flex items-center gap-2 whitespace-nowrap font-sans text-[11px]"><span className={`flex-1 font-mono text-xs ${gone ? 'text-danger line-through' : ''}`}>{what} {fmtNumber(n + 1)}</span>
+                      <RowActions ctx={ctx} row={rows[n]} gone={gone} onCopy={onCopy ? () => onCopy(n) : null} /></span>
+                  </th>
+                )
+              })}
             </tr>
           </thead>
           <tbody>
             {lines.filter((l) => !onlyDiff || l.diff).map(({ i, diff }) => (
               <tr key={i} className="border-b border-border/40">
                 <th className={`sticky left-0 z-10 max-w-[16rem] truncate border-r bg-surface px-2 text-left align-top font-normal ${diff ? 'text-warning' : 'text-muted'}`}
-                  title={diff ? `${ctx.columns[i].name}: the values differ` : ctx.columns[i].name}>{ctx.columns[i].name}{diff ? ' ≠' : ''}</th>
+                  title={diff ? `${ctx.columns[i].name}: the values differ` : ctx.columns[i].name}><ColName col={ctx.columns[i]} engine={ctx.engine} />{diff ? ' ≠' : ''}</th>
                 {shown.map((n) => (
                   <td key={n} className={`max-w-[28rem] border-r px-1 align-top ${diff ? 'bg-warning/10' : ''}`} style={{ minWidth: 160 }}>
                     <WideCell ctx={ctx} row={rows[n]} i={i} />

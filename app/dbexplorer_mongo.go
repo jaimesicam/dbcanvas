@@ -24,18 +24,24 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 type dexMongoAdapter struct {
 	client *mongo.Client
+	inTx   bool          // sess has a transaction open (dexmongotx.go)
 	sess   mongo.Session // a tab's session (dexsession.go); nil: the driver's implicit one
 	closer func()
 	caps   dexCaps
+	// served is the server the driver reports for the last command.
+	served *atomic.Pointer[string]
+	user   string // the account it is opened as, where that is found by trying (dexOpenShard)
 }
 
 func (m *dexMongoAdapter) Capabilities() dexCaps { return m.caps }
@@ -361,20 +367,31 @@ func (m *dexMongoAdapter) Query(ctx context.Context, req dexQueryRequest) (dexRe
 // dexMongoStatement renders what was run, for the history list. It is the shell form
 // of the operation, which is what somebody would paste somewhere else.
 func dexMongoStatement(req dexQueryRequest) string {
-	c := req.Mongo.Collection
+	c := dexShCollText(req.Mongo.Collection)
 	switch req.Mongo.Operation {
 	case "aggregate":
-		return fmt.Sprintf("db.%s.aggregate(%s)", c, dexCompactJSON(req.Mongo.Pipeline, "[]"))
+		return c + ".aggregate(" + dexCompactJSON(req.Mongo.Pipeline, "[]") + ")"
 	case "count":
-		return fmt.Sprintf("db.%s.countDocuments(%s)", c, dexCompactJSON(req.Mongo.Filter, "{}"))
+		return c + ".countDocuments(" + dexCompactJSON(req.Mongo.Filter, "{}") + ")"
 	case "indexes":
-		return fmt.Sprintf("db.%s.getIndexes()", c)
+		return c + ".getIndexes()"
 	case "stats":
-		return fmt.Sprintf("db.%s.stats()", c)
+		return c + ".stats()"
 	case "command":
 		return "db.runCommand(" + dexCompactJSON(req.Mongo.Filter, "{}") + ")"
 	}
-	return fmt.Sprintf("db.%s.find(%s, %s)", c, dexCompactJSON(req.Mongo.Filter, "{}"), dexCompactJSON(req.Mongo.Projection, "{}"))
+	q := c + ".find(" + dexCompactJSON(req.Mongo.Filter, "{}")
+	if p := dexMongoText(req.Mongo.Projection); p != "" && p != "{}" && p != "null" {
+		q += ", " + p
+	}
+	q += ")"
+	if s := dexMongoText(req.Mongo.Sort); s != "" && s != "{}" && s != "null" {
+		q += ".sort(" + s + ")"
+	}
+	if req.Mongo.Skip > 0 {
+		q += fmt.Sprintf(".skip(%d)", req.Mongo.Skip)
+	}
+	return q
 }
 
 func dexCompactJSON(raw json.RawMessage, def string) string {
@@ -600,6 +617,9 @@ func (m *dexMongoAdapter) runCommand(ctx context.Context, db string, req dexQuer
 		return dexResultSet{}, &dexError{Engine: dexMongoDB, Message: "a command document is required",
 			Display: "a command document is required"}
 	}
+	if req.Tag != "" && dexObserves(req.Tag) && dexShGet(cmd, "comment") == nil {
+		cmd = append(cmd, bson.E{Key: "comment", Value: req.Tag}) // what the running operations and the profiler keep
+	}
 	var out bson.D
 	if err := m.client.Database(db).RunCommand(ctx, cmd).Decode(&out); err != nil {
 		return dexResultSet{}, dexMongoError(err, ctx)
@@ -656,7 +676,7 @@ func dexMongoDocsSet(docs []bson.D, limit int) (dexResultSet, *dexError) {
 		sems[i] = map[string]int{}
 	}
 	for _, d := range docs {
-		raw, err := bson.MarshalExtJSON(d, false, false)
+		raw, err := bson.MarshalExtJSON(dexMongoWide(d), false, false)
 		if err != nil {
 			return set, &dexError{Engine: dexMongoDB, Message: "could not render a document: " + err.Error(),
 				Display: "could not render a document"}
@@ -687,6 +707,30 @@ func dexMongoDocsSet(docs []bson.D, limit int) (dexResultSet, *dexError) {
 	return set, nil
 }
 
+// dexMongoWide writes the whole numbers a browser would round as {"$numberLong": "…"}, which is what
+// they are in Extended JSON's strict form. Everything else is left as it is.
+func dexMongoWide(v any) any {
+	switch x := v.(type) {
+	case int64:
+		if x > 1<<53 || x < -(1<<53) {
+			return bson.D{{Key: "$numberLong", Value: strconv.FormatInt(x, 10)}}
+		}
+	case bson.D:
+		out := make(bson.D, len(x))
+		for i, e := range x {
+			out[i] = bson.E{Key: e.Key, Value: dexMongoWide(e.Value)}
+		}
+		return out
+	case bson.A:
+		out := make(bson.A, len(x))
+		for i := range x {
+			out[i] = dexMongoWide(x[i])
+		}
+		return out
+	}
+	return v
+}
+
 // dexMongoCell renders one BSON value for the flattened table view. A nested object
 // or array becomes its Extended JSON text, tagged as a document or an array, so the
 // grid shows a compact preview and the cell opens the real structure rather than a
@@ -709,9 +753,11 @@ func dexMongoCell(v any) (any, string) {
 	case float64:
 		return x, dexSemNumber
 	case bson.D, bson.M:
-		return dexMongoExt(v), dexSemDocument
+		return dexMongoExt(dexMongoWide(v)), dexSemDocument
 	case bson.A:
-		return dexMongoExt(v), dexSemArray
+		return dexMongoExt(dexMongoWide(v)), dexSemArray
+	case primitive.DateTime:
+		return dexMongoExt(v), dexSemDateTime
 	}
 	// ObjectId, DateTime, Decimal128, Binary and the rest go through Extended JSON,
 	// which is the representation that names what they are.
@@ -795,7 +841,7 @@ func dexMongoError(err error, ctx context.Context) *dexError {
 	}
 	if ce, ok := err.(mongo.CommandError); ok {
 		e := &dexError{Engine: dexMongoDB, Message: ce.Message,
-			Code: strconv.FormatInt(int64(ce.Code), 10), Name: ce.Name}
+			Code: strconv.FormatInt(int64(ce.Code), 10), Name: ce.Name, KeyValue: dexKeyValueJSON(ce.Raw)}
 		e.Display = fmt.Sprintf("%s (%s): %s", e.Name, e.Code, e.Message)
 		if e.Name == "" {
 			e.Display = fmt.Sprintf("MongoServerError %s: %s", e.Code, e.Message)
@@ -805,7 +851,7 @@ func dexMongoError(err error, ctx context.Context) *dexError {
 	if we, ok := err.(mongo.WriteException); ok && len(we.WriteErrors) > 0 {
 		w := we.WriteErrors[0]
 		return &dexError{Engine: dexMongoDB, Message: w.Message,
-			Code: strconv.Itoa(w.Code), Name: "WriteError",
+			Code: strconv.Itoa(w.Code), Name: "WriteError", KeyValue: dexKeyValueJSON(w.Raw),
 			Display: fmt.Sprintf("WriteError (%d): %s", w.Code, w.Message)}
 	}
 	return &dexError{Engine: dexMongoDB, Message: err.Error(), Display: err.Error()}

@@ -8,6 +8,9 @@
 import {
   cellNumber, cellText, isBigNum, isBinary, isNull, isNumericCol, toCSV, toJSON,
 } from './dbxApi.js'
+import { isRemoved, isWKT, sameValue } from './dbxEdit.js'
+import { extOf, mongoLit, shapeMongo } from './dbxMongoShape.js'
+import { splitStatements } from './dbxSplit.js'
 
 // ------------------------------------------------------------------ values
 
@@ -15,9 +18,31 @@ const ISO = /^(\d{4,}-\d\d-\d\d)T(\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d(?::\d\d
 const pad = (n) => String(n).padStart(2, '0')
 
 // hasZone: a column whose values are moments, so they can be shown in another zone. A MySQL
-// DATETIME or a timestamp without time zone is only what was stored, and a MySQL TIMESTAMP comes
-// in the session's zone, which the value does not say.
-export const hasZone = (col) => /^timestamptz$|with time zone/i.test((col && col.databaseType) || '')
+// DATETIME or a timestamp without time zone is only what was stored. A MySQL TIMESTAMP comes in the
+// session's zone, which the server says beside it when it is known (col.zone).
+export const hasZone = (col, engine) => /^timestamptz$|with time zone/i.test((col && col.databaseType) || '') || !!(col && col.zone)
+  || (engine === 'mongodb' && !!col && col.semanticType === 'datetime')
+
+// offsetAt is a zone's minutes ahead of UTC at a moment: "+05:30", or a name the browser knows.
+function offsetAt(ms, zone) {
+  const m = /^([+-])(\d\d):?(\d\d)$/.exec(zone)
+  if (m) return (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]))
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+    .formatToParts(new Date(ms)).map((x) => [x.type, Number(x.value)]))
+  return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000) / 60000)
+}
+
+// momentOf is the moment a wall time in a zone was, as ISO text in UTC. null when the zone is not
+// one the browser knows.
+export function momentOf(iso, zone) {
+  try {
+    const wall = Date.parse(iso)
+    let t = wall - offsetAt(wall, zone) * 60000
+    t = wall - offsetAt(t, zone) * 60000 // near a change of the clocks the first guess is off
+    const frac = (/\.\d+/.exec(iso) || [''])[0]
+    return Number.isFinite(t) ? new Date(t).toISOString().replace(/\.\d+Z$/, `${frac}Z`) : null
+  } catch { return null }
+}
 
 function timeText(v, col, engine, zone) {
   if (v === '' && engine === 'mysql') return col.semanticType === 'date' ? '0000-00-00' : '0000-00-00 00:00:00'
@@ -28,7 +53,12 @@ function timeText(v, col, engine, zone) {
   if (engine === 'mysql') frac = frac.padEnd(6, '0').slice(0, col.decimals || 0)
   else frac = frac.replace(/0+$/, '')
   const tail = frac ? `.${frac}` : ''
-  if (!hasZone(col)) return `${m[1]} ${m[2]}${tail}`
+  // Without a zone asked for, or when the session's is the page's, as the server wrote it.
+  if (col.zone && zone && !(zone === 'utc' && col.zone === '+00:00')) {
+    const at = momentOf(v, col.zone)
+    if (at) return timeText(at, { ...col, zone: '', databaseType: 'timestamptz' }, engine, zone)
+  }
+  if (!hasZone({ ...col, zone: '' })) return `${m[1]} ${m[2]}${tail}`
   if (zone === 'local') {
     const d = new Date(v)
     const off = -d.getTimezoneOffset()
@@ -71,8 +101,15 @@ const b64Hex = (b64) => {
 
 // clientText is a value as the engine's client prints it, whole. NULL is null: every form has its
 // own way of writing it.
-export function clientText(v, col, engine, zone = 'utc') {
+export function clientText(v, col, engine, zone) {
   if (isNull(v)) return null
+  if (isWKT(v)) return `${v.srid ? `SRID=${v.srid};` : ''}${v.text}`
+  if (isRemoved(v)) return 'field removed'
+  if (engine === 'mongodb') {
+    const x = extOf(v)
+    if (x && typeof x.$date === 'string') return zone === 'local' ? timeText(x.$date.replace(/(:\d\d)Z$/, '$1.000Z'), { databaseType: 'timestamptz', semanticType: 'datetime' }, engine, zone) : x.$date
+    if (x) return mongoLit(x)
+  }
   if (isBinary(v)) return engine === 'postgres' ? `\\x${b64Hex(v.b64)}` : `0x${b64Hex(v.b64).toUpperCase()}`
   if (typeof v === 'boolean') return engine === 'postgres' ? (v ? 't' : 'f') : String(v)
   if (typeof v === 'number') return floatText(v, col, engine)
@@ -194,7 +231,7 @@ export function toInList({ columns, rows, engine, at = 0 }) {
 }
 
 export const toVertical = (ctx) => (ctx.engine === 'postgres'
-  ? psqlExpanded(ctx.columns, ctx.rows, ctx.zone) : mysqlVertical(ctx.columns, ctx.rows, ctx.engine, ctx.zone))
+  ? psqlExpanded(ctx.columns, ctx.rows, ctx.zone) : mysqlVertical(ctx.columns, ctx.rows, ctx.engine, ctx.engine === 'mysql' ? undefined : ctx.zone))
 
 // jsonRows: numbers and booleans stay what they are, everything else is the client's text.
 const jsonRows = (ctx) => ctx.rows.map((r) => ctx.columns.map((c, i) => (
@@ -214,45 +251,18 @@ export const FORMATS = [
 
 // ------------------------------------------------------------------ \G, \gx, \x
 
-// scanSQL walks the code of a script, outside strings, quoted names and comments.
-function scanSQL(sql, engine, onCode) {
-  for (let i = 0; i < sql.length;) {
-    const c = sql[i]
-    if (c === "'" || c === '"' || c === '`') {
-      i += 1
-      while (i < sql.length && sql[i] !== c) i += sql[i] === '\\' && engine === 'mysql' && c !== '`' ? 2 : 1
-      i += 1
-    } else if ((c === '-' && sql[i + 1] === '-') || (c === '#' && engine === 'mysql')) {
-      const j = sql.indexOf('\n', i)
-      i = j < 0 ? sql.length : j
-    } else if (c === '/' && sql[i + 1] === '*') {
-      const j = sql.indexOf('*/', i + 2)
-      i = j < 0 ? sql.length : j + 2
-    } else if (c === '$' && engine === 'postgres' && /^\$\w*\$/.test(sql.slice(i, i + 64))) {
-      const tag = /^\$\w*\$/.exec(sql.slice(i, i + 64))[0]
-      const j = sql.indexOf(tag, i + tag.length)
-      i = j < 0 ? sql.length : j + tag.length
-    } else i += onCode(i) || 1
-  }
-}
-
 // stripVertical takes the clients' own terminators off a script: \G and \g for the MySQL family,
 // \gx, \g and \x for PostgreSQL. Each becomes a semicolon and spaces, so every character after it
 // stays where it was and an error still points at the right one. vertical: one asked for records.
 export function stripVertical(sql, engine) {
-  const re = engine === 'mysql' ? /^\\([Gg])/ : engine === 'postgres' ? /^\\(gx|g|x)(?=\s|;|$)/ : null
-  if (!re || !sql || !sql.includes('\\')) return { sql, vertical: false }
-  const cuts = []
-  scanSQL(sql, engine, (i) => {
-    if (sql[i] !== '\\') return 1
-    const m = re.exec(sql.slice(i, i + 4))
-    if (!m) return 1
-    cuts.push([i, m[0].length, m[1] !== 'g'])
-    return m[0].length
-  })
+  if (!['mysql', 'postgres'].includes(engine) || !sql || !sql.includes('\\')) return { sql, vertical: false }
   let out = sql
-  for (const [i, n] of cuts) out = `${out.slice(0, i)};${' '.repeat(n - 1)}${out.slice(i + n)}`
-  return { sql: out, vertical: cuts.some((c) => c[2]) }
+  let vertical = false
+  splitStatements(sql, engine, (i, own) => {
+    out = `${out.slice(0, i)};${' '.repeat(own.length - 1)}${out.slice(i + own.length)}`
+    if (own !== '\\g') vertical = true
+  })
+  return { sql: out, vertical }
 }
 
 // ------------------------------------------------------------------ browsing a table, on the server
@@ -263,6 +273,7 @@ export const FILTER_OPS = [
 ]
 
 const condition = (engine, w) => {
+  if (w.op === 'any') return `(${w.names.map((name) => condition(engine, { name, op: 'like', text: w.text })).join(' OR ')})`
   const c = quoteIdent(engine, w.name)
   if (w.op === 'null') return `${c} IS NULL`
   if (w.op === 'notnull') return `${c} IS NOT NULL`
@@ -272,8 +283,9 @@ const condition = (engine, w) => {
   }
   return `${c} ${w.op} ${w.lit ?? quoteText(engine, w.text)}`
 }
-export const conditionText = (w) => `${w.name} ${w.op === 'null' ? 'is NULL' : w.op === 'notnull' ? 'is not NULL'
-  : `${w.op === 'like' ? 'contains' : w.op} ${w.text ?? w.lit}`}`
+// op any is the filter box on the server: the text in any of the columns named.
+export const conditionText = (w) => (w.op === 'any' ? `any column contains ${w.text}` : `${w.name} ${w.op === 'null' ? 'is NULL' : w.op === 'notnull' ? 'is not NULL'
+  : `${w.op === 'like' ? 'contains' : w.op} ${w.text ?? w.lit}`}`)
 
 export const tableName = (engine, ref) => `${quoteIdent(engine, engine === 'mysql' ? ref.database : (ref.schema || 'public'))}.${quoteIdent(engine, ref.name)}`
 
@@ -281,6 +293,7 @@ export const tableName = (engine, ref) => `${quoteIdent(engine, engine === 'mysq
 // is narrowed to and how it is ordered. A shape is {ref | sql, where: [{name, op, text, lit}],
 // order: [{name, dir}]}.
 export function shapeSQL(engine, shape, { limit, offset } = {}) {
+  if (shape.mongo) return shapeMongo(shape) // the page's limit is the server's to add
   const from = shape.ref ? tableName(engine, shape.ref) : `(\n${shape.sql.replace(/;\s*$/, '')}\n) AS dbx_rows`
   let q = `SELECT * FROM ${from}`
   if (shape.where && shape.where.length) q += `\nWHERE ${shape.where.map((w) => condition(engine, w)).join(' AND ')}`
@@ -340,7 +353,7 @@ export function stageCell(list, identity, name, text, was) {
   const cur = at >= 0 ? list[at] : { key, op: 'update', identity, values: {}, was: {} }
   if (cur.op === 'delete') return list
   const values = { ...cur.values, [name]: text }
-  if (text === was) delete values[name]
+  if (sameValue(text, was)) delete values[name]
   const next = { ...cur, values, was: { ...cur.was, [name]: was } }
   const rest = list.filter((_, i) => i !== at)
   if (!Object.keys(values).length) return rest
@@ -355,9 +368,9 @@ export function stageDelete(list, identity) {
 let insertSeq = 0
 export const stageInsert = (list, values) => { insertSeq += 1; return [...list, { key: `new-${insertSeq}`, op: 'insert', values }] }
 export function stageCounts(list) {
-  const n = { update: 0, insert: 0, delete: 0 }
+  const n = { update: 0, insert: 0, delete: 0, ttl: 0, drop: 0 }
   for (const x of list) n[x.op] += 1
-  return [n.update && `${n.update} edited`, n.insert && `${n.insert} new`, n.delete && `${n.delete} deleted`].filter(Boolean).join(', ')
+  return [n.update && `${n.update} edited`, n.insert && `${n.insert} new`, n.delete && `${n.delete} deleted`, n.ttl && 'the expiry', n.drop && 'the key deleted'].filter(Boolean).join(', ')
 }
 
 // pastedRows reads rows copied from a spreadsheet. A first line that names columns of the table

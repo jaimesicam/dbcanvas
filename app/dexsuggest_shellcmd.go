@@ -7,6 +7,7 @@ package main
 // translation and touches no server; dexMongoAdapter.shell runs the result.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -706,11 +707,14 @@ func (m *dexMongoAdapter) shell(ctx context.Context, req dexQueryRequest, limit 
 	ops := make([]dexShOp, len(stmts))
 	for i, st := range stmts {
 		op, serr := dexShCommand(st, limit)
-		if serr == nil && req.Explain && op.Explain == "" {
-			op.Explain = "queryPlanner"
+		if serr == nil && req.Explain && (op.Explain == "" || req.Verbosity != "") {
+			op.Explain = cmp.Or(req.Verbosity, "queryPlanner")
 		}
 		if serr == nil && op.Explain != "" && (len(op.Cmd) == 0 || !dexShExplainable[op.Cmd[0].Key]) {
 			serr = dexShBad(st.Offset, "this has no plan to explain")
+		}
+		if serr == nil && op.Explain != "" && m.inTx {
+			serr = dexShBad(st.Offset, "MongoDB takes no explain inside a transaction: commit it or roll it back first")
 		}
 		if serr == nil && op.Writes && !m.caps.EditableRows {
 			serr = dexShBad(st.Offset, "this connection is read-only")
@@ -851,7 +855,7 @@ func dexShReplySet(op dexShOp, out bson.D) (dexResultSet, *dexError) {
 		if we, ok := dexShGet(out, "writeErrors").(bson.A); ok && len(we) > 0 {
 			d, _ := we[0].(bson.D)
 			msg := dexStr(dexShGet(d, "errmsg"))
-			return dexResultSet{}, &dexError{Engine: dexMongoDB, Name: "WriteError", Code: dexMongoScalar(dexShGet(d, "code")), Message: msg, Display: "WriteError: " + msg}
+			return dexResultSet{}, &dexError{Engine: dexMongoDB, Name: "WriteError", Code: dexMongoScalar(dexShGet(d, "code")), Message: msg, Display: "WriteError: " + msg, KeyValue: dexKeyValueOf(d)}
 		}
 		n, _ := dexMongoNumber(dexShGet(out, "n"))
 		set := dexResultSet{Kind: dexSetAffected, AffectedRows: n}

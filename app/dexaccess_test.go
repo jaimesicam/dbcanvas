@@ -209,19 +209,27 @@ func TestDexHeldAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	tg := dexTarget{Stack: st, DialNodeID: "n1", User: "admin", Pass: "p1", Conn: dexConnection{Engine: dexMySQL, Transport: "network"}}
-	held := a.dexHeldAccounts(tg)
+	held, _ := a.dexHeldAccounts(context.Background(), tg)
 	if len(held) != 2 || held[1].Name != "app" {
 		t.Fatalf("%+v", held)
 	}
 	if b, _ := json.Marshal(held); strings.Contains(string(b), "p2") {
 		t.Error("a password is shown")
 	}
-	got, err := a.dexRunAs(tg, "app")
+	got, err := a.dexRunAs(context.Background(), tg, "app")
 	if err != nil || got.User != "app" || got.Pass != "p2" {
 		t.Errorf("%+v %v", got, err)
 	}
-	if _, err := a.dexRunAs(tg, "root"); err == nil {
+	if _, err := a.dexRunAs(context.Background(), tg, "root"); err == nil {
 		t.Error("only an account that was offered")
+	}
+	// PMM's and PBM's passwords are kept on every MongoDB node; the accounts are made where they are used.
+	msec := json.RawMessage(`{"keyFile":"k","adminUser":"admin","adminPassword":"p1","pmmUser":"pmm","pmmPassword":"p2","pbmUser":"pbm","pbmPassword":"p3"}`)
+	m := dexTarget{User: "admin", Pass: "p1", Conn: dexConnection{Engine: dexMongoDB}}
+	for cfg, want := range map[string]int{`{}`: 1, `{"monitoredBy":"pmm-01"}`: 2, `{"monitoredBy":"pmm-01","backupRepo":"s3"}`: 3} {
+		if got := a.dexHeldOn(m, Deployment{Secrets: msec, Config: json.RawMessage(cfg)}, false); len(got) != want {
+			t.Errorf("%s: %+v", cfg, got)
+		}
 	}
 }
 

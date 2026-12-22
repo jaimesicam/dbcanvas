@@ -117,8 +117,6 @@ export function NoteGroups({ groups, engine, conn, openTab, openObject, say }) {
 function Group({ g, engine, conn, openTab, openObject, say }) {
   const [query, setQuery] = useState(false)
   const single = !/^(SCAN 0|\{"aggregate": "<)/.test(g.statement) // the others take several commands
-  // MongoDB's is shell text, which a query tab may not read: it is copied instead.
-  const shell = engine === 'mongodb'
   return (
     <section className="rounded-lg border">
       <div className="border-b px-3 py-2">
@@ -147,8 +145,8 @@ function Group({ g, engine, conn, openTab, openObject, say }) {
               <div className="mt-1 flex items-start gap-2">
                 <code className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded bg-surface2 px-1.5 py-1 font-mono text-[11px]">{n.fix}</code>
                 <button className="shrink-0 py-1 text-muted hover:text-fg" onClick={async () => { await copyText(n.fix); say('Copied.') }}>Copy</button>
-                {!shell && <button className="shrink-0 py-1 text-primary hover:underline" title="Opens in a query tab. It is not run."
-                  onClick={() => openTab(tabFor(engine, conn.id, g.database, g.title, n.fix))}>Open, not run</button>}
+                <button className="shrink-0 py-1 text-primary hover:underline" title="Opens in a query tab. It is not run."
+                  onClick={() => openTab(tabFor(engine, conn.id, g.database, g.title, n.fix))}>Open, not run</button>
               </div>
             )}
           </li>

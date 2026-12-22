@@ -4,6 +4,9 @@ import { DbxGrid } from '../../DbxGrid.jsx'
 import { dbxApi, fmtDuration, fmtNumber } from '../../../lib/dbxApi.js'
 import { errText, membersApi } from './lib.js'
 import { Choice, MemberGrid } from './MemberGrid.jsx'
+import { Queries } from '../Queries.jsx'
+import { SendEvidence } from '../Evidence.jsx'
+import { dataGrid } from '../../../lib/dbxKeep.js'
 
 export const Msg = ({ tone = 'text-muted', children }) => <p className={`p-6 text-center text-sm ${tone}`}>{children}</p>
 
@@ -27,17 +30,22 @@ function useRead(fn) {
 const Spread = ({ d }) => <span className="ml-auto" title="How far apart the members were read">read within {fmtDuration(d.spreadMs)}</span>
 
 // StateView draws what the page has already read for the member chips.
-export function StateView({ state }) {
+export function StateView({ state, conn }) {
   const { cluster, rows, readings = [] } = state
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Readings readings={readings} members={cluster.members} />
       <div className="min-h-0 flex-1">
-        <MemberGrid members={cluster.members} rows={rows || []} first="State" all missing="–"><Spread d={state} /></MemberGrid>
+        <MemberGrid members={cluster.members} rows={rows || []} first="State" all missing="–"
+          keep={{ conn, title: 'Cluster state', notes: readings.map((r) => `${r.member >= 0 ? `${(cluster.members[r.member] || {}).label}: ` : ''}${r.text}`) }}><Spread d={state} /></MemberGrid>
       </div>
+      <Asked d={state} />
     </div>
   )
 }
+
+// Asked is the statements behind a comparison, under it.
+const Asked = ({ d }) => <div className="shrink-0 border-t px-3 py-1.5 empty:hidden"><Queries list={d.queries} more={d.queriesMore} /></div>
 
 export function Readings({ readings, members }) {
   if (!readings.length) return null
@@ -45,7 +53,7 @@ export function Readings({ readings, members }) {
   return (
     <ul className="max-h-40 shrink-0 space-y-1 overflow-auto border-b px-3 py-2 text-xs">
       {readings.map((r, i) => (
-        <li key={i}><span className={tone[r.tone] || ''}>{r.member >= 0 ? <b>{(members[r.member] || {}).label}: </b> : null}{r.text}</span> <span className="text-muted">From {r.row}.</span></li>
+        <li key={i}><span className={tone[r.tone] || ''}>{r.member >= 0 ? <b>{(members[r.member] || {}).label}: </b> : null}{r.text}</span> <span className="text-muted">From {[r.row, ...(r.with || [])].join(' and ')}.</span></li>
       ))}
     </ul>
   )
@@ -58,19 +66,37 @@ export function SideView({ conn, ids, what, first }) {
   useEffect(() => { read() }, [read])
   if (st.error) return <Msg tone="text-danger">{st.error}</Msg>
   if (!st.data) return <Msg>Reading every member…</Msg>
-  return <Table d={st.data} first={first} busy={st.busy} read={read} />
+  return <Table d={st.data} first={first} busy={st.busy} read={read} conn={conn} title={{ users: 'Users and grants', proxyusers: 'Accounts of the proxy' }[what] || 'Settings'} noted={what === 'settings' ? 'Not as in the file' : what === 'proxyusers' ? 'Problems' : ''} />
 }
 
-function Table({ d, first, busy, read, empty, all }) {
+// FilesRead says where each member's configuration was read, or why it was not.
+function FilesRead({ d }) {
+  const files = d.files || []
+  if (!files.length) return null
+  const line = (f) => f.why || (f.files || []).join(', ') || 'not read'
+  const bad = files.some((f) => f.why)
+  return (
+    <details className="shrink-0 border-b px-3 py-1.5 text-xs text-muted" open={bad}>
+      <summary className="cursor-pointer">{bad ? 'Some configuration files could not be read, so their settings are not held against them.' : 'Held against the configuration files. A setting that is not as its file has it says so.'}</summary>
+      <ul className="mt-1 space-y-0.5">
+        {files.map((f, i) => <li key={i}><b className="font-medium">{(d.cluster.members[i] || {}).label}</b>: <span className={f.why ? '' : 'font-mono'}>{line(f)}</span></li>)}
+      </ul>
+    </details>
+  )
+}
+
+function Table({ d, first, busy, read, empty, all, noted, conn, title, database }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {d.note && <p className="shrink-0 border-b px-3 py-1.5 text-xs text-muted">{d.note}</p>}
+      <FilesRead d={d} />
       <div className="min-h-0 flex-1">
-        <MemberGrid members={d.cluster.members} rows={d.rows || []} first={first} empty={empty} all={all}>
+        <MemberGrid members={d.cluster.members} rows={d.rows || []} first={first} empty={empty} all={all} noted={noted} keep={{ conn, title: title || first, database, notes: [d.note] }}>
           {read && <Button size="sm" variant="subtle" disabled={busy} why="Reading…" onClick={read}>{busy ? 'Reading…' : 'Read again'}</Button>}
           <Spread d={d} />
         </MemberGrid>
       </div>
+      <Asked d={d} />
     </div>
   )
 }
@@ -136,11 +162,11 @@ export function SchemaCompare({ conn, ids, member, scope, setScope }) {
     <div className="flex h-full min-h-0 flex-col">
       <Bar>
         <ScopePicker conn={conn} member={member} scope={scope} setScope={setScope} />
-        <Button size="sm" disabled={!scope.database || st.busy} why={st.busy ? 'Reading…' : 'Pick a database first.'} onClick={read}>{st.busy ? 'Comparing…' : 'Compare the tables'}</Button>
-        <span>Columns, indexes, triggers and options of every table, from each member's own catalog.</span>
+        <Button size="sm" disabled={!scope.database || st.busy} why={st.busy ? 'Reading…' : 'Pick a database first.'} onClick={read}>{st.busy ? 'Comparing…' : 'Compare the definitions'}</Button>
+        <span>Every table, view, routine and the rest, read from each member as Schema, Compare reads them.</span>
       </Bar>
       {st.error && <Msg tone="text-danger">{st.error}</Msg>}
-      {st.data && <div className="min-h-0 flex-1"><Table d={{ ...st.data, note: [`${fmtNumber(same)} ${same === 1 ? 'table is' : 'tables are'} the same on every member read.`, st.data.note].filter(Boolean).join(' ') }} first="Table" empty="No differences." /></div>}
+      {st.data && <div className="min-h-0 flex-1"><Table d={{ ...st.data, note: [`${fmtNumber(same)} ${same === 1 ? 'object is' : 'objects are'} the same on every member read.`, st.data.note].filter(Boolean).join(' ') }} first="Object" empty="No differences." conn={conn} title={`The definitions in ${scope.database}`} database={scope.database} /></div>}
     </div>
   )
 }
@@ -159,19 +185,22 @@ export function CountsCompare({ conn, ids, member, scope, setScope }) {
         <span>{exact ? 'Reads every table of the database in full, on every member.' : "The servers' own estimates, which cost nothing."}</span>
       </Bar>
       {st.error && <Msg tone="text-danger">{st.error}</Msg>}
-      {st.data && <div className="min-h-0 flex-1"><Table d={st.data} first="Table" all={!exact} empty="Every table has the same number of rows on every member read." /></div>}
+      {st.data && <div className="min-h-0 flex-1"><Table d={st.data} first="Table" all={!exact} empty="Every table has the same number of rows on every member read." conn={conn} title={`Row counts of ${scope.database}`} database={scope.database} /></div>}
     </div>
   )
 }
 
 export function DataCompare({ conn, cluster, ids, member, scope, setScope }) {
   const [seconds, setSeconds] = useState(60)
-  const fn = useCallback(() => membersApi.read(conn.id, 'data', { ids, ...scope, seconds }), [conn.id, ids, scope, seconds])
+  const kv = conn.engine === 'valkey'
+  const fn = useCallback(() => (kv ? membersApi.read(conn.id, 'key', { ids, database: scope.database || '0', name: scope.name }) : membersApi.read(conn.id, 'data', { ids, ...scope, seconds })), [conn.id, kv, ids, scope, seconds])
   const [st, read, reset] = useRead(fn)
   useEffect(() => { reset() }, [fn, reset])
-  if (cluster.sharded) return <Msg>Each shard holds different rows, so there is nothing to compare between them.</Msg>
-  if (conn.engine === 'mongodb') return <Msg>Rows are not compared here for MongoDB. To compare whole collections, run the command {'{"dbHash": 1}'} on every member in Run a statement: it returns a hash per collection. It reads the whole database.</Msg>
-  if (conn.engine !== 'mysql' && conn.engine !== 'postgres') return <Msg>Rows are compared by primary key, which this engine does not have.</Msg>
+  // The members of one shard hold the same rows; those of several do not.
+  const ticked = cluster.members.filter((m) => ids.split(',').includes(m.id) && !m.router && !m.config)
+  if (cluster.sharded && !kv && (new Set(ticked.map((m) => m.set)).size !== 1 || !ticked[0].set)) return <Msg>Each shard holds different rows, so there is nothing to compare between them. Tick the members of one shard only to compare those.</Msg>
+  if (kv) return <KeyCompare st={st} read={read} scope={scope} setScope={setScope} />
+  const docs = conn.engine === 'mongodb'
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Bar>
@@ -180,16 +209,32 @@ export function DataCompare({ conn, cluster, ids, member, scope, setScope }) {
           {[30, 60, 120, 240].map((s) => <option key={s} value={s}>for up to {s} s</option>)}
         </select>
         <Button size="sm" disabled={!scope.database || !scope.name || st.busy} why={st.busy ? 'Comparing…' : 'Pick a table first.'} onClick={read}>{st.busy ? 'Comparing…' : 'Compare the rows'}</Button>
-        <span>Reads the whole table on every member, in ranges of its primary key, with pauses between them. Nothing is written.</span>
+        <span>{docs ? "Each server hashes the collection (dbHash), which can hold writes to it back meanwhile. Where the hashes differ, the documents are read in ranges of _id. Nothing is written." : 'Reads the whole table on every member, in ranges of its primary key, with pauses between them. A read-only transaction is open on each member while it runs. Nothing is written.'}</span>
       </Bar>
       {st.error && <Msg tone="text-danger">{st.error}</Msg>}
       {st.busy && !st.data && <Msg>Comparing. This can take as long as the time limit.</Msg>}
-      {st.data && <div className="min-h-0 flex-1"><DataResult d={st.data} /></div>}
+      {st.data && <div className="min-h-0 flex-1"><DataResult d={st.data} keep={() => dataGrid({ conn, d: st.data, scope })} /></div>}
     </div>
   )
 }
 
-export function DataResult({ d }) {
+// KeyCompare: one key of Valkey on every member that holds it.
+function KeyCompare({ st, read, scope, setScope }) {
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <Bar>
+        <input aria-label="Database number" value={scope.database} onChange={(e) => setScope({ ...scope, database: e.target.value.replace(/\D/g, '') })} placeholder="0" title="The database's number" className={`${inputCls} w-12 py-1 text-xs`} />
+        <input aria-label="Key to compare" value={scope.name} onChange={(e) => setScope({ ...scope, name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && scope.name) read() }} placeholder="A key" className={`${inputCls} w-64 py-1 text-xs`} />
+        <Button size="sm" disabled={!scope.name || st.busy} why={st.busy ? 'Reading…' : 'Name a key first.'} onClick={read}>{st.busy ? 'Reading…' : 'Compare the key'}</Button>
+        <span>Its type, expiry, size and content, on every member that holds it.</span>
+      </Bar>
+      {st.error && <Msg tone="text-danger">{st.error}</Msg>}
+      {st.data && <div className="min-h-0 flex-1"><Table d={st.data} first="Key" all title={`The key ${scope.name}`} database={scope.database} /></div>}
+    </div>
+  )
+}
+
+export function DataResult({ d, keep }) {
   const failed = d.cluster.members.filter((m) => m.error)
   const part = d.stopped ? `Stopped before the end of the table${d.upTo ? `, after ${d.key.join(', ')} = ${d.upTo}` : ''}. ${d.stopped}` : ''
   const read = d.cluster.members.length - failed.length
@@ -200,18 +245,20 @@ export function DataResult({ d }) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 space-y-1 border-b px-3 py-2 text-xs text-muted">
         <p className="flex flex-wrap items-center gap-2">{verdict}
-          <span>{fmtNumber(d.read)} rows in {fmtNumber(d.ranges)} {d.ranges === 1 ? 'range' : 'ranges'} on {read} members, in {fmtDuration(d.ms)}.</span></p>
+          <span>{d.whole ? `The whole collection on ${read} members, in ${fmtDuration(d.ms)}.` : `${fmtNumber(d.read)} rows in ${fmtNumber(d.ranges)} ${d.ranges === 1 ? 'range' : 'ranges'} on ${read} members, in ${fmtDuration(d.ms)}.`}</span>
+          {keep && <SendEvidence title="Is the data the same?" cells={() => [keep()]} />}</p>
         {part && <p className="text-warning">{part}</p>}
-        <p>{d.note}{d.settled ? ` ${d.settled} ${d.settled === 1 ? 'range' : 'ranges'} differed at first and agreed when read again.` : ''}{d.differ ? ' Each range was read three times before it was called different.' : ''}</p>
+        <p>{d.note}{d.settled ? ` ${d.settled} ${d.settled === 1 ? 'range' : 'ranges'} differed at first and agreed when read again.` : ''}</p>
         {failed.map((m) => <p key={m.id} className="text-danger">{m.label}: {errText(m.error)}</p>)}
       </div>
       {d.rows.length > 0 && (
         <div className="min-h-0 flex-1">
-          <MemberGrid members={d.cluster.members} rows={d.rows} first="Row" all missing="no such row">
+          <MemberGrid members={d.cluster.members} rows={d.rows} first="Row" all missing="no such row" keep={keep ? null : undefined}>
             {d.more && <span>More rows differ than are listed.</span>}
           </MemberGrid>
         </div>
       )}
+      <Asked d={d} />
     </div>
   )
 }
@@ -241,7 +288,8 @@ export function KeysView({ conn, ids }) {
         <>
           {failed.map((m) => <p key={m.id} className="shrink-0 border-b px-3 py-1 text-xs text-danger">{m.label}: {errText(m.error)}</p>)}
           {st.data.more.length > 0 && <p className="shrink-0 border-b px-3 py-1 text-xs text-muted">{st.data.more.join(', ')} may hold more keys than are listed. A narrower pattern finds the rest.</p>}
-          <div className="min-h-0 flex-1"><DbxGrid columns={KEY_COLS} rows={st.data.keys.map((k) => [k.key, k.type, k.ttl || null, k.member])} name="keys" emptyLabel="No keys found." /></div>
+          <div className="min-h-0 flex-1"><DbxGrid columns={KEY_COLS} rows={st.data.keys.map((k) => [k.key, k.type, k.ttl || null, k.member])} name="keys" engine="valkey" keepMode="members" emptyLabel="No keys found." /></div>
+          <Asked d={st.data} />
         </>
       )}
     </div>

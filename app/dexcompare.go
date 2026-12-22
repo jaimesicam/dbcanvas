@@ -22,8 +22,12 @@ import (
 // report the other half as missing.
 const dexCmpMaxTables = 1500
 
+// dexCmpMaxMembers is the same for the members of a cluster, whose definitions are lined up and not
+// written into a script.
+const dexCmpMaxMembers = 5000
+
 type dexCmpItem struct {
-	Kind, Name string // column | index | constraint | foreign key | option
+	Kind, Name string // column | attribute | index | constraint | foreign key | option | state …
 	Def, Norm  string
 	Parts      map[string]string // the pieces a statement is built from
 }
@@ -31,7 +35,7 @@ type dexCmpItem struct {
 type dexCmpObj struct {
 	Kind, Schema, Name string // Name is what the person sees; Base is the bare name
 	Base               string
-	Table              string // a trigger's table
+	Table              string // a trigger's table, a rule's, a sequence's, a statistics object's
 	Def, Norm          string
 	Parts              map[string]string
 	Items              []dexCmpItem
@@ -43,10 +47,67 @@ type dexCmpSide struct {
 	Version    string `json:"version"`
 	Database   string `json:"database"`
 	Schema     string `json:"schema,omitempty"`
+	// Snapshot and SavedAt are set when the side is a saved snapshot (dexcompare_snapshot.go).
+	Snapshot string `json:"snapshot,omitempty"`
+	SavedAt  string `json:"savedAt,omitempty"`
 
 	options []dexCmpItem // the database's own
 	objs    []dexCmpObj
 	notes   []string
+	// unread is what could not be read, as "kind" or "kind\x00name". It is not missing.
+	unread map[string]bool
+
+	old  bool   // a snapshot from before dexSnapNew was read
+	only string // read this table alone, by its bare name
+	max  int    // tables, dexCmpMaxTables when 0
+}
+
+func (s *dexCmpSide) most() int {
+	if s.max > 0 {
+		return s.max
+	}
+	return dexCmpMaxTables
+}
+
+func (s *dexCmpSide) skip(kind, name string) {
+	if s.unread == nil {
+		s.unread = map[string]bool{}
+	}
+	if name != "" {
+		kind += "\x00" + name
+	}
+	s.unread[kind] = true
+}
+
+func (s *dexCmpSide) skipped(kind, name string) bool {
+	return s.unread[kind] || s.unread[kind+"\x00"+name]
+}
+
+// without leaves out of a side what the other could not read: it would be called missing there, and
+// a script would drop it here.
+func (s *dexCmpSide) without(o *dexCmpSide) (left int) {
+	if len(o.unread) == 0 {
+		return 0
+	}
+	var objs []dexCmpObj
+	for _, x := range s.objs {
+		if o.skipped(x.Kind, x.Name) {
+			left++
+			continue
+		}
+		var items []dexCmpItem
+		for _, it := range x.Items {
+			if o.skipped(it.Kind, x.Name) {
+				left++
+				continue
+			}
+			items = append(items, it)
+		}
+		x.Items = items
+		objs = append(objs, x)
+	}
+	s.objs = objs
+	return left
 }
 
 func (s *dexCmpSide) find(kind, name string) *dexCmpObj {
@@ -140,7 +201,11 @@ func dexCmpItems(a, b []dexCmpItem) []dexCmpItemDiff {
 			}
 			out = append(out, dexCmpItemDiff{Kind: i.Kind, Name: i.Name, State: dexCmpLeft, Left: i.Def})
 		case o.Norm != i.Norm:
-			out = append(out, dexCmpItemDiff{Kind: i.Kind, Name: i.Name, State: dexCmpDiffers, Left: i.Def, Right: o.Def})
+			l, r := i.Def, o.Def
+			if l == r && i.Parts["full"] != "" && o.Parts["full"] != "" { // what differs is what the text leaves out
+				l, r = i.Parts["full"], o.Parts["full"]
+			}
+			out = append(out, dexCmpItemDiff{Kind: i.Kind, Name: i.Name, State: dexCmpDiffers, Left: l, Right: r})
 		}
 	}
 	for _, i := range b {
@@ -148,7 +213,7 @@ func dexCmpItems(a, b []dexCmpItem) []dexCmpItemDiff {
 			out = append(out, dexCmpItemDiff{Kind: i.Kind, Name: i.Name, State: dexCmpRight, Right: i.Def})
 		}
 	}
-	// The order of the columns both have: a missing one is a difference of its own.
+	// The order of what both have: a missing one is a difference of its own.
 	both := func(x, y []string) (out []string) {
 		for _, n := range x {
 			if dexIndexOf(y, n) >= 0 {
@@ -157,17 +222,21 @@ func dexCmpItems(a, b []dexCmpItem) []dexCmpItemDiff {
 		}
 		return out
 	}
-	ca, cb := dexCmpColumns(a), dexCmpColumns(b)
-	if l, r := both(ca, cb), both(cb, ca); strings.Join(l, "\x00") != strings.Join(r, "\x00") {
-		out = append(out, dexCmpItemDiff{Kind: "column order", State: dexCmpOrder, Left: strings.Join(l, ", "), Right: strings.Join(r, ", ")})
+	for _, kind := range []string{"column", "attribute"} {
+		ca, cb := dexCmpNames(a, kind), dexCmpNames(b, kind)
+		if l, r := both(ca, cb), both(cb, ca); strings.Join(l, "\x00") != strings.Join(r, "\x00") {
+			out = append(out, dexCmpItemDiff{Kind: kind + " order", State: dexCmpOrder, Left: strings.Join(l, ", "), Right: strings.Join(r, ", ")})
+		}
 	}
 	return out
 }
 
-func dexCmpColumns(items []dexCmpItem) []string {
+func dexCmpColumns(items []dexCmpItem) []string { return dexCmpNames(items, "column") }
+
+func dexCmpNames(items []dexCmpItem, kind string) []string {
 	var out []string
 	for _, i := range items {
-		if i.Kind == "column" {
+		if i.Kind == kind {
 			out = append(out, i.Name)
 		}
 	}
@@ -175,6 +244,18 @@ func dexCmpColumns(items []dexCmpItem) []string {
 }
 
 func dexCmpRun(l, r *dexCmpSide) dexCmpResult {
+	for _, x := range [][2]*dexCmpSide{{l, r}, {r, l}} {
+		if x[0].without(x[1]) > 0 && x[1].old {
+			x[1].notes = append(x[1].notes, "The snapshot "+x[1].Snapshot+" was saved before DBCanvas read "+dexSnapNew[x[1].Engine]+". They are not compared with it.")
+		}
+	}
+	if l.Engine == dexPostgres {
+		dexPGSettleOwners(l, r)
+	}
+	if l.Snapshot != "" || r.Snapshot != "" { // a file holds no password, so neither side shows one
+		l.masked()
+		r.masked()
+	}
 	res := dexCmpResult{Left: *l, Right: *r, Diffs: []dexCmpDiff{}, Same: map[string]int{}, ToRight: []dexCmpStmt{}, ToLeft: []dexCmpStmt{}}
 	if d := dexCmpItems(l.options, r.options); len(d) > 0 {
 		res.Diffs = append(res.Diffs, dexCmpDiff{Kind: "database", Name: l.Database, State: dexCmpDiffers, Items: d})
@@ -203,7 +284,7 @@ func dexCmpRun(l, r *dexCmpSide) dexCmpResult {
 			res.Diffs = append(res.Diffs, dexCmpDiff{Kind: o.Kind, Name: o.Name, State: dexCmpRight, Right: o.Def})
 		}
 	}
-	rank := map[string]int{"database": 0, "schema": 1, "extension": 2, "type": 3, "sequence": 4, "table": 5, "collection": 5, "view": 6, "matview": 7}
+	rank := map[string]int{"database": 0, "schema": 1, "extension": 2, "type": 3, "composite type": 3, "range type": 3, "domain": 3, "sequence": 4, "table": 5, "collection": 5, "foreign table": 5, "view": 6, "matview": 7}
 	sort.SliceStable(res.Diffs, func(i, j int) bool {
 		a, b := res.Diffs[i], res.Diffs[j]
 		ra, ok := rank[a.Kind]
@@ -293,12 +374,15 @@ func dexCmpViewOrder(vs []*dexCmpObj) []*dexCmpObj {
 }
 
 func dexCmpRead(ctx context.Context, ad dexAdapter, t dexTarget, database, schema string) (*dexCmpSide, error) {
-	s := &dexCmpSide{Connection: t.Conn.Label, Engine: t.Conn.Engine, Database: database, Schema: schema}
+	return dexCmpReadSide(ctx, ad, &dexCmpSide{Connection: t.Conn.Label, Engine: t.Conn.Engine, Database: database, Schema: schema})
+}
+
+func dexCmpReadSide(ctx context.Context, ad dexAdapter, s *dexCmpSide) (*dexCmpSide, error) {
 	if v, err := ad.Version(ctx); err == nil {
 		s.Version = v
 	}
 	var err error
-	switch t.Conn.Engine {
+	switch s.Engine {
 	case dexMySQL:
 		err = dexMyRead(ctx, ad, s)
 	case dexPostgres:
@@ -306,19 +390,29 @@ func dexCmpRead(ctx context.Context, ad dexAdapter, t dexTarget, database, schem
 	case dexMongoDB:
 		err = dexMongoRead(ctx, ad, s)
 	default:
-		err = fmt.Errorf("%s databases are not compared", dexEngineName(t.Conn.Engine))
+		err = fmt.Errorf("%s databases are not compared", dexEngineName(s.Engine))
 	}
 	return s, err
 }
 
 func dexCompareRoutes() []apiRoute {
 	return []apiRoute{
-		{Method: "POST", Path: "/api/dbexplorer/compare", Group: gExplorer, ReadOnly: true, Handler: m((*App).handleDexCompare),
-			Summary: "Compare the schemas of two databases of the same engine: {\"left\": {\"connectionId\", \"database\", \"schema\"}, \"right\": {…}}. Returns what differs and the statements that would make each side like the other. Nothing is run."},
+		{Method: "POST", Path: "/api/dbexplorer/compare", Group: gExplorer, ReadOnly: true, Handler: dexShown(m((*App).handleDexCompare)),
+			Summary: "Compare the schemas of two databases of the same engine: {\"left\": {\"connectionId\", \"database\", \"schema\"}, \"right\": {…}}. A side can be {\"snapshot\": id} instead. Returns what differs, the statements that would make each side like the other, and notes that name what is not compared. Nothing is run."},
+		{Method: "GET", Path: "/api/dbexplorer/snapshots", Group: gExplorer, Handler: m((*App).handleDexSnaps),
+			Summary: "The saved schema snapshots, newest first. Each is a file in the snapshots folder of the data folder."},
+		{Method: "POST", Path: "/api/dbexplorer/snapshots", Group: gExplorer, Handler: m((*App).handleDexSnapSave),
+			Summary: "Save the schema of a database as it is now, to compare with later: {\"connectionId\", \"database\", \"schema\", \"name\"}. Definitions only, with passwords masked."},
+		{Method: "POST", Path: "/api/dbexplorer/snapshots/{snap}", Group: gExplorer, Handler: m((*App).handleDexSnapName),
+			Summary: "Rename a schema snapshot: {\"name\"}."},
+		{Method: "DELETE", Path: "/api/dbexplorer/snapshots/{snap}", Group: gExplorer, Handler: m((*App).handleDexSnapDelete),
+			Summary: "Delete a schema snapshot."},
 	}
 }
 
 type dexCmpPick struct {
+	// Snapshot is a saved snapshot's id, in place of a connection.
+	Snapshot     string `json:"snapshot"`
 	ConnectionID string `json:"connectionId"`
 	Database     string `json:"database"`
 	Schema       string `json:"schema"`
@@ -336,11 +430,23 @@ func (a *App) handleDexCompare(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
-	var ts [2]dexTarget
 	picks := [2]dexCmpPick{in.Left, in.Right}
+	var ts [2]dexTarget
+	var saved [2]*dexCmpSide
+	var engine, schema [2]string
 	for i, p := range picks {
+		if p.Snapshot != "" {
+			f, err := dexSnapLoad(p.Snapshot)
+			if err != nil {
+				writeErr(w, http.StatusNotFound, "this snapshot cannot be read: "+err.Error())
+				return
+			}
+			saved[i] = f.side()
+			engine[i], schema[i] = saved[i].Engine, saved[i].Schema
+			continue
+		}
 		if p.ConnectionID == "" || p.Database == "" {
-			writeErr(w, http.StatusBadRequest, "pick a connection and a database on both sides")
+			writeErr(w, http.StatusBadRequest, "pick a connection and a database, or a snapshot, on both sides")
 			return
 		}
 		t, err := a.dexResolve(ctx, p.ConnectionID)
@@ -348,13 +454,13 @@ func (a *App) handleDexCompare(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, err.Error())
 			return
 		}
-		ts[i] = t
+		ts[i], engine[i], schema[i] = t, t.Conn.Engine, p.Schema
 	}
-	if ts[0].Conn.Engine != ts[1].Conn.Engine {
+	if engine[0] != engine[1] {
 		writeErr(w, http.StatusBadRequest, "both sides must be the same kind of database")
 		return
 	}
-	if ts[0].Conn.Engine == dexPostgres && (picks[0].Schema == "") != (picks[1].Schema == "") {
+	if engine[0] == dexPostgres && (schema[0] == "") != (schema[1] == "") {
 		writeErr(w, http.StatusBadRequest, "pick one schema on both sides, or all schemas on both")
 		return
 	}
@@ -366,20 +472,24 @@ func (a *App) handleDexCompare(w http.ResponseWriter, r *http.Request) {
 	for i := range picks {
 		got[i] = make(chan read, 1)
 		go func() {
+			if saved[i] != nil {
+				got[i] <- read{saved[i], nil}
+				return
+			}
 			ad, err := a.dexOpen(ctx, ts[i])
 			if err != nil {
 				got[i] <- read{nil, err}
 				return
 			}
 			defer ad.Close()
-			s, err := dexCmpRead(ctx, ad, ts[i], picks[i].Database, picks[i].Schema)
+			s, err := dexCmpRead(dexAskedOn(ctx, ts[i].Conn.ID), ad, ts[i], picks[i].Database, picks[i].Schema)
 			got[i] <- read{s, err}
 		}()
 	}
 	l, rt := <-got[0], <-got[1]
 	for i, x := range []read{l, rt} {
 		if x.err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"side": []string{"left", "right"}[i], "error": dexAsDexError(ts[i].Conn.Engine, x.err)})
+			writeJSON(w, http.StatusOK, map[string]any{"side": []string{"left", "right"}[i], "error": dexAsDexError(engine[i], x.err)})
 			return
 		}
 	}

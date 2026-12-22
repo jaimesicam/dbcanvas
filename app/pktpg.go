@@ -130,6 +130,7 @@ type pktPGConn struct {
 	relations map[uint32]string
 	// Named prepared statements: name → SQL, so Bind/Execute can name the query.
 	statements   map[string]string
+	sent         map[string]*dexInStmt // the same with the unnamed one, whole and with their types
 	sawTerminate bool
 	// GSSAPI: gssEnc is set once the server answered GSSENCRequest with 'G' — from then
 	// on both directions are 4-byte-length GSS packets, not protocol messages
@@ -157,7 +158,7 @@ type pktPGConn struct {
 
 func (c *pktConn) pgConn() *pktPGConn {
 	if c.pg == nil {
-		c.pg = &pktPGConn{relations: map[uint32]string{}, statements: map[string]string{}}
+		c.pg = &pktPGConn{relations: map[uint32]string{}, statements: map[string]string{}, sent: map[string]*dexInStmt{}}
 	}
 	return c.pg
 }
@@ -577,6 +578,7 @@ func pktPGClient(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 		c.stream.Queries++
 		pgCycleStart(pc, ts, "query")
 		p.Command, p.Query = "Query", sql
+		p.stmt = dexInParse(c.database, body)
 		if r := pgReplicationCommand(sql); r != "" {
 			pc.replication = r
 			p.Issues = append(p.Issues, pgReplicationIssue(sql, r))
@@ -606,6 +608,8 @@ func pktPGClient(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 			}
 		}
 		p.Command, p.Query = "Parse", sql
+		p.stmt = dexInParse(c.database, rest)
+		pc.sent[name] = p.stmt
 		pc.authQuery = "-"
 		if pgIsAuthQuery(sql) {
 			pc.authQuery = name
@@ -621,6 +625,9 @@ func pktPGClient(p *pktPacket, c *pktConn, dir *pktDirState, typ byte, body []by
 		params, big := pgBindParams(rest2)
 		pgCycleStart(pc, ts, "bind")
 		p.Command = "Bind"
+		if st := pc.sent[stmt]; st != nil {
+			p.stmt = dexInBind(st, rest2)
+		}
 		sql, known := pc.statements[stmt]
 		if known && stmt != "" {
 			p.Query = sql

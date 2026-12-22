@@ -6,6 +6,8 @@ import { fmtDuration } from '../../../lib/dbxApi.js'
 import { useDialog } from '../../Dialog.jsx'
 import { call, measureApi } from './lib.js'
 import { Panel, Problem, Spark } from './parts.jsx'
+import { repeatCell } from '../../../lib/dbxKeep.js'
+import { KeepButton } from '../KeepButton.jsx'
 
 export const REPEAT_MAX = 1000
 
@@ -39,7 +41,7 @@ export function RepeatPanel({ tab, conn, patch, selRef, onLoop, onClose }) {
         if (!await ask.confirm({ title: `Run it ${n} times?`, body: d.ask, confirmLabel: `Run it ${n} times`, danger: true })) return
         d = await call(measureApi.repeat, { tab, conn, patch, sql, extra: { runs: n, confirm: true } })
       }
-      patch({ repeat: d.repeat })
+      patch({ repeat: d.repeat, repeatOf: sql || tab.sql || tab.command || '' })
     } catch (e) {
       setErr(e.message)
       if (e.data?.repeat?.runs) patch({ repeat: e.data.repeat })
@@ -58,7 +60,7 @@ export function RepeatPanel({ tab, conn, patch, selRef, onLoop, onClose }) {
           : over && <span className="text-warning">Repeat stops at {REPEAT_MAX} runs. The Query Runner does more: open this statement there.</span>}
       </div>
       <Problem>{err}</Problem>
-      {tab.repeat && <RepeatResult r={tab.repeat} />}
+      {tab.repeat && <div className="flex flex-wrap items-center gap-3"><RepeatResult r={tab.repeat} /><KeepButton cell={() => repeatCell({ tab: { ...tab, ranSql: tab.repeatOf }, conn, r: tab.repeat, fmt: fmtDuration })} /></div>}
     </Panel>
   )
 }

@@ -19,6 +19,7 @@ import { coreApi, coreKey } from '../lib/coreApi.js'
 import { lwpThreads, VIEWS } from '../lib/coreModel.js'
 import { CoresHome } from '../components/coredump/Open.jsx'
 import { CoreWorkspace } from '../components/coredump/CoreViews.jsx'
+import { OpenInExplorer } from '../components/dbx/OpenInExplorer.jsx'
 import { ByHandStandalone } from '../components/coredump/ByHand.jsx'
 
 // Core Dump Analyzer — read a mysqld core dump from another server, here.
@@ -443,6 +444,10 @@ export default function CoreDumpAnalyzer() {
     : sessionCore ? { id: listed?.id || coreKey(target?.stackId, target?.nodeId, sessionCore), name: sessionCore, binary: listed?.binary || state?.target?.binary || target?.binary } : null
   const sessionOnOpen = !!openCore && sessionCore === openCore.name
   const onCore = !!openCore && !showHome
+  // Where a statement read from the core opens: the node it was taken from. A core on an analysis
+  // client of its own names only the client, so the Explorer asks for a server.
+  const cored = (home?.cores || []).find((c) => c.id === openCore?.id)
+  const opens = { from: 'Core dump', name: cored?.client === 'hidden' ? cored.node : '', stackId: cored?.stackId, nodeId: cored?.sourceId || '' }
   const lwps = lwpThreads(state?.threads)
   const threadByLwp = (lwp) => {
     const id = sessionOnOpen ? lwps.get(Number(lwp)) : null
@@ -462,7 +467,7 @@ export default function CoreDumpAnalyzer() {
   // threads, the stack, the source, frame variables, Evaluate and the gdb console.
   const stackView = targets.length === 0 ? <NoTargets /> : (
     <div className="flex flex-col gap-3">
-      <CrashSummary state={state} frames={frames} core={cores.find((c) => c.name === state?.core)}
+      <CrashSummary opens={opens} state={state} frames={frames} core={cores.find((c) => c.name === state?.core)}
         onExpand={expand} onWatch={addWatchExpr} />
       <GdbRecipe recipe={state?.recipe} />
       <PanelMaximize value={maxPanel} onChange={setMaxPanel}>
@@ -522,7 +527,7 @@ export default function CoreDumpAnalyzer() {
       {onCore ? (
         <CoreWorkspace
           key={openCore.id}
-          api={capi} coreId={openCore.id} view={view} onView={setView} focus={coreFocus} onFocusTaken={() => setCoreFocus(null)}
+          opens={opens} api={capi} coreId={openCore.id} view={view} onView={setView} focus={coreFocus} onFocusTaken={() => setCoreFocus(null)}
           onOpenCore={(id) => { const c = (home?.cores || []).find((x) => x.id === id); if (c) { setPicked({ id: c.id, name: c.name, binary: c.binary }); setView('overview') } else openCoreById(id) }}
           ctx={{ api: capi, binary: openCore.binary, coreName: openCore.name, threads: sessionOnOpen ? state?.threads : undefined, onThread: threadByLwp }}
           head={(
@@ -534,7 +539,7 @@ export default function CoreDumpAnalyzer() {
             </nav>
           )}
           stack={stackView}
-          server={sessionOnOpen ? <ServerStateView state={state} busy={serverBusy} data={serverState} error={serverErr} onThread={openThread} /> : null}
+          server={sessionOnOpen ? <ServerStateView state={state} busy={serverBusy} data={serverState} error={serverErr} onThread={openThread} opens={opens} /> : null}
         />
       ) : homeByHand ? (
         <div className="space-y-3">
@@ -787,7 +792,7 @@ export function GdbSnippet({ label, code, plural = false }) {
   )
 }
 
-export function ServerStateView({ state, busy, data, error, onThread }) {
+export function ServerStateView({ state, busy, data, error, onThread, opens }) {
   if (state?.status !== 'ready') {
     return <Card className="p-6 text-sm text-muted">Open a core to read the server's state from it.</Card>
   }
@@ -841,9 +846,9 @@ export function ServerStateView({ state, busy, data, error, onThread }) {
 
       {data.wsrep && <WsrepCard w={data.wsrep} />}
       {data.wsrep && <GdbSnippet label="the cluster card" code={GDB_SNIPPETS.wsrep} />}
-      <LockWaits innodb={data.innodb} sessions={data.sessions || []} onThread={onThread} />
+      <LockWaits innodb={data.innodb} sessions={data.sessions || []} onThread={onThread} opens={opens} />
       <GdbSnippet label="InnoDB transactions" plural code={GDB_SNIPPETS.trx} />
-      <Sessions sessions={data.sessions || []} crashRef={crashRef} onThread={onThread} />
+      <Sessions sessions={data.sessions || []} crashRef={crashRef} onThread={onThread} opens={opens} />
       <GdbSnippet label="the sessions" plural code={GDB_SNIPPETS.sessions} />
       <ErrorLogView events={data.errorLog || []} />
       <GdbSnippet label="the error log" code={GDB_SNIPPETS.errorLog} />
@@ -895,7 +900,7 @@ function Field({ label, value, mono, title, className = '' }) {
 // shown as "this one ⟶ is blocked by ⟶ that one", with the SQL each was running pulled over from
 // the processlist by thread id. This is the single most useful thing in the panel when a core is a
 // pile-up rather than a crash: it names the one transaction everything else was queued behind.
-export function LockWaits({ innodb, sessions, onThread }) {
+export function LockWaits({ innodb, sessions, onThread, opens }) {
   const trx = innodb?.transactions || []
   const waiters = trx.filter((t) => t.waiting && t.blockedByTrx != null)
   const byId = Object.fromEntries(trx.map((t) => [t.id, t]))
@@ -915,9 +920,9 @@ export function LockWaits({ innodb, sessions, onThread }) {
             const holder = byId[w.blockedByTrx]
             return (
               <div key={w.id} className="rounded-lg border border-[color:var(--status-warn)]/30 bg-[color:var(--status-warn)]/5 p-2 text-sm">
-                <TrxChip t={w} role="waiter" query={queryFor(w.threadId)} onThread={onThread} />
+                <TrxChip t={w} role="waiter" query={queryFor(w.threadId)} onThread={onThread} opens={opens} />
                 <div className="my-1 ml-3 flex items-center gap-1 text-xs text-muted"><Icon.Arrow size={12} /> blocked by</div>
-                {holder ? <TrxChip t={holder} role="holder" query={queryFor(holder.threadId)} onThread={onThread} />
+                {holder ? <TrxChip t={holder} role="holder" query={queryFor(holder.threadId)} onThread={onThread} opens={opens} />
                   : <div className="text-xs text-muted">trx {w.blockedByTrx} (not in the active list)</div>}
               </div>
             )
@@ -945,7 +950,7 @@ export function LockWaits({ innodb, sessions, onThread }) {
   )
 }
 
-function TrxChip({ t, role, query, onThread }) {
+function TrxChip({ t, role, query, onThread, opens }) {
   const color = role === 'waiter' ? 'var(--status-warn)' : 'var(--status-crit)'
   return (
     <div className="rounded border bg-surface p-1.5" style={{ borderColor: `color-mix(in srgb, ${color} 35%, transparent)` }}>
@@ -955,6 +960,7 @@ function TrxChip({ t, role, query, onThread }) {
         {t.threadId != null && (t.gdbThread
           ? <button className="font-mono text-accent hover:underline" onClick={() => onThread?.(t.gdbThread)}>thread {t.threadId}</button>
           : <span className="font-mono text-muted">thread {t.threadId}</span>)}
+        {opens && <OpenInExplorer {...opens} className="ml-auto" engine="mysql" text={query} title={`Session ${t.threadId}`} />}
       </div>
       {query && <div className="mt-0.5 truncate font-mono text-xs text-fg" title={query}>{query}</div>}
     </div>
@@ -969,7 +975,7 @@ function TrxChip({ t, role, query, onThread }) {
 // exists per-session — the diagnostics area (the last error it raised), the full query, timing, and
 // whether it was mid-transaction. That drawer is the point: it is where "which connection was this,
 // and what had gone wrong with it" gets answered without leaving the tab.
-export function Sessions({ sessions, crashRef, onThread }) {
+export function Sessions({ sessions, crashRef, onThread, opens }) {
   const [showIdle, setShowIdle] = useState(false)
   const [open, setOpen] = useState(null)
   const shown = showIdle ? sessions : sessions.filter((s) => !isIdleSession(s))
@@ -1016,7 +1022,7 @@ export function Sessions({ sessions, crashRef, onThread }) {
                     <td className="pr-2 text-muted">{s.state}</td>
                     <td className="max-w-[1px] truncate pr-2 font-mono" title={s.query}>{s.query}</td>
                   </tr>
-                  {isOpen && <tr className="border-t bg-surface2/40"><td /><td colSpan={7} className="px-2 py-2"><SessionDetail s={s} account={account} age={age} onThread={onThread} /></td></tr>}
+                  {isOpen && <tr className="border-t bg-surface2/40"><td /><td colSpan={7} className="px-2 py-2"><SessionDetail s={s} account={account} age={age} onThread={onThread} opens={opens} /></td></tr>}
                 </Fragment>
               )
             })}
@@ -1031,7 +1037,7 @@ export function Sessions({ sessions, crashRef, onThread }) {
 // a table cell. The diagnostics area comes first when there is one, because a session that was
 // sitting on an error is usually the one worth reading; then the account and timing, then the query
 // in full.
-function SessionDetail({ s, account, age, onThread }) {
+function SessionDetail({ s, account, age, onThread, opens }) {
   return (
     <div className="space-y-2">
       {s.lastErrno != null && (
@@ -1057,7 +1063,7 @@ function SessionDetail({ s, account, age, onThread }) {
       </div>
       {s.query && (
         <div>
-          <div className="text-[10px] uppercase tracking-wide text-muted">Query</div>
+          <div className="flex items-baseline gap-2 text-[10px] uppercase tracking-wide text-muted">Query{opens && <OpenInExplorer {...opens} className="text-[11px] normal-case tracking-normal" engine="mysql" text={s.query} database={s.db} title={`Session ${s.threadId}`} />}</div>
           <pre className="mt-0.5 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-surface2 p-2 font-mono text-[11px] text-fg">{s.query}</pre>
         </div>
       )}
@@ -1363,7 +1369,7 @@ export function NoTargets() {
 // the frame that names the bug is the first one that belongs to the program. The verdict line next
 // to it is the other half: a backtrace assembled from the wrong libraries is not a worse answer, it
 // is a different program's answer.
-export function CrashSummary({ state, frames, core, onExpand, onWatch }) {
+export function CrashSummary({ opens, state, frames, core, onExpand, onWatch }) {
   if (!state || state.status === 'idle') return null
   if (state.status === 'loading') {
     return (
@@ -1400,6 +1406,7 @@ export function CrashSummary({ state, frames, core, onExpand, onWatch }) {
               <p className="text-[10px] uppercase tracking-wide text-muted">
                 The thread was running
                 {v.query.length > v.query.text.length && <> — {v.query.length} bytes, truncated below</>}
+                {opens && <OpenInExplorer {...opens} className="ml-2 normal-case tracking-normal" engine="mysql" text={v.query.text} cut={v.query.length > v.query.text.length} title="The thread that crashed" />}
               </p>
               <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-all rounded bg-surface2 p-2 font-mono text-[10px] text-fg">
                 {v.query.text}

@@ -534,14 +534,24 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	c, code, err := a.pktStart(r.Context(), body)
+	if err != nil {
+		writeErr(w, code, err.Error())
+		return
+	}
+	writeJSON(w, code, c.public())
+}
+
+// pktStart starts a capture and returns once every tap listens, with the status to answer. The
+// Database Explorer starts one the same way before it runs a statement (dexoutcapture.go).
+func (a *App) pktStart(rctx context.Context, body pktStartBody) (*pktCapture, int, error) {
 	specs := body.Taps
 	single := len(specs) == 0
 	if single {
 		specs = []pktTapSpec{{StackID: body.StackID, NodeID: body.NodeID, Iface: body.Iface, Filter: body.Filter, AllPorts: body.AllPorts}}
 	}
 	if len(specs) > pktMaxTaps {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("a capture has at most %d taps", pktMaxTaps))
-		return
+		return nil, http.StatusBadRequest, fmt.Errorf("a capture has at most %d taps", pktMaxTaps)
 	}
 	seconds := pktClamp(body.Seconds, 1, pktMaxSeconds, 20)
 	// The packet ceiling is per capture: shared between the taps, so a path of four
@@ -562,22 +572,18 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 	for i, sp := range specs {
 		key := fmt.Sprintf("%d/%s", sp.StackID, sp.NodeID)
 		if seen[key] {
-			writeErr(w, http.StatusBadRequest, "the same node is tapped twice: "+sp.NodeID)
-			return
+			return nil, http.StatusBadRequest, fmt.Errorf("the same node is tapped twice: %s", sp.NodeID)
 		}
 		seen[key] = true
 		if err := pktValidateFilter(sp.Filter); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+			return nil, http.StatusBadRequest, err
 		}
 		if err := pktValidatePathFilter(sp.PathFilter); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+			return nil, http.StatusBadRequest, err
 		}
 		t, err := a.pktTapTarget(sp.StackID, sp.NodeID, !single)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+			return nil, http.StatusBadRequest, err
 		}
 		t.ID, t.Role = fmt.Sprintf("t%d", i+1), sp.Role
 		// "All ports" keeps the user's own filter but drops the port term, for chasing
@@ -593,8 +599,7 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 		c.Taps = append(c.Taps, t)
 	}
 	if err := a.pktPrepareAction(&body, c); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, http.StatusBadRequest, err
 	}
 	if body.Ring != nil {
 		// A recorder waits for its trigger: its duration is how long it may wait, and
@@ -605,9 +610,8 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 		for _, t := range c.Taps {
 			t.req.RingSlice = pktRingSlice
 		}
-		if err := a.pktRecorderStart(r.Context(), c); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+		if err := a.pktRecorderStart(rctx, c); err != nil {
+			return nil, http.StatusBadRequest, err
 		}
 	}
 	first := c.Taps[0]
@@ -642,12 +646,9 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 		}
 		cancel()
 		if single {
-			writeErr(w, http.StatusBadGateway, first.Error)
-			return
+			return nil, http.StatusBadGateway, fmt.Errorf("%s", first.Error)
 		}
-		writeErr(w, http.StatusBadGateway, "could not start every tap: "+strings.Join(failed, "; ")+
-			" — start again with skipFailed to capture without them")
-		return
+		return nil, http.StatusBadGateway, fmt.Errorf("could not start every tap: %s — start again with skipFailed to capture without them", strings.Join(failed, "; "))
 	}
 	for _, t := range c.Taps {
 		if t.State != "capturing" {
@@ -663,7 +664,7 @@ func (a *App) handlePktStart(w http.ResponseWriter, r *http.Request) {
 	a.pktRecorderArm(ctx, c)
 	go a.pktRunTaps(ctx, cancel, c)
 
-	writeJSON(w, http.StatusAccepted, c.public())
+	return c, http.StatusAccepted, nil
 }
 
 // pktRunCapture polls the node until tcpdump finishes, then fetches and decodes.
@@ -1260,7 +1261,9 @@ func (a *App) handlePktPacket(w http.ResponseWriter, r *http.Request) {
 		"packet": p,
 		"stream": stream,
 		"hex":    pktHexDump(frame),
-		"bytes":  len(frame),
+		// The statement to open in the Database Explorer, when the packet carries one.
+		"statement": dexInPacket(p),
+		"bytes":     len(frame),
 	})
 }
 

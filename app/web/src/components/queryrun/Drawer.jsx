@@ -115,7 +115,7 @@ export function Drawer({ runId, sel, cards, views, onClose, onExpect, height = 2
       <div className="overflow-auto px-3 pb-2" style={{ maxHeight: height }}>
         {body}
         {err && <p className="text-xs text-danger">{err}</p>}
-        {stmts && <StatementTable list={stmts} onExplore={onExplore && sel.card ? (s) => onExplore(sel.card, s) : null} />}
+        {stmts && <StatementTable list={stmts} onExplore={onExplore && sel.card ? (s, opts) => onExplore(sel.card, s, opts) : null} />}
         {stmts === null && (sel.kind === 'segment' || sel.kind === 'error' || sel.kind === 'second') && !err && <p className="text-xs text-muted">Reading statements…</p>}
       </div>
     </section>
@@ -133,6 +133,9 @@ function ErrorSparkline({ secs, cls }) {
     </svg>
   )
 }
+
+// A plan is of a statement that reads or changes rows.
+export const canPlan = (s) => /^\s*(?:\/\*[\s\S]*?\*\/\s*)*\(?\s*(?:select|insert|update|delete|replace|with|merge|table|values)\b/i.test(s.sql || '')
 
 export function StatementTable({ list, onExplore }) {
   if (!list.length) return <p className="text-xs text-muted">No statements were kept for this stretch (the log keeps the last 2,000 and every one that failed or took over a second).</p>
@@ -155,8 +158,13 @@ export function StatementTable({ list, onExplore }) {
             <td className={`pr-2 ${s.outcome === 'ok' ? 'text-muted' : s.outcome === 'cut' ? 'text-warning' : 'text-danger'}`} title={s.message || ''}>
               {s.outcome}{s.class ? ` · ${s.class}` : ''}{s.code ? ` ${s.code}` : ''}{s.rows != null ? ` · ${fmtN(s.rows)} rows` : ''}
             </td>
-            <td className="font-mono"><span title={s.sql}>{clip(s.sql, 110)}</span>{s.message && <div className="text-danger">{clip(s.message, 160)}</div>}</td>
-            {onExplore && <td className="whitespace-nowrap pl-2 text-right"><button type="button" className="text-primary hover:underline" onClick={() => onExplore(s)} title="Open this statement in a Database Explorer tab, with the values it ran with. It is not run there.">Open in Explorer</button></td>}
+            <td className="font-mono"><span title={s.full || s.sql}>{clip(s.sql, 110)}</span>{s.message && <div className="text-danger">{clip(s.message, 160)}</div>}</td>
+            {onExplore && (
+              <td className="whitespace-nowrap pl-2 text-right">
+                {canPlan(s) && <button type="button" className="mr-2 text-primary hover:underline" onClick={() => onExplore(s, { plan: true })} title="Open this statement in a Database Explorer tab ready for its plan and its cost, with the values it ran with. It is not run there.">Plan and cost</button>}
+                <button type="button" className="text-primary hover:underline" onClick={() => onExplore(s)} title={s.outcome && s.outcome !== 'ok' ? 'Open this statement in a Database Explorer tab, with its error and what the server knows about it. It is not run there.' : 'Open this statement in a Database Explorer tab, with the values it ran with. It is not run there.'}>Open in Explorer</button>
+              </td>
+            )}
           </tr>
         ))}
       </tbody>

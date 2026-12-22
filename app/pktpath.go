@@ -290,6 +290,8 @@ func pktProxyBackends(doc designDoc, proxy designNode) []designNode {
 		}
 		if ok {
 			frameID = f.ID
+		} else if _, f, bn, ok := proxysqlPGBackend(doc, proxy.ID); ok {
+			frameID, nodeID = f.ID, bn.ID
 		}
 	case "haproxy":
 		if f, _, ok := haproxyBackend(doc, proxy.ID); ok {
@@ -318,8 +320,9 @@ func pktProposePath(stackID int64, doc designDoc, from, to string, include []str
 	for _, n := range doc.Nodes {
 		nodes[n.ID] = n
 	}
+	// No client node: DBCanvas itself asks (a Database Explorer session), and has no tap.
 	client, ok := nodes[from]
-	if !ok {
+	if !ok && from != "" {
 		return plan, fmt.Errorf("the stack has no node %q", from)
 	}
 	target, ok := nodes[to]
@@ -377,6 +380,9 @@ func pktProposePath(stackID int64, doc designDoc, from, to string, include []str
 		}
 	}
 	frontPort := pktServicePort(front.Type)
+	if front.Type == "proxysql" && len(servers) > 0 && engineForType(servers[0].Type) == "postgres" {
+		frontPort = proxysqlPGPort
+	}
 	serverAddrs := func() []string {
 		var out []string
 		for _, s := range servers {
@@ -434,7 +440,9 @@ func pktProposePath(stackID int64, doc designDoc, from, to string, include []str
 	}
 
 	// The taps, in the order they matter.
-	add(client, pktPathClient, fmt.Sprintf("where the operation starts: its connection to %s on port %d and its DNS lookups", front.Label, frontPort))
+	if client.ID != "" {
+		add(client, pktPathClient, fmt.Sprintf("where the operation starts: its connection to %s on port %d and its DNS lookups", front.Label, frontPort))
+	}
 	for _, p := range proxies {
 		add(p, pktPathProxy, fmt.Sprintf("sits between the client and %s: which backend got the statement and the time it added", pktLabels(servers)))
 	}
@@ -531,6 +539,9 @@ func pktProposePath(stackID int64, doc designDoc, from, to string, include []str
 		port := 0
 		if d.role != pktPathClient {
 			port = pktServicePort(d.n.Type)
+			if d.n.ID == front.ID {
+				port = frontPort
+			}
 			if d.role == pktPathDirectory {
 				port = 389
 			} else if d.role == pktPathKDC {
@@ -698,6 +709,10 @@ func (a *App) handlePktPaths(w http.ResponseWriter, r *http.Request) {
 	var include []string
 	if s := q.Get("include"); s != "" {
 		include = strings.Split(s, ",")
+	}
+	if q.Get("from") == "" {
+		writeErr(w, http.StatusBadRequest, "name the client node of the path in from")
+		return
 	}
 	hosts := a.pktStackHosts(r.Context(), []int64{stackID})
 	addr := map[string]string{}

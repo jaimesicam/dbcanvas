@@ -117,8 +117,9 @@ type qrStmtLog struct {
 	Iteration int64  `json:"iteration"`
 	Step      int    `json:"step"`
 	Part      string `json:"part,omitempty"` // setup | body | teardown
-	SQL       string `json:"sql"`
-	Start     int64  `json:"start"` // ms from the run's start
+	SQL       string `json:"sql"`            // its first 300 bytes
+	Full      string `json:"full,omitempty"` // the whole of a longer one, within qrLogText
+	Start     int64  `json:"start"`          // ms from the run's start
 	End       int64  `json:"end"`
 	Outcome   string `json:"outcome"` // ok | error | cut | left running
 	Class     string `json:"class,omitempty"`
@@ -131,6 +132,9 @@ const (
 	qrLogRecent  = 2000
 	qrLogNotable = 10000
 	qrSegsMax    = 2000 // per session; older ones merge into one
+	// qrLogText bounds the whole statement texts one card keeps: a card of megabyte INSERTs
+	// would otherwise hold them all, and save them. The oldest give theirs up first.
+	qrLogText = 4 << 20
 )
 
 // qrErrClass is what is kept of one class of error on one card.
@@ -152,6 +156,7 @@ type qrRecorder struct {
 	segs    [][]qrSeg // per session
 	recent  []qrStmtLog
 	notable []qrStmtLog
+	text    int // bytes of Full in recent and notable
 	errs    map[string]*qrErrClass
 	total   qrHist
 }
@@ -262,13 +267,39 @@ func (r *qrRecorder) seg(session int, state, why string, t time.Time) {
 func (r *qrRecorder) stmt(l qrStmtLog) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if len(l.Full) > qrLogText/4 {
+		l.Full = ""
+	}
 	r.recent = append(r.recent, l)
-	if len(r.recent) > qrLogRecent {
-		r.recent = r.recent[len(r.recent)-qrLogRecent:]
+	r.text += len(l.Full)
+	for len(r.recent) > qrLogRecent {
+		r.text -= len(r.recent[0].Full)
+		r.recent = r.recent[1:]
 	}
 	if (l.Outcome != "ok" || l.End-l.Start > 1000) && len(r.notable) < qrLogNotable {
 		r.notable = append(r.notable, l)
+		r.text += len(l.Full)
 	}
+	if r.text > qrLogText {
+		// Down to three quarters, so that this is not done again for every statement.
+		for _, list := range [][]qrStmtLog{r.recent, r.notable} {
+			for i := range list {
+				if r.text <= qrLogText/4*3 {
+					return
+				}
+				r.text -= len(list[i].Full)
+				list[i].Full = ""
+			}
+		}
+	}
+}
+
+// qrWhole is a statement's text for the log when its first 300 bytes are not all of it.
+func qrWhole(sql string) string {
+	if len(sql) <= 300 {
+		return ""
+	}
+	return sql
 }
 
 // sample sets the session counts of the current second.

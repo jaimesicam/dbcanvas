@@ -9,8 +9,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, inputCls } from '../ui.jsx'
 import { nudgeHandoff, sendHandoff } from '../../lib/handoff.js'
+import { connName, runCell } from '../../lib/dbxNotebook.js'
+import { cardToSpec, normalizeCard } from '../queryrun/model.js'
+import { KeepButton } from './KeepButton.jsx'
 import { stripVertical } from '../../lib/dbxText.js'
-import { cardsPayload, isInteger, loopReason, paramProblem, paramsIn, serverOf, tabCard, txControl } from '../../lib/dbxLoop.js'
+import { queryrunApi } from '../../lib/queryrunApi.js'
+import { cardsPayload, gateOf, isInteger, loopReason, paramProblem, paramsIn, runnerNodeId, serverOf, tabCard, txControl } from '../../lib/dbxLoop.js'
 
 function send(cards, notes) {
   sendHandoff('qr-cards', JSON.stringify(cardsPayload(cards, notes)))
@@ -61,26 +65,41 @@ const small = `${inputCls} !py-1 !text-xs`
 
 // LoopDialog previews cards. With sources (a tab) it makes the card from the one chosen; with cards
 // (a split) they are already made.
-export function LoopDialog({ tab, conn, sources, cards: made, notes: madeNotes = [], runs = 0, onClose }) {
+// gate is a watched value (lib/dbxLoop.js gateFrom) offered as the run condition; with it the
+// statement to loop is written here, since the tab holds the one that was watched.
+export function LoopDialog({ tab, conn, conns, sources, cards: made, notes: madeNotes = [], runs = 0, gate = null, onClose }) {
   const [src, setSrc] = useState(sources ? sources[0].id : '')
   const [choices, setChoices] = useState({})
   const [edits, setEdits] = useState(runs ? { a: { count: runs } } : {}) // by card id: threads, count, txn
-  const text = sources ? (sources.find((s) => s.id === src) || sources[0]).text : ''
+  const [typed, setTyped] = useState(gate ? gate.body || '' : null)
+  const [cond, setCond] = useState(gate ? { on: true, op: '>', value: String(gate.value ?? 0) } : null)
+  const [held, setHeld] = useState({}) // the accounts of each server, by its key
+  const text = typed !== null ? typed : sources ? (sources.find((s) => s.id === src) || sources[0]).text : ''
   const names = useMemo(() => (sources ? paramsIn(text) : []), [sources, text])
   const { cards, notes } = useMemo(() => {
     if (!sources) return { cards: made || [], notes: madeNotes }
     const r = tabCard(tab, conn, text, choices)
     return { cards: [r.card], notes: r.notes }
   }, [sources, made, madeNotes, tab, conn, text, choices])
-  const final = cards.map((c) => ({ ...c, ...edits[c.id] }))
+  const final = cards.map((c) => ({ ...c, ...(cond?.on ? { gate: gateOf(gate, cond.op, cond.value) } : {}), ...edits[c.id] }))
   const edit = (id, p) => setEdits((e) => ({ ...e, [id]: { ...e[id], ...p } }))
   const whole = (v, lo, hi) => isInteger(v) && Number(v) >= lo && Number(v) <= hi
   const problem = paramProblem(names, tab?.params, choices)
     || (final.some((c) => !whole(c.threads, 1, 64)) ? 'Sessions is a number from 1 to 64.' : '')
     || (final.some((c) => !whole(c.count, 0, 1e12)) ? 'Runs is a whole number. 0 runs until stopped.' : '')
-    || (final.some((c) => !(c.sql || '').trim()) ? 'A card has no statement.' : '')
-  const accounts = [...new Set(final.map((c) => c.account).filter(Boolean))]
-  const other = tab?.session?.user && accounts[0] && tab.session.user !== accounts[0] ? tab.session.user : ''
+    || (final.some((c) => !(c.sql || '').trim()) ? (gate ? 'Write the statement to loop.' : 'A card has no statement.') : '')
+    || (cond?.on && !/^-?\d+(\.\d+)?$/.test(cond.value.trim()) ? 'The run condition needs a number.' : '')
+  const keyOf = (c) => `${c.stackId}/${c.nodeId}`
+  const servers = [...new Set(cards.map(keyOf))].join(' ')
+
+  // The accounts a card can connect as, by name; the password stays on the server.
+  useEffect(() => {
+    let live = true
+    for (const c of new Map(cards.map((x) => [keyOf(x), x])).values()) {
+      queryrunApi.accounts(c.stackId, c.nodeId).then((d) => { if (live) setHeld((h) => ({ ...h, [keyOf(c)]: d.accounts || [] })) }).catch(() => {})
+    }
+    return () => { live = false }
+  }, [servers]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
@@ -97,7 +116,26 @@ export function LoopDialog({ tab, conn, sources, cards: made, notes: madeNotes =
           <p className="mt-0.5 text-xs text-muted">{final.length === 1 ? 'This card is' : `These ${final.length} cards are`} added to the Query Runner{'\u2019'}s draft. Nothing starts until you press Run there.</p>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-auto px-5 py-3">
-          {sources && sources.length > 1 && (
+          {typed !== null && (
+            <label className="block text-xs">The statement to loop
+              <textarea value={typed} onChange={(e) => setTyped(e.target.value)} rows={3} spellCheck={false} placeholder="UPDATE orders SET \u2026"
+                className="ui-input mt-1 w-full resize-y rounded-md border bg-bg p-2 font-mono text-xs outline-none focus:border-primary" />
+            </label>
+          )}
+          {cond && (
+            <div className="rounded-lg border p-3 text-xs">
+              <label className="flex flex-wrap items-center gap-1.5">
+                <input type="checkbox" checked={cond.on} onChange={(e) => setCond({ ...cond, on: e.target.checked })} />
+                Run only while <code className="font-mono">{gate.label}</code>
+                <select aria-label="Comparison" value={cond.op} disabled={!cond.on} onChange={(e) => setCond({ ...cond, op: e.target.value })} className={`${small} !w-auto`}>{['>', '>=', '<', '<=', '=', '!='].map((o) => <option key={o}>{o}</option>)}</select>
+                <input aria-label="Value" value={cond.value} disabled={!cond.on} onChange={(e) => setCond({ ...cond, value: e.target.value })} className={`${small} !w-24`} />
+                <span className="text-muted">It was {gate.value} when you picked it.</span>
+              </label>
+              <pre className="mt-1.5 whitespace-pre-wrap break-words font-mono text-[11px] text-muted">{gate.sql}</pre>
+              {gate.note && <p className="mt-1 text-muted">{gate.note}</p>}
+            </div>
+          )}
+          {typed === null && sources && sources.length > 1 && (
             <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
               <legend className="sr-only">What to send</legend>
               {sources.map((s) => (
@@ -114,7 +152,8 @@ export function LoopDialog({ tab, conn, sources, cards: made, notes: madeNotes =
               <section key={c.id} aria-label={`Card ${c.label}`} className="rounded-lg border">
                 <header className="flex flex-wrap items-center gap-2 border-b bg-surface2/50 px-3 py-1.5 text-xs">
                   <b className="font-semibold">{c.label}</b>
-                  <span className="text-muted">{c.server}{c.database ? ` · ${c.database}` : ''}{c.account ? ` · as ${c.account}` : ''}</span>
+                  <span className="text-muted">{c.server}{c.database ? ` · ${c.database}` : ''}</span>
+                  <Account card={c} held={held[keyOf(c)]} onChange={(account) => edit(c.id, { account })} />
                   {c.start?.kind === 'card' && <span className="ml-auto text-muted">{startText(c, final)}</span>}
                 </header>
                 <div className="space-y-2 p-3">
@@ -139,16 +178,14 @@ export function LoopDialog({ tab, conn, sources, cards: made, notes: madeNotes =
             )
           })}
           {notes.length > 0 && <ul className="list-inside list-disc space-y-0.5 text-xs text-muted">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-          {accounts.length > 0 && (
-            <p className="text-xs text-muted">
-              {accounts.length === 1 ? <>The cards connect as <b className="font-medium text-fg">{accounts[0]}</b>, the account DBCanvas uses for {final.length > 1 ? 'these servers' : 'this server'}.</> : 'Each card connects as the account shown on it.'}
-              {other ? ` This tab runs as ${other}, which a card cannot choose yet.` : ' A card cannot choose another account yet.'}
-            </p>
-          )}
+          {final.some((c) => c.account && c.account !== c.usual) && <p className="text-xs text-muted">What the run reads to time the cards and to end their statements still uses the server's usual account.</p>}
         </div>
         <div className="flex items-center justify-end gap-2 border-t px-5 py-3">
           {problem && <span role="alert" className="mr-auto text-xs text-danger">{problem}</span>}
           <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+          <KeepButton variant="outline" disabled={!!problem} why={problem} title="Put these cards in the open notebook, where Run all starts them and keeps the outcome"
+            cell={() => runCell({ name: final.length > 1 ? `${final[0].label} and ${final[1].label}` : final[0].label, cards: final.map((c, i) => cardToSpec(normalizeCard({ ...c, id: c.id || `c${i}` }, i))),
+              about: (c) => { const f = final.find((x) => x.id === c.id) || {}; const on = (conns || [conn]).find((x) => x && String(x.stackId) === String(f.stackId) && runnerNodeId(x) === f.nodeId); return { connection: connName(on) || f.server || '', engine: on ? on.engine : '' } } })} />
           <Button size="sm" disabled={!!problem} why={problem} onClick={() => { send(final.map((c) => ({ ...c, threads: Number(c.threads), count: Number(c.count) })), notes); onClose() }}>Send to Query Runner</Button>
         </div>
       </div>
@@ -163,6 +200,20 @@ export function startText(c, cards) {
   if (c.start.event === 'finishes') return `starts when ${who} finishes`
   if (c.start.event === 'running') return `starts after ${who} has been running ${c.start.minRunningMs} ms`
   return `starts after ${who} starts`
+}
+
+// Account names who a card connects as, with a choice where DBCanvas holds more than one account.
+export function Account({ card, held = [], onChange }) {
+  const now = card.account || card.usual || ''
+  if (held.length < 2) return now ? <span className="text-muted">as {now}</span> : null
+  return (
+    <label className="inline-flex items-center gap-1 text-muted">as
+      <select aria-label={`Account of ${card.label}`} value={now} onChange={(e) => onChange(e.target.value === card.usual ? '' : e.target.value)} className={`${small} !w-auto`}>
+        {!held.some((h) => h.name === now) && <option value={now}>{now}</option>}
+        {held.map((h) => <option key={h.name} value={h.name}>{h.name} ({h.what})</option>)}
+      </select>
+    </label>
+  )
 }
 
 function Script({ name, text }) {

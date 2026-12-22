@@ -1,6 +1,7 @@
 // Find and replace, over the editor's text.
 import { useEffect, useRef } from 'react'
 import { Icon } from '../../Icons.jsx'
+import { keyIs } from '../../../lib/dbxKeys.js'
 
 export function FindBar({ find, patch, count, current, onStep, onReplace, onReplaceAll, onClose }) {
   const box = useRef(null)
@@ -8,8 +9,8 @@ export function FindBar({ find, patch, count, current, onStep, onReplace, onRepl
   const input = 'ui-input w-40 rounded border bg-bg px-1.5 py-0.5 font-mono text-xs outline-none focus:border-primary'
   const btn = 'rounded border px-1.5 py-0.5 text-[11px] enabled:hover:bg-surface2 disabled:opacity-50'
   const key = (e, enter) => {
-    if (e.key === 'Enter') { e.preventDefault(); enter(e.shiftKey ? -1 : 1) }
-    if (e.key === 'Escape') { e.preventDefault(); onClose() }
+    const back = keyIs(e, 'searchBack')
+    if (back || keyIs(e, 'searchNext')) { e.preventDefault(); enter(back ? -1 : 1) } else if (keyIs(e, 'leave')) { e.preventDefault(); onClose() }
     e.stopPropagation()
   }
   return (

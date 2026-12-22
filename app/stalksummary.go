@@ -98,8 +98,11 @@ type vsModel struct {
 		// ArchiveID and Note identify a *kept* capture. Two captures of one host
 		// minutes apart are otherwise indistinguishable, which makes them
 		// impossible to tell apart in a comparison.
-		ArchiveID int64  `json:"archiveId,omitempty"`
-		Note      string `json:"note,omitempty"`
+		ArchiveID int64 `json:"archiveId,omitempty"`
+		// The node it was taken on, when DBCanvas took it: its statements open there.
+		StackID int64  `json:"stackId,omitempty"`
+		NodeID  string `json:"nodeId,omitempty"`
+		Note    string `json:"note,omitempty"`
 	} `json:"source"`
 	Summary struct {
 		Facts    map[string]string  `json:"facts"`    // static: cpus, ram, version…
@@ -975,6 +978,7 @@ func parseInnodbStatus(m *vsModel, groups ...[]namedFile) {
 				"thread": a.threadId, "trx": a.trxId, "status": a.status,
 				"active": strconv.FormatFloat(a.activeSec, 'f', 0, 64), "rowLocks": strconv.FormatFloat(a.rowLocks, 'f', 0, 64),
 				"lockWait": boolStr(a.lockWait), "seen": strconv.Itoa(a.seen), "query": truncate(a.query, 400)})
+			vsWhole(rows[len(rows)-1], "query", a.query, 400)
 		}
 		sort.Slice(rows, func(i, j int) bool { return num(rows[i]["active"]) > num(rows[j]["active"]) })
 		m.InnodbTrx = rows
@@ -1346,6 +1350,7 @@ func parseProcesslist(m *vsModel, files []namedFile) {
 				"time": strconv.FormatFloat(a.maxTime, 'f', 0, 64), "seen": strconv.Itoa(a.seen),
 				"info": truncate(info, 400),
 			})
+			vsWhole(rows[len(rows)-1], "info", info, 400)
 		}
 		sort.Slice(rows, func(i, j int) bool { return num(rows[i]["time"]) > num(rows[j]["time"]) })
 		if len(rows) > 300 {
@@ -2329,6 +2334,14 @@ func splitColon(line string) (k, v string, ok bool) {
 	return strings.TrimSpace(line[:i]), strings.TrimSpace(line[i+1:]), true
 }
 
+// vsWhole keeps the whole of a statement that truncate shortened for the table, under key+"Full":
+// it is what opens in the Database Explorer.
+func vsWhole(row map[string]string, key, text string, n int) {
+	if text = strings.TrimSpace(text); len(text) > n && len(text) <= 1<<18 {
+		row[key+"Full"] = text
+	}
+}
+
 func truncate(s string, n int) string {
 	s = strings.TrimSpace(s)
 	if len(s) > n {
@@ -2386,6 +2399,7 @@ func (a *App) handleStalkNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "parse pt-stalk archive: "+err.Error())
 		return
 	}
+	model.Source.StackID, model.Source.NodeID = dep.StackID, dep.NodeID
 	writeJSON(w, http.StatusOK, model)
 }
 
@@ -2506,6 +2520,8 @@ func parseLockWaits(m *vsModel, files []namedFile) {
 			"waiters":      strconv.FormatFloat(a.maxWaiters, 'f', 0, 64),
 			"seen":         strconv.Itoa(a.seen),
 		})
+		vsWhole(rows[len(rows)-1], "blockingQuery", a.blockingQuery, 300)
+		vsWhole(rows[len(rows)-1], "waitingQuery", a.waitingQuery, 300)
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		return num(rows[i]["waitSeconds"]) > num(rows[j]["waitSeconds"])
@@ -2639,6 +2655,7 @@ func parseTrxCensus(m *vsModel, files []namedFile) {
 			"seen":  strconv.Itoa(a.seen),
 			"query": truncate(a.query, 300),
 		})
+		vsWhole(rows[len(rows)-1], "query", a.query, 300)
 	}
 	sort.Slice(rows, func(i, j int) bool { return num(rows[i]["ageSec"]) > num(rows[j]["ageSec"]) })
 	m.TrxCensus = rows

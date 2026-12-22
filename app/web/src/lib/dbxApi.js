@@ -6,6 +6,8 @@
 // should suggest, how a CSV field is quoted — and rules are worth testing off-browser
 // (see smoke/render.jsx). The components stay about layout.
 
+import { splitStatements } from './dbxSplit.js'
+
 export async function request(method, path, body) {
   const opts = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' }
   if (body !== undefined) opts.body = JSON.stringify(body)
@@ -38,8 +40,8 @@ const qs = (params) => {
 export const dbxApi = {
   connections: () => request('GET', '/api/dbexplorer/connections'),
   connection: (id) => request('GET', `/api/dbexplorer/connections/${cid(id)}`),
-  databases: (id) => request('GET', `/api/dbexplorer/connections/${cid(id)}/databases`),
-  schemas: (id, database) => request('GET', `/api/dbexplorer/connections/${cid(id)}/schemas${qs({ database })}`),
+  databases: (id, runAs) => request('GET', `/api/dbexplorer/connections/${cid(id)}/databases${qs({ runAs })}`),
+  schemas: (id, database, runAs) => request('GET', `/api/dbexplorer/connections/${cid(id)}/schemas${qs({ database, runAs })}`),
   objects: (id, p) => request('GET', `/api/dbexplorer/connections/${cid(id)}/objects${qs(p)}`),
   object: (id, p) => request('GET', `/api/dbexplorer/connections/${cid(id)}/object${qs(p)}`),
   viewData: (id, p) => request('GET', `/api/dbexplorer/connections/${cid(id)}/viewdata${qs(p)}`),
@@ -52,7 +54,6 @@ export const dbxApi = {
   sessionKeep: (id) => request('POST', `/api/dbexplorer/sessions/${id}/keep`),
   sessionReset: (id) => request('POST', `/api/dbexplorer/sessions/${id}/reset`),
   sessionClose: (id) => request('DELETE', `/api/dbexplorer/sessions/${id}`),
-  mutate: (req) => request('POST', '/api/dbexplorer/mutate', req),
   // filters: q, engine, connection, failed=1, pinned=1, slowMs, since, digest, limit.
   history: (f) => request('GET', `/api/dbexplorer/history${qs(typeof f === 'object' ? f : { limit: f })}`),
   historyGroups: (f) => request('GET', `/api/dbexplorer/history/groups${qs(f)}`),
@@ -68,7 +69,10 @@ export const dbxApi = {
   deleteSaved: (id) => request('DELETE', `/api/dbexplorer/saved/${id}`),
   // The editor: names to complete (app/dexsuggest.go), and an aggregation stage by stage.
   suggest: (id, p) => request('GET', `/api/dbexplorer/connections/${cid(id)}/suggest${qs(p)}`),
-  pipeline: (id, p) => request('POST', `/api/dbexplorer/connections/${cid(id)}/pipeline`, p),
+  pipeline: (id, { runAs, ...p }) => request('POST', `/api/dbexplorer/connections/${cid(id)}/pipeline${qs({ runAs })}`, p),
+  checks: (id) => request('GET', `/api/dbexplorer/checks${qs({ connectionId: id })}`),
+  // What :name parameters were run with before (app/dexparams.go): {values: {name: [{value, type}]}}.
+  paramValues: (names) => request('GET', `/api/dbexplorer/params?${names.map((n) => `name=${encodeURIComponent(n)}`).join('&')}`),
 }
 
 // ------------------------------------------------------------------ cell values
@@ -425,61 +429,9 @@ export const KIND_ICON = {
 // DESTRUCTIVE are the statements the editor asks about before running. It is not a
 // security control — a lab database is meant to be written to — it is the difference
 // between running a DROP and running one on purpose.
-const DESTRUCTIVE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(DROP|TRUNCATE|DELETE|ALTER|RENAME|GRANT|REVOKE|SHUTDOWN|FLUSH|RESET|KILL)\b/i
+const DESTRUCTIVE = /^(?:\/\*M?!\d*\s*)?(DROP|TRUNCATE|DELETE|ALTER|RENAME|GRANT|REVOKE|SHUTDOWN|FLUSH|RESET|KILL)\b/i
 
-export const isDestructiveSQL = (sql) => splitStatements(sql || '').some((b) => DESTRUCTIVE.test(sql.slice(b.start, b.end)))
+export const isDestructiveSQL = (sql, engine) => splitStatements(sql, engine).some((b) => DESTRUCTIVE.test(sql.slice(b.code, b.end)))
 
-// splitStatements finds statement boundaries outside quotes and comments — the same
-// rule the server splits on, so "run the statement I am in" picks the statement the
-// server would then run.
-export function splitStatements(sql) {
-  const out = []
-  let start = 0
-  let q = null
-  for (let i = 0; i < sql.length; i += 1) {
-    const c = sql[i]
-    if (q) {
-      if (c === '\\' && q !== '`') { i += 1; continue }
-      if (c === q) q = null
-      continue
-    }
-    if (c === "'" || c === '"' || c === '`') { q = c; continue }
-    if (c === '$') {
-      const tag = /^\$[A-Za-z0-9_]*\$/.exec(sql.slice(i, i + 70))
-      const j = tag ? sql.indexOf(tag[0], i + tag[0].length) : -1
-      if (j >= 0) i = j + tag[0].length - 1
-      continue
-    }
-    if (c === '#' && /[ \t]/.test(sql[i + 1] || '')) { while (i < sql.length && sql[i] !== '\n') i += 1; continue }
-    if (c === '-' && sql[i + 1] === '-') { while (i < sql.length && sql[i] !== '\n') i += 1; continue }
-    if (c === '/' && sql[i + 1] === '*') { const j = sql.indexOf('*/', i + 2); i = j < 0 ? sql.length : j + 1; continue }
-    // The clients' own terminators (\G, \gx: lib/dbxFormat.js) end a statement too, and stay on it.
-    const own = c === '\\' && /^\\(gx|x|[Gg])(?=\s|;|$)/.exec(sql.slice(i, i + 4))
-    if (own) {
-      const end = i + own[0].length
-      if (sql.slice(start, i).trim()) out.push({ start, end })
-      start = end
-      i = end - 1
-      continue
-    }
-    if (c === ';') {
-      if (sql.slice(start, i).trim()) out.push({ start, end: i })
-      start = i + 1
-    }
-  }
-  if (sql.slice(start).trim()) out.push({ start, end: sql.length })
-  return out
-}
-
-// statementAt is the statement the caret sits in, for Run-current-statement.
-export function statementAt(sql, caret) {
-  const bounds = splitStatements(sql || '')
-  if (!bounds.length) return ''
-  for (const b of bounds) {
-    if (caret >= b.start && caret <= b.end) return sql.slice(b.start, b.end).trim()
-  }
-  const last = bounds[bounds.length - 1]
-  return sql.slice(last.start, last.end).trim()
-}
-
+export { splitStatements, statementAt } from './dbxSplit.js'
 export { formatSQL } from './dbxFormat.js'

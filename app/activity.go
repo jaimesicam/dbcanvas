@@ -53,10 +53,23 @@ type actSession struct {
 	NetSent   *int64   `json:"netSent,omitempty"`
 	NetRecv   *int64   `json:"netRecv,omitempty"`
 	Killable  bool     `json:"killable"`
+	// MongoDB: the plan the server uses now, what it has read by it, and the command as extended
+	// JSON, for explaining it or opening it in a tab.
+	Plan string `json:"planSummary,omitempty"`
+	Keys *int64 `json:"keysExamined,omitempty"`
+	Docs *int64 `json:"docsExamined,omitempty"`
+	Doc  string `json:"commandDoc,omitempty"`
+	// NameOnly: Statement is a command's name, because the server keeps no more (Valkey).
+	NameOnly bool `json:"nameOnly,omitempty"`
 	// Backend is the database connection a proxy session is on (ProxySQL), resolved to its node.
 	Backend *actBackend `json:"backend,omitempty"`
 	// Owner is the DBCanvas tool whose session it is, where the Explorer can tell.
 	Owner *actOwner `json:"owner,omitempty"`
+	// In the Explorer's list of a whole cluster: the member it is on, that member's connection, and
+	// the id it has there.
+	Member        string `json:"member,omitempty"`
+	MemberID      string `json:"memberId,omitempty"`
+	MemberSession string `json:"memberSession,omitempty"`
 }
 
 type actWait struct {
@@ -134,25 +147,16 @@ SELECT JSON_OBJECT('k','waits','v', JSON_ARRAYAGG(JSON_OBJECT(
   'waiter', rt.PROCESSLIST_ID, 'blocker', bt.PROCESSLIST_ID, 'kind', LOWER(rl.LOCK_TYPE), 'mode', rl.LOCK_MODE,
   'bmode', bl.LOCK_MODE, 'object', CONCAT_WS('.', rl.OBJECT_SCHEMA, rl.OBJECT_NAME), 'index', rl.INDEX_NAME,
   'data', LEFT(rl.LOCK_DATA, 200), 'wait', TIMESTAMPDIFF(SECOND, rx.trx_wait_started, NOW()))))
-  FROM performance_schema.data_lock_waits w
-  JOIN performance_schema.data_locks rl ON rl.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID AND rl.ENGINE = w.ENGINE
-  JOIN performance_schema.data_locks bl ON bl.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID AND bl.ENGINE = w.ENGINE
-  JOIN performance_schema.threads rt ON rt.THREAD_ID = w.REQUESTING_THREAD_ID
-  JOIN performance_schema.threads bt ON bt.THREAD_ID = w.BLOCKING_THREAD_ID
-  LEFT JOIN information_schema.INNODB_TRX rx ON rx.trx_mysql_thread_id = rt.PROCESSLIST_ID;
+  FROM ` + lockMyWaitsLocks + `
+  LEFT JOIN information_schema.INNODB_TRX rx ON rx.trx_mysql_thread_id = rt.PROCESSLIST_ID
+  WHERE rt.PROCESSLIST_ID IS NOT NULL;
 SELECT JSON_OBJECT('k','waits_is','v', JSON_ARRAYAGG(JSON_OBJECT(
   'waiter', r.trx_mysql_thread_id, 'blocker', b.trx_mysql_thread_id, 'kind', LOWER(l.lock_type), 'mode', l.lock_mode,
   'object', l.lock_table, 'index', l.lock_index, 'data', LEFT(l.lock_data, 200),
   'wait', TIMESTAMPDIFF(SECOND, r.trx_wait_started, NOW()))))
-  FROM information_schema.INNODB_LOCK_WAITS w
-  JOIN information_schema.INNODB_TRX r ON r.trx_id = w.requesting_trx_id
-  JOIN information_schema.INNODB_TRX b ON b.trx_id = w.blocking_trx_id
+  FROM ` + lockMyWaitsOld + `
   LEFT JOIN information_schema.INNODB_LOCKS l ON l.lock_id = w.requested_lock_id;
-SELECT JSON_OBJECT('k','mdl','v', JSON_ARRAYAGG(JSON_OBJECT(
-  't', t.PROCESSLIST_ID, 'obj', CONCAT_WS('.', m.OBJECT_SCHEMA, m.OBJECT_NAME), 'type', m.LOCK_TYPE, 'status', m.LOCK_STATUS)))
-  FROM performance_schema.metadata_locks m JOIN performance_schema.threads t ON t.THREAD_ID = m.OWNER_THREAD_ID
-  WHERE m.OBJECT_TYPE = 'TABLE' AND t.PROCESSLIST_ID IS NOT NULL AND (m.OBJECT_SCHEMA, m.OBJECT_NAME) IN
-  (SELECT OBJECT_SCHEMA, OBJECT_NAME FROM performance_schema.metadata_locks WHERE LOCK_STATUS = 'PENDING' AND OBJECT_TYPE = 'TABLE');
+` + lockReadMyMDLWaits + `;
 SELECT JSON_OBJECT('k','history','v', JSON_ARRAYAGG(JSON_OBJECT('t', t.PROCESSLIST_ID, 'sql', LEFT(h.SQL_TEXT, 600), 'seq', h.EVENT_ID)))
   FROM performance_schema.events_statements_history h JOIN performance_schema.threads t ON t.THREAD_ID = h.THREAD_ID
   JOIN information_schema.INNODB_TRX x ON x.trx_mysql_thread_id = t.PROCESSLIST_ID
@@ -658,25 +662,10 @@ func clipRaw(s string, n int) string {
 
 // --------------------------------------------------------------------------- PostgreSQL
 
-// A row wait in PostgreSQL is a wait on the writer's transaction id, so the lock's object
-// names the table the waiter is writing to. (No SQL comments: the text is sent as one line.)
+// activityPGSQL is what Activity asks a server. (No SQL comments: the text is sent as one line.)
 const activityPGSQL = `SELECT json_build_object(
- 'sessions', (SELECT coalesce(json_agg(json_build_object(
-    'id', a.pid, 'user', a.usename, 'host', coalesce(a.client_addr::text, a.client_hostname, 'local'), 'db', a.datname,
-    'cmd', a.state, 'wtype', a.wait_event_type, 'wait', a.wait_event,
-    'time', extract(epoch from now() - coalesce(a.state_change, a.backend_start)),
-    'qtime', extract(epoch from now() - a.query_start),
-    'trxAge', extract(epoch from now() - a.xact_start), 'info', left(a.query, 4000), 'app', a.application_name,
-    'blockedBy', pg_blocking_pids(a.pid))), '[]')
-   FROM pg_stat_activity a WHERE a.pid <> pg_backend_pid() AND a.backend_type = 'client backend'),
- 'locks', (SELECT coalesce(json_agg(json_build_object('pid', l.pid, 'type', l.locktype, 'mode', l.mode,
-    'object', coalesce(c.relname, l.relation::text,
-      (SELECT 'a row in ' || string_agg(DISTINCT c2.relname, ', ') || ' (transaction ' || l.transactionid || ')'
-         FROM pg_locks l2 JOIN pg_class c2 ON c2.oid = l2.relation
-        WHERE l2.pid = l.pid AND l2.granted AND l2.locktype = 'relation' AND c2.relkind IN ('r', 'p')
-          AND l2.mode IN ('RowExclusiveLock', 'RowShareLock')),
-      'transaction ' || l.transactionid, l.virtualxid))), '[]')
-   FROM pg_locks l LEFT JOIN pg_class c ON c.oid = l.relation WHERE NOT l.granted),
+ 'sessions', (` + lockReadPGSessions + `),
+ 'locks', (` + lockReadPGWaits + `),
  'idx', (SELECT coalesce(json_agg(json_build_object('pid', pid, 'phase', phase, 'done', blocks_done, 'total', blocks_total,
     'tdone', tuples_done, 'ttotal', tuples_total)), '[]') FROM pg_stat_progress_create_index),
  'vac', (SELECT coalesce(json_agg(json_build_object('pid', pid, 'phase', phase, 'done', heap_blks_scanned, 'total', heap_blks_total)), '[]')
@@ -692,12 +681,8 @@ const activityPGDigests = `SELECT coalesce(json_agg(json_build_object('id', quer
 func parsePGActivity(raw []byte) *actSnapshot {
 	s := &actSnapshot{Engine: "postgres", Sessions: []*actSession{}, Waits: []actWait{}, DDL: []actDDL{}}
 	var v struct {
-		Sessions []struct {
-			ID, Time, Qtime, TrxAge                     jnum
-			User, Host, DB, Cmd, Wtype, Wait, Info, App string
-			BlockedBy                                   []jnum
-		}
-		Locks []struct {
+		Sessions []lockPGSession
+		Locks    []struct {
 			Pid                jnum
 			Type, Mode, Object string
 		}
@@ -810,6 +795,7 @@ func (a *App) handleActivity(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
+	dexInOwners(snap)
 	snap.At = time.Now().UnixMilli()
 	snap.CostMs = time.Since(start).Milliseconds()
 	snap.Deep = a.deepStateOf(st.ID, nid)
@@ -862,6 +848,11 @@ func (a *App) activitySnapshot(ctx context.Context, st Stack, nid string, with m
 			return nil, err
 		}
 		snap := parsePGActivity(raw)
+		pgNameRelations(snap, fmt.Sprint(st.ID, "/", nid), func(db, q string) ([]byte, error) {
+			var names json.RawMessage
+			err := a.queryJSON(ctx, c, db, q, &names)
+			return names, err
+		})
 		if with["digests"] {
 			var d json.RawMessage
 			if err := a.queryJSON(ctx, c, "postgres", strings.ReplaceAll(activityPGDigests, "\n", " "), &d); err == nil {
@@ -1005,7 +996,8 @@ func (a *App) activityKill(ctx context.Context, st Stack, nid, session string, c
 
 // handleActivityExplain is POST …/activity/explain {"session": "…"}: the plan of what a session
 // runs now — MySQL's EXPLAIN FOR CONNECTION, MariaDB's SHOW EXPLAIN, or for PostgreSQL an
-// EXPLAIN (without ANALYZE — nothing is executed) of its statement text.
+// EXPLAIN (without ANALYZE — nothing is executed) of its statement text. MongoDB explains the
+// operation's command.
 // explainRefusal turns the server's refusal into what it means for this session.
 func explainRefusal(msg, stmt string) string {
 	planned := regexp.MustCompile(`(?i)^\s*(\(\s*)*(select|with|update|insert|delete|replace|table)\b`).MatchString(stmt)
@@ -1029,11 +1021,12 @@ func (a *App) handleActivityExplain(w http.ResponseWriter, r *http.Request) {
 	}
 	nid := r.PathValue("nid")
 	var in struct{ Session, Statement, DB string }
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil || !regexp.MustCompile(`^[0-9]+$`).MatchString(in.Session) {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<18)).Decode(&in)
+	c, ok := a.dbConnFor(st, nid)
+	if err != nil || !dexNumericID.MatchString(in.Session) && !(ok && c.Engine == "mongodb") {
 		writeErr(w, http.StatusBadRequest, "session is a numeric id")
 		return
 	}
-	c, ok := a.dbConnFor(st, nid)
 	if !ok {
 		writeErr(w, http.StatusConflict, "node is not running")
 		return
@@ -1087,6 +1080,17 @@ func (a *App) handleActivityExplain(w http.ResponseWriter, r *http.Request) {
 		out = firstNonEmpty(res.Stdout, res.Stderr)
 		if strings.Contains(out, "lock timeout") {
 			out = "No plan: explaining this statement needs the same table locks it is waiting for. Try again once the blocker is gone."
+		}
+	case "mongodb":
+		client, closer, err := a.mongoClientFor(ctx, c)
+		if err != nil {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+		defer closer()
+		if out, err = dexMongoExplainRunning(ctx, &dexMongoAdapter{client: client}, in.Session, in.Statement, in.DB); err != nil {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
 		}
 	default:
 		writeErr(w, http.StatusConflict, "EXPLAIN is not available for this engine here")

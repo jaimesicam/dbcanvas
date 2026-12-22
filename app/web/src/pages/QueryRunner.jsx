@@ -9,6 +9,8 @@ import { usePolling, usePageVisible } from '../lib/usePolling.jsx'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { nudgeHandoff, sendHandoff, useHandoff } from '../lib/handoff.js'
 import { addCards, cardToTab, readCards, statementToTab } from '../lib/dbxLoop.js'
+import { addToNotebook, notebookApi, runCellOf } from '../lib/dbxNotebook.js'
+import { WatchIn } from '../components/queryrun/WatchIn.jsx'
 import { getSharedTarget } from '../lib/sharedTarget.js'
 import { fmtTime } from '../lib/time.js'
 import {
@@ -196,6 +198,8 @@ export default function QueryRunner() {
   }
   useHandoff('qr-cards', receive('qr-cards'))
   useHandoff('qr-sql', receive('qr-sql'))
+  // A finished run, asked for by a notebook's cell.
+  useHandoff('qr-run', (id) => { historyView({ id }) })
   // Filled in and nothing started: the servers are matched once the targets are in.
   useEffect(() => {
     if (!handed || targets === null) return
@@ -215,6 +219,19 @@ export default function QueryRunner() {
     sendHandoff('dex-open', JSON.stringify(h))
     location.hash = 'database-explorer'
     nudgeHandoff()
+  }
+  const exploreStatement = (id, s, opts) => {
+    const c = cards.find((x) => x.id === id)
+    if (c) explore(statementToTab(c, s, { engine: views?.[id]?.engine || '', ...opts }))
+  }
+  // A finished run becomes a cell of the open notebook, or of the newest one.
+  const keepRun = async () => {
+    try {
+      // Its cards go with it, so that Run all starts them again.
+      const [full, seen] = await Promise.all([notebookApi.queryRun(runId), notebookApi.runView(runId)])
+      const to = await addToNotebook({ ...runCellOf({ ...run, ...full, scenarioSpec: full.scenarioSpec || run.scenarioSpec }), run: seen })
+      flash(`Added to the notebook ${to.title}.`)
+    } catch (e) { setErr(e.message) }
   }
   const exploreCard = (c) => (c.stackId && c.nodeId ? () => explore(cardToTab(c)) : null)
 
@@ -665,14 +682,14 @@ export default function QueryRunner() {
               </span>
             )}
             {live && tab === 'run' && <Button size="sm" variant="subtle" className="shrink-0 whitespace-nowrap" onClick={() => setTab('draft')}>Edit<span className="hidden xl:inline">&nbsp;for next run</span></Button>}
-            {live && cards[0]?.nodeId && <Button size="sm" variant="subtle" className="shrink-0 whitespace-nowrap" title="Open the Database Explorer's Activity page on the first card's server: its sessions and who blocks whom."
-              onClick={() => explore({ v: 1, stackId: cards[0].stackId, nodeId: cards[0].nodeId, page: 'activity' })}>Watch<span className="hidden xl:inline">&nbsp;in Explorer</span></Button>}
+            {live && <WatchIn cards={cards} targets={targets} onWatch={explore} />}
           </>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-0.5 xl:gap-1.5">
           {/* Labels show from 1280 px; below, the icons carry the names. */}
           <Button size="sm" variant="ghost" onClick={() => setShowHistory(true)} aria-label="History" title="History"><Icon.Timeline size={14} /><span className="hidden xl:inline"> History</span></Button>
           {draft && <Button size="sm" variant="ghost" onClick={saveScenario} aria-label="Save scenario" title="Save scenario"><Icon.Disk size={14} /><span className="hidden xl:inline"> Save</span></Button>}
+          {run?.phase === 'finished' && runId && run.outcome !== 'failed' && tab === 'run' && <Button size="sm" variant="ghost" onClick={keepRun} aria-label="Add this run to a notebook" title="Add this run to the Database Explorer's open notebook, or to the newest one, with its figures by card"><Icon.Text size={14} /><span className="hidden 2xl:inline"> Add this run to a notebook</span></Button>}
           {run && runId && <Button size="sm" variant="ghost" onClick={() => window.open(queryrunApi.reportURL(runId, range?.[0], range?.[1]), '_blank')} aria-label={range ? 'Report of the selected range' : 'Report'} title={range ? 'Markdown report of the selected range' : 'Markdown report of the run'}><Icon.File size={14} /><span className="hidden xl:inline"> Report</span></Button>}
         </span>
       </div>
@@ -813,7 +830,7 @@ export default function QueryRunner() {
           <p className="px-3 py-3 text-xs text-muted">Completed per second, latency and errors appear here, on the lanes' time axis, when the run starts.</p>
         )}
         {hover != null && showRun && <HoverLine cards={cards} views={views} t={hover} />}
-        {showRun && <Drawer runId={past ? null : runId} sel={sel} cards={cards} views={views} onClose={() => { setSel(null); setRange(null) }} onExpect={addExpect} onExplore={(id, s) => { const c = cards.find((x) => x.id === id); if (c) explore(statementToTab(c, s)) }} />}
+        {showRun && <Drawer runId={past ? null : runId} sel={sel} cards={cards} views={views} onClose={() => { setSel(null); setRange(null) }} onExpect={addExpect} onExplore={exploreStatement} />}
       </div>
 
       {compare && run && (

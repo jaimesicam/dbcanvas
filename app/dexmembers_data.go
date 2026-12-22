@@ -3,10 +3,9 @@ package main
 // Database Explorer — Across members: is one table's data the same.
 //
 // The primary key is walked in ranges on the writer, and each range is counted and checksummed on
-// every member at the same time. Nothing is written, unlike pt-table-checksum, so what can be said
-// depends on whether the members stood still: the position each has reached is read around the
-// comparison, and a range that differs is read again before it is called a difference. Its rows are
-// then compared one by one.
+// every member at the same time. Nothing is written, unlike pt-table-checksum: the members are read
+// at one position where that can be had (dexmembers_position.go), and a range that differs is read
+// again before it is called a difference. Its rows are then compared one by one.
 
 import (
 	"context"
@@ -34,7 +33,7 @@ func (a *App) dexPositions(ctx context.Context, c dexCluster, want bool) []dexPo
 	}
 	out := make([]dexPosition, len(c.Members))
 	for i, f := range dexFan(ctx, a, c.Members, dexFanReadTime, func(ctx context.Context, _ int, t dexTarget, ad dexAdapter) (dexPosition, error) {
-		return dexReadPosition(ctx, ad, t.Conn.Engine, c.MultiWriter)
+		return dexReadPosition(ctx, ad, t.Conn.Engine, "", c.MultiWriter && !c.Mixed)
 	}) {
 		if f.Err == nil {
 			out[i] = f.Val
@@ -43,7 +42,7 @@ func (a *App) dexPositions(ctx context.Context, c dexCluster, want bool) []dexPo
 	return out
 }
 
-func dexReadPosition(ctx context.Context, ad dexAdapter, engine string, multi bool) (dexPosition, error) {
+func dexReadPosition(ctx context.Context, ad dexAdapter, engine, db string, multi bool) (dexPosition, error) {
 	switch engine {
 	case dexMySQL:
 		if st, err := dexPairs(ctx, ad, "SHOW GLOBAL STATUS LIKE 'wsrep_last_committed'"); err == nil && multi && st["wsrep_last_committed"] != "" {
@@ -54,7 +53,7 @@ func dexReadPosition(ctx context.Context, ad dexAdapter, engine string, multi bo
 			return dexPosition{}, err
 		}
 		if g := dexFirst(v, "gtid_executed", "gtid_current_pos"); g != "" {
-			return dexPosition{g, true}, nil
+			return dexPosition{strings.ReplaceAll(g, "\n", ""), true}, nil
 		}
 		// Without GTIDs a server only has its own binary log to go by.
 		for _, q := range []string{"SHOW BINARY LOG STATUS", "SHOW MASTER STATUS"} {
@@ -63,11 +62,19 @@ func dexReadPosition(ctx context.Context, ad dexAdapter, engine string, multi bo
 			}
 		}
 	case dexPostgres:
-		_, rows, err := dexReadText(ctx, ad, "", "SELECT CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_lsn() END::text")
+		_, rows, err := dexReadText(ctx, ad, db, "SELECT CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_lsn() END::text")
 		if err == nil && len(rows) == 1 {
 			return dexPosition{dexText(rows[0][0]), !multi}, nil
 		}
 		return dexPosition{}, err
+	case dexMongoDB:
+		if m, ok := ad.(*dexMongoAdapter); ok {
+			_, last, err := dexMongoAt(ctx, m)
+			if err != nil || last.IsZero() {
+				return dexPosition{}, err
+			}
+			return dexPosition{fmt.Sprint(last.T, ":", last.I), true}, nil
+		}
 	}
 	return dexPosition{}, nil
 }
@@ -121,7 +128,7 @@ func dexNewSumTable(engine string, ref dexObjectRef, d dexObjectDetail) (dexSumT
 	case dexPostgres:
 		t.name = dexQuoteIdent(engine, ref.Schema) + "." + dexQuoteIdent(engine, ref.Name)
 	default:
-		return t, fmt.Errorf("rows are compared by primary key here for MySQL and PostgreSQL only")
+		return t, fmt.Errorf("rows are compared by primary key, which this engine does not have")
 	}
 	if len(d.Columns) == 0 {
 		return t, fmt.Errorf("the table %s was not found", ref.Name)
@@ -265,7 +272,8 @@ func (t dexSumTable) hash() string {
 	if t.engine == dexPostgres {
 		return "md5(ROW(" + strings.Join(vals, ", ") + ")::text)"
 	}
-	return "MD5(CONCAT_WS('#', " + strings.Join(vals, ", ") + ", CONCAT(" + strings.Join(nulls, ", ") + ")))"
+	// Not MD5(): MySQL 9.6 and later do not have it.
+	return "LEFT(SHA2(CONCAT_WS('#', " + strings.Join(vals, ", ") + ", CONCAT(" + strings.Join(nulls, ", ") + ")), 256), 32)"
 }
 
 func (t dexSumTable) sumSQL(lo, hi []string) string {
@@ -326,6 +334,7 @@ type dexSumResult struct {
 	More    bool     `json:"more,omitempty"`    // more rows differ than are listed
 	Stopped string   `json:"stopped,omitempty"` // why it did not reach the end of the table
 	UpTo    string   `json:"upTo,omitempty"`
+	Whole   bool     `json:"whole,omitempty"` // compared by the server's hash of the whole collection
 	Note    string   `json:"note"`
 	Ms      float64  `json:"ms"`
 }
@@ -336,12 +345,23 @@ type dexSumRun struct {
 	db   string
 	c    *dexCluster
 	held []*dexSession
+	lead int // the member that names the ranges
+	// fixed is the position every member's snapshot is at, "" when there is none.
+	fixed   string
+	fixes   int             // how many times a position was found
+	unfixed bool            // part of the comparison was read without one
+	lost    bool            // a snapshot was taken away by the server
+	late    map[string]bool // members that did not reach the lead's position in time
 }
+
+// dexLostSnap are the errors that end a snapshot, not the comparison: replay on a standby removed the
+// rows it needs (PostgreSQL 40001), or the table was altered since (MySQL 1412).
+var dexLostSnap = map[string]bool{"40001": true, "1412": true}
 
 // each runs one statement on every member still taking part. A member that fails leaves.
 func (r *dexSumRun) each(ctx context.Context, sql string) (out [][][]*string, slowest time.Duration) {
 	out = make([][][]*string, len(r.held))
-	took := make([]time.Duration, len(r.held))
+	took, lost := make([]time.Duration, len(r.held)), make([]bool, len(r.held))
 	var wg sync.WaitGroup
 	for i, s := range r.held {
 		if s == nil {
@@ -351,22 +371,46 @@ func (r *dexSumRun) each(ctx context.Context, sql string) (out [][][]*string, sl
 		go func() {
 			defer wg.Done()
 			t0 := time.Now()
-			_, rows, err := dexReadText(ctx, s.ad, r.db, sql)
+			_, rows, err := dexReadText(dexAskedOn(ctx, r.c.Members[i].ID), s.ad, r.db, sql)
 			if took[i] = time.Since(t0); err != nil {
-				r.c.Members[i].Error = dexAsDexError(r.t.engine, err)
+				e := dexAsDexError(r.t.engine, err)
+				if lost[i] = r.fixed != "" && dexLostSnap[e.Code]; !lost[i] {
+					r.c.Members[i].Error = e
+				}
 				return
 			}
 			out[i] = rows
 		}()
 	}
 	wg.Wait()
+	r.lost = slices.Contains(lost, true)
+	r.drop()
+	return out, slices.Max(took)
+}
+
+// drop lets go of the members that failed.
+func (r *dexSumRun) drop() {
 	for i, s := range r.held {
 		if s != nil && r.c.Members[i].Error != nil {
 			s.end("the comparison ended")
 			r.held[i] = nil
 		}
 	}
-	return out, slices.Max(took)
+}
+
+// read runs one statement on every member: in their snapshots, or one after the other.
+func (r *dexSumRun) read(ctx context.Context, sql string) ([][][]*string, time.Duration) {
+	if r.fixed != "" {
+		if out, slow := r.each(ctx, sql); !r.lost {
+			return out, slow
+		}
+		r.unfix(ctx)
+	}
+	r.unfixed = true
+	if r.held[r.lead] == nil {
+		return r.each(ctx, sql)
+	}
+	return r.inTurn(ctx, sql)
 }
 
 func (r *dexSumRun) taking() (ok []bool, n int) {
@@ -383,7 +427,7 @@ func (r *dexSumRun) positions(ctx context.Context) []dexPosition {
 	var out []dexPosition
 	for _, s := range r.held {
 		if s != nil {
-			p, _ := dexReadPosition(ctx, s.ad, r.t.engine, r.c.MultiWriter)
+			p, _ := dexReadPosition(ctx, s.ad, r.t.engine, r.db, r.multi())
 			out = append(out, p)
 		}
 	}
@@ -392,7 +436,7 @@ func (r *dexSumRun) positions(ctx context.Context) []dexPosition {
 
 // agree reads one range everywhere and says whether every member has the same rows in it.
 func (r *dexSumRun) agree(ctx context.Context, lo, hi []string) (same bool, count int64, slow time.Duration) {
-	res, slow := r.each(ctx, r.t.sumSQL(lo, hi))
+	res, slow := r.read(ctx, r.t.sumSQL(lo, hi))
 	cells := make([]*string, len(res))
 	for i, rows := range res {
 		if len(rows) == 1 {
@@ -420,10 +464,13 @@ func (a *App) dexCompareData(ctx context.Context, c dexCluster, ref dexObjectRef
 	c.dataMembers()
 	out := dexSumResult{Cluster: c, Rows: []dexRow{}}
 	if c.Sharded {
-		return out, fmt.Errorf("each shard holds different rows, so there is nothing to compare between them")
+		return out, fmt.Errorf("each shard holds different rows, so there is nothing to compare between them. Tick the members of one shard to compare those")
 	}
 	if len(c.Members) < 2 {
 		return out, fmt.Errorf("pick two members or more")
+	}
+	if c.Engine == dexMongoDB {
+		return a.dexCompareDocs(ctx, c, ref, secs)
 	}
 	// Who writes: the ranges are named there, and rows a replica lacks are then in them.
 	type first struct {
@@ -457,36 +504,17 @@ func (a *App) dexCompareData(ctx context.Context, c dexCluster, ref dexObjectRef
 	for _, k := range tab.key {
 		out.Key = append(out.Key, k.Name)
 	}
-	run := &dexSumRun{t: tab, db: ref.Database, c: &c, held: make([]*dexSession, len(c.Members))}
-	var wg sync.WaitGroup
-	for i := range c.Members {
-		if c.Members[i].Error != nil {
-			continue
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			s, err := a.dexHoldForSum(ctx, c.Members[i].ID, ref.Database)
-			if err != nil {
-				c.Members[i].Error = dexAsDexError(c.Engine, err)
-				return
-			}
-			run.held[i] = s
-		}()
-	}
-	wg.Wait()
-	defer func() {
-		for _, s := range run.held {
-			if s != nil {
-				s.end("the comparison ended")
-			}
-		}
-	}()
+	run, done := a.dexSumHold(ctx, &c, ref.Database, lead)
+	run.t = tab
+	defer done()
 
 	deadline := time.Now().Add(time.Duration(secs) * time.Second)
 	size, opened := dexSumChunk, 0
 	var lo []string
 	start := run.positions(ctx)
+	if _, n := run.taking(); n >= 2 && run.held[lead] != nil {
+		run.fix(ctx)
+	}
 	for {
 		ok, n := run.taking()
 		switch {
@@ -518,7 +546,11 @@ func (a *App) dexCompareData(ctx context.Context, c dexCluster, ref dexObjectRef
 		out.Ranges++
 		out.Read += count
 		if !same {
+			// Read again before it is called a difference: in new snapshots when there were some.
 			for _, wait := range []time.Duration{300 * time.Millisecond, 1500 * time.Millisecond} {
+				if run.fixed != "" {
+					run.fix(ctx)
+				}
 				dexSleep(ctx, wait)
 				if same, _, _ = run.agree(ctx, lo, hi); same {
 					out.Settled++
@@ -546,10 +578,40 @@ func (a *App) dexCompareData(ctx context.Context, c dexCluster, ref dexObjectRef
 	if out.Stopped == "" {
 		out.UpTo = ""
 	}
-	out.Note = dexSamePosition(start, run.positions(ctx)).words()
+	run.unfixed = run.unfixed || run.fixed == ""
+	out.Note = run.words(dexSamePosition(start, run.positions(ctx)))
 	out.Cluster = c
 	out.Ms = float64(time.Since(t0).Milliseconds())
 	return out, nil
+}
+
+// dexSumHold opens a connection to every member for a comparison. done lets go of them.
+func (a *App) dexSumHold(ctx context.Context, c *dexCluster, database string, lead int) (run *dexSumRun, done func()) {
+	run = &dexSumRun{t: dexSumTable{engine: c.Engine}, db: database, c: c, lead: lead, held: make([]*dexSession, len(c.Members)), late: map[string]bool{}}
+	var wg sync.WaitGroup
+	for i := range c.Members {
+		if c.Members[i].Error != nil {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, err := a.dexHoldForSum(ctx, c.Members[i].ID, database)
+			if err != nil {
+				c.Members[i].Error = dexAsDexError(c.Engine, err)
+				return
+			}
+			run.held[i] = s
+		}()
+	}
+	wg.Wait()
+	return run, func() {
+		for _, s := range run.held {
+			if s != nil {
+				s.end("the comparison ended")
+			}
+		}
+	}
 }
 
 // dexHoldForSum opens a member read-only, with the settings that decide how a value is written.
@@ -567,7 +629,7 @@ func (a *App) dexHoldForSum(ctx context.Context, id, database string) (*dexSessi
 		ad.Close()
 		return nil, err
 	}
-	sets := []string{"SET time_zone = '+00:00'", "SET sql_mode = ''"}
+	sets := []string{"SET time_zone = '+00:00'", "SET sql_mode = ''", "SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ"}
 	if s.Engine == dexPostgres {
 		sets = []string{"SET timezone = 'UTC'", "SET datestyle = 'ISO, YMD'", "SET intervalstyle = 'postgres'", "SET extra_float_digits = 3", "SET bytea_output = 'hex'"}
 	}
@@ -582,7 +644,7 @@ func (a *App) dexHoldForSum(ctx context.Context, id, database string) (*dexSessi
 
 // rows opens a range that differs to the rows that do.
 func (r *dexSumRun) rows(ctx context.Context, lo, hi []string, out *dexSumResult, opened *int) {
-	res, _ := r.each(ctx, r.t.rowsSQL(lo, hi))
+	res, _ := r.read(ctx, r.t.rowsSQL(lo, hi))
 	ok, _ := r.taking()
 	var facts = make([][]dexFact, len(res))
 	keys := map[string][]string{}
@@ -616,7 +678,7 @@ func (r *dexSumRun) rows(ctx context.Context, lo, hi []string, out *dexSumResult
 			continue
 		}
 		*opened++
-		got, _ := r.each(ctx, r.t.rowSQL(keys[row.Name]))
+		got, _ := r.read(ctx, r.t.rowSQL(keys[row.Name]))
 		cols := make([][]dexFact, len(got))
 		for i, rs := range got {
 			if len(rs) != 1 {

@@ -6,8 +6,11 @@ import { Icon } from '../Icons.jsx'
 import { Button, inputCls } from '../ui.jsx'
 import { dbxApi, fmtDuration, fmtNumber } from '../../lib/dbxApi.js'
 import { mongoStatements } from '../../lib/dbxTokens.js'
+import { applyParams, missingParams } from '../../lib/dbxParams.js'
 import { mongoText } from '../../lib/dbxMongo.js'
 import { CodeEditor } from './CodeEditor.jsx'
+import { setLayout, useLayout } from './schema/useLayout.js'
+import { keyIs } from '../../lib/dbxKeys.js'
 import { nameSource } from './editor/source.js'
 import { errorSpot } from './editor/mark.js'
 
@@ -16,16 +19,15 @@ const textOf = (tab) => tab.command || (tab.mongo && tab.mongo.collection ? mong
 
 export function MongoEditor({ tab, conn, patch, onRun, selRef, onOpenName }) {
   const api = useRef(null)
-  const [open, setOpen] = useState(true)
+  const open = useLayout().builder
   const text = tab.command || ''
-  if (selRef) selRef.current = () => (api.current ? api.current.selection().text.trim() : '')
+  if (selRef) {
+    selRef.current = () => (api.current ? api.current.piece().sql : '')
+    selRef.current.piece = () => (api.current ? api.current.piece() : { sql: '', at: 0 })
+  }
   const onKey = (e) => {
-    if (!(e.metaKey || e.ctrlKey) || e.key !== 'Enter') return
-    e.preventDefault()
-    if (!e.shiftKey) { onRun(); return }
-    const sel = api.current.selection()
-    const b = sel.text.trim() ? { start: sel.start, end: sel.end } : mongoStatements(text).filter((x) => x.start <= sel.start).pop()
-    if (b) onRun({ sql: text.slice(b.start, b.end), at: b.start })
+    if (keyIs(e, 'run')) { e.preventDefault(); onRun() }
+    if (keyIs(e, 'runAt')) { e.preventDefault(); const p = api.current.piece(true); if (p.sql) onRun(p) }
   }
   return (
     <div className="flex h-full min-h-0">
@@ -34,7 +36,7 @@ export function MongoEditor({ tab, conn, patch, onRun, selRef, onOpenName }) {
           value={text} onChange={(command) => patch({ command })} onKeyDown={onKey} mark={errorSpot(tab, text)}
           onRunStatement={(sql, at) => onRun({ sql, at })} onOpenName={onOpenName}
           placeholder={'db.orders.find({status: "paid"}).sort({at: -1}).limit(20)\ndb.orders.aggregate([{$group: {_id: "$status", n: {$sum: 1}}}])\n\n⌘/Ctrl+Enter to run   ⌘/Ctrl+Shift+Enter to run the statement at the cursor'} />
-        <button onClick={() => setOpen(!open)} aria-expanded={open} className="absolute bottom-2 right-3 rounded border bg-surface/90 px-1.5 py-0.5 text-[10px] hover:bg-surface2">
+        <button onClick={() => setLayout({ builder: !open })} aria-expanded={open} className="absolute bottom-2 right-3 rounded border bg-surface/90 px-1.5 py-0.5 text-[10px] hover:bg-surface2">
           {open ? 'Hide builder' : 'Builder'}
         </button>
       </div>
@@ -64,7 +66,7 @@ function Builder({ tab, conn, patch, write, onRun }) {
   )
   return (
     <div className="w-[340px] shrink-0 overflow-auto border-l bg-surface2/20 p-2 text-xs"
-      onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && ready) { e.preventDefault(); go(); onRun({ sql: mongoText(m), at: 0 }) } }}>
+      onKeyDown={(e) => { if (keyIs(e, 'run') && ready) { e.preventDefault(); go(); onRun({ sql: mongoText(m), at: 0 }) } }}>
       <div className="mb-1.5 flex items-center gap-1.5">
         <input aria-label="Collection" list={`colls-${tab.key}`} value={m.collection} onChange={(e) => set({ collection: e.target.value })}
           placeholder="collection" disabled={m.operation === 'command'} className={`${inputCls} min-w-0 flex-1 py-1 text-xs`} />
@@ -101,10 +103,11 @@ export function PipelineView({ tab, conn }) {
   const live = useRef(true)
   useEffect(() => { live.current = true; return () => { live.current = false } }, [])
   const stmt = all[Math.min(which, all.length - 1)]
+  const none = missingParams(stmt || '', tab.params, tab.paramTypes, 'mongodb')
   const go = async () => {
     setState({ busy: true })
     try {
-      const d = await dbxApi.pipeline(conn.id, { database: tab.database, command: stmt })
+      const d = await dbxApi.pipeline(conn.id, { database: tab.database, command: applyParams(stmt, tab.params, { engine: 'mongodb', types: tab.paramTypes }), runAs: tab.runAs || '' })
       if (live.current) setState({ of: stmt, stages: d.stages, error: d.error && (d.error.display || d.error.message) })
     } catch (e) {
       if (live.current) setState({ of: stmt, error: e.message })
@@ -118,7 +121,7 @@ export function PipelineView({ tab, conn }) {
             {all.map((s, i) => <option key={i} value={i}>{s.replace(/\s+/g, ' ').slice(0, 70)}</option>)}
           </select>
         )}
-        <Button size="sm" variant="primary" onClick={go} disabled={!stmt || !conn || state.busy} why={state.busy ? 'Running.' : 'Write an aggregate first: db.orders.aggregate([…])'}>
+        <Button size="sm" variant="primary" onClick={go} disabled={!stmt || !conn || state.busy || none.length > 0} why={state.busy ? 'Running.' : none.length ? 'Give the parameters their values first.' : 'Write an aggregate first: db.orders.aggregate([…])'}>
           <Icon.Play size={12} /> {state.busy ? 'Running…' : 'Run stage by stage'}
         </Button>
         <span className="text-muted">Runs the pipeline once per stage, twice each: to count, and for five documents. $out and $merge are not run.</span>

@@ -367,7 +367,7 @@ func pktDecodeClient(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 	// Remember what was asked so the response can be given a latency and the
 	// request row can be told how it turned out.
 	c.pendingCmd, c.pendingTS, c.pendingOpen = name, ts, true
-	c.pendingQuery = ""
+	c.pendingQuery, c.pendingStmt = "", nil
 
 	// A complete command means the server's next packet starts its response, so
 	// the other direction is now anchored even if this capture began mid-flight.
@@ -388,6 +388,8 @@ func pktDecodeClient(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 		sql := pktCleanSQL(string(text))
 		c.pendingQuery = sql
 		p.Query = sql
+		p.stmt = dexInSQL(dexMySQL, c.database, text)
+		c.pendingStmt = p.stmt
 		c.stream.Queries++
 		pktReplicaQuery(c, sql)
 		verb := "Query"
@@ -412,6 +414,10 @@ func pktDecodeClient(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 		if len(arg) >= 4 {
 			id := binary.LittleEndian.Uint32(arg)
 			p.Query = fmt.Sprintf("-- execute prepared statement %d", id)
+			if st := c.prepared[id]; st != nil {
+				p.stmt = dexInExecute(st, arg, c.my != nil && c.my.clientCaps&capQueryAttrs != 0)
+				c.pendingStmt = p.stmt
+			}
 			return fmt.Sprintf("Execute stmt %d", id)
 		}
 		return "Execute prepared statement"
@@ -618,6 +624,7 @@ func pktDecodeServer(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 		if c.pendingQuery != "" && p.Query == "" {
 			p.Query = c.pendingQuery
 		}
+		p.stmt = c.pendingStmt
 		p.Command = c.pendingCmd
 		c.pendingOpen = false
 	}
@@ -670,6 +677,14 @@ func pktDecodeServer(p *pktPacket, c *pktConn, dir *pktDirState, msg []byte, seq
 		cols := int(binary.LittleEndian.Uint16(msg[5:]))
 		params := int(binary.LittleEndian.Uint16(msg[7:]))
 		dir.pendingDefs = cols + params
+		if c.pendingStmt != nil {
+			if c.prepared == nil {
+				c.prepared = map[uint32]*dexInStmt{}
+			}
+			st := *c.pendingStmt // the packet's own is not to change
+			st.n = params
+			c.prepared[id] = &st
+		}
 		p.Status = "Success"
 		c.pendingCmd = ""
 		if !c.c2s.synced {

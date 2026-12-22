@@ -1,13 +1,17 @@
 // connections.js: what a connection is to an application, read from its kind, its place in the
 // design and, when it is known, the role the server reports (GET /api/stacks/{id}/live).
 
+// proxyOf is the proxy a connection goes through, '' for none. Its kind can say more: which port of
+// it (haproxy-read), that an operator runs it (k8s-proxysql), or which account (k8s-pgbouncer-app).
+export const proxyOf = (c) => (/^(?:k8s-)?(proxysql|pgbouncer|haproxy|router)(?:-|$)/.exec(c?.kind || '') || [])[1] || ''
+
 // connKind is how the pickers list a connection: a proxy's port (HAProxy, ProxySQL, PgBouncer,
 // MySQL Router), a whole cluster (a replica set, a Valkey cluster), or a node.
 export function connKind(c) {
   const k = c?.kind || ''
-  if (k === 'proxysql' || k === 'pgbouncer' || k.startsWith('haproxy-') || k.startsWith('router-')) return 'proxy'
+  if (proxyOf(c)) return 'proxy'
   // A set's members have the set's own kind; their id says they are one node.
-  if ((k === 'psmrs' || k === 'valkeycluster') && String(c.id || '').split('~')[1] !== 'n') return 'cluster'
+  if ((k === 'psmrs' || k === 'valkeycluster' || k === 'valkeysentinel') && String(c.id || '').split('~')[1] !== 'n') return 'cluster'
   return 'node'
 }
 
@@ -62,9 +66,9 @@ export function roleText(c, live) {
   }
   if (connKind(c) === 'proxy') {
     const k = c.kind || ''
-    return { text: /-(read|ro|pool-ro)$/.test(k) ? 'reads' : c.kind === 'proxysql' ? 'reads and writes' : 'writes', title: c.note || '', tone: 'text-muted' }
+    return { text: /-(read|ro|pool-ro)$/.test(k) || c.role === 'replica' ? 'reads' : proxyOf(c) === 'proxysql' ? 'reads and writes' : 'writes', title: c.note || '', tone: 'text-muted' }
   }
-  const r = { member: 'member', replica: 'replica', router: 'router' }[c.role] || ''
+  const r = { member: 'member', replica: 'replica', router: 'router', config: 'config server' }[c.role] || ''
   return { text: r, title: r ? 'From the design. The server’s own role is not known.' : '', tone: 'text-muted' }
 }
 

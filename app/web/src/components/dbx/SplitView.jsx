@@ -17,7 +17,7 @@ const Side = ({ id }) => <span className={`inline-flex h-4 w-4 shrink-0 items-ce
 export function SplitView({ a, b, connA, connB, focus, onFocus, render, onClear, onClose }) {
   const [loop, setLoop] = useState(null)
   const log = sharedLog(a, b, a.splitAt)
-  const why = loopReason(connA) || loopReason(connB) || (a.running || b.running ? 'Wait until both sessions have finished.' : '')
+  const why = loopReason(connA) || loopReason(connB)
     || (log.length || ((a.sql || '').trim() && (b.sql || '').trim()) ? '' : 'Run something in both sessions first.')
   const halves = [['A', a, connA], ['B', b, connB]]
   return (
@@ -27,7 +27,7 @@ export function SplitView({ a, b, connA, connB, focus, onFocus, render, onClear,
         <span className="font-medium">Two sessions side by side</span>
         <span className="text-muted">{connA && connB ? (connA.id === connB.id ? `both on ${connA.label}` : `${connA.label} and ${connB.label}`) : ''}</span>
         <span className="ml-auto flex items-center gap-1.5">
-          <Button size="sm" variant="outline" disabled={!!why} why={why} title="Send both sessions to the Query Runner as two cards, in the order they ran here."
+          <Button size="sm" variant="outline" disabled={!!why} why={why} title="Send both sessions to the Query Runner as two cards, in the order they ran here. A statement that is still waiting goes too."
             onClick={() => setLoop(splitCards({ tab: a, conn: connA }, { tab: b, conn: connB }, a.splitAt))}>Loop it in Query Runner</Button>
           <Button size="sm" variant="subtle" onClick={onClose} title="Both sessions stay, each in a tab of its own.">Close split</Button>
         </span>
@@ -45,7 +45,7 @@ export function SplitView({ a, b, connA, connB, focus, onFocus, render, onClear,
         ))}
       </div>
       <StepLog log={log} onClear={onClear} />
-      {loop && <LoopDialog cards={loop.cards} notes={loop.notes} onClose={() => setLoop(null)} />}
+      {loop && <LoopDialog conns={[connA, connB]} cards={loop.cards} notes={loop.notes} onClose={() => setLoop(null)} />}
     </div>
   )
 }

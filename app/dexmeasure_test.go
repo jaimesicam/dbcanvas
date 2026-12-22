@@ -359,14 +359,15 @@ func TestDexMeasureLive(t *testing.T) {
 				if out = dexPost(t, a.handleDexTry, body("INSERT INTO loose VALUES (1)")); !strings.Contains(dexStrAny(out["error"]), "MyISAM") {
 					t.Errorf("a MyISAM write was tried: %v", out)
 				}
-				if out = dexPost(t, a.handleDexPlanMeasure, body("DELETE FROM orders WHERE id = 1", "confirm", true)); out["error"] == nil {
-					t.Error("a one-table DELETE has no measured plan in MySQL")
+				out = must(dexPost(t, a.handleDexPlanMeasure, body("DELETE FROM orders WHERE customer_id = 7 LIMIT 5")))
+				if out["standIn"] != "SELECT * FROM orders WHERE customer_id = 7 LIMIT 5" || !strings.Contains(dexStrAny(out["result"]), "Nothing was changed") {
+					t.Errorf("the SELECT in place of a one-table DELETE: %v", out)
 				}
 			}
 			// read-only and not armed
 			s.Target.Conn.ReadOnly = true
 			for _, h := range []http.HandlerFunc{a.handleDexTry, a.handleDexIndexTry, a.handleDexRepeat, a.handleDexPlanMeasure} {
-				if out = dexPost(t, h, body("DELETE FROM orders", "confirm", true, "runs", 2, "table", "orders", "columns", []string{"note"})); out["error"] == nil {
+				if out = dexPost(t, h, body("INSERT INTO orders (note) VALUES ('ro')", "confirm", true, "runs", 2, "table", "orders", "columns", []string{"note"})); out["error"] == nil {
 					t.Error("a read-only connection was written to")
 				}
 			}
