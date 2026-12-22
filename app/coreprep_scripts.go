@@ -130,7 +130,7 @@ command -v python3 >/dev/null 2>&1 || dnf -y -q install python3 >/dev/null 2>&1
 command -v rpm2cpio >/dev/null 2>&1 && command -v cpio >/dev/null 2>&1 || dnf -y -q install cpio rpm >/dev/null 2>&1
 W=$(mktemp -d "$CACHE/.work.XXXXXX") || { echo "@@FAIL no room under $CACHE"; exit 0; }
 trap 'rm -rf "$W"' EXIT
-cd "$W"
+cd "$W" || exit 1
 spec="$PKG"; [ -n "$VR" ] && spec="$PKG-$VR"
 dnf -q download "$spec" >/dev/null 2>&1 || {
   [ -n "$REPO" ] && percona-release enable "$REPO" release >/dev/null 2>&1
@@ -159,7 +159,7 @@ echo "@@THIN $OUT built"
 const coreValkeyDonorScript = `set -u
 mkdir -p "$CACHE" || { echo "@@FAIL cannot create $CACHE"; exit 0; }
 [ -x "$CACHE/valkey-server" ] && { echo "@@DONOR $CACHE/valkey-server cached"; exit 0; }
-cd "$CACHE"
+cd "$CACHE" || exit 1
 OUT="$CACHE" bash "$TOOL" >"$CACHE/build.log" 2>&1 || { echo "@@FAIL $(tail -1 "$CACHE/build.log")"; exit 0; }
 for c in "$CACHE/valkey-server" "$CACHE/src/valkey-server" "$CACHE/tree/src/valkey-server" /tmp/src/tree/src/valkey-server; do
   if [ -x "$c" ]; then
