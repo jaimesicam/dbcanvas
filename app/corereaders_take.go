@@ -130,7 +130,7 @@ type coreTakeRecordsAt struct {
 
 var coreTakeRecords sync.Map // container → coreTakeRecordsAt
 
-const coreTakeRecordsScript = `for f in "$M"/*.beside/taken-by.txt; do
+const coreTakeRecordsScript = `for f in "$M"/*.beside/taken-by.txt $(for d in ${D:-}; do printf '%s ' "$d"/*.beside/taken-by.txt; done); do
   [ -f "$f" ] || continue
   d=${f%/taken-by.txt}
   printf '@@CORE %s\n' "${d##*/}"
@@ -164,7 +164,8 @@ func (a *App) coreTakeRecordsLoad(ctx context.Context, tgt gdbTarget) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	res, err := a.engCtx(ctx).Exec(ctx, tgt.ContainerID, []string{"sh", "-c", coreTakeRecordsScript}, []string{"M=" + gdbCoreMount})
+	res, err := a.engCtx(ctx).Exec(ctx, tgt.ContainerID, []string{"sh", "-c", coreTakeRecordsScript},
+		[]string{"M=" + gdbCoreMount, "D=" + strings.Join(coreTakeRecordDirs(tgt), " ")})
 	if err != nil {
 		return
 	}
@@ -190,4 +191,27 @@ func (a *App) coreTakeRecordOn(ctx context.Context, tgt gdbTarget, core string) 
 	}
 	a.coreTakeRecordsLoad(ctx, tgt)
 	return coreTakeRecordFor(tgt, core)
+}
+
+// coreTakeRecordDirs are the host directories of a hidden client's collected cores, as the client
+// sees them under its read-only mount root: a core not yet linked into /coredumps (not analysed
+// yet) has its record there.
+func coreTakeRecordDirs(tgt gdbTarget) []string {
+	if !tgt.Hidden {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, c := range coreHelpers.collected() {
+		if c.StackID != tgt.StackID || coreHelperNodeID(coreHelperKeyOf(c)) != tgt.NodeID || c.CoreDir == "" {
+			continue
+		}
+		rel, err := coreHelperRel(c.CoreDir)
+		if err != nil || !coreSafePath.MatchString("/"+rel) || seen[rel] {
+			continue
+		}
+		seen[rel] = true
+		out = append(out, coreHelperRoot+"/"+rel)
+	}
+	return out
 }
