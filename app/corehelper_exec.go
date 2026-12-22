@@ -75,7 +75,7 @@ func (a *App) coreHelperExecTarget(w http.ResponseWriter, r *http.Request) (Depl
 // coreHelperDiagScript is what diagnose reads on the client: its processes, the downloads
 // (coreInstallProbeScript), the package manager's configured proxy and its logs' last lines.
 const coreHelperDiagScript = `echo "@@SECTION processes"
-ps -eo pid,etimes,pcpu,rss,args --sort=-pcpu 2>/dev/null | head -40 || ls /proc | grep -E '^[0-9]+$' | head -40
+ps -eo pid,etimes,pcpu,rss,args --sort=-pcpu 2>/dev/null | head -40 || for p in /proc/[0-9]*; do echo "${p#/proc/}"; done | head -40
 echo "@@SECTION downloads"
 ` + coreInstallProbeScript + `
 echo "@@SECTION resolver"
