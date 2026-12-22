@@ -128,7 +128,7 @@ import SeaweedFSManager from '../src/pages/SeaweedFSManager.jsx'
 import BackupGuide, { PgBackRestGuide, BarmanGuide } from '../src/components/BackupGuide.jsx'
 import RepmgrGuide from '../src/components/RepmgrGuide.jsx'
 import CRFormEditor, {
-  crPatch, changedPaths, yamlish, matchField, getAt, setAt, delAt,
+  crPatch, changedPaths, yamlish, listEntry, matchField, getAt, setAt, delAt,
 } from '../src/pages/CRFormEditor.jsx'
 import K8sObjectEditor, {
   objectPatchOf, patchCount, reviewText, isMultiline, sizeLabel,
@@ -7507,6 +7507,20 @@ check('secrets editor: the panel mounts, and a worker node says where to go', ()
   const worker = renderToString(<K8sObjectEditor stackId={1} frame={{ id: 'f1' }} isServer={false} />)
   if (!worker.replace(/<!--.*?-->/g, '').includes('server')) throw new Error('a worker node should point at the server')
   return html.length + ' bytes'
+})
+
+check('cr editor: a list of plain values renders, and an entry has the type of its list', () => {
+  const schema = { ...crSchema,
+    groups: [{ id: 'lists', label: 'Lists', sections: ['sans', 'ports'] }],
+    sections: [{ name: 'sans', path: 'sans', type: 'array', items: 'string' }, { name: 'ports', path: 'ports', type: 'array', items: 'integer' }],
+    spec: { sans: ['db.example.net'] } }
+  const html = renderToString(<CRFormEditor stackId={1} frame={{ id: 'f1' }} isServer preloaded={schema} />)
+  for (const want of ['db.example.net', 'New sans entry', 'New ports entry', 'Remove db.example.net']) {
+    if (!html.includes(want)) throw new Error(`missing: ${want}`)
+  }
+  const got = [listEntry(' a ', 'string'), listEntry('5', 'string'), listEntry('5', 'integer'), listEntry('5.5', 'integer'), listEntry('5.5', 'number'), listEntry('x', 'number'), listEntry('  ', 'integer'), listEntry('', 'string')]
+  if (JSON.stringify(got) !== JSON.stringify(['a', '5', 5, undefined, 5.5, undefined, undefined, undefined])) throw new Error(JSON.stringify(got))
+  return 'ok'
 })
 
 check('cr editor: the sections a group names are the ones it renders', () => {

@@ -289,14 +289,23 @@ function RawBox({ field, value, onChange, onUnset }) {
   )
 }
 
+// listEntry is what was typed as the list holds it: Kubernetes refuses the text "5" in a list of
+// numbers. undefined when it is not one.
+export function listEntry(text, items) {
+  const v = text.trim()
+  if (items !== 'integer' && items !== 'number') return v || undefined
+  const n = Number(v)
+  return v && Number.isFinite(n) && (items === 'number' || Number.isInteger(n)) ? n : undefined
+}
+
 // StringList is an array of scalars as chips. Arrays are replaced wholesale by a merge patch, so
 // this always writes the entire list — which is also what makes removing an element work.
-function StringList({ value, onChange, onUnset }) {
+function StringList({ field, value, onChange, onUnset }) {
   const list = Array.isArray(value) ? value : []
   const [draft, setDraft] = useState('')
   const commit = () => {
-    const v = draft.trim()
-    if (!v) return
+    const v = listEntry(draft, field.items)
+    if (v === undefined) return
     onChange([...list, v])
     setDraft('')
   }
@@ -318,6 +327,7 @@ function StringList({ value, onChange, onUnset }) {
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit() } }} />
         <Button size="sm" variant="outline" onClick={commit}>Add</Button>
       </div>
+      {draft.trim() && listEntry(draft, field.items) === undefined && <span className="block text-[10px] text-danger">This list holds {field.items === 'integer' ? 'whole numbers' : 'numbers'}.</span>}
     </div>
   )
 }
@@ -465,7 +475,7 @@ function Node({ field, path, ctx, depth }) {
       {field.raw || field.type === 'raw'
         ? <RawBox field={field} value={value} onChange={(v) => ctx.set(path, v)} onUnset={() => ctx.unset(path)} />
         : field.type === 'array'
-          ? <StringList value={value} onChange={(v) => ctx.set(path, v)} onUnset={() => ctx.unset(path)} />
+          ? <StringList field={field} value={value} onChange={(v) => ctx.set(path, v)} onUnset={() => ctx.unset(path)} />
           : <Scalar field={field} value={value} onChange={(v) => ctx.set(path, v)} onUnset={() => ctx.unset(path)} />}
       <TypeHint field={field} />
       <span className="block font-mono text-[10px] text-muted/70">spec.{path}</span>
