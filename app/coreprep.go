@@ -338,6 +338,8 @@ type corePrepInput struct {
 	// (it downloads 2.7 GB once per build). Valkey's donor is always built: without it no reader
 	// that needs types runs at all.
 	WithTypes bool `json:"withTypes,omitempty"`
+	// Client is the step that built the hidden analysis client (corehelper.go), shown first.
+	Client *corePrepStep `json:"-"`
 }
 
 // corePrepState is the whole preparation, re-sent on every change. Facts is the core check.
@@ -483,6 +485,9 @@ func corePrepLoad(container, core string) *corePrepState {
 // and "failed" only when not even the core check could be done.
 func (a *App) corePrepare(ctx context.Context, cid string, in corePrepInput, report func(*corePrepState)) *corePrepState {
 	st := newCorePrepState(in.Core)
+	if in.Client != nil {
+		st.Steps = append([]corePrepStep{*in.Client}, st.Steps...)
+	}
 	key := cid + "\x00" + in.Core
 	publish := func() {
 		corePrepMu.Lock()

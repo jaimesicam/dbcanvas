@@ -44,6 +44,7 @@ export const scriptUrl = (rid) => `/api/gdb/readers/${enc(rid)}/script`
 export const httpCoreApi = {
   // GET /api/gdb/cores → { cores: [{ id, name, engine, product, version, build, size, signal,
   //   node, stackId, nodeId, nodeKind: vm|container, how: crash|live, at, binary,
+  //   client?: 'hidden' (read on the stack's hidden analysis client; node is the core's own node),
   //   state: new|preparing|ready|limited|failed, progress?, why?, warnings?,
   //   steps?: [{ id, title, text, state: done|running|todo|failed|warn }],
   //   verdict?: { class, line }, readers: { done, total } }],
@@ -80,6 +81,25 @@ export const httpCoreApi = {
   //   sources: [{ bound, ts, source }], events?: [{ ts, label, evidence? }] }, tiles: [{ label, value, sub?, tone?, evidence? }],
   //   previous?: string }
   verdict: (core) => request('GET', `/api/gdb/cores/${enc(core)}/verdict`),
+
+  // Upload a core (coreUpload.js sends the pieces): GET /api/gdb/uploads → { uploads, limit,
+  //   unpackedLimit }; GET …/{id} → { id, state: receiving|queued|unpacking|checking|placing|done|failed,
+  //   step, progress, error, received, names, core, coreId, check: { buildIdMatch, missing, warnings … },
+  //   build: { product, version, os, osVersion, arch, coreDir, libDir }, notes, masked };
+  //   DELETE …/{id} cancels one or removes the uploaded core and its readers' results.
+  uploads: () => request('GET', '/api/gdb/uploads'),
+  upload: (id) => request('GET', `/api/gdb/uploads/${enc(id)}`),
+  removeUpload: (id) => request('DELETE', `/api/gdb/uploads/${enc(id)}`),
+  // GET …/compare?with={other} → { a, b: { id, name, node, source, engine, version, buildId, pid, at },
+  //   sameBuild, sameServer, sameProcess, swapped?, between_s, summary: [{ text, evidence?, tone? }],
+  //   readers: [{ id, changes: [{ kind, what, subject, label, a, b, delta?, per_s?, text }], more? }],
+  //   roots: { persisting, new, resolved: [{ id, label, a?, b?, significant, text }] }, onlyA, onlyB }
+  compare: (core, other) => request('GET', `/api/gdb/cores/${enc(core)}/compare?with=${enc(other)}`),
+  // GET /api/gdb/compare?cores=a,b,c → Galera members at one moment: { members: [{ core, name, uuid,
+  //   seqno, safe_to_bootstrap, file_seqno, last_committed, last_applied, position, position_from,
+  //   view_status, view_conf_id, view_size, peers: [{ peer, self, link, last_heard, flags }], missing }],
+  //   peers: [names], answer: { text, node, core, seqno, equal }, warnings, spread_s }
+  compareMembers: (cores) => request('GET', `/api/gdb/compare?cores=${cores.map(enc).join(',')}`),
 }
 
 // coreApi is what the page uses: the server, or the fixtures while developing.

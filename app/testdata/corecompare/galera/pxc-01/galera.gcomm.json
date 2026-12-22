@@ -1,0 +1,35 @@
+{
+ "reader": "galera.gcomm",
+ "v": 1,
+ "ok": true,
+ "took_ms": 700,
+ "sections": [],
+ "facts": {
+  "peers": [
+   {
+    "peer": "pxc-01",
+    "self": true,
+    "link": "",
+    "last_heard": "",
+    "address": "tcp://pxc-01:4567",
+    "flags": "this node"
+   },
+   {
+    "peer": "pxc-02",
+    "self": false,
+    "link": "no link",
+    "last_heard": "41.2 s ago",
+    "address": "tcp://pxc-02:4567",
+    "flags": "partitioned"
+   },
+   {
+    "peer": "pxc-03",
+    "self": false,
+    "link": "no link",
+    "last_heard": "40.8 s ago",
+    "address": "tcp://pxc-03:4567",
+    "flags": "partitioned"
+   }
+  ]
+ }
+}

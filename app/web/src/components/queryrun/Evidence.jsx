@@ -352,6 +352,19 @@ function HoverValues({ servers, t }) {
 function EvidenceDrawer({ sel, servers, runId, inMemory, sessionIds, takes, onClose, onError }) {
   const server = servers.find((s) => s.key === sel.server)
   const [snap, setSnap] = useState(sel.snapshot || null)
+  // A core the run took: where it went, and its id in the Core dump page once an analysis
+  // client mounts it (the run's takes, coreqrlink.go).
+  const [core, setCore] = useState(null)
+  useEffect(() => {
+    setCore(null)
+    const t = sel.take
+    if (!t || (t.kind !== 'gcore' && t.kind !== 'abort') || !inMemory) return undefined
+    let off = false
+    queryrunApi.takes(runId)
+      .then((r) => { if (!off) setCore((r?.takes || []).find((x) => x.kind === t.kind && x.atMs === t.atMs && x.server === t.server) || null) })
+      .catch(() => {})
+    return () => { off = true }
+  }, [sel, runId, inMemory])
   const [tab, setTab] = useState(0)
   const [all, setAll] = useState(false)
   useEffect(() => {
@@ -384,6 +397,16 @@ function EvidenceDrawer({ sel, servers, runId, inMemory, sessionIds, takes, onCl
     body = (
       <div className="max-h-64 overflow-auto text-[11px]">
         <p className="mb-1">{t.message}</p>
+        {core?.coreId ? (
+          <p className="mb-1">
+            <button type="button" className="text-primary underline hover:no-underline"
+              onClick={() => { sendHandoff('dbcanvas.openCore', core.coreId); location.hash = 'diagnose/core-dump'; nudgeHandoff() }}>
+              Open {core.coreName || 'the core'} in Core dump (its Overview)
+            </button>
+          </p>
+        ) : core?.coreDir ? (
+          <p className="mb-1 text-muted">Collected to {core.coreDir}/{core.coreName}: mount that directory on an analysis client to open it in Core dump.</p>
+        ) : null}
         {(t.stacks || []).map((s, i) => (
           <div key={i} className="mb-1.5">
             <p className="font-semibold">{s.count} thread{s.count === 1 ? '' : 's'}</p>

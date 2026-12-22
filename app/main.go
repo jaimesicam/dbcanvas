@@ -182,6 +182,8 @@ func runServer(o serveOpts) error {
 	go app.watchIdle(o.ctx, o.stop)
 	go app.watchBinary(o.ctx, o.stop)
 	go app.watchDocker(o.ctx)
+	// Hidden analysis clients idle past CORE_CLIENT_IDLE are removed (corehelper.go).
+	go app.coreHelperReaper(o.ctx)
 	// A statement capture that was running when DBCanvas last stopped left a profiler on
 	// or a threshold lowered; put them back.
 	go app.msRecoverPending()

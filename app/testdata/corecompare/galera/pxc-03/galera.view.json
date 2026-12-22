@@ -1,0 +1,19 @@
+{
+ "reader": "galera.view",
+ "v": 1,
+ "ok": true,
+ "took_ms": 700,
+ "sections": [],
+ "facts": {
+  "cluster": {
+   "status": "non-Primary",
+   "conf_id": -1,
+   "primary": false,
+   "members": [
+    "pxc-03"
+   ],
+   "size": 1,
+   "source": "wsrep-lib current_view_"
+  }
+ }
+}

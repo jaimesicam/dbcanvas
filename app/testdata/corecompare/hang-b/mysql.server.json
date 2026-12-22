@@ -1,0 +1,29 @@
+{
+ "reader": "mysql.server",
+ "v": 1,
+ "ok": true,
+ "took_ms": 900,
+ "sections": [
+  {
+   "title": "Status counters (16)",
+   "kind": "kv",
+   "items": [
+    {
+     "label": "Questions",
+     "value": 90410,
+     "state": "read"
+    },
+    {
+     "label": "Threads_connected",
+     "value": 8,
+     "state": "read"
+    },
+    {
+     "label": "Com_select",
+     "value": 40400,
+     "state": "read"
+    }
+   ]
+  }
+ ]
+}

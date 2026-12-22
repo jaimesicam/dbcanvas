@@ -57,6 +57,8 @@ type coreVerdict struct {
 	Readers   []string     `json:"readers"` // the readers whose results this was built from
 	// Beside is what was collected beside the core (its .beside directory), one line per file.
 	Beside []coreBesideFile `json:"beside,omitempty"`
+	// TakenBy: the Query Runner run that took this core (coreqrlink.go).
+	TakenBy *coreQRLink `json:"takenBy,omitempty"`
 }
 
 // coreVerdictInput is everything the verdict is built from.

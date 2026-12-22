@@ -4,11 +4,12 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icons.jsx'
-import { Button, Card, inputCls } from '../ui.jsx'
+import { Button, Card, ConfirmButton, inputCls } from '../ui.jsx'
 import { StatusPill } from '../StatusPill.jsx'
 import { useDialog } from '../Dialog.jsx'
 import { formatBytes } from '../../lib/gdbApi.js'
 import { classLabel, CLASS_TONE, clock } from '../../lib/coreModel.js'
+import { UploadCore, NeedsClient } from './Upload.jsx'
 
 const HOWS = [
   { id: 'live', title: 'Live core, server keeps running', text: 'The process stops for a few seconds while memory is copied. DBCanvas uses its own core writer: gcore fails on arm64 containers and hangs on a frozen server.' },
@@ -51,7 +52,7 @@ export function TakeCore({ nodes, api, onTaken, onByHand }) {
     setBusy(true)
     try {
       const r = await api.take({ stackId: node.stackId, nodeId: node.nodeId, kind: how, confirm })
-      setMsg({ tone: 'success', text: r?.message ? `${name}: ${r.message}.` : `Taking ${how === 'live' ? 'a live core' : 'the core'} of ${name}. It appears in the list once it is collected to an analysis client.` })
+      setMsg({ tone: 'success', text: r?.message ? `${name}: ${r.message}.` : `Taking ${how === 'live' ? 'a live core' : 'the core'} of ${name}. It appears in the Cores list once it is collected; Analyse then builds the analysis client for it, with no deploy.` })
       onTaken?.(r)
     } catch (e) {
       setMsg({ tone: 'danger', text: e.message })
@@ -130,10 +131,10 @@ export function TakeCore({ nodes, api, onTaken, onByHand }) {
   )
 }
 
-const HOW_WORD = { crash: 'crash', live: 'live', abort: 'abort', upload: 'upload' }
+const HOW_WORD = { crash: 'crash', live: 'live', abort: 'abort', upload: 'upload', uploaded: 'uploaded' }
 
 // CoresList: every core, with the verdict line its readers reached.
-export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh }) {
+export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh, onRemoveUpload }) {
   const list = cores || []
   return (
     <Card title="Cores" subtitle={`${list.length} · the summary line is the verdict each core’s readers reached`} className="min-w-0 flex-[1.4] basis-[40rem]"
@@ -159,7 +160,8 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh }
                 // A core can be opened whatever its state: an unprepared one reads with what the
                 // analysis client already has, and the Stack tab is today's debugger.
                 const ready = c.state === 'ready' || c.state === 'limited' || !c.state
-                const openable = c.state !== 'preparing'
+                // An uploaded core no analysis client mounts yet has no gdb to open it in.
+                const openable = c.state !== 'preparing' && !(c.upload && c.stackId == null)
                 return (
                   <tr key={c.id || c.name} className={`border-b align-top last:border-0 ${openId && openId === c.id ? 'bg-primary/10' : ''}`}>
                     {/* systemd-coredump's names run to 90 characters: they break anywhere rather than
@@ -169,7 +171,8 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh }
                         <button type="button" onClick={() => onOpen(c)} className="break-all text-left font-mono text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">{c.name}</button>
                       ) : <span className="break-all font-mono text-fg">{c.name}</span>}
                       <div className="text-muted">{[c.product, c.version].filter(Boolean).join(' ')}</div>
-                      <div className="text-muted">{[c.node, c.nodeKind === 'vm' ? 'VM' : c.nodeKind].filter(Boolean).join(' · ')}{c.how ? <> · <span className="text-fg">{HOW_WORD[c.how] || c.how}</span></> : null}</div>
+                      <div className="text-muted">{[c.node, c.client === 'hidden' ? null : (c.nodeKind === 'vm' ? 'VM' : c.nodeKind)].filter(Boolean).join(' · ')}{c.how ? <> · <span className="text-fg">{HOW_WORD[c.how] || c.how}</span></> : null}</div>
+                      {c.note && c.state === 'new' && <div className="text-muted">{c.note}</div>}
                     </td>
                     <td className="min-w-[10rem] break-words px-2 py-2">
                       {c.verdict?.class && ready && <StatusPill tone={CLASS_TONE[c.verdict.class] || 'muted'} label={classLabel(c.verdict.class)} />}
@@ -180,7 +183,16 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh }
                     <td className="px-4 py-2">
                       {c.state === 'preparing' ? <StatusPill tone="progress" label={`Preparing…${c.progress != null ? ` ${Math.round(c.progress)} %` : ''}`} />
                         : c.state === 'failed' ? <StatusPill tone="danger" label="Failed" title={c.why} />
-                          : c.state === 'new' ? <Button size="sm" variant="outline" onClick={() => onAnalyse?.(c)}>Analyse</Button>
+                          : c.state === 'new' ? (
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <Button size="sm" variant="outline" onClick={() => onAnalyse?.(c)}>Analyse</Button>
+                              {c.upload && c.stackId == null && onRemoveUpload && (
+                                <ConfirmButton size="sm" variant="ghost" confirmLabel="Remove?" onConfirm={() => onRemoveUpload(c)} title="Delete the uploaded core from the Docker host">Remove</ConfirmButton>
+                              )}
+                              {c.upload?.check?.buildIdMatch === false && <span className="block w-full text-danger">binary of another build</span>}
+                              {c.upload?.check?.missing?.length > 0 && <span className="block w-full text-warning" title={c.upload.check.missing.join('\n')}>{`${c.upload.check.missing.length} librar${c.upload.check.missing.length === 1 ? 'y' : 'ies'} missing`}</span>}
+                            </span>
+                          )
                             : (
                               <span className="text-muted" title={c.warnings?.join('\n') || undefined}>
                                 Read{c.readers?.done != null ? ` · ${c.readers.done} reader${c.readers.done === 1 ? '' : 's'}` : ''}
@@ -271,12 +283,34 @@ export function WhatACoreTells() {
 // CoresHome: the Open view, put together.
 export function CoresHome({ data, error, api, openId, onOpen, onRefresh, onByHand }) {
   const preparing = useMemo(() => (data?.cores || []).filter((c) => c.state === 'preparing' && c.steps?.length), [data])
-  const analyse = async (c, opts) => { try { await api.analyse(c.id, opts); onRefresh?.() } catch { /* the list says the state */ } }
+  const [uploading, setUploading] = useState(false)
+  const [need, setNeed] = useState(null) // Analyse on an uploaded core that needs an analysis client
+  const [removeErr, setRemoveErr] = useState('')
+  const analyse = async (c, opts) => {
+    setNeed(null)
+    try { await api.analyse(c.id, opts); onRefresh?.() } catch (e) {
+      // the list says the state; an uploaded core may first need its analysis client
+      if (e?.data?.needsClient) setNeed({ ...e.data, error: e.message })
+    }
+  }
+  const removeUpload = async (c) => {
+    setRemoveErr('')
+    try { await api.removeUpload(c.upload.id); onRefresh?.() } catch (e) { setRemoveErr(e.message) }
+  }
   return (
     <div className="space-y-3">
+      {api?.uploads && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="mr-auto text-xs text-muted">Take a core of a node here, or open one a customer sent.</span>
+          <Button variant="outline" aria-expanded={uploading} onClick={() => setUploading((v) => !v)}>Upload a core</Button>
+        </div>
+      )}
+      {uploading && <UploadCore api={api} onDone={() => onRefresh?.()} onClose={() => setUploading(false)} />}
+      {need && <NeedsClient need={need} onClose={() => setNeed(null)} />}
+      {removeErr && <p role="alert" className="text-xs text-danger">{removeErr}</p>}
       <div className="flex flex-wrap items-start gap-3">
         <TakeCore nodes={data?.nodes} api={api} onTaken={onRefresh} onByHand={onByHand} />
-        <CoresList cores={data?.cores} error={error} openId={openId} onOpen={onOpen} onAnalyse={analyse} onRefresh={onRefresh} />
+        <CoresList cores={data?.cores} error={error} openId={openId} onOpen={onOpen} onAnalyse={analyse} onRefresh={onRefresh} onRemoveUpload={api?.removeUpload ? removeUpload : undefined} />
       </div>
       <div className="flex flex-wrap items-start gap-3">
         {preparing.map((c) => <Preparing key={c.id} core={c} />)}

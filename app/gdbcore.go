@@ -743,13 +743,14 @@ cd ` + gdbCoreMount + ` 2>/dev/null || exit 0
 for f in *; do
   [ -f "$f" ] || continue
   printf 'core\t%s\n' "$f"
-  printf 'size\t%s\n' "$(stat -c %s "$f" 2>/dev/null)"
-  printf 'mtime\t%s\n' "$(stat -c %Y "$f" 2>/dev/null)"
+  # -L: on the hidden analysis client a core is a link into the mount root (corehelper.go)
+  printf 'size\t%s\n' "$(stat -L -c %s "$f" 2>/dev/null)"
+  printf 'mtime\t%s\n' "$(stat -L -c %Y "$f" 2>/dev/null)"
   # the core writer's own clock, beside a live core DBCanvas took (B14: the list showed the time
   # the core was collected until a reader had run)
   [ -f "$f.beside/writer.json" ] && printf 'writerat\t%s\n' "$(sed -n 's/.*"at": *\([0-9.]*\).*/\1/p' "$f.beside/writer.json" | tail -1)"
   # file(1) is not on every image: without it, the core is listed and gdb tells.
-  desc=$(file -b "$f" 2>/dev/null || true)
+  desc=$(file -bL "$f" 2>/dev/null || true)
   case "$desc" in
     "") printf 'note\tfile(1) is not installed, so the core is not checked before gdb reads it\n' ;;
     *core\ file*)
@@ -825,7 +826,7 @@ func (a *App) gdbSysroot(ctx context.Context, id string) string {
 
 func (a *App) gdbSolibPath(ctx context.Context, id string) string {
 	res, err := a.engCtx(ctx).Exec(ctx, id, []string{"sh", "-c",
-		`find ` + gdbSysrootMount + ` -name '*.so*' -printf '%h\n' 2>/dev/null | sort -u | head -200`}, nil)
+		`find -H ` + gdbSysrootMount + ` -name '*.so*' -printf '%h\n' 2>/dev/null | sort -u | head -200`}, nil)
 	dirs := []string{gdbSysrootMount}
 	if err == nil {
 		for _, ln := range strings.Split(res.Stdout, "\n") {

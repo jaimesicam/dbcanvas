@@ -12,6 +12,8 @@ import { Overview } from './Overview.jsx'
 import { WaitTree } from './Waits.jsx'
 import { ReaderBlock } from './Sections.jsx'
 import { ByHandView } from './ByHand.jsx'
+import { CompareFlow, MembersFlow } from './Compare.jsx'
+import { Button } from '../ui.jsx'
 
 // useCoreData: the registry, this core's readers (polled while any is queued or running), the
 // envelopes of the readers a tab shows, the wait graph and the verdict (re-read each time
@@ -172,8 +174,11 @@ const EMPTY = {
 // CoreWorkspace: the tabs and what is under them.
 //   ctx: { api, binary, coreName, threads, onThread(lwp) }  stack: the Stack tab's content
 //   server: today's one-pass server state, kept under the Server tab
-export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, head }) {
+//   onOpenCore(id): open another core (the Compare view's "Open the earlier core")
+export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, head, onOpenCore }) {
   const data = useCoreData(api, coreId)
+  const [comparing, setComparing] = useState(false)
+  const engine = data.readers.find((r) => r.engine && r.engine !== 'any' && r.applies !== false)?.engine
   const views = viewsFor(data.readers)
   const [focusRid, setFocusRid] = useState('')
   const [selected, setSelected] = useState(null)
@@ -196,7 +201,13 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
     if (ref.lwp) ctx.onThread?.(ref.lwp)
   }, [ctx]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fullCtx = { ...ctx, selected }
+  // The Query Runner run's sessions, by connection id, with their card's label (coreqrlink.go).
+  const runConns = useMemo(() => {
+    const m = {}
+    for (const c of data.verdict?.takenBy?.cards || []) for (const id of c.conns || []) m[String(id)] = c.label || c.id
+    return m
+  }, [data.verdict])
+  const fullCtx = { ...ctx, selected, runConns }
   const sessions = data.readers.find((r) => r.view === 'sessions' && r.state === 'done' && /\d+ sessions?/.test(r.summary || ''))
   const counts = { sessions: sessions ? (/(\d+) sessions?/.exec(sessions.summary) || [])[1] : '' }
   const now = coreNow(data.verdict?.time)
@@ -204,39 +215,63 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
   return (
     <div className="space-y-3">
       {head}
-      <CoreTabs views={views} view={view} onView={onView} counts={counts} />
-      <div id="core-tabpanel" role="tabpanel" aria-labelledby={`core-tab-${view}`} className="min-w-0">
-        {view === 'overview' && (
-          <Overview verdict={data.verdict} verdictErr={data.verdictErr} waits={data.waits} readers={data.readers} readersErr={data.readersErr}
-            onEvidence={goEvidence} onRun={data.run} onReadAll={data.readAll} onOpen={openRef} onWaits={() => onView('waits')}
-            onByHand={(rid) => { setHandRid(rid); onView('byhand') }}
-            extra={<ReaderTab view="overview" data={data} ctx={fullCtx} focusRid={focusRid} empty="" />} />
+      {comparing === 'members' && api.compareMembers ? (
+        <MembersFlow api={api} coreId={coreId} engine={engine} onBack={() => setComparing(false)}
+          onOpen={onOpenCore ? (id) => { setComparing(false); if (id !== coreId) onOpenCore(id) } : undefined} />
+      ) : comparing && api.compare ? (
+        <CompareFlow api={api} coreId={coreId} engine={engine} onBack={() => setComparing(false)}
+          onOpen={onOpenCore ? (id) => { setComparing(false); if (id !== coreId) onOpenCore(id) } : undefined} />
+      ) : (
+        <>
+        {api.compare && (
+          <div className="flex justify-end">
+            <Button size="sm" variant="outline" onClick={() => setComparing('core')}>Compare with another core</Button>
+          </div>
         )}
-        {view === 'waits' && (
-          <ReaderTab view="waits" data={data} ctx={fullCtx} focusRid={focusRid} empty=""
-            before={(
-              <section aria-label="Who waits on whom" className="ui-card rounded-xl border bg-surface p-4">
-                <WaitTree graph={data.waits} now={now} onOpen={openRef} onEvidence={goEvidence} />
-              </section>
+        <CoreTabs views={views} view={view} onView={onView} counts={counts} />
+        <div id="core-tabpanel" role="tabpanel" aria-labelledby={`core-tab-${view}`} className="min-w-0">
+          {view === 'overview' && (
+            <Overview verdict={data.verdict} verdictErr={data.verdictErr} waits={data.waits} readers={data.readers} readersErr={data.readersErr}
+              onEvidence={goEvidence} onRun={data.run} onReadAll={data.readAll} onOpen={openRef} onWaits={() => onView('waits')}
+              onByHand={(rid) => { setHandRid(rid); onView('byhand') }}
+              extra={<ReaderTab view="overview" data={data} ctx={fullCtx} focusRid={focusRid} empty="" />} />
+          )}
+          {view === 'waits' && (
+            <ReaderTab view="waits" data={data} ctx={fullCtx} focusRid={focusRid} empty=""
+              before={(
+                <section aria-label="Who waits on whom" className="ui-card rounded-xl border bg-surface p-4">
+                  <WaitTree graph={data.waits} now={now} onOpen={openRef} onEvidence={goEvidence} />
+                </section>
+              )} />
+          )}
+          {['sessions', 'locks', 'engine'].includes(view) && (
+            <ReaderTab view={view} data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY[view]} />
+          )}
+          {view === 'cluster' && (
+            <ReaderTab view="cluster" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.cluster}
+              before={(
+              <>
+                {api.compareMembers && (
+                  <div className="flex justify-end">
+                    <Button size="sm" variant="outline" onClick={() => setComparing('members')}>Compare members…</Button>
+                  </div>
+                )}
+                <ClusterSummary envs={data.envs} onEvidence={goEvidence} />
+              </>
             )} />
-        )}
-        {['sessions', 'locks', 'engine'].includes(view) && (
-          <ReaderTab view={view} data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY[view]} />
-        )}
-        {view === 'cluster' && (
-          <ReaderTab view="cluster" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.cluster}
-            before={<ClusterSummary envs={data.envs} onEvidence={goEvidence} />} />
-        )}
-        {view === 'server' && (
-          <ReaderTab view="server" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.server}
-            before={server} />
-        )}
-        {view === 'stack' && stack}
-        {view === 'byhand' && (
-          <ByHandView registry={data.registry} api={api} reader={handRid} binary={ctx.binary} core={ctx.coreName}
-            engine={data.readers.find((r) => r.engine !== 'any')?.engine} />
-        )}
-      </div>
+          )}
+          {view === 'server' && (
+            <ReaderTab view="server" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.server}
+              before={server} />
+          )}
+          {view === 'stack' && stack}
+          {view === 'byhand' && (
+            <ByHandView registry={data.registry} api={api} reader={handRid} binary={ctx.binary} core={ctx.coreName}
+              engine={data.readers.find((r) => r.engine !== 'any')?.engine} />
+          )}
+        </div>
+        </>
+      )}
     </div>
   )
 }

@@ -573,7 +573,12 @@ type qrTakeResult struct {
 	Stacks  []qrFoldStack `json:"stacks,omitempty"`
 	Core    string        `json:"core,omitempty"`
 	Collect bool          `json:"collect,omitempty"` // collection to the Core Dump Analyzer started
-	Message string        `json:"message,omitempty"`
+	// Where the collection puts the core, and its {core} id once an analysis client mounts that
+	// directory: the run's evidence links to the core's Overview with it (coreqrlink.go).
+	CoreDir  string `json:"coreDir,omitempty"`
+	CoreName string `json:"coreName,omitempty"`
+	CoreID   string `json:"coreId,omitempty"`
+	Message  string `json:"message,omitempty"`
 }
 
 // qrFoldStack is one distinct stack and how many threads were in it.
@@ -781,6 +786,14 @@ func (run *qrRun) take(ref string, req qrTakeRequest) (qrTakeResult, error) {
 				res.Message += "; collecting it for the Core Dump Analyzer (Diagnose, Core dump)"
 			}
 		}
+		// The core and this run, each linked to the other (coreqrlink.go).
+		link := run.qrCoreLink(t, "gcore", res.AtMs)
+		link.CorePath = res.Core
+		if res.Collect {
+			link.CoreDir = run.app.qrCollectDir(t)
+		}
+		recordCoreQRLink(link)
+		res.CoreDir, res.CoreName = link.CoreDir, coreQRCoreName(res.Core)
 	case "abort":
 		if strings.TrimSpace(req.Confirm) != t.label {
 			return res, fmt.Errorf("a fatal core restarts %s and ends every session: type its name, %s, to confirm", t.label, t.label)
@@ -795,7 +808,9 @@ func (run *qrRun) take(ref string, req qrTakeRequest) (qrTakeResult, error) {
 			return res, err
 		}
 		res.Message = "mysqld on " + t.label + " was sent SIGABRT; it prints its stack trace to the error log and restarts"
-		go run.app.qrCollectAfterAbort(t, time.Now())
+		link := run.qrCoreLink(t, "abort", res.AtMs)
+		recordCoreQRLink(link)
+		go run.app.qrCollectAfterAbort(t, time.Now(), &link)
 	default:
 		return res, fmt.Errorf("kind is stacks, gcore or abort")
 	}
@@ -828,8 +843,18 @@ func (a *App) qrCollectCore(t qrFaultTarget, core string) bool {
 	return a.startCoreCollect(a.depEngine(st, t.nodeID), st, dep, t.nodeID, core)
 }
 
-// qrCollectAfterAbort waits for the core an abort leaves and collects it.
-func (a *App) qrCollectAfterAbort(t qrFaultTarget, at time.Time) {
+// qrCollectDir is where the collection of a node's core puts it ("" when the node is gone).
+func (a *App) qrCollectDir(t qrFaultTarget) string {
+	st, dep, err := a.qrNodeDeployment(t.stackID, t.nodeID)
+	if err != nil {
+		return ""
+	}
+	return coreCollectDirOf(st, dep, t.nodeID)
+}
+
+// qrCollectAfterAbort waits for the core an abort leaves and collects it; link, when the abort
+// was a run's, is recorded again with the core it left.
+func (a *App) qrCollectAfterAbort(t qrFaultTarget, at time.Time, link *coreQRLink) {
 	deadline := time.Now().Add(5 * time.Minute)
 	for time.Now().Before(deadline) {
 		time.Sleep(10 * time.Second)
@@ -846,7 +871,14 @@ func (a *App) qrCollectAfterAbort(t qrFaultTarget, at time.Time) {
 			}
 			mt, _ := strconv.ParseFloat(f[1], 64)
 			if int64(mt) >= at.Unix()-2 {
-				a.qrCollectCore(t, f[2])
+				collect := a.qrCollectCore(t, f[2])
+				if link != nil {
+					link.CorePath, link.Core = f[2], ""
+					if collect {
+						link.CoreDir = a.qrCollectDir(t)
+					}
+					recordCoreQRLink(*link)
+				}
 				return
 			}
 		}
@@ -1093,6 +1125,24 @@ func (a *App) handleQueryRunTakes(w http.ResponseWriter, r *http.Request) {
 		st.takeMu.Lock()
 		out = append(out, st.takes...)
 		st.takeMu.Unlock()
+	}
+	// Each core taken, with where it was collected and the core it is in the analyzer.
+	links := coreQRLinksOfRun(run.id)
+	for i := range out {
+		if out[i].Kind != "gcore" && out[i].Kind != "abort" {
+			continue
+		}
+		for _, l := range links {
+			if l.Kind == out[i].Kind && l.AtMs == out[i].AtMs && l.Server == out[i].Server {
+				if l.CoreDir != "" {
+					out[i].CoreDir, out[i].CoreName = l.CoreDir, l.Core
+				}
+				if out[i].Core == "" {
+					out[i].Core = l.CorePath
+				}
+			}
+		}
+		out[i].CoreID = a.coreIDForDir(out[i].CoreDir, out[i].CoreName)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"takes": out, "faults": run.faultsView()})
 }

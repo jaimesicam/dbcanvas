@@ -3731,6 +3731,9 @@ func (a *App) teardownStack(stackID int64) {
 	// rather than waiting for its grace timer keeps the teardown quiet — and the analyzer page
 	// is told the session ended rather than watching its socket die.
 	a.gdbForget(stackID)
+	// Its hidden analysis clients go with the sweep below (they carry the stack's prefix); their
+	// records go here (corehelper.go).
+	coreHelpers.forgetStack(stackID)
 	st, _ := a.store.GetStack(stackID)
 	if st.ID != 0 {
 		a.notify(Notification{Type: "stack.destroyed", Severity: "info", Title: "Stack destroyed", StackID: stackID,

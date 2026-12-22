@@ -171,6 +171,14 @@ mask() {
   echo "core_pattern=$(cat /proc/sys/kernel/core_pattern 2>/dev/null)"
   echo "kernel=$(uname -r)"; echo "arch=$(uname -m)"
   [ -f /etc/os-release ] && (. /etc/os-release; echo "os=${ID:-} ${VERSION_ID:-}")
+  # the package that installed the binary, and its exact version-release (what Upload builds the
+  # analysis client as)
+  if [ -n "$BIN" ] && command -v rpm >/dev/null 2>&1 && rpm -qf "$BIN" >/dev/null 2>&1; then
+    echo "pkg=$(rpm -qf --qf '%{NAME}\n' "$BIN" | head -1)"; echo "pkgver=$(rpm -qf --qf '%{VERSION}-%{RELEASE}\n' "$BIN" | head -1)"
+  elif [ -n "$BIN" ] && command -v dpkg >/dev/null 2>&1; then
+    P=$(dpkg -S "$BIN" 2>/dev/null | head -1 | cut -d: -f1); [ -n "$P" ] || P=$(dpkg -S "${BIN#/usr}" 2>/dev/null | head -1 | cut -d: -f1)
+    [ -n "$P" ] && echo "pkg=$P" && echo "pkgver=$(dpkg-query -W -f '${Version}' "$P" 2>/dev/null)"
+  fi
   echo "masked=$([ "$RAW" = 1 ] && echo no || echo yes)"
 } > "$B/host.txt"
 # names as the readers look for them (core_readers/_lib/beside.py): proc/fd.txt, proc/task-syscall.txt

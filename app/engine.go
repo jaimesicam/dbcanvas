@@ -141,6 +141,9 @@ func (a *App) nodeEngine(st Stack, typ string) Engine { return a.eng(st) }
 // the node's type in the design. Used by teardown / management / the web terminal,
 // which hold a node id but not its type.
 func (a *App) depEngine(st Stack, nodeID string) Engine {
+	if coreIsHelperNode(nodeID) {
+		return coreHelperEng(a) // a hidden analysis client is on the Docker host (corehelper.go)
+	}
 	var doc designDoc
 	if json.Unmarshal(st.Design, &doc) == nil {
 		for _, n := range doc.Nodes {

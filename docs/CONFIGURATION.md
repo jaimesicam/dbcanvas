@@ -71,6 +71,8 @@ brackets) uses the environment's value.
 | `K8S_PLATFORM` | the Docker host's | The platform of Kubernetes nodes (K3D and Kubeadm). It must be the Docker host's own architecture: under emulation a node cannot create pods. |
 | `GDB_MOUNT_ROOT` | `/srv/coredumps` | The only host directory a Linux Client set up for [Core dump](CORE_DUMP.md) analysis may bind-mount from, read-only. |
 | `CORE_GDB_VMEM_GB` | `12` | The memory cap (`ulimit -v`, in GB) on each gdb that reads a core on an analysis client; `0` turns it off. The interactive session is capped only when this is set. See [Core dump](CORE_DUMP.md#gdb-on-the-analysis-client). |
+| `CORE_CLIENT_IDLE` | `2h` | How long an analysis client that **Analyse** built may sit unused before it is removed (minutes, or a duration such as `90m`; `0` keeps it). See [Core dump](CORE_DUMP.md#the-analysis-client). |
+| `CORE_CLIENT_MEMORY_GB` | `8` (MySQL, PXC, MongoDB), `4` | The memory limit of an analysis client that **Analyse** builds, never more than the Docker host's memory minus 2 GB. |
 | `EXPERIMENTAL` | `off` | `on` also offers unfinished features, which are not documented. |
 | `EOL` | `off` | `on` also offers end-of-life releases: CentOS 7 as a Linux Client release and a PMM 2 node. |
 | `SPOCK_REF` | `v5.0.10` | The pgEdge Spock git ref built for Spock clusters. |

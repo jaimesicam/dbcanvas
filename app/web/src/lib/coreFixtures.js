@@ -372,6 +372,55 @@ export const FIX_VERDICT = {
   },
 }
 
+// ---------------------------------------------------------------- comparing (GET …/compare)
+
+export const FIX_COMPARE = {
+  a: { id: 'fx:2291', name: 'core.mysqld.2291', node: 'pxc-02', source: 'lab-pxc-02', engine: 'mysql', version: '8.0.42', pid: 2291, at: T('09:58:00') },
+  b: { id: 'fx:7412', name: 'core.mysqld.7412', node: 'pxc-02', source: 'lab-pxc-02', engine: 'mysql', version: '8.0.42', pid: 2291, at: T('09:58:41') },
+  sameBuild: true, sameServer: true, sameProcess: true, between_s: 41,
+  summary: [
+    { text: 'The later core, core.mysqld.7412, was taken 41 s after core.mysqld.2291 (from their time bounds).', tone: 'info' },
+    { text: 'The same root persists: conn 9, with 3 behind it then and 5 now, 41 s later: strong evidence of a hang.', evidence: 'mysql.sessions', tone: 'bad' },
+    { text: '3 sessions or threads are still in the same wait 41 s later; the longest: conn 12 still waits on MDL_EXCLUSIVE on shop.orders (on conn 9) 41 s later: 12 s, then 53 s', evidence: 'mysql.sessions', tone: 'warn' },
+    { text: 'Nothing moved between the two in mysql.innodb: Current LSN (from log_sys->sn) unchanged at 51200000.', evidence: 'mysql.innodb', tone: 'bad' },
+    { text: '1 counter moved: History list length grew from 1200 to 1900 (+700, 17.07/s).', evidence: 'mysql.innodb' },
+  ],
+  roots: {
+    persisting: [{ id: 'session:9', label: 'conn 9', a: { behind: 3 }, b: { behind: 5 }, significant: true, evidence: 'mysql.sessions', text: 'conn 9: 3 behind it, then 5' }],
+    new: [], resolved: [{ id: 'thread:7449', label: 'thread 7449', a: { behind: 2 }, significant: false, text: 'thread 7449: 2 behind it in the earlier core, none in the later' }],
+  },
+  readers: [
+    { id: 'mysql.innodb', changes: [
+      { kind: 'stuck', what: 'position', subject: 'Redo log › Current LSN (from log_sys->sn)', section: 'Redo log', label: 'Current LSN (from log_sys->sn)', a: 51200000, b: 51200000, text: 'Current LSN (from log_sys->sn) unchanged at 51200000' },
+      { kind: 'moved', what: 'counter', subject: 'Transactions, purge, concurrency › History list length', section: 'Transactions, purge, concurrency', label: 'History list length', a: 1200, b: 1900, delta: 700, per_s: 17.07, text: 'History list length grew from 1200 to 1900 (+700, 17.07/s)' },
+    ] },
+    { id: 'mysql.sessions', changes: [
+      { kind: 'still_waiting', what: 'wait', subject: 'session:12', label: 'conn 12', since_a_s: 12, since_b_s: 53, delta: 41, text: 'conn 12 still waits on MDL_EXCLUSIVE on shop.orders (on conn 9) 41 s later: 12 s, then 53 s' },
+      { kind: 'appeared', what: 'session', subject: 'session:15', label: 'conn 15', text: 'conn 15 appeared (SELECT * FROM shop.orders)' },
+      { kind: 'gone', what: 'session', subject: 'session:20', label: 'conn 20', text: 'conn 20 is gone (INSERT INTO shop.log)' },
+    ] },
+  ],
+  onlyA: [], onlyB: ['mysql.binlog'],
+}
+
+const fxMember = (name, at, lc, peers) => ({
+  core: { id: `fx:${name}`, name: 'core.mysqld.2291', source: `lab-${name}`, at: T(at) }, name, uuid: '2ede90ae-fb91-11f1-8dbd-672fd645a6bf',
+  seqno: -1, safe_to_bootstrap: 0, file_seqno: '-1', last_committed: lc, last_applied: lc, position: lc, position_from: 'last committed',
+  view_status: 'non-Primary', view_conf_id: -1, view_size: 1, peers,
+})
+const fxPeer = (peer, self, heard) => ({ peer, self, link: self ? '' : 'no link', last_heard: heard, flags: self ? 'this node' : 'partitioned' })
+export const FIX_MEMBERS = {
+  members: [
+    fxMember('pxc-01', '09:58:00', 48211, [fxPeer('pxc-01', true, ''), fxPeer('pxc-02', false, '41.2 s ago'), fxPeer('pxc-03', false, '40.8 s ago')]),
+    fxMember('pxc-02', '09:58:02', 48215, [fxPeer('pxc-01', false, '39.9 s ago'), fxPeer('pxc-02', true, ''), fxPeer('pxc-03', false, '40.1 s ago')]),
+    fxMember('pxc-03', '09:58:04', 48209, [fxPeer('pxc-01', false, '40.0 s ago'), fxPeer('pxc-02', false, '40.4 s ago'), fxPeer('pxc-03', true, '')]),
+  ],
+  peers: ['pxc-01', 'pxc-02', 'pxc-03'],
+  answer: { text: 'Bootstrap from pxc-02: highest seqno 48215 (from its last committed).', node: 'pxc-02', core: 'fx:pxc-02', seqno: 48215 },
+  warnings: ['pxc-02 has safe_to_bootstrap=0: set it to 1 in its grastate.dat before bootstrapping from it.'],
+  spread_s: 4,
+}
+
 // ---------------------------------------------------------------- scripts
 
 export const FIX_SCRIPT = `# Reads the replicator's own copy of the state: what grastate.dat
@@ -420,4 +469,10 @@ export const FIXTURE_API = {
   envelope: (core, rid) => (FIX_ENVELOPES[rid] ? later(FIX_ENVELOPES[rid]) : Promise.reject(Object.assign(new Error('no result stored'), { status: 404 }))),
   waits: (core) => (known(core) === 'fx:7412' ? later(FIX_WAITS) : later({ nodes: [], edges: [], roots: [] })),
   verdict: (core) => later(FIX_VERDICT[known(core)]),
+  // Upload a core: nothing uploaded in the fixtures; an upload is refused with what to do.
+  uploads: () => later({ uploads: [], limit: 32 * 2 ** 30, unpackedLimit: 128 * 2 ** 30 }),
+  upload: () => Promise.reject(Object.assign(new Error('no such upload'), { status: 404 })),
+  removeUpload: (id) => later({ removed: id }),
+  compareMembers: () => later(FIX_MEMBERS),
+  compare: (core, other) => later({ ...FIX_COMPARE, a: { ...FIX_COMPARE.a, id: other }, b: { ...FIX_COMPARE.b, id: core } }),
 }

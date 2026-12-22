@@ -1,0 +1,143 @@
+{
+ "reader": "mysql.sessions",
+ "v": 1,
+ "ok": true,
+ "took_ms": 900,
+ "sections": [
+  {
+   "title": "Sessions",
+   "kind": "table",
+   "columns": [
+    {
+     "key": "id",
+     "label": "Id"
+    }
+   ],
+   "rows": [
+    {
+     "id": 9
+    },
+    {
+     "id": 12
+    },
+    {
+     "id": 13
+    },
+    {
+     "id": 14
+    },
+    {
+     "id": 15
+    },
+    {
+     "id": 21
+    }
+   ]
+  }
+ ],
+ "facts": {
+  "engine": "mysql",
+  "sessions": 6
+ },
+ "graph": {
+  "nodes": [
+   {
+    "id": "session:9",
+    "kind": "session",
+    "label": "conn 9",
+    "sub": "idle",
+    "doing": "Sleep, in a transaction"
+   },
+   {
+    "id": "session:12",
+    "kind": "session",
+    "label": "conn 12",
+    "sub": "waiting",
+    "doing": "ALTER TABLE shop.orders ADD COLUMN c INT"
+   },
+   {
+    "id": "session:13",
+    "kind": "session",
+    "label": "conn 13",
+    "sub": "waiting",
+    "doing": "SELECT * FROM shop.orders"
+   },
+   {
+    "id": "session:14",
+    "kind": "session",
+    "label": "conn 14",
+    "sub": "waiting",
+    "doing": "SELECT * FROM shop.orders"
+   },
+   {
+    "id": "session:15",
+    "kind": "session",
+    "label": "conn 15",
+    "sub": "waiting",
+    "doing": "SELECT * FROM shop.orders"
+   },
+   {
+    "id": "session:21",
+    "kind": "session",
+    "label": "conn 21",
+    "sub": "waiting",
+    "doing": "SELECT count(*) FROM shop.orders"
+   },
+   {
+    "id": "obj:mdl:shop.orders",
+    "kind": "object",
+    "label": "MDL shop.orders"
+   }
+  ],
+  "edges": [
+   {
+    "from": "session:12",
+    "to": "obj:mdl:shop.orders",
+    "kind": "mdl",
+    "object": "MDL_EXCLUSIVE on shop.orders",
+    "since_s": 53.0,
+    "evidence": "mysql.sessions"
+   },
+   {
+    "from": "session:13",
+    "to": "obj:mdl:shop.orders",
+    "kind": "mdl",
+    "object": "MDL_EXCLUSIVE on shop.orders",
+    "since_s": 46.0,
+    "evidence": "mysql.sessions"
+   },
+   {
+    "from": "session:14",
+    "to": "obj:mdl:shop.orders",
+    "kind": "mdl",
+    "object": "MDL_EXCLUSIVE on shop.orders",
+    "since_s": 43.0,
+    "evidence": "mysql.sessions"
+   },
+   {
+    "from": "session:15",
+    "to": "obj:mdl:shop.orders",
+    "kind": "mdl",
+    "object": "MDL_EXCLUSIVE on shop.orders",
+    "since_s": 30.0,
+    "evidence": "mysql.sessions"
+   },
+   {
+    "from": "session:21",
+    "to": "obj:mdl:shop.orders",
+    "kind": "mdl",
+    "object": "MDL_EXCLUSIVE on shop.orders",
+    "since_s": 8.0,
+    "evidence": "mysql.sessions"
+   },
+   {
+    "from": "session:9",
+    "to": "obj:mdl:shop.orders",
+    "kind": "holds",
+    "object": "MDL_SHARED_READ on shop.orders",
+    "since_s": null,
+    "evidence": "mysql.sessions"
+   }
+  ]
+ }
+}

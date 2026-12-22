@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -22,19 +23,22 @@ import (
 // taken of.
 
 type coreListEntry struct {
-	ID       string        `json:"id"`
-	Name     string        `json:"name"`
-	Engine   string        `json:"engine"`
-	Product  string        `json:"product"`
-	Version  string        `json:"version,omitempty"`
-	Build    string        `json:"build,omitempty"`
-	Size     int64         `json:"size"`
-	Signal   string        `json:"signal,omitempty"`
-	Node     string        `json:"node"`
-	StackID  int64         `json:"stackId"`
-	NodeID   string        `json:"nodeId"`
-	NodeKind string        `json:"nodeKind"` // vm | container: the analysis client's
-	How      string        `json:"how"`      // live | abort | crash
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Engine   string `json:"engine"`
+	Product  string `json:"product"`
+	Version  string `json:"version,omitempty"`
+	Build    string `json:"build,omitempty"`
+	Size     int64  `json:"size"`
+	Signal   string `json:"signal,omitempty"`
+	Node     string `json:"node"`
+	StackID  int64  `json:"stackId"`
+	NodeID   string `json:"nodeId"`
+	NodeKind string `json:"nodeKind"` // vm | container: the analysis client's
+	// Client is "hidden" for a core read on the stack's hidden analysis client (corehelper.go):
+	// Node is then the node the core came from.
+	Client   string        `json:"client,omitempty"`
+	How      string        `json:"how"` // live | abort | crash
 	At       string        `json:"at,omitempty"`
 	Binary   string        `json:"binary,omitempty"`
 	State    string        `json:"state"` // new | preparing | ready | limited | failed
@@ -46,10 +50,16 @@ type coreListEntry struct {
 	Readers  coreListCount `json:"readers"`
 	// Types: the readers that need types get them (MongoDB: the reduced debug file is built).
 	Types bool `json:"types,omitempty"`
+	// TakenBy: the Query Runner run that took this core, when one did (coreqrlink.go).
+	TakenBy *coreQRLink `json:"takenBy,omitempty"`
 	// What today's listing says about the core, for the old page's checks.
-	BuildIDMatch bool     `json:"buildIdMatch"`
-	Missing      []string `json:"missing"`
-	Note         string   `json:"note,omitempty"`
+	BuildIDMatch bool `json:"buildIdMatch"`
+	// dir is the host directory of a core on a hidden analysis client (corehelper.go).
+	dir     string
+	Missing []string `json:"missing"`
+	Note    string   `json:"note,omitempty"`
+	// Upload: the upload the core came from (coreupload.go); how is then "uploaded".
+	Upload *coreUploadRef `json:"upload,omitempty"`
 }
 
 type coreListVerd struct {
@@ -69,6 +79,7 @@ func (a *App) handleCoreList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var tgts []gdbTarget
+	visibleDirs := map[string]bool{}
 	stacks, _ := a.store.ListStacks()
 	for _, s := range stacks {
 		st, err := a.store.GetStack(s.ID)
@@ -85,9 +96,12 @@ func (a *App) handleCoreList(w http.ResponseWriter, r *http.Request) {
 			}
 			if tgt, err := a.gdbResolveTarget(st, n); err == nil {
 				tgts = append(tgts, tgt)
+				visibleDirs[path.Clean(n.GDBCoreDir)] = true
 			}
 		}
 	}
+	// The hidden analysis clients Analyse built (corehelper.go).
+	tgts = append(tgts, a.coreHelperTargets()...)
 	reg, _ := coreReaders()
 	var (
 		mu     sync.Mutex
@@ -112,7 +126,20 @@ func (a *App) handleCoreList(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			for _, c := range cores {
+				var src, dir string
+				if tgt.Hidden {
+					// A Linux Client the user added for this core's directory reads it instead.
+					if src, dir = coreHelperSource(tgt.StackID, tgt.NodeID, c.Name); visibleDirs[dir] {
+						continue
+					}
+				}
 				e := coreListEntryOf(reg, tgt, c)
+				if tgt.Hidden {
+					e.Client, e.dir = "hidden", dir
+					if src != "" {
+						e.Node = src
+					}
+				}
 				mu.Lock()
 				out = append(out, e)
 				mu.Unlock()
@@ -120,6 +147,13 @@ func (a *App) handleCoreList(w http.ResponseWriter, r *http.Request) {
 		}(tgt)
 	}
 	wg.Wait()
+	// Cores collected (or uploaded) that no client lists yet: Analyse builds the hidden client.
+	seen := map[string]bool{}
+	for _, e := range out {
+		seen[e.ID] = true
+	}
+	out = append(out, a.coreHelperPendingEntries(reg, seen, visibleDirs)...)
+	out = coreUploadEntries(out, tgts, reg)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].At != out[j].At {
 			return out[i].At > out[j].At
@@ -142,6 +176,7 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	if e.Missing == nil {
 		e.Missing = []string{}
 	}
+	e.TakenBy = coreQRLinkFor(tgt.CoreDir, c.Name)
 	if isLimaID(tgt.ContainerID) {
 		e.NodeKind = "vm"
 	}

@@ -1,0 +1,117 @@
+{
+ "reader": "mysql.sessions",
+ "v": 1,
+ "ok": true,
+ "took_ms": 900,
+ "sections": [
+  {
+   "title": "Sessions",
+   "kind": "table",
+   "columns": [
+    {
+     "key": "id",
+     "label": "Id"
+    }
+   ],
+   "rows": [
+    {
+     "id": 9
+    },
+    {
+     "id": 12
+    },
+    {
+     "id": 13
+    },
+    {
+     "id": 14
+    },
+    {
+     "id": 20
+    }
+   ]
+  }
+ ],
+ "facts": {
+  "engine": "mysql",
+  "sessions": 5
+ },
+ "graph": {
+  "nodes": [
+   {
+    "id": "session:9",
+    "kind": "session",
+    "label": "conn 9",
+    "sub": "idle",
+    "doing": "Sleep, in a transaction"
+   },
+   {
+    "id": "session:12",
+    "kind": "session",
+    "label": "conn 12",
+    "sub": "waiting",
+    "doing": "ALTER TABLE shop.orders ADD COLUMN c INT"
+   },
+   {
+    "id": "session:13",
+    "kind": "session",
+    "label": "conn 13",
+    "sub": "waiting",
+    "doing": "SELECT * FROM shop.orders"
+   },
+   {
+    "id": "session:14",
+    "kind": "session",
+    "label": "conn 14",
+    "sub": "waiting",
+    "doing": "SELECT * FROM shop.orders"
+   },
+   {
+    "id": "session:20",
+    "kind": "session",
+    "label": "conn 20",
+    "sub": "running",
+    "doing": "INSERT INTO shop.log"
+   },
+   {
+    "id": "obj:mdl:shop.orders",
+    "kind": "object",
+    "label": "MDL shop.orders"
+   }
+  ],
+  "edges": [
+   {
+    "from": "session:12",
+    "to": "obj:mdl:shop.orders",
+    "kind": "mdl",
+    "object": "MDL_EXCLUSIVE on shop.orders",
+    "since_s": 12.0,
+    "evidence": "mysql.sessions"
+   },
+   {
+    "from": "session:13",
+    "to": "obj:mdl:shop.orders",
+    "kind": "mdl",
+    "object": "MDL_EXCLUSIVE on shop.orders",
+    "since_s": 5.0,
+    "evidence": "mysql.sessions"
+   },
+   {
+    "from": "session:14",
+    "to": "obj:mdl:shop.orders",
+    "kind": "mdl",
+    "object": "MDL_EXCLUSIVE on shop.orders",
+    "since_s": 2.0,
+    "evidence": "mysql.sessions"
+   },
+   {
+    "from": "session:9",
+    "to": "obj:mdl:shop.orders",
+    "kind": "holds",
+    "object": "MDL_SHARED_READ on shop.orders",
+    "since_s": null,
+    "evidence": "mysql.sessions"
+   }
+  ]
+ }
+}

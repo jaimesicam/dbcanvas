@@ -41,6 +41,9 @@ Opening a core shows its tabs:
 | **Stack** | The live gdb session: threads, the stack, frame values, source, Evaluate and the gdb console (see [The Stack tab](#the-stack-tab)) |
 | **By hand** | Every reader with its question, command line, sample output and script, and the kit for the engine |
 
+**Compare with another core**, above the tabs, compares this core with another of the same engine
+(see [Comparing two cores](#comparing-two-cores)).
+
 A reader that needs debug symbols and has none says so and stays off; the others still run.
 
 ## Taking a core
@@ -127,9 +130,101 @@ the reader's By hand drawer gives the command with the analysis client's real pa
 server had in memory, passwords included. Masking covers the option files only: treat a core and
 its bundle like the data.
 
+## The analysis client
+
+The core is read with gdb on an **analysis client**: a container with the OS and architecture of
+the server that crashed, its exact server package, gdb and the debug packages.
+
+**For a core of one of your nodes, DBCanvas builds it.** A core collected from a node, taken with
+**Take a core** or by the Query Runner, appears on the **Cores** list with **Analyse**, and so
+does one uploaded as a bundle into a stack. **Analyse** builds the stack's analysis client for
+that core's build, or reuses the one it already has, then prepares the core on it. There is no
+node to add and nothing to deploy, and the designer and the stacks list do not show it. The
+first step under **Preparing** is **Build the analysis client**.
+
+| | |
+| --- | --- |
+| **One per build** | One client per stack and build: product, version-release, OS and OS version, architecture. A later core of the same build, from any node of the stack, is read on the same client. |
+| **What it mounts** | `GDB_MOUNT_ROOT`, read-only. Each core it reads is linked as `/coredumps/<core>`, with `/coredumps/<core>.beside`; `/sysroot` is the first core's library directory. |
+| **Cache** | The `dbcanvas-core-cache` volume at `/var/cache/dbcanvas`: the downloaded packages per build (`pkgs/<build>`), gdb's index cache, MongoDB's reduced debug files and Valkey's type donors. A client built again for the same build, in any stack, does not download them again. |
+| **Memory** | 8 GB for Percona Server, PXC and MongoDB, 4 GB for the others (`CORE_CLIENT_MEMORY_GB`), never more than the Docker host's memory minus 2 GB. When a MySQL client gets less than 6 GB, the step warns: gdb with MySQL's debug files used 2.5 to 5.8 GB in the lab. |
+| **Architecture** | The core's own. An arm64 core on an amd64 Docker host, or the reverse, runs emulated (Docker's platform flag), and the step warns that gdb is several times slower. |
+| **Removed** | When the stack is removed, or after `CORE_CLIENT_IDLE` (default `2h`; minutes or a duration such as `90m`; `0` keeps it) with no preparation, no reader queued or running and nobody on its Stack tab. The readers' results stay on the DBCanvas host: the core still opens, shows **Analyse** again, and **Analyse** builds the client again. |
+
+Readers, **Analyse**, **Read with types**, **By hand** and the **Stack** tab all work on it; the
+Stack tab's client list names it **Analysis client · *product version* · *OS* · *arch***.
+
+A CentOS 7 core gets no built client (there is no image to build one from): add a Linux Client.
+
+## Upload a core from a customer
+
+A core from a server DBCanvas does not run comes in through **Upload a core** on the Cores view.
+It lands where a collected core lands, in the same layout, so an analysis client mounts it and
+**Analyse** prepares it the same way.
+
+**On the customer's database host**, as root, run the collector from the kit (By hand, **Download
+the kit**, or `GET /api/gdb/kit?engine=…`):
+
+```sh
+sudo ./dbcanvas-core-collect.sh --core /var/lib/mysql/core.4242    # a core that is there
+sudo ./dbcanvas-core-collect.sh --take                             # a live core of the running server
+sudo ./dbcanvas-core-collect.sh --core /var/lib/systemd/coredump/core.mysqld….zst --engine mysql
+```
+
+It prints one JSON line naming `core-bundle-<host>-<time>.tar.zst` (`.tar.gz` where zstd is not
+installed) in `/var/tmp/dbcanvas-cores`: the core, the server binary and every library `ldd` lists
+(`sysroot/`), their build ids, the package and its exact version-release, the OS and architecture,
+and the files beside the core (error log tail, option files, `grastate.dat`, `/proc` of the
+process when it is alive). Option files are masked unless `--raw` is given.
+
+**Upload a core** then takes either:
+
+| What | Files |
+| --- | --- |
+| **Collector bundle** | the `.tar.zst`, `.tar.gz` or `.tar` |
+| **Core and binary** | the core (plain, `.zst` or `.gz`) and the server binary that wrote it; optionally a tarball of the libraries (a `sysroot/` tree, a copied tree or a flat `ldd_files/` directory) and the option files |
+
+The file goes in pieces of 32 MiB: a dropped connection is retried from the last piece, and an
+upload left unfinished can be resumed by picking the same files again (kept 48 hours). The limit is
+**32 GiB** sent (`CORE_UPLOAD_MAX_BYTES`, for example `64G`) and four times that unpacked
+(`CORE_UPLOAD_MAX_UNPACKED`). The pieces are kept on the DBCanvas host's disk in `CORE_UPLOAD_DIR`
+(by default `core-uploads` beside the database) until the upload is placed, then removed; that disk
+needs room for the upload and what it unpacks to.
+
+Then DBCanvas, with the progress on the page:
+
+1. **Unpacks.** Every archive entry is checked: an absolute name, a `..`, or a link or hard link that
+   points outside the archive refuses the whole upload; devices and FIFOs are skipped.
+2. **Checks the core.** It must be an ELF core; a truncated one is said with how much is missing.
+   The binary's build id is compared with the one the core holds for its executable (read from the
+   ELF headers the kernel dumps), and every library the core maps is looked for among the uploaded
+   files: the result lists the ones **missing** and any whose build differs. A binary of another
+   build is kept but flagged: stacks read with it would be wrong.
+3. **Masks** the option files and the command line beside the core as the collector does
+   (`password = ****(masked, 7 chars)`), whatever the bundle says about its own masking. Their
+   contents are never logged.
+4. **Works out the build** the analysis client needs: the engine (PXC when Galera is loaded), the
+   exact version from the package (`pkgver` in `host.txt`, then `package.txt`, then the binary's
+   own version string), the OS from `os-release`, the architecture from the core. What it cannot
+   tell it says; give it in **The build, when the bundle cannot say it**.
+5. **Places** it under `GDB_MOUNT_ROOT/dbcanvas/upload-<host>-<time>-<id>/`: `cores/<core>`,
+   `cores/<core>.beside/` and `libs/` (the crashed host's paths).
+
+The core then appears in **Cores** as *uploaded*, state **Analyse**. **Analyse** reads it on a
+Linux Client that mounts that directory when there is one; otherwise it records the core for a
+stack (`{"stackId": …}` in the request, else your newest stack) and builds or reuses that stack's
+analysis client for its build (see [The analysis client](#the-analysis-client)). With no stack at
+all, the page says which product, version, OS and architecture it needs and offers to add that
+Linux Client to a stack. **Remove** on the row deletes the uploaded core and its readers' results
+(refused while a deployed Linux Client mounts it; a built client lets it go).
+
 ## Setting up an analysis client
 
-An analysis client is a Linux Client deployed for core-dump analysis. It runs in a container,
+This is the route for a core from a server that is not a node of yours, or when you want the
+client as a node of the stack. When a Linux Client of the stack already mounts a core's
+directory, the core is read there, not on a built client.
+
+An analysis client of your own is a Linux Client deployed for core-dump analysis. It runs in a container,
 because it reads the core and the libraries through read-only bind mounts from the Docker host. A
 Linux Client set to run as a VM with core-dump analysis ticked is refused when the design is
 validated. The server that crashed can run as a VM, or anywhere else.
@@ -139,8 +234,9 @@ validated. The server that crashed can run as a VM, or anywhere else.
    is already there.
 2. In **Database Stacks**, add a **Linux Client** and set its OS and architecture to the ones the
    crashed server ran. An el8 and an el9 build of the same version are different binaries with
-   different symbols. For a core DBCanvas collected, **Add the analysis client to the stack** fills
-   in the OS, architecture, product and exact version from the node the core came from.
+   different symbols. For a core DBCanvas collected, **or add a Linux Client to the stack** (under
+   **Analyse a core from one of your nodes**) fills in the OS, architecture, product and exact
+   version from the node the core came from.
 3. Tick **Use this client for core-dump analysis** and fill in:
 
    | Field | Value |
@@ -314,14 +410,19 @@ DBCanvas binary.
 client's, and the file is the core's name in that client's `/coredumps`, for example
 `12~client1~core.mysqld.4242`. The form `12:client1:core.mysqld.4242` is accepted too.
 `GET /api/gdb/cores` gives each core's `id` in the first form, and the page uses the same form.
+On a built client the node is `coreclient-` and ten hex digits of the build, for example
+`12~coreclient-2dcfa96705~core.mysqld.4242`. The id is the same before the client is built,
+while it runs and after it was removed, and `/api/stacks/{id}/nodes/{nid}/gdb/…` takes that node
+id like any other. An uploaded core that no analysis client reads yet is `upload~<upload id>~<core file>` (`how: uploaded`, with `upload`: the check and the build); Analyse takes it and answers with the core's id on the built client.
 
 ### Endpoints
 
 | | |
 | --- | --- |
-| `GET /api/gdb/cores` | every core on your analysis clients (`id`, engine, build, size, signal, node, `state` new, preparing, ready, limited or failed, with `steps` and `progress` while preparing, the verdict so far and how many readers have run), and `nodes`: the nodes a core can be taken of, with `can.live` and `can.abort` (`{ok, why}`) |
+| `GET /api/gdb/cores` | every core on your analysis clients, and every core collected or uploaded that no client reads yet (`id`, engine, build, size, signal, node, `state` new, preparing, ready, limited or failed, with `steps` and `progress` while preparing, the verdict so far and how many readers have run; `client: "hidden"` on a built client, where `node` is the node the core came from), and `nodes`: the nodes a core can be taken of, with `can.live` and `can.abort` (`{ok, why}`) |
+| `GET /api/gdb/targets` | the Linux Clients deployed for core-dump analysis, and the built clients that are running (`hidden: true`) |
 | `POST /api/gdb/cores/take` | take a core: `{stackId, nodeId, kind: live\|abort, confirm, pid, dryRun}`. `dryRun` answers with the size, the pause, the warnings and whether an abort is offered |
-| `POST /api/gdb/cores/{core}/analyse` | prepare the analysis client for this core, then run the quick readers (202). Body `{"withTypes": true}` builds MongoDB's reduced debug file first (a download of about 3 GB; the Cores list's **Read with types** does this). Analyse again runs once more every reader, of any cost, that failed, read nothing or read only part of the core (ok with errors) |
+| `POST /api/gdb/cores/{core}/analyse` | prepare the analysis client for this core, then run the quick readers (202). For a core no client reads yet, the stack's client for its build is built or reused first (the step **Build the analysis client**); while it has no container, the endpoints that need gdb answer 409 with what it is doing, and the reads of results answer from the DBCanvas host. Body `{"withTypes": true}` builds MongoDB's reduced debug file first (a download of about 3 GB; the Cores list's **Read with types** does this). Analyse again runs once more every reader, of any cost, that failed, read nothing or read only part of the core (ok with errors) |
 | `GET /api/gdb/readers` | the registry; `?core=` or `?product=` marks which readers apply |
 | `GET /api/gdb/readers/{rid}/script` | the stand-alone script, as text (`?download=1` to save it) |
 | `GET /api/gdb/kit?engine=` | a `.tar.gz` with every reader for that engine and the kit's own files |
@@ -332,7 +433,12 @@ client's, and the file is the core's name in that client's `/coredumps`, for exa
 | `GET /api/gdb/cores/{core}/readers/{rid}` | the reader's result: its JSON with `state` and `at` added |
 | `GET /api/gdb/cores/{core}/waits` | one wait-for graph, joined from every result, with its roots |
 | `DELETE /api/stacks/{id}/nodes/{nid}/gdb/session` | close the interactive gdb session (the Stack tab's) on that analysis client |
-| `GET /api/gdb/cores/{core}/verdict` | what happened: a class, a paragraph whose sentences name their reader, when the core was taken, tiles, and `beside` (the files collected beside the core) |
+| `GET /api/gdb/cores/{core}/verdict` | what happened: a class, a paragraph whose sentences name their reader, when the core was taken, tiles, `beside` (the files collected beside the core), and `takenBy` when a Query Runner run took it |
+| `GET /api/gdb/compare?cores=a,b,c` | cores of several Galera members at one moment (see [Members of one cluster](#members-of-one-cluster)): `{members: [{core, name, uuid, seqno, safe_to_bootstrap, file_seqno, last_committed, last_applied, position, position_from, view_status, view_conf_id, view_size, peers, missing}], peers, answer: {text, node, core, seqno, equal}, warnings, spread_s}`. 2 to 9 cores; 400 for a malformed or repeated core, 422 for a core that is not MySQL/Galera |
+| `GET /api/gdb/cores/{core}/compare?with={other}` | two cores of one engine compared (see [Comparing two cores](#comparing-two-cores)): `{a, b, sameBuild, sameServer, sameProcess, between_s, summary: [{text, evidence}], readers: [{id, changes}], roots: {persisting, new, resolved}, onlyA, onlyB}`. 400 when `with` is missing, malformed or the same core; 422 for cores of different engines |
+| `POST /api/gdb/cores/upload` | upload a core (see [Upload a core from a customer](#upload-a-core-from-a-customer)). Multipart in one request: file parts `bundle`, or `core` and `binary` (`libs`, `beside`, `options`, `errorlog` optional), fields `product`, `version`, `os`, `osVersion`, `arch` when the bundle cannot say them; 202 with the upload. Or raw pieces, resumable: the body is one piece, `?part=…&name=…&offset=<bytes of this file already sent>[&upload=<id>][&done=1][&finish=1]`; a piece past what arrived is refused (409) with what did arrive. Over `CORE_UPLOAD_MAX_BYTES`: 413 |
+| `GET /api/gdb/uploads`, `GET /api/gdb/uploads/{id}` | the uploads: `state` receiving, queued, unpacking, checking, placing, done or failed, `step`, `progress`, `received` per file, and when checked `check` (`buildIdMatch`, `missing`, `mismatched`, `truncated`, `warnings`), `build` (product, version, OS, architecture, `coreDir`, `libDir`), `notes`, `masked`, `coreId` |
+| `DELETE /api/gdb/uploads/{id}` | cancel an unfinished upload, or remove an uploaded core and its readers' results (409 while a deployed analysis client mounts it) |
 
 Readers run in their own batch gdb (`gdb -batch`) on exactly the core asked for, never in the
 Stack tab's interactive session: in that session the same scripts ran 3 to 17 times slower, and it
@@ -360,6 +466,80 @@ body (`{"vars": {"DBC_TYPE_DONOR": "…"}}`).
 
 Opening the gdb session through the API needs a token with the `write` scope (see
 [HTTP API](API.md)).
+
+## Comparing two cores
+
+Two cores of one server, a few seconds or minutes apart, say what one core cannot: whether the
+server was stuck or only slow. **Compare with another core**, above a core's tabs, lists the other
+cores of the same engine; pick one and **Compare**. The earlier of the two is always read as
+the first, whichever was open.
+
+The comparison uses only the readers that have a result in both cores (run **Read everything** on
+each first); the readers only one core has are named at the end. It shows:
+
+- **What changed**, a few sentences, each linked to the reader whose changes it rests on:
+  - the time between the cores, from their time bounds (a range when both have a lower and an
+    upper bound); without a time bound on both, changes are listed without rates;
+  - whether the builds differ, and whether the cores are of different servers, or of one server
+    that restarted between them (a different pid): then sessions and waits are not matched,
+    because the same id names a different session;
+  - **the same root persisting**: a root of the wait graph in both cores with sessions still
+    behind it is strong evidence of a hang ("The same root persists: conn 9, with 3 behind it
+    then and 5 now, 41 s later");
+  - sessions and threads **still in the same wait**, and for how long more ("conn 12 still waits
+    on MDL_EXCLUSIVE on shop.orders (on conn 9) 41 s later: 12 s, then 53 s"); waits that began
+    or ended; sessions that appeared or went;
+  - **positions** that advanced or did not: LSNs, GTID sets (counted in transactions), binary log
+    positions, Galera seqnos, PostgreSQL WAL positions, oplog optimes, replication offsets.
+    "Nothing moved between the two in mysql.innodb: Current LSN unchanged" means nothing was
+    written in between;
+  - **counters** that moved, with their rate over the time between the cores; the history list
+    length first.
+- **Roots of the wait graph**: persisting, new in the later core, resolved since the earlier.
+- **By reader**: every change each reader shows, marked still waiting, stuck, advanced, moved,
+  appeared, gone, new wait, wait ended or changed.
+
+Between two servers (two members of a cluster), positions say which is **ahead** or **behind**
+instead, and counters only that they differ.
+
+Values that always differ (addresses, clocks, uptime) are not compared.
+
+### Members of one cluster
+
+After a whole Galera cluster fails, the question is which node to bootstrap from. Take a core of
+each member close in time (or collect the cores they left), run the readers on each (at least
+`galera.state`, `galera.view` and `galera.gcomm`), then on the **Cluster** tab choose
+**Compare members…** and tick one core per member. The page shows:
+
+- the answer: "Bootstrap from pxc-02: highest seqno 48215", or "All equal at seqno N: any member
+  can bootstrap" (naming the one with `safe_to_bootstrap=1`). The position is grastate's seqno in
+  memory, or, where that is -1 (a node that was running), the commit monitor's last committed
+  seqno, which is what `--wsrep-recover` should find;
+- warnings: cores taken more than two minutes apart (not one moment), cluster UUIDs that differ
+  (seqnos of different histories do not compare: only the members of the most common UUID are
+  weighed), a member whose readers have not run, positions from memory rather than grastate, and
+  `safe_to_bootstrap=0` on the node to bootstrap from;
+- a row per field and a column per member: cluster UUID, seqno and `safe_to_bootstrap` in memory,
+  the seqno in the `grastate.dat` collected beside the core, last committed, last applied, the
+  position it would rejoin at, its view, when its core was taken;
+- how each member saw the others: a row per member and a column per peer, with the link state and
+  when it last heard from that peer.
+
+### A core taken by a Query Runner run
+
+When a Query Runner run takes a live or a fatal core (the Evidence panel's **Live core…** or
+**Fatal core…**, or an evidence trigger with `take`), the take is recorded with the run, its
+scenario, the time into the run, the server and the connection ids of each card's sessions. The
+core's Overview then says "Taken by Query Runner run … at 41 s into the run: a live core of ps-01",
+lists each card's sessions by connection id with what the core shows of them ("conn 12 waits on
+MDL_EXCLUSIVE on shop.orders (on conn 9) for 53 s"), and, when the run has expectations, a
+table of each expectation, what the run measured (once the run has ended and while DBCanvas holds
+it), and what the core shows of the sessions it is about. In the Sessions tab, the run's sessions
+are marked **run card: \<label>**. In the
+run, the take in the Evidence panel links to the core's Overview once an analysis client mounts
+the directory the core was collected to (`GET /api/queryrun/runs/{id}/takes` gives each core's
+`coreDir`, `coreName` and `coreId`). The records are kept in
+`core-readers/_queryrun-links.json` next to the database file.
 
 ## The Stack tab
 
@@ -489,7 +669,10 @@ produces no core.
 - A finished preparation is kept on the DBCanvas host, in `core-readers/_prep/` next to the
   readers' cache, so a core stays **Read** or **Read · limited** after DBCanvas restarts. One
   that was being prepared when DBCanvas stopped shows **Analyse** again. An analysis client that
-  is deployed again is a new container, and its cores start over.
+  is deployed again (or built again after being idle) is a new container, and its cores start
+  over; their readers' results are kept.
+- A built analysis client is kept in `core-readers/_clients.json` with the cores recorded for it.
+  A core collected before this release is not recorded: bring it to the analyzer again.
 - On Debian and Ubuntu, PostgreSQL, MongoDB and Valkey clients read with symbols only (see the
   table under [Preparing the analysis client](#preparing-the-analysis-client)).
 

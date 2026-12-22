@@ -212,12 +212,60 @@ export function BesideCore({ items }) {
   )
 }
 
+// TakenBy: the Query Runner run that took this core (verdict.takenBy, coreqrlink.go), with its
+// cards' connection ids, which are the sessions to look for in this core.
+export function TakenBy({ link }) {
+  if (!link?.runId) return null
+  const cards = (link.cards || []).filter((c) => (c.conns || []).length)
+  return (
+    <section aria-label="Taken by a Query Runner run" className="ui-card rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-xs">
+      <p className="text-fg">{link.text || `Taken by Query Runner run ${link.runId}`}.</p>
+      {cards.length > 0 && (
+        <ul aria-label="The run's sessions in this core" className="mt-1 space-y-0.5">
+          {cards.map((c) => (
+            <li key={c.id} className="text-muted">
+              <span className="font-medium text-fg">{c.label || c.id}</span>{` (conn ${c.conns.join(', ')})${(c.seen || []).length ? `: ${c.seen.join('; ')}` : ''}`}
+            </li>
+          ))}
+        </ul>
+      )}
+      {(link.expect || []).length > 0 && (
+        <div className="mt-2">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">The run expected</h4>
+          <table className="mt-1 w-full border-collapse text-xs" aria-label="The run's expectations and what the core shows">
+            <thead>
+              <tr className="border-b text-left text-[11px] text-muted">
+                <th scope="col" className="py-1 pr-3 font-medium">Expectation</th>
+                <th scope="col" className="py-1 pr-3 font-medium">The run saw</th>
+                <th scope="col" className="py-1 font-medium">The core shows</th>
+              </tr>
+            </thead>
+            <tbody>
+              {link.expect.map((e, i) => (
+                <tr key={i} className="border-b align-top last:border-0">
+                  <td className="py-1 pr-3 font-mono text-fg">{e.line}{e.note ? <span className="block font-sans text-[11px] text-muted">{e.note}</span> : null}</td>
+                  <td className="py-1 pr-3">
+                    {e.pass == null ? <span className="text-muted">not checked yet (checked when the run ends)</span>
+                      : <StatusPill tone={e.pass ? 'success' : 'danger'} label={`${e.pass ? 'met' : 'not met'}: ${e.seen}`} />}
+                  </td>
+                  <td className="py-1 text-fg">{(e.core || []).length ? e.core.join('; ') : <span className="text-muted">nothing of its sessions in the wait graph</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
 // Overview puts them together, as the mockup's board does.
 export function Overview({ verdict, verdictErr, waits, readers, readersErr, onEvidence, onRun, onReadAll, onByHand, onOpen, onWaits, extra }) {
   const now = coreNow(verdict?.time)
   return (
     <div className="space-y-3">
       <VerdictCard verdict={verdict} readers={readers} onEvidence={onEvidence} error={verdictErr} />
+      <TakenBy link={verdict?.takenBy} />
       <TimeStrip time={verdict?.time} onEvidence={onEvidence} />
       <Tiles tiles={verdict?.tiles} onEvidence={onEvidence} />
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem]">

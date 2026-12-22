@@ -80,6 +80,13 @@ type coreCollected struct {
 	Binary         string `json:"binary,omitempty"`
 	Package        string `json:"package,omitempty"`
 	PackageVersion string `json:"packageVersion,omitempty"`
+	// Where it came from, and the {core} it is analysed as without a deploy (corehelper.go): the
+	// stack's hidden analysis client for this build. Set when the collection is done.
+	StackID     int64  `json:"stackId,omitempty"`
+	SourceNode  string `json:"sourceNode,omitempty"`
+	SourceLabel string `json:"sourceLabel,omitempty"`
+	At          string `json:"at,omitempty"`
+	ID          string `json:"id,omitempty"`
 }
 
 // coreEngineNames are the process names of an engine's server, for the node's scripts.
@@ -387,7 +394,7 @@ func (a *App) startCoreCollect(eng Engine, st Stack, dep Deployment, nid, corePa
 		host = nid
 	}
 	where := coreSourceBuild(doc, nid)
-	dir := path.Join(gdbMountRoot(), coreCollectSub, sanitizeName(fmt.Sprintf("%s-%s", st.Name, host)))
+	dir := path.Dir(coreCollectDirOf(st, dep, nid)) // coreqrlink.go: a run's take is matched to its core by it
 	where.CoreDir, where.LibDir = path.Join(dir, "cores"), path.Join(dir, "libs")
 	where.Core = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(path.Base(corePath), ".zst"), ".lz4"), ".xz"), ".gz")
 
@@ -408,6 +415,9 @@ func (a *App) startCoreCollect(eng Engine, st Stack, dep Deployment, nid, corePa
 			a.notifyStack(st.ID, "capture.error", "error", "Core dump was not collected", host+": "+lastLines(err.Error(), 160), nid)
 			return
 		}
+		where.StackID, where.SourceNode, where.SourceLabel = st.ID, nid, host
+		where.At = time.Now().UTC().Format(time.RFC3339)
+		coreRecordCollected(&where) // listed at once, with Analyse (corehelper.go)
 		js, _ := json.Marshal(where)
 		state.Status, state.Message = captureDone, string(js)
 		state.Finished = time.Now().UTC().Format(time.RFC3339)
@@ -682,5 +692,7 @@ rm -rf -- "$STORE/$NAME"`, []string{"NAME=" + name}); err != nil {
 		writeErr(w, http.StatusBadGateway, "remove "+name+": "+err.Error())
 		return
 	}
+	a.coreHelpersDropDir(path.Join(gdbMountRoot(), coreCollectSub, name))
+	coreUploadForgetStore(name)
 	writeJSON(w, http.StatusOK, map[string]any{"removed": name})
 }

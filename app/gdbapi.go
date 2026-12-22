@@ -64,6 +64,15 @@ func (a *App) handleGDBTargets(w http.ResponseWriter, r *http.Request) {
 			out = append(out, t)
 		}
 	}
+	// The hidden analysis clients Analyse built (corehelper.go): the Stack tab opens a session on
+	// them as on any client.
+	for _, tgt := range a.coreHelperTargets() {
+		t := target{gdbTarget: tgt}
+		if sess, ok := a.gdbSessions.Load(tgt.key()); ok {
+			t.Open = sess.(*gdbSession).client() != nil
+		}
+		out = append(out, t)
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].StackName != out[j].StackName {
 			return out[i].StackName < out[j].StackName
@@ -106,6 +115,9 @@ func (a *App) gdbResolveTarget(st Stack, n designNode) (gdbTarget, error) {
 // gdbContext resolves the node for a request, writing the HTTP error itself when anything is
 // missing.
 func (a *App) gdbContext(w http.ResponseWriter, r *http.Request) (gdbTarget, bool) {
+	if coreIsHelperNode(r.PathValue("nid")) {
+		return a.coreHelperContext(w, r) // the stack's hidden analysis client (corehelper.go)
+	}
 	dep, _, ok := a.loadRunningNode(w, r)
 	if !ok {
 		return gdbTarget{}, false

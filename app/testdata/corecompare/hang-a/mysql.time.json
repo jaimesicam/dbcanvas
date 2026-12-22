@@ -1,0 +1,14 @@
+{
+ "reader": "mysql.time",
+ "v": 1,
+ "ok": true,
+ "took_ms": 900,
+ "sections": [],
+ "time": [
+  {
+   "bound": "lower",
+   "ts": "2026-12-21T10:00:00.400Z",
+   "source": "newest timestamp in the server's memory"
+  }
+ ]
+}

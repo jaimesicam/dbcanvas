@@ -70,6 +70,9 @@ type gdbTarget struct {
 	// Container is the node's container NAME, which is what a person types. It is here for the
 	// recipe (gdbRecipe) and nothing else: the id would work too and is unreadable in a ticket.
 	Container string `json:"container,omitempty"`
+	// Hidden: the stack's analysis client that Analyse built, not a node of the design
+	// (corehelper.go).
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 func (t gdbTarget) key() string { return fmt.Sprintf("%d/%s", t.StackID, t.NodeID) }

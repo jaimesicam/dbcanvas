@@ -288,14 +288,18 @@ import {
   waitTree, flattenTree, collapseHolds, mergeReaders, readerState, viewsFor as coreViewsFor, readersOfView, normEnvelope,
   sectionAsText, timeStrip, bothWays, gdbCommand, clusterSummary, rootLine, lwpThreads, nodeRef, groupByEngine,
 } from '../src/lib/coreModel.js'
-import { FIX_CORES, FIX_REGISTRY, FIX_READERS, FIX_ENVELOPES, FIX_WAITS, FIX_VERDICT, FIXTURE_API } from '../src/lib/coreFixtures.js'
+import { FIX_CORES, FIX_REGISTRY, FIX_READERS, FIX_ENVELOPES, FIX_WAITS, FIX_VERDICT, FIXTURE_API, FIX_COMPARE, FIX_MEMBERS } from '../src/lib/coreFixtures.js'
 import { coreKey, httpCoreApi } from '../src/lib/coreApi.js'
 import { Overview as CoreOverview, VerdictCard as CoreVerdict, TimeStrip as CoreTime, ReadersList as CoreReaders } from '../src/components/coredump/Overview.jsx'
 import { WaitTree as CoreWaitTree } from '../src/components/coredump/Waits.jsx'
-import { GenericSection as CoreSection, ReaderBlock as CoreReaderBlock, Marked as CoreMarked } from '../src/components/coredump/Sections.jsx'
+import { GenericSection as CoreSection, ReaderBlock as CoreReaderBlock, Marked as CoreMarked, runCard as coreRunCard } from '../src/components/coredump/Sections.jsx'
 import { CoresHome, TakeCore, CoresList, Preparing as CorePreparing } from '../src/components/coredump/Open.jsx'
 import { ByHandView as CoreByHand } from '../src/components/coredump/ByHand.jsx'
+import { UploadCore, UploadResult as CoreUploadResult, NeedsClient as CoreNeedsClient } from '../src/components/coredump/Upload.jsx'
+import { uploadKey as coreUploadKey } from '../src/lib/coreUpload.js'
 import { CoreTabs, CoreWorkspace } from '../src/components/coredump/CoreViews.jsx'
+import { ComparePicker as CoreComparePicker, CompareView as CoreCompareView, cmpAnchor, MembersPicker as CoreMembersPicker, MembersView as CoreMembersView } from '../src/components/coredump/Compare.jsx'
+import { TakenBy as CoreTakenBy } from '../src/components/coredump/Overview.jsx'
 
 const noop = () => {}
 let failures = 0
@@ -4372,6 +4376,52 @@ check('core dump: Overview renders the verdict as links, the time strip, tiles, 
   return html
 })
 
+check('core dump: Compare — the picker offers cores of the same engine only, the view links its summary to each reader\'s changes', () => {
+  const pick = renderToString(<CoreComparePicker cores={FIX_CORES.cores} current="fx:7412" engine="mysql" onCompare={noop} onCancel={noop} />)
+  if (!pick.includes('core.mysqld.2291') || pick.includes('core.postgres.118') || pick.includes('>core.mysqld.7412<')) throw new Error('the picker lists the wrong cores')
+  if (!pick.includes('type="radio"') || !pick.includes('<legend')) throw new Error('the picker is not a labelled radio group')
+  const html = renderToString(<CoreCompareView data={FIX_COMPARE} onBack={noop} onOpen={noop} />)
+  for (const want of ['Two cores compared', '41 s apart', 'same build', 'strong evidence of a hang', 'Persisting', 'Resolved', 'still waiting', 'stuck',
+    'History list length grew', 'mysql.binlog (later only)', 'Back to the core', 'Open the earlier core']) {
+    if (!html.includes(want)) throw new Error(`no "${want}"`)
+  }
+  if (!html.includes(`id="${cmpAnchor('mysql.sessions')}"`) || (html.match(/title="Evidence: /g) || []).length < 3) throw new Error('summary lines are not evidence links to the readers\' changes')
+  const failed = renderToString(<CoreCompareView error="the cores are of different engines (mysql and postgres)" onBack={noop} />)
+  if (!failed.includes('role="alert"') || !failed.includes('different engines')) throw new Error('an error is not said')
+  if (typeof httpCoreApi.compare !== 'function' || typeof FIXTURE_API.compare !== 'function') throw new Error('no compare call')
+  const taken = renderToString(<CoreTakenBy link={{ runId: 'r7', text: 'Taken by Query Runner run r7 at 41 s into the run: a live core of ps-01', cards: [{ id: 'alter', label: 'alter', conns: [12] }] }} />)
+  if (!taken.includes('Taken by Query Runner run r7') || !taken.includes('>alter</span> (conn 12)')) throw new Error('taken by: ' + taken)
+  return html
+})
+
+check('core dump: Compare members — who to bootstrap from, each member side by side, each one\'s view of the others', () => {
+  const pick = renderToString(<CoreMembersPicker cores={FIX_CORES.cores} current="fx:2291" engine="mysql" onCompare={noop} onCancel={noop} />)
+  if (!pick.includes('type="checkbox"') || !pick.includes('this core') || pick.includes('core.postgres.118')) throw new Error('members picker')
+  const html = renderToString(<CoreMembersView data={FIX_MEMBERS} onBack={noop} onOpen={noop} />)
+  for (const want of ['3 members at one moment', 'Bootstrap from pxc-02: highest seqno 48215', 'safe_to_bootstrap=0', 'taken within 4 s',
+    'Cluster UUID (grastate in memory)', 'Last committed (commit monitor)', '48215 (last committed)', 'How each member saw the others', 'heard 41.2 s ago', 'itself', '(bootstrap)', 'scope="row"']) {
+    if (!html.includes(want)) throw new Error(`no "${want}"`)
+  }
+  if (typeof httpCoreApi.compareMembers !== 'function') throw new Error('no compareMembers call')
+  return html
+})
+
+check('core dump: the run that took the core — its sessions marked in Sessions, its expectations beside what the core shows', () => {
+  const ctx = { runConns: { 12: 'alter' } }
+  if (coreRunCard(ctx, { id: 12 }) !== 'alter' || coreRunCard(ctx, { id: { value: 12, state: 'read' } }) !== 'alter' || coreRunCard(ctx, { id: 13 }) !== '' || coreRunCard({}, { id: 12 }) !== '') throw new Error('runCard')
+  const sec = { kind: 'table', title: 'Sessions', columns: [{ key: 'id', label: 'Id' }], rows: [{ id: 12 }, { id: 13 }] }
+  const sess = renderToString(<CoreSection section={sec} ctx={ctx} />)
+  if ((sess.match(/run card: alter/g) || []).length !== 1) throw new Error('session not marked: ' + sess)
+  const taken = renderToString(<CoreTakenBy link={{ runId: 'r8', text: 'Taken by Query Runner run r8 at 30 s into the run: a live core of ps-01',
+    cards: [{ id: 'alter', label: 'alter', conns: [12], seen: ['conn 12 waits on MDL_EXCLUSIVE on shop.orders (on conn 9) for 53 s'] }],
+    expect: [{ line: 'alter waited ms > 5000', card: 'alter', pass: true, seen: '53000', core: ['conn 12 waits on MDL_EXCLUSIVE on shop.orders (on conn 9) for 53 s'] },
+      { line: 'run ends done' }] }} />)
+  for (const want of ['The run expected', 'alter waited ms &gt; 5000', 'met: 53000', 'not checked yet', 'conn 12 waits on MDL_EXCLUSIVE']) {
+    if (!taken.includes(want)) throw new Error(`no "${want}"`)
+  }
+  return taken
+})
+
 check('core dump: sections mark read, inferred and absent in words, with the why reachable', () => {
   const html = renderToString(<CoreSection section={FIX_ENVELOPES['mysql.rowlocks'].sections[0]} />)
   if (!html.includes('inferred') || !html.includes('absent') || !html.includes('innodb_buffer_pool_in_core_file=OFF')) throw new Error('marks or why missing')
@@ -4394,6 +4444,29 @@ check('core dump: Open — Take a core, the cores with their verdict, preparing 
   renderToString(<TakeCore nodes={[]} api={FIXTURE_API} />)
   renderToString(<CoresList cores={[]} />)
   return renderToString(<CorePreparing core={FIX_CORES.cores[5]} />)
+})
+
+check('core dump: Upload a core — pickers, the check (build id, missing libraries), Analyse needs a client', () => {
+  const api = { ...FIXTURE_API, uploads: () => Promise.resolve({ uploads: [], limit: 32 << 30 }), upload: () => Promise.resolve({}), removeUpload: () => Promise.resolve({}) }
+  const home = renderToString(<CoresHome data={FIX_CORES} api={api} onOpen={noop} onRefresh={noop} onByHand={noop} />)
+  if (!home.includes('Upload a core')) throw new Error('no Upload a core on the Cores home')
+  const up = renderToString(<UploadCore api={api} />)
+  for (const want of ['Collector bundle', 'Core and binary', 'dbcanvas-core-collect.sh', 'role="radiogroup"']) {
+    if (!up.includes(want)) throw new Error(`upload: no "${want}"`)
+  }
+  const rec = { state: 'done', host: 'db7', masked: 2, notes: ['the build was told with the upload'],
+    check: { core: 'core.mysqld.5530', bytes: 6.2e9, arch: 'amd64', signal: 'SIGSEGV', buildIdMatch: false, coreBuildId: 'aaaa', binaryBuildId: 'bbbb', binary: 'usr/sbin/mysqld', exe: '/usr/sbin/mysqld', libraries: 3, objects: 5, missing: ['/usr/lib64/libssl.so.3', '/usr/lib64/libcrypto.so.3'] },
+    build: { product: 'ps', version: '8.0.43-34.1', os: 'oraclelinux', osVersion: '9', arch: 'amd64', coreDir: '/srv/coredumps/dbcanvas/upload-db7/cores' } }
+  const res = renderToString(<CoreUploadResult rec={rec} />)
+  for (const want of ['not</b> the one that wrote this core', '2 libraries', '/usr/lib64/libssl.so.3', '2 values masked', 'Percona Server 8.0.43-34.1']) {
+    if (!res.includes(want)) throw new Error(`result: no "${want}"`)
+  }
+  if (coreUploadKey('options', 'C:\\etc\\my cnf') !== 'options--my-cnf' || coreUploadKey('core', 'x') !== 'core') throw new Error('upload keys differ from the server')
+  const list = renderToString(<CoresList cores={[{ id: 'upload~up-1~core.1', name: 'core.1', how: 'uploaded', state: 'new', node: 'upload from db7', upload: { id: 'up-1', check: { buildIdMatch: false, missing: ['/lib/x.so'] } } }]} onAnalyse={noop} onRemoveUpload={noop} />)
+  for (const want of ['uploaded', 'Remove', 'binary of another build', '1 library missing']) {
+    if (!list.includes(want)) throw new Error(`list: no "${want}"`)
+  }
+  return renderToString(<CoreNeedsClient need={{ error: 'core.1 needs an analysis client built for Percona Server 8.0.43', where: { coreDir: '/x', libDir: '/y' } }} />)
 })
 
 check('core dump: By hand per engine, tabs, and the workspace before its data', () => {

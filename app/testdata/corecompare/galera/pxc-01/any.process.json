@@ -1,0 +1,19 @@
+{
+ "reader": "any.process",
+ "v": 1,
+ "ok": true,
+ "took_ms": 700,
+ "sections": [],
+ "facts": {
+  "process": {
+   "pid": 2291
+  }
+ },
+ "time": [
+  {
+   "bound": "upper",
+   "ts": "2026-12-21T12:00:03.000Z",
+   "source": "core file written"
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "reader": "mysql.binlog",
+ "v": 1,
+ "ok": true,
+ "took_ms": 900,
+ "sections": [
+  {
+   "title": "Binary log",
+   "kind": "kv",
+   "items": [
+    {
+     "label": "Executed GTID set (gtid_executed)",
+     "value": "3E11FA47-71CA-11E1-9E33-C80AA9429562:1-1000",
+     "state": "read"
+    },
+    {
+     "label": "Binary log file / position",
+     "value": "binlog.000007 / 81234",
+     "state": "read"
+    }
+   ]
+  }
+ ]
+}

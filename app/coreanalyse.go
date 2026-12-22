@@ -113,6 +113,9 @@ var corePrepStart sync.Mutex
 // build's debug packages, the types, the core check), then queues the cheap readers. The cores
 // list shows the steps while it runs.
 func (a *App) handleCoreAnalyse(w http.ResponseWriter, r *http.Request) {
+	if a.coreUploadAnalyse(w, r) { // an uploaded core (coreupload.go)
+		return
+	}
 	id, err := parseCoreID(r.PathValue("core"))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -120,6 +123,11 @@ func (a *App) handleCoreAnalyse(w http.ResponseWriter, r *http.Request) {
 	}
 	r.SetPathValue("id", strconv.FormatInt(id.StackID, 10))
 	r.SetPathValue("nid", id.NodeID)
+	if coreIsHelperNode(id.NodeID) {
+		// A core with no analysis client yet: the stack's hidden one is built for it (corehelper.go).
+		a.coreHelperAnalyse(w, r, id)
+		return
+	}
 	tgt, ok := a.gdbContext(w, r)
 	if !ok {
 		return
@@ -150,44 +158,50 @@ func (a *App) handleCoreAnalyse(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		st := a.corePrepare(ctx, tgt.ContainerID, corePrepInput{Core: cp, Product: tgt.Product, Major: tgt.Major,
 			Version: tgt.Version, OS: tgt.OS, Beside: coreBesideDir(id.Core), WithTypes: body.WithTypes}, nil)
-		if st.Status != "ready" && st.Status != "limited" {
-			return
-		}
-		// A session already open on this core was started without the preparation's rules: it
-		// is reopened by the readers (or the page) when nobody is using it.
-		if v, ok := a.gdbSessions.Load(tgt.key()); ok {
-			sess := v.(*gdbSession)
-			sess.mu.Lock()
-			stale := sess.cli != nil && sess.core == id.Core
-			sess.mu.Unlock()
-			sess.submu.Lock()
-			watched := len(sess.subs) > 0
-			sess.submu.Unlock()
-			if stale && !watched {
-				sess.teardown("the analysis client was prepared for this core: it opens again with the debug packages")
-			}
-		}
-		cs := a.coreWire(tgt, id)
-		reg, _ := coreReaders()
-		if reg == nil {
-			return
-		}
-		var todo []string
-		cs.mu.Lock()
-		cheap := map[string]bool{}
-		for _, rid := range coreSetFor(reg, tgt.Product, "cheap") {
-			cheap[rid] = true
-		}
-		typesNow := !coreGDBOptsFor(tgt, id.Core).SymbolsOnly
-		for _, rid := range coreSetFor(reg, tgt.Product, "all") {
-			if coreAnalyseRerun(cs.runs[rid], cheap[rid]) || coreReadWithoutTypes(cs.runs[rid], typesNow) {
-				todo = append(todo, rid)
-			}
-		}
-		cs.mu.Unlock()
-		cs.enqueue(todo, nil)
+		a.coreAfterPrepare(tgt, id, st)
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]any{"core": id.String(), "state": "preparing"})
+}
+
+// coreAfterPrepare closes a session opened before the preparation and queues the readers Analyse
+// runs: the cheap ones, and any that failed or read without the types this build now has.
+func (a *App) coreAfterPrepare(tgt gdbTarget, id coreID, st *corePrepState) {
+	if st == nil || (st.Status != "ready" && st.Status != "limited") {
+		return
+	}
+	// A session already open on this core was started without the preparation's rules: it
+	// is reopened by the readers (or the page) when nobody is using it.
+	if v, ok := a.gdbSessions.Load(tgt.key()); ok {
+		sess := v.(*gdbSession)
+		sess.mu.Lock()
+		stale := sess.cli != nil && sess.core == id.Core
+		sess.mu.Unlock()
+		sess.submu.Lock()
+		watched := len(sess.subs) > 0
+		sess.submu.Unlock()
+		if stale && !watched {
+			sess.teardown("the analysis client was prepared for this core: it opens again with the debug packages")
+		}
+	}
+	cs := a.coreWire(tgt, id)
+	reg, _ := coreReaders()
+	if reg == nil {
+		return
+	}
+	var todo []string
+	cs.mu.Lock()
+	cheap := map[string]bool{}
+	for _, rid := range coreSetFor(reg, tgt.Product, "cheap") {
+		cheap[rid] = true
+	}
+	typesNow := !coreGDBOptsFor(tgt, id.Core).SymbolsOnly
+	for _, rid := range coreSetFor(reg, tgt.Product, "all") {
+		if coreAnalyseRerun(cs.runs[rid], cheap[rid]) || coreReadWithoutTypes(cs.runs[rid], typesNow) {
+			todo = append(todo, rid)
+		}
+	}
+	cs.mu.Unlock()
+	cs.enqueue(todo, nil)
 }
 
 // ---------------------------------------------------------------- the cores list's view of it

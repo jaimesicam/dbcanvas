@@ -1,0 +1,43 @@
+{
+ "reader": "any.process",
+ "v": 1,
+ "ok": true,
+ "took_ms": 900,
+ "sections": [
+  {
+   "title": "Process",
+   "kind": "kv",
+   "items": [
+    {
+     "label": "pid",
+     "value": 4242,
+     "state": "read"
+    },
+    {
+     "label": "threads",
+     "value": 48,
+     "state": "read"
+    },
+    {
+     "label": "uptime",
+     "value": "3600 s",
+     "state": "inferred"
+    }
+   ]
+  }
+ ],
+ "facts": {
+  "process": {
+   "exe": "/usr/sbin/mysqld",
+   "pid": 4242,
+   "threads": 48
+  }
+ },
+ "time": [
+  {
+   "bound": "upper",
+   "ts": "2026-12-21T10:00:01.000Z",
+   "source": "core file written (writer.json)"
+  }
+ ]
+}

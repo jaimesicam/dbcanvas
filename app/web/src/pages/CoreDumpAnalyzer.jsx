@@ -127,6 +127,14 @@ export default function CoreDumpAnalyzer() {
   const [want, setWant] = useState('')
   const appliedWant = useRef(null)
   useHandoff('dbcanvas.gdbTarget', setWant)
+  // A core to open by its id (<stackId>~<nodeId>~<core>): a Query Runner run's take links here.
+  const openCoreById = (id) => {
+    const [st, nid, ...rest] = String(id || '').split('~')
+    if (!st || !nid || !rest.length) return
+    setWant(`${st}/${nid}`)
+    setPicked({ id, name: rest.join('~') }); setShowHome(false); setView('overview')
+  }
+  useHandoff('dbcanvas.openCore', openCoreById)
   useEffect(() => {
     // targets is null until the fetch above lands, so this must not assume an array.
     // An effect that throws is caught by nothing: React unmounts the root and the
@@ -503,6 +511,7 @@ export default function CoreDumpAnalyzer() {
         <CoreWorkspace
           key={openCore.id}
           api={capi} coreId={openCore.id} view={view} onView={setView}
+          onOpenCore={(id) => { const c = (home?.cores || []).find((x) => x.id === id); if (c) { setPicked({ id: c.id, name: c.name, binary: c.binary }); setView('overview') } else openCoreById(id) }}
           ctx={{ api: capi, binary: openCore.binary, coreName: openCore.name, threads: sessionOnOpen ? state?.threads : undefined, onThread: threadByLwp }}
           head={(
             <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -538,7 +547,7 @@ export default function CoreDumpAnalyzer() {
               setPicked({ id: c.id, name: c.name, binary: c.binary }); setShowHome(false); setView('overview')
             }}
             onRefresh={loadHome} onByHand={() => setHomeByHand(true)} />
-          <NodeCores targets={targets} onOpen={(t, coreName) => {
+          <NodeCores targets={targets} onAnalysed={loadHome} onOpen={(t, coreName) => {
             setKey(gdbTargetKey(t)); loadTargets()
             // open the core the card is about, not the client's newest or last analysed one (P-8)
             const c = coreName && (home?.cores || []).find((x) => x.name === coreName && String(x.stackId) === String(t.stackId) && x.nodeId === t.nodeId)
@@ -1117,7 +1126,7 @@ export function Header({ targets, value, onChange, state, busy, onClose, onRefre
 // the node instead, and getting it across used to be a search, an ldd and two copies made
 // outside the app. This card is those steps: pick the node, see its cores, bring one over. The
 // job runs on the server and says where it put the core and which build has to read it.
-export function NodeCores({ targets, onOpen }) {
+export function NodeCores({ targets, onOpen, onAnalysed }) {
   const [open, setOpen] = useState(false)
   const [nodes, setNodes] = useState([])
   const [sel, setSel] = useState('')
@@ -1162,6 +1171,14 @@ export function NodeCores({ targets, onOpen }) {
     })
     if (!ok) return
     try { await gdbApi.removeCollected(k.name); await loadKept() } catch (e) { setErr(e.message) }
+  }
+  // Analyse without a deploy (spec G12): the stack's hidden analysis client for this build is
+  // built, or reused, and the core prepared there; the Cores list shows the steps.
+  const [analysing, setAnalysing] = useState('')
+  useEffect(() => { setAnalysing('') }, [where?.id])
+  const analyseHere = async () => {
+    setAnalysing('asking'); setErr('')
+    try { await coreApi().analyse(where.id); setAnalysing('started'); onAnalysed?.() } catch (e) { setErr(e.message); setAnalysing('') }
   }
   const addClient = () => {
     sendHandoff(`dbcanvas.addNode.${stackId}`, JSON.stringify({ type: 'linuxclient', extra: analysisClientProps(where) }))
@@ -1256,6 +1273,21 @@ export function NodeCores({ targets, onOpen }) {
                   <span className="text-muted">{client.label} already mounts that directory.</span>
                   <Button size="sm" variant="primary" onClick={() => onOpen(client, where.core)}>Open it on {client.label}</Button>
                 </div>
+              ) : where.id ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted">
+                    <b className="text-fg">Analyse</b> builds an analysis client for {GDB_PRODUCT_LABEL[where.product] || 'Percona Server'}{' '}
+                    {where.version || where.major || ''} on {where.os || 'the same OS'} {where.osVersion || ''}{where.arch ? ` (${where.arch})` : ''},
+                    or reuses the one this stack has for that build: nothing to add to the stack, nothing to deploy. Its steps show in the Cores list above.
+                  </span>
+                  <Button size="sm" variant="primary" onClick={analyseHere} disabled={!!analysing}>
+                    {analysing === 'started' ? 'Analysing: see the Cores list' : analysing ? 'Asking…' : 'Analyse'}
+                  </Button>
+                  <button type="button" onClick={addClient} className="text-xs text-primary hover:underline"
+                    title="The old route: a Linux Client node you deploy and keep in the stack.">
+                    or add a Linux Client to the stack
+                  </button>
+                </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-muted">
@@ -1287,6 +1319,11 @@ export function NoTargets() {
   return (
     <Card title="Nothing to analyse yet">
       <div className="max-w-3xl space-y-2 text-sm text-muted">
+        <p>
+          A core taken of, or collected from, one of your nodes needs no client of yours:{' '}
+          <span className="font-medium text-fg">Analyse</span> on the Cores list builds a hidden analysis client for its build,
+          and the Stack tab opens on it. For a core from another server:
+        </p>
         <p>
           A <span className="font-medium text-fg">Linux Client</span> node has to be deployed for
           core-dump analysis. In the Stacks designer, add one, tick{' '}

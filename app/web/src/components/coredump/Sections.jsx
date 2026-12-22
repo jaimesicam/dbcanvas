@@ -105,6 +105,17 @@ export function GenericSection({ section, ctx = {} }) {
   return <pre className="overflow-x-auto rounded-lg bg-surface2 p-2.5 font-mono text-[11px]">{JSON.stringify(section, null, 2)}</pre>
 }
 
+// runCard: the Query Runner card a session row belongs to (by its id or pid), or ''.
+export function runCard(ctx, r) {
+  const m = ctx?.runConns
+  if (!m) return ''
+  for (const k of ['id', 'pid', 'session']) {
+    const v = cellOf(r[k]).value
+    if (v != null && v !== '' && m[String(v)]) return m[String(v)]
+  }
+  return ''
+}
+
 // SectionTable: a table whose rows open. A row's fields beyond the columns (a session's
 // transaction, what it holds, its connection) are its detail; a row with an lwp opens its stack.
 function SectionTable({ section, ctx }) {
@@ -153,9 +164,13 @@ function SectionTable({ section, ctx }) {
                       )}
                     </td>
                   )}
-                  {cols.map((c) => (
+                  {cols.map((c, ci) => (
                     <td key={c.key} className={`px-2 py-1.5 ${c.mono ? 'font-mono' : ''} max-w-[28rem] break-words`}>
                       {c.key === 'wait' && cellOf(r[c.key]).value ? <KindChip kind={cellOf(r[c.key]).value} /> : <Marked cell={r[c.key]} mono={c.mono} />}
+                      {ci === 0 && runCard(ctx, r) && (
+                        <span className="ml-1.5 whitespace-nowrap rounded-full bg-primary/15 px-1.5 py-px text-[10.5px] font-medium text-primary"
+                          title="A session of the Query Runner run that took this core">{`run card: ${runCard(ctx, r)}`}</span>
+                      )}
                     </td>
                   ))}
                 </tr>

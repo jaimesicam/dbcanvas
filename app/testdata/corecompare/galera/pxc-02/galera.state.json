@@ -1,0 +1,93 @@
+{
+ "reader": "galera.state",
+ "v": 1,
+ "ok": true,
+ "took_ms": 700,
+ "sections": [
+  {
+   "title": "Node state (mysqld side)",
+   "kind": "kv",
+   "items": [
+    {
+     "label": "state (wsrep-lib)",
+     "value": "synced (s_synced)",
+     "state": "read"
+    },
+    {
+     "label": "node",
+     "value": "pxc-02  6a1c0d2e-fb91-11f1-a1b2-0242ac120002",
+     "state": "read"
+    }
+   ]
+  },
+  {
+   "title": "grastate: memory (SavedState) and /coredumps/core.beside/grastate.dat",
+   "kind": "table",
+   "columns": [
+    {
+     "key": "field",
+     "label": "Field"
+    },
+    {
+     "key": "memory",
+     "label": "In memory"
+    },
+    {
+     "key": "file",
+     "label": "grastate.dat"
+    }
+   ],
+   "rows": [
+    {
+     "field": "uuid",
+     "memory": "2ede90ae-fb91-11f1-8dbd-672fd645a6bf",
+     "file": "2ede90ae-fb91-11f1-8dbd-672fd645a6bf",
+     "at_start": "",
+     "agree": "yes"
+    },
+    {
+     "field": "seqno",
+     "memory": -1,
+     "file": "-1",
+     "at_start": "",
+     "agree": "yes"
+    },
+    {
+     "field": "safe_to_bootstrap",
+     "memory": 0,
+     "file": 0,
+     "at_start": "",
+     "agree": "yes"
+    },
+    {
+     "field": "unsafe (open marks)",
+     "memory": 1,
+     "file": "",
+     "at_start": "",
+     "agree": ""
+    }
+   ]
+  },
+  {
+   "title": "The real position",
+   "kind": "kv",
+   "items": [
+    {
+     "label": "last committed (commit monitor last left)",
+     "value": "48215",
+     "state": "read"
+    },
+    {
+     "label": "last applied (apply monitor last left)",
+     "value": "48214",
+     "state": "read"
+    },
+    {
+     "label": "group seqno (gcs global_seqno)",
+     "value": "48215",
+     "state": "read"
+    }
+   ]
+  }
+ ]
+}

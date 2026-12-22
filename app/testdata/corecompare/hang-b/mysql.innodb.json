@@ -1,0 +1,89 @@
+{
+ "reader": "mysql.innodb",
+ "v": 1,
+ "ok": true,
+ "took_ms": 900,
+ "sections": [
+  {
+   "title": "Redo log",
+   "kind": "kv",
+   "items": [
+    {
+     "label": "Current LSN (from log_sys->sn)",
+     "value": 51200000,
+     "state": "read"
+    },
+    {
+     "label": "write_lsn",
+     "value": "51200000 (0 bytes not written)",
+     "state": "read"
+    },
+    {
+     "label": "flushed_to_disk_lsn",
+     "value": "51200000 (0 bytes written, not flushed)",
+     "state": "read"
+    },
+    {
+     "label": "last_checkpoint_lsn",
+     "value": "51000000 (checkpoint age 200000)",
+     "state": "read"
+    },
+    {
+     "label": "Current redo file",
+     "value": "./#innodb_redo/#ib_redo12 (fd 31)",
+     "state": "read"
+    }
+   ]
+  },
+  {
+   "title": "Transactions, purge, concurrency",
+   "kind": "kv",
+   "items": [
+    {
+     "label": "History list length",
+     "value": 1900,
+     "state": "read"
+    },
+    {
+     "label": "Purge state",
+     "value": "PURGE_STATE_RUN",
+     "state": "read"
+    },
+    {
+     "label": "Threads queued (srv_conc.n_waiting)",
+     "value": null,
+     "state": "absent",
+     "why": "srv_conc: optimized out"
+    }
+   ]
+  },
+  {
+   "title": "Pending I/O",
+   "kind": "kv",
+   "items": [
+    {
+     "label": "os_n_file_reads",
+     "value": 5020,
+     "state": "read"
+    },
+    {
+     "label": "buffer address",
+     "value": "0x7f12ab340000",
+     "state": "read"
+    }
+   ]
+  }
+ ],
+ "facts": {
+  "engine": "mysql",
+  "version": "8.4.13-13",
+  "history_list": 1900,
+  "redo": {
+   "current_lsn": 51200000,
+   "write_lsn": 51200000,
+   "flushed_lsn": 51200000,
+   "checkpoint_lsn": 51000000,
+   "checkpoint_age": 200000
+  }
+ }
+}
