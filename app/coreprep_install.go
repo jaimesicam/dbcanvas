@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -103,12 +104,27 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 		corePrepMu.Unlock()
 		publish()
 	}
+	// What is being installed, "n of m", and while its script runs the bytes downloaded and the
+	// rate (coreInstallExec), so a slow repository shows as slow and a stalled one fails.
+	current := ""
+	runFor := func(label string, k int) corePkgRun {
+		current = fmt.Sprintf("%s (%d of %d)", label, k, m)
+		return corePkgRun{Proxy: in.Proxy, Progress: func(pr coreInstallProgress) {
+			setN(k-1, current+" · "+pr.String())
+		}}
+	}
 	setN(0, "")
 
 	// The server and the tools.
-	pkg, vr, warns, err := a.coreInstallServer(ctx, cid, p, debian, in.Version)
+	run0 := runFor(p.Server[0]+" and the tools", 1)
+	setN(0, current)
+	pkg, vr, warns, err := a.coreInstallServer(ctx, cid, p, debian, in.Version, run0)
 	if err != nil {
-		end(corePrepInstall, "failed", "the analysis client did not answer: "+err.Error(), t0)
+		msg := "the analysis client did not answer: " + err.Error()
+		if errors.Is(err, errCoreInstallStalled) {
+			msg = p.Server[0] + ": " + err.Error()
+		}
+		end(corePrepInstall, "failed", msg, t0)
 		st.set(func() { st.SymbolsOnly = true })
 		return
 	}
@@ -132,11 +148,20 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 
 	// Each debug package, n of m.
 	n, failed := 1, []string{}
+	stalled := ""
 	run := func(name string, required bool) {
-		ps := a.coreInstallDebugPkg(ctx, cid, p, debian, *st.Client, vr, name, required)
+		if stalled != "" {
+			return // the repository did not answer for the last one: it will not for this one
+		}
+		r := runFor(name, n+1)
+		setN(n, current)
+		ps := a.coreInstallDebugPkg(ctx, cid, p, debian, *st.Client, vr, name, required, r)
 		corePrepMu.Lock()
 		st.Packages = append(st.Packages, ps)
 		corePrepMu.Unlock()
+		if ps.stalled {
+			stalled = name + ": " + ps.Error
+		}
 		if ps.State == "failed" && required {
 			failed = append(failed, name)
 		}
@@ -151,6 +176,9 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 	}
 
 	switch {
+	case stalled != "":
+		end(corePrepInstall, "failed", stalled+" — readers that need types will not run; the symbols-only ones will", t0)
+		st.set(func() { st.SymbolsOnly = true })
 	case len(failed) > 0:
 		// Never "done" when a required package is missing: rpm -q said so.
 		end(corePrepInstall, "failed", "not installed: "+strings.Join(failed, ", ")+
@@ -194,16 +222,24 @@ func coreDisableModules(product string) string {
 	return ""
 }
 
+// corePkgRun is how one install script runs: the proxy its downloads go through (as environment,
+// for curl; dnf and apt have it in their own configuration) and who is told of its progress.
+type corePkgRun struct {
+	Proxy    string
+	Progress func(coreInstallProgress)
+}
+
 // coreInstallServer installs the tools, percona-release, the series' repository and the server
 // packages pinned to version, on the analysis client, and returns the installed server package
 // and its exact version-release ("" when it is not installed) with the script's warnings. The
 // preparation's install step and the Linux Client's deploy both run it.
-func (a *App) coreInstallServer(ctx context.Context, cid string, p coreDebugPlan, debian bool, version string) (pkg, vr string, warns []string, err error) {
+func (a *App) coreInstallServer(ctx context.Context, cid string, p coreDebugPlan, debian bool, version string, run corePkgRun) (pkg, vr string, warns []string, err error) {
 	script := corePrepBaseRHEL
 	if debian {
 		script = corePrepBaseDebian
 	}
-	res, err := a.engCtx(ctx).Exec(ctx, cid, []string{"bash", "-c", script}, coreBaseEnv(p, debian, version))
+	res, err := a.coreInstallExec(ctx, cid, []string{"bash", "-c", script},
+		append(coreBaseEnv(p, debian, version), coreProxyEnv(run.Proxy)...), run.Progress)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -219,7 +255,7 @@ func (a *App) coreInstallServer(ctx context.Context, cid string, p coreDebugPlan
 
 // coreInstallDebugPkg installs one debug package at the server's version-release (corePkgRHEL:
 // the repository, then the series enabled, then the exact rpm by URL) and says what rpm -q found.
-func (a *App) coreInstallDebugPkg(ctx context.Context, cid string, p coreDebugPlan, debian bool, cl coreClientInfo, vr, name string, required bool) corePkgState {
+func (a *App) coreInstallDebugPkg(ctx context.Context, cid string, p coreDebugPlan, debian bool, cl coreClientInfo, vr, name string, required bool, run corePkgRun) corePkgState {
 	script, url := corePkgRHEL, ""
 	if debian {
 		script = corePkgDebian
@@ -227,10 +263,11 @@ func (a *App) coreInstallDebugPkg(ctx context.Context, cid string, p coreDebugPl
 		url = coreFallbackURL(p.Repo, cl.EL, cl.Arch, name, vr)
 	}
 	optional := map[bool]string{true: "no", false: "yes"}[required]
-	res, err := a.engCtx(ctx).Exec(ctx, cid, []string{"bash", "-c", script},
-		[]string{"PKG=" + name, "VR=" + vr, "REPO=" + p.Repo, "URL=" + url, "OPTIONAL=" + optional})
+	res, err := a.coreInstallExec(ctx, cid, []string{"bash", "-c", script},
+		append([]string{"PKG=" + name, "VR=" + vr, "REPO=" + p.Repo, "URL=" + url, "OPTIONAL=" + optional},
+			coreProxyEnv(run.Proxy)...), run.Progress)
 	if err != nil {
-		return corePkgState{Name: name, Required: required, State: "failed", Error: err.Error()}
+		return corePkgState{Name: name, Required: required, State: "failed", Error: err.Error(), stalled: errors.Is(err, errCoreInstallStalled)}
 	}
 	return parseCorePkgLine(name, required, res.Stdout)
 }
@@ -277,10 +314,10 @@ func (a *App) corePrepTypes(ctx context.Context, cid string, st *corePrepState, 
 			return
 		}
 		url := coreFallbackURL(p.Repo, st.Client.EL, st.Client.Arch, p.Debug[0], vr)
-		res, err := a.engCtx(ctx).Exec(ctx, cid, []string{"bash", "-c", coreMongoThinScript}, []string{
+		res, err := a.engCtx(ctx).Exec(ctx, cid, []string{"bash", "-c", coreMongoThinScript}, append([]string{
 			"BIN=" + p.Binary, "CACHE=" + corePrepCacheDir + "/mongodb-thin", "PKG=" + p.Debug[0],
 			"VR=" + vr, "REPO=" + p.Repo, "URL=" + url, "TOOL=" + tool,
-		})
+		}, coreProxyEnv(in.Proxy)...))
 		if err != nil {
 			end(corePrepTypes, "failed", err.Error(), t0)
 			return
@@ -309,7 +346,7 @@ func (a *App) corePrepTypes(ctx context.Context, cid string, st *corePrepState, 
 			return
 		}
 		res, err := a.engCtx(ctx).Exec(ctx, cid, []string{"bash", "-c", coreValkeyDonorScript},
-			[]string{"CACHE=" + cache, "TOOL=" + tool, "VERSION=" + ver})
+			append([]string{"CACHE=" + cache, "TOOL=" + tool, "VERSION=" + ver}, coreProxyEnv(in.Proxy)...))
 		if err != nil {
 			end(corePrepTypes, "failed", err.Error(), t0)
 			return

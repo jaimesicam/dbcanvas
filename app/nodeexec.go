@@ -100,7 +100,15 @@ func (a *App) handleNodeExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dep, _, ok := a.loadRunningNode(w, r)
+	var dep Deployment
+	var ok bool
+	if coreIsHelperNode(r.PathValue("nid")) {
+		// A hidden analysis client (corehelper.go) is not a node of the design: support reaches
+		// it by its coreclient id, read-write as any node.
+		dep, _, ok = a.coreHelperExecTarget(w, r)
+	} else {
+		dep, _, ok = a.loadRunningNode(w, r)
+	}
 	if !ok {
 		return
 	}

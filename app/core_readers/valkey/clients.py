@@ -660,8 +660,25 @@ def script_cmd(argv):
     return bool(argv) and argv[0].upper() in ("EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO", "FCALL", "FCALL_RO")
 
 
+def core_now_s(now_s, now_ms, snap):
+    """the core's time in whole seconds: the latest of the server's cached clocks (pure). During a
+    busy script cmd_time_snapshot stays at the script's start while unixtime and mstime advance, so
+    an age from the snapshot and an idle from unixtime gave age < idle (re-test V4-3)."""
+    return max([int(x) for x in (now_s, (now_ms or 0) // 1000, (snap or 0) // 1000) if x] or [0])
+
+
+def age_idle(now, ctime, last):
+    """(age, idle) in seconds at the core's time; None for a clock the client does not have (pure)"""
+    age = now - ctime if ctime else None
+    idle = now - last if last else None
+    if age is not None and idle is not None and idle > age: idle = age
+    return age, idle
+
+
 def body(env):
     now_s, now_ms, snap = clock(env)
+    now = core_now_s(now_s, now_ms, snap)
+    not_cached = 0
     cur = I(SRV["current_client"]); exe = gf(lambda: I(SRV["executing_client"]), 0) or 0
     ct = T("struct client").pointer()
     rows, detail = [], []
@@ -673,7 +690,8 @@ def body(env):
         qb = gf(lambda: sdslen(c["querybuf"]) if I(c["querybuf"]) else 0, 0) or 0
         r = {"id": cid, "addr": gf(lambda: sds(c["peerid"]), "") or "?(not cached)", "laddr": gf(lambda: sds(c["sockname"]), "") or "?(not cached)",
              "fd": gf(lambda: I(c["conn"].dereference()["fd"]) if I(c["conn"]) else -1, -1), "name": client_name(c),
-             "age": gf(lambda: ((snap // 1000) if snap else now_s) - I(c["ctime"])), "idle": gf(lambda: now_s - I(c["last_interaction"])),
+             "age": gf(lambda: age_idle(now, I(c["ctime"]), I(c["last_interaction"]))[0]),
+             "idle": gf(lambda: age_idle(now, I(c["ctime"]), I(c["last_interaction"]))[1]),
              "flags": flags_text(fl), "db": gf(lambda: I(c["db"].dereference()["id"])),
              "sub": gf(lambda: any_size(ps["pubsub_channels"]) if ps is not None else 0, 0),
              "psub": gf(lambda: any_size(ps["pubsub_patterns"]) if ps is not None else 0, 0),
@@ -688,6 +706,7 @@ def body(env):
              "tot_net_in": gf(lambda: I(c["net_input_bytes"])), "tot_net_out": gf(lambda: I(c["net_output_bytes"])),
              "tot_cmds": gf(lambda: I(c["commands_processed"])), "executing": a == exe, "current": a == cur and a != exe}
         rows.append(r)
+        if r["addr"].startswith("?(not cached"): not_cached += 1
         d = []
         argc = gf(lambda: I(c["argc"]), 0)
         if argc and gf(lambda: I(c["argv"]), 0):
@@ -723,6 +742,11 @@ def body(env):
             ("obl", "Obl"), ("oll", "Oll"), ("omem", "Omem~"), ("cmd", "Last cmd"), ("user", "User"), ("resp", "RESP"),
             ("lib_name", "Lib"), ("lib_ver", "Lib ver"), ("tot_cmds", "Commands"), ("executing", "Executing")]
     env.section_table("Clients (CLIENT LIST, %d)" % len(rows), cols, rows)
+    env.note("age and idle are at the core's time (the latest of server.unixtime, mstime and cmd_time_snapshot)")
+    if not_cached:
+        env.note("%d client(s) show addr ?(not cached): Valkey keeps a client's address only once CLIENT LIST, "
+                 "CLIENT INFO or a log line has asked for it, and nobody asked after they connected; "
+                 "the address is not elsewhere in the core (fd shows the socket)" % not_cached)
     env.section_table("Clients: what CLIENT LIST does not show", [("id", "Id"), ("name", "Name"), ("what", "What"), ("detail", "Detail")], detail)
 
     now_kv = []

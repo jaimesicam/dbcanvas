@@ -348,7 +348,7 @@ func (a *App) linuxClientInstallPlan(ctx context.Context, id, osName, product, m
 		logln("core-dump analysis will be limited: " + cfg.Status)
 		return false, false
 	}
-	pkg, vr, warns, err := a.coreInstallServer(ctx, id, plan, debian, version)
+	pkg, vr, warns, err := a.coreInstallServer(ctx, id, plan, debian, version, corePkgRun{Proxy: lcProxyURL(cfg.UseProxy)})
 	for _, w := range warns {
 		logln("warning: " + w)
 	}
@@ -363,7 +363,7 @@ func (a *App) linuxClientInstallPlan(ctx context.Context, id, osName, product, m
 	logln(fmt.Sprintf("%s %s installed (never started)", pkg, vr))
 	var failed []string
 	for _, d := range debs {
-		ps := a.coreInstallDebugPkg(ctx, id, plan, debian, cl, vr, d, true)
+		ps := a.coreInstallDebugPkg(ctx, id, plan, debian, cl, vr, d, true, corePkgRun{Proxy: lcProxyURL(cfg.UseProxy)})
 		if ps.State != "ok" {
 			failed = append(failed, d)
 			logln(fmt.Sprintf("%s: %s %s", d, ps.State, ps.Error))
@@ -375,7 +375,7 @@ func (a *App) linuxClientInstallPlan(ctx context.Context, id, osName, product, m
 		if plan.Extract {
 			break
 		}
-		if ps := a.coreInstallDebugPkg(ctx, id, plan, debian, cl, vr, d, false); ps.State == "ok" {
+		if ps := a.coreInstallDebugPkg(ctx, id, plan, debian, cl, vr, d, false, corePkgRun{Proxy: lcProxyURL(cfg.UseProxy)}); ps.State == "ok" {
 			logln(fmt.Sprintf("%s: %s (%s)", d, ps.Installed, ps.From))
 		}
 	}

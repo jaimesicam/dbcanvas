@@ -118,6 +118,9 @@ type coreHelper struct {
 	BuildID     string        `json:"buildId,omitempty"`
 	HasSyms     bool          `json:"hasSyms,omitempty"`
 	Sysroot     string        `json:"sysroot,omitempty"` // the host library directory /sysroot links to
+	// Proxy is the stack's Intranet proxy the client's packages download through, as a Linux
+	// Client with useProxy does ("" = straight, the stack has no Intranet running).
+	Proxy string `json:"proxy,omitempty"`
 	// Cores: core file name → its path under GDB_MOUNT_ROOT (host), for the cores linked in.
 	Cores    map[string]string `json:"cores,omitempty"`
 	Created  time.Time         `json:"created"`
@@ -746,7 +749,7 @@ func (a *App) coreHelperRun(ctx context.Context, st Stack, c coreCollected, with
 	corePrepMu.Unlock()
 
 	prep := a.corePrepare(ctx, cid, corePrepInput{Core: cp, Product: key.Product, Major: c.Major, Version: key.Version,
-		OS: key.OS, Beside: coreBesideDir(c.Core), WithTypes: withTypes, Client: &step}, nil)
+		OS: key.OS, Beside: coreBesideDir(c.Core), WithTypes: withTypes, Client: &step, Proxy: h.Proxy}, nil)
 	a.coreHelperResolveBinary(ctx, st.ID, nid, cid, key, c.Major)
 	h, _ = coreHelpers.get(st.ID, nid)
 	tgt := coreHelperTarget(st, h)
@@ -816,7 +819,7 @@ func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, pr
 	}
 	fail := func(err error) (string, error) {
 		coreHelpers.update(st.ID, nid, true, func(h *coreHelper) {
-			h.State, h.Why = "failed", err.Error()
+			h.State, h.Why, h.ContainerID = "failed", err.Error(), "" // a failed build removed its container
 			h.Step.State, h.Step.Detail = "failed", err.Error()
 		})
 		return "", err
@@ -852,11 +855,23 @@ func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, pr
 		Binds:    []string{gdbMountRoot() + ":" + coreHelperRoot + ":ro", corePrepCacheVolume + ":" + corePrepCacheDir},
 		Platform: platform, MemoryMB: memMB,
 	}
+	// On the stack's network, resolving through its Intranet, with the Intranet's Squid as the
+	// package proxy: what a Linux Client with useProxy gets. A repository workaround made on the
+	// Intranet (an /etc/hosts line for a mirror) then applies to the analysis client too.
+	hnet, nwarn := a.coreHelperNet(ctx, eng, st)
+	if nwarn != "" {
+		warns = append(warns, nwarn)
+	}
+	if hnet.proxy != "" {
+		spec.Network, spec.DNS, spec.DNSSearch = networkName(st.ID), []string{hnet.intranetIP}, []string{hnet.domain}
+	}
 	step("running", "Building the analysis client: starting "+name)
 	cid, err := eng.ContainerCreate(ctx, spec)
 	if err != nil {
 		return fail(fmt.Errorf("create the analysis client: %w", err))
 	}
+	// Known from now, so support can exec into a client whose build is slow (coreHelperExecTarget).
+	coreHelpers.update(st.ID, nid, true, func(h *coreHelper) { h.ContainerID, h.Container, h.Proxy = cid, name, hnet.proxy })
 	if err := eng.ContainerStart(ctx, cid); err != nil {
 		eng.ContainerRemove(context.WithoutCancel(ctx), cid)
 		return fail(fmt.Errorf("start the analysis client: %w", err))
@@ -871,6 +886,20 @@ func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, pr
 		return fail(fmt.Errorf("the analysis client's systemd did not start: %w", err))
 	}
 	a.ensureDNFIPv4(ctx, cid, key.OS, func(string) {})
+	if hnet.proxy != "" {
+		step("running", "Building the analysis client: packages through the Intranet proxy "+hnet.proxy)
+		if a.docker != nil { // the Intranet's CA is read on Docker (catrust.go)
+			a.trustIntranetCA(ctx, st, cid, key.OS, func(string) {})
+		}
+		script := pkgProxyRHEL
+		if isDebianOS(key.OS) {
+			script = pkgProxyDebian
+		}
+		if _, err := engScript(ctx, eng, cid, script, []string{"PROXY=" + hnet.proxy}); err != nil {
+			eng.ContainerRemove(context.WithoutCancel(ctx), cid)
+			return fail(fmt.Errorf("configure the package proxy %s: %s", hnet.proxy, lastLines(err.Error(), 160)))
+		}
+	}
 	step("running", "Building the analysis client: the package cache on "+corePrepCacheVolume)
 	if _, err := engScript(ctx, eng, cid, coreHelperSetupScript, []string{"CACHE=" + corePrepCacheDir,
 		"K=" + coreUnsafePath.ReplaceAllString(key.String(), "_")}); err != nil {
@@ -880,8 +909,13 @@ func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, pr
 	if memMB > 0 {
 		detail += fmt.Sprintf(", %.1f GB of memory", float64(memMB)/1024)
 	}
+	if hnet.proxy != "" {
+		detail += ", packages through the Intranet proxy " + hnet.proxy
+	} else {
+		detail += ", packages straight from the repositories"
+	}
 	coreHelpers.update(st.ID, nid, true, func(h *coreHelper) {
-		h.ContainerID, h.Container, h.State, h.Why = cid, name, "ready", ""
+		h.ContainerID, h.Container, h.State, h.Why, h.Proxy = cid, name, "ready", "", hnet.proxy
 		h.Platform, h.Emulated, h.MemoryMB, h.Warnings = platform, emulated, memMB, warns
 		h.Step = corePrepStep{ID: corePrepClient, Title: coreHelperStepTitle, State: "done", Detail: detail}
 		h.Created, h.LastUsed = time.Now().UTC(), time.Now().UTC()

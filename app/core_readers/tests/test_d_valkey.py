@@ -67,6 +67,17 @@ class Valkey(unittest.TestCase):
         fm.put(0x200, hdr(1, 0, 0, 0) + b"\0" * 4 + struct.pack("<Q", 0x300))        # size 0: pad 4, value ptr
         self.assertEqual(list(C.rax_iter(0x100)), [(b"ERR", 0x300)])
 
+    def test_client_age_at_core_time(self):
+        # re-test V4-3: a busy script froze cmd_time_snapshot 13 s before the core; unixtime moved on
+        snap, now_ms, now_s = 1797000000000, 1797000013400, 1797000013
+        now = C.core_now_s(now_s, now_ms, snap)
+        self.assertEqual(now, 1797000013)
+        self.assertEqual(C.age_idle(now, 1797000000 - 2, 1797000000 - 2), (15, 15))
+        self.assertEqual(C.age_idle(now, 1797000013, 0), (0, None))
+        age, idle = C.age_idle(now, 1797000010, 1797000005)   # never idle longer than connected
+        self.assertLessEqual(idle, age)
+        self.assertEqual(C.core_now_s(0, 0, None), 0)
+
     def test_slot_ranges(self):
         bm = bytearray(2048)
         for i in list(range(0, 5461)) + [6000]: bm[i >> 3] |= 1 << (i & 7)

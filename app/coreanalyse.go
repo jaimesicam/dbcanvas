@@ -157,7 +157,8 @@ func (a *App) handleCoreAnalyse(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(withEngine(context.Background(), a.depEngine(Stack{ID: tgt.StackID}, tgt.NodeID)), corePrepTimeout)
 		defer cancel()
 		st := a.corePrepare(ctx, tgt.ContainerID, corePrepInput{Core: cp, Product: tgt.Product, Major: tgt.Major,
-			Version: tgt.Version, OS: tgt.OS, Beside: coreBesideDir(id.Core), WithTypes: body.WithTypes}, nil)
+			Version: tgt.Version, OS: tgt.OS, Beside: coreBesideDir(id.Core), WithTypes: body.WithTypes,
+			Proxy: a.linuxClientProxy(tgt.StackID, tgt.NodeID)}, nil)
 		a.coreAfterPrepare(tgt, id, st)
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]any{"core": id.String(), "state": "preparing"})
@@ -491,4 +492,20 @@ func coreAnalyseRerun(run *coreRun, cheap bool) bool {
 		return true
 	}
 	return run.env == nil || !run.env.OK || len(run.env.Errors) > 0
+}
+
+// linuxClientProxy is the proxy a deployed Linux Client's packages go through ("" = none).
+func (a *App) linuxClientProxy(stackID int64, nid string) string {
+	if a.store == nil {
+		return ""
+	}
+	dep, err := a.store.GetDeployment(stackID, nid)
+	if err != nil {
+		return ""
+	}
+	var cfg linuxClientConfig
+	if json.Unmarshal(dep.Config, &cfg) != nil {
+		return ""
+	}
+	return lcProxyURL(cfg.UseProxy)
 }

@@ -73,7 +73,7 @@ var cliCommands = []cliCommand{
 	{Name: "rm", Args: "[STACK]", Stack: 1, Service: true, Summary: "delete a stack and everything it deployed",
 		Flags: []cliFlag{idFlag}},
 	{Name: "exec", Args: "STACK NODE -- CMD [ARG...]", Stack: 1, Service: true,
-		Summary: "run a command in a node; its output and exit status are the command's",
+		Summary: "run a command in a node (or a hidden analysis client, by its coreclient-… id); its output and exit status are the command's",
 		Flags: []cliFlag{
 			{Name: "user", Kind: "string", Value: "USER", Help: "run as this user (default: the node's, root)"},
 			{Name: "timeout", Kind: "duration", Value: "10m", Help: "stop the command after this long (at most 1h)"},

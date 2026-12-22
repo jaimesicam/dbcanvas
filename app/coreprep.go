@@ -309,6 +309,7 @@ type corePkgState struct {
 	Installed string `json:"installed,omitempty"` // the NEVRA rpm -q reports
 	From      string `json:"from,omitempty"`      // already | repo | repo-enabled | url | extracted
 	Error     string `json:"error,omitempty"`
+	stalled   bool   // stopped because nothing was downloaded for too long (coreprep_watch.go)
 }
 
 // coreClientInfo is what the identify step learns about the analysis client.
@@ -338,6 +339,9 @@ type corePrepInput struct {
 	// (it downloads 2.7 GB once per build). Valkey's donor is always built: without it no reader
 	// that needs types runs at all.
 	WithTypes bool `json:"withTypes,omitempty"`
+	// Proxy is the proxy the client's downloads go through ("" = straight): set in the
+	// environment of the install and types scripts, for curl (dnf and apt have it configured).
+	Proxy string `json:"proxy,omitempty"`
 	// Client is the step that built the hidden analysis client (corehelper.go), shown first.
 	Client *corePrepStep `json:"-"`
 }

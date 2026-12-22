@@ -38,6 +38,10 @@ func (c ctl) findNode(st Stack, ref string) (stackNode, error) {
 			} `json:"nodes"`
 		} `json:"design"`
 	}
+	if coreIsHelperNode(ref) {
+		// A hidden analysis client is not in the design: it is named by its coreclient id.
+		return stackNode{ref, ref}, nil
+	}
 	if err := c.do("GET", fmt.Sprintf("/api/stacks/%d", st.ID), nil, &d); err != nil {
 		return stackNode{}, err
 	}

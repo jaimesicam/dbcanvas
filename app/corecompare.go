@@ -447,8 +447,18 @@ func coreCompareWaits(wa, wb *coreWaits, between *float64, add func(string, core
 		inA[key(e)] = e
 		looseA[loose(e)] = append(looseA[loose(e)], e)
 	}
+	// An object's edge (Valkey: the keys blocked clients wait on, "served only by the main
+	// thread") is how the graph links the waits, not a session's wait: the clients' own edges are
+	// compared (re-test V4-2: "keys q:1 still waits on served only by the main thread…").
+	isObject := func(w *coreWaits, id string) bool {
+		n := w.byID[id]
+		return (n != nil && coreNodeKindOf(*n) == "object") || (n == nil && strings.HasPrefix(id, "obj:"))
+	}
 	usedA := map[string]bool{}
 	for _, eb := range wb.Edges {
+		if isObject(wb, eb.From) {
+			continue
+		}
 		ea, ok := inA[key(eb)]
 		if !ok {
 			for _, x := range looseA[loose(eb)] {
@@ -500,7 +510,7 @@ func coreCompareWaits(wa, wb *coreWaits, between *float64, add func(string, core
 			Text: fmt.Sprintf("%s began waiting on %s%s", waiter, coreWaitWhat(eb, wb), coreSinceText(eb.SinceS))})
 	}
 	for _, ea := range wa.Edges {
-		if usedA[key(ea)] {
+		if usedA[key(ea)] || isObject(wa, ea.From) {
 			continue
 		}
 		waiter := cmpNodeName(wa.byID[ea.From], ea.From)
@@ -653,7 +663,9 @@ func coreCompareRootLines(c *coreCompare) []coreCompareLine {
 var corePositionLabel = regexp.MustCompile(`(?i)(\blsn\b|_lsn\b|lsn\)|\blsn |gtid|seqno|\boffset\b|_offset\b|repl_offset|optime|op ?time|\bposition\b|_pos\b|\bpos\b|insert position|written \(|flushed \(|act_id|last applied|last committed|commit point|nextxid|executed)`)
 
 // Values that change between any two cores and say nothing: addresses and clocks.
-var coreNoiseLabel = regexp.MustCompile(`(?i)(address|pointer|\bptr\b|uptime|\bnow\b|clock|monotonic|took|elapsed|seconds ago|_ago\b|\bago\b|last heard|time since)`)
+// Valkey's cached clocks (server.ustime, mstime, unixtime, cmd_time_snapshot, lruclock) are
+// clocks too (re-test V4-1).
+var coreNoiseLabel = regexp.MustCompile(`(?i)(address|pointer|\bptr\b|uptime|\bnow\b|clock|monotonic|took|elapsed|seconds ago|_ago\b|\bago\b|last heard|time since|\b(us|ms|unix)time\b|time_snapshot)`)
 
 var (
 	corePGLSN    = regexp.MustCompile(`^([0-9A-Fa-f]{1,8})/([0-9A-Fa-f]{1,8})\b`)
@@ -991,6 +1003,9 @@ func coreComparePositionLines(c *coreCompare, changes map[string][]coreChange) [
 			show = show[:3]
 		}
 		t := fmt.Sprintf("%d %s moved", len(counters), coreWord(len(counters), "counter", "counters"))
+		if len(show) < len(counters) {
+			t += fmt.Sprintf(", the %d that moved most", len(show)) // the count and the list agree (re-test V4-1)
+		}
 		parts := make([]string, 0, len(show))
 		for _, ch := range show {
 			parts = append(parts, ch.Text)

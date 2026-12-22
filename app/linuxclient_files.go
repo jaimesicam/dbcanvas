@@ -117,12 +117,17 @@ func lcFileToolsPrelude(os string) string {
 }
 
 // lcFileToolEnv is the install script's environment for one tool.
+// lcProxyURL is the Intranet's Squid proxy, as every node with useProxy uses it, or "" without.
+func lcProxyURL(useProxy bool) string {
+	if !useProxy {
+		return ""
+	}
+	return "http://intranet." + envOr("DOMAIN", "example.net") + ":3128"
+}
+
 func lcFileToolEnv(t lcFileTool, arch string, useProxy bool) []string {
 	domain := envOr("DOMAIN", "example.net")
-	proxy := ""
-	if useProxy {
-		proxy = "http://intranet." + domain + ":3128"
-	}
+	proxy := lcProxyURL(useProxy)
 	return []string{"TOOL=" + t.ID, "REPO=" + t.Repo, "ARCH=" + archOr(arch), "PROXY=" + proxy, "DOMAIN=" + domain}
 }
 

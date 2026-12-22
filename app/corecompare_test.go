@@ -313,3 +313,69 @@ func TestCoreCompareEndpointValidation(t *testing.T) {
 		}
 	}
 }
+
+// Valkey re-test V4-1 and V4-2: a busy script read twice, 20 s apart. The cached clocks are not
+// counters; the count of counters agrees with the list; the blocked clients' keys are not
+// waiters, and their edges make no garbled "keys q:1 still waits on served only by …" sentence.
+func TestCoreCompareValkeyBusyScript(t *testing.T) {
+	env := func(since float64, ustime, running, cmds float64) []*coreEnvelope {
+		nodes := []coreNode{{ID: "client:44", Kind: "session", Label: "client 44 busyscript"}}
+		var edges []coreEdge
+		for _, q := range []string{"1", "2", "3"} {
+			cid, obj := "client:"+q, "obj:keys q:"+q
+			nodes = append(nodes, coreNode{ID: cid, Kind: "client", Label: "client " + q + " blpop" + q},
+				coreNode{ID: obj, Kind: "object", Label: "keys q:" + q})
+			edges = append(edges, coreEdge{From: cid, To: obj, Kind: "lock", Object: "blocked list on q:" + q, Evidence: "valkey.hang"},
+				coreEdge{From: obj, To: "client:44", Kind: "client", Object: "served only by the main thread, which is busy: client id 44",
+					SinceS: f64(since), Evidence: "valkey.hang"})
+		}
+		kv := func(title string, items map[string]float64) json.RawMessage {
+			type it struct {
+				Label string  `json:"label"`
+				Value float64 `json:"value"`
+			}
+			var l []it
+			for k, v := range items {
+				l = append(l, it{k, v})
+			}
+			sort.Slice(l, func(i, j int) bool { return l[i].Label < l[j].Label })
+			b, _ := json.Marshal(map[string]any{"title": title, "kind": "kv", "items": l})
+			return b
+		}
+		return []*coreEnvelope{
+			{Reader: "valkey.hang", OK: true, Graph: &coreGraphPart{Nodes: nodes, Edges: edges}},
+			{Reader: "valkey.now", OK: true, Sections: []json.RawMessage{kv("Clocks", map[string]float64{
+				"server.ustime": ustime, "server.mstime": ustime / 1000, "server.unixtime": ustime / 1e6,
+				"server.cmd_time_snapshot": 1797000000000, "running for at least": running,
+				"stat_numcommands": cmds, "total_net_input_bytes": cmds * 10, "stat_numconnections": cmds / 100, "evicted_keys": cmds / 1000})}},
+		}
+	}
+	side := func(name string) coreCompareSide {
+		return coreCompareSide{ID: "9~vk~" + name, Name: name, StackID: 9, NodeID: "vk", CoreDir: "/srv/c", Engine: "valkey", BuildID: "b1", PID: 17479}
+	}
+	c, err := compareCores(coreCompareInput{Side: side("a"), Envs: env(13, 1797000013000000, 13, 1000)},
+		coreCompareInput{Side: side("b"), Envs: env(33, 1797000033000000, 33, 2000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := summaryText(c)
+	for _, bad := range []string{"server.ustime", "server.mstime", "server.unixtime", "keys q:1 still waits", "on served only"} {
+		if strings.Contains(s, bad) {
+			t.Errorf("%q in the summary:\n%s", bad, s)
+		}
+	}
+	for _, line := range strings.Split(s, "\n") {
+		if strings.Contains(line, "counters moved") && !strings.Contains(line, "the 3 that moved most") {
+			t.Errorf("the count and the list disagree: %s", line)
+		}
+	}
+	if !strings.Contains(s, "5 counters moved, the 3 that moved most: ") {
+		t.Errorf("counters line:\n%s", s)
+	}
+	if !strings.Contains(s, "3 sessions or threads are still in the same wait") {
+		t.Errorf("the blocked clients, not their keys:\n%s", s)
+	}
+	if len(c.Roots.Persisting) != 1 || c.Roots.Persisting[0].B.Behind != 3 || !strings.Contains(s, "with 3 behind it then and 3 now") {
+		t.Errorf("roots %+v\n%s", c.Roots.Persisting, s)
+	}
+}

@@ -71,7 +71,7 @@ func TestCoreVerdictValkeyBusyScript(t *testing.T) {
 	hang := &coreEnvelope{Reader: "valkey.hang", OK: true, Graph: &coreGraphPart{Nodes: nodes, Edges: edges}}
 	proc := &coreEnvelope{Reader: "any.process", OK: true, Facts: rawFacts(map[string]string{"kind_hint": `"snapshot"`, "writer": `{}`})}
 	v := buildCoreVerdict(coreVerdictInput{Envs: []*coreEnvelope{proc, hang}, SessionOpen: true, Engine: "valkey"})
-	if v.Class != "hang" || !strings.Contains(v.Headline, "client 72") || len(v.Roots) == 0 || v.Roots[0].ID != "client:72" || v.Roots[0].Behind != 12 {
+	if v.Class != "hang" || !strings.Contains(v.Headline, "client 72") || len(v.Roots) == 0 || v.Roots[0].ID != "client:72" || v.Roots[0].Behind != 6 { // 6 clients; the keys and the ACK object are not counted (V4-2)
 		t.Fatalf("%s %q %+v", v.Class, v.Headline, v.Roots)
 	}
 }

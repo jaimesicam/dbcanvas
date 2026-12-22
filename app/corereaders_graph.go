@@ -416,7 +416,12 @@ func (w *coreWaits) computeRoots() {
 					continue
 				}
 				seenN[wtr] = true
-				count++
+				// What waits is counted; an object in the chain (Valkey's "keys q:1", which the
+				// blocked clients wait on) is passed through, not counted (re-test V4-2: 3 BLPOP
+				// clients and their 3 keys were "6 behind").
+				if n := w.byID[wtr]; n == nil || coreNodeKindOf(*n) != "object" {
+					count++
+				}
 				q = append(q, wtr)
 			}
 		}
