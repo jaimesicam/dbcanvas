@@ -386,7 +386,11 @@ func (a *App) gdbRun(ctx context.Context, sess *gdbSession, tgt gdbTarget, cmd g
 	case "serverstate":
 		// What the server was doing, read from the core — the processlist, InnoDB's transactions
 		// and lock-wait graph, the binlog position, the error log, and (PXC) cluster membership.
-		// Cached on the session; see gdbserver.go.
+		// Cached on the session; see gdbserver.go. MySQL-family only: the other engines' state
+		// comes from their readers.
+		if !gdbMySQLFamily(tgt.Product) {
+			return nil, fmt.Errorf("the server-state panel reads MySQL and PXC cores; for %s, run the %s readers", gdbProductLabel(tgt.Product), coreEngineOf(tgt.Product))
+		}
 		st, err := sess.serverState(ctx)
 		if err != nil {
 			return nil, err

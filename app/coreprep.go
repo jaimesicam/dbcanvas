@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -392,11 +395,17 @@ func (s *corePrepState) gdbOpts() coreGDBOpts {
 var corePrepStates sync.Map // key container+"\x00"+core -> *corePrepState (copies under corePrepMu)
 var corePrepMu sync.Mutex
 
-// corePrepSnapshot returns the last published state for a core on a client, or nil.
+// corePrepSnapshot returns the last published state for a core on a client, or nil. A state
+// that is not in memory is looked for on disk (corePrepSave), so a core that was prepared before
+// DBCanvas restarted is still "ready".
 func corePrepSnapshot(container, core string) *corePrepState {
 	v, ok := corePrepStates.Load(container + "\x00" + core)
 	if !ok {
-		return nil
+		st := corePrepLoad(container, core)
+		if st == nil {
+			return nil
+		}
+		v, _ = corePrepStates.LoadOrStore(container+"\x00"+core, st)
 	}
 	corePrepMu.Lock()
 	defer corePrepMu.Unlock()
@@ -405,6 +414,52 @@ func corePrepSnapshot(container, core string) *corePrepState {
 	cp.Packages = append([]corePkgState(nil), cp.Packages...)
 	cp.Warnings = append([]string(nil), cp.Warnings...)
 	return &cp
+}
+
+// corePrepStatePath is where a finished preparation is kept on the DBCanvas host: next to the
+// readers' host cache (coreReaderCacheDir), one file per analysis client container and core. A
+// client deployed again is a new container, so its cores start over, as their packages do.
+func corePrepStatePath(container, core string) string {
+	return filepath.Join(coreReaderCacheDir(), "_prep",
+		coreUnsafePath.ReplaceAllString(container, "_")+"@"+coreUnsafePath.ReplaceAllString(strings.TrimPrefix(core, "/"), "_")+".json")
+}
+
+// corePrepSave keeps a finished preparation (ready, limited or failed) on disk. A running one is
+// not kept: after a restart it was interrupted, and the core shows Analyse again.
+func corePrepSave(container string, st *corePrepState) {
+	if st == nil || st.Status == "running" || container == "" {
+		return
+	}
+	corePrepMu.Lock()
+	b, err := json.Marshal(st)
+	corePrepMu.Unlock()
+	if err != nil {
+		return
+	}
+	p := corePrepStatePath(container, st.Core)
+	if os.MkdirAll(filepath.Dir(p), 0o700) != nil {
+		return
+	}
+	tmp := p + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		_ = os.Rename(tmp, p)
+	}
+}
+
+// corePrepLoad reads a kept preparation, or nil.
+func corePrepLoad(container, core string) *corePrepState {
+	if container == "" || core == "" {
+		return nil
+	}
+	b, err := os.ReadFile(corePrepStatePath(container, core))
+	if err != nil {
+		return nil
+	}
+	var st corePrepState
+	if json.Unmarshal(b, &st) != nil || st.Core != core || st.Status == "running" || st.Status == "" {
+		return nil
+	}
+	return &st
 }
 
 // ---------------------------------------------------------------- running it
@@ -549,6 +604,7 @@ func (a *App) corePrepare(ctx context.Context, cid string, in corePrepInput, rep
 		st.set(func() { st.Status = "ready" })
 	}
 	publish()
+	corePrepSave(cid, st)
 	return st
 }
 

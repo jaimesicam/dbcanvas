@@ -10590,7 +10590,10 @@ function GDBFields({ node: n, patchNode, deployed }) {
   const product = n.gdbProduct || 'ps'
   useEffect(() => {
     if (!n.gdbEnabled) return
-    const load = product === 'pxc' ? stackApi.pxcCatalog(n.arch) : stackApi.psCatalog(n.arch)
+    const load = {
+      pxc: () => stackApi.pxcCatalog(n.arch), ppg: () => stackApi.ppgCatalog(undefined, n.arch),
+      psmdb: () => stackApi.psmdbCatalog(undefined, n.arch), valkey: () => stackApi.valkeyCatalog(n.arch),
+    }[product]?.() || stackApi.psCatalog(n.arch)
     load.then((r) => setCat(r?.images || r || [])).catch(() => setCat([]))
   }, [n.gdbEnabled, product, n.arch])
 
@@ -10606,7 +10609,9 @@ function GDBFields({ node: n, patchNode, deployed }) {
     if (deployed || !n.gdbEnabled || !majors.length) return
     const patch = {}
     if (!majors.includes(n.gdbMajor)) { patch.gdbMajor = newestMajor(majors); patch.gdbVersion = '' }
-    else if (n.gdbVersion && !minors.includes(n.gdbVersion)) patch.gdbVersion = ''
+    // A version-release a collected core brought (8.4.13-13.1, 17.5-1) is the catalogue minor it
+    // starts with: kept, as the server's validation keeps it (gdbVersionInCatalog).
+    else if (n.gdbVersion && !minors.some((m) => n.gdbVersion === m || n.gdbVersion.startsWith(`${m}.`) || n.gdbVersion.startsWith(`${m}-`))) patch.gdbVersion = ''
     if (Object.keys(patch).length) patchNode(n.id, patch)
   }, [imgs, n.id, n.gdbEnabled, n.gdbMajor, n.gdbVersion, deployed]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -10639,7 +10644,7 @@ function GDBFields({ node: n, patchNode, deployed }) {
               value={n.gdbCoreDir || ''} onChange={(e) => patchNode(n.id, { gdbCoreDir: e.target.value })} />
           </Field>
           <Field label="Library directory (on the Docker host)" help={HELP.gdbLibDir}
-            hint="Mounted read-only at /sysroot. Put the crashed host's mysqld here together with everything `ldd $(which mysqld)` listed — gdb reads that copy, so the code is guaranteed to match the core.">
+            hint="Mounted read-only at /sysroot. Put the crashed host's server binary (mysqld, postgres, mongod, valkey-server) here together with everything `ldd` listed for it — gdb reads that copy, so the code is guaranteed to match the core.">
             <input className={`${inputCls} font-mono ${lock}`} disabled={deployed}
               placeholder="/srv/coredumps/db7/libs"
               value={n.gdbLibDir || ''} onChange={(e) => patchNode(n.id, { gdbLibDir: e.target.value })} />
@@ -10651,6 +10656,9 @@ function GDBFields({ node: n, patchNode, deployed }) {
                 onChange={(e) => patchNode(n.id, { gdbProduct: e.target.value, gdbMajor: '', gdbVersion: '' })}>
                 <option value="ps">Percona Server</option>
                 <option value="pxc">PXC</option>
+                <option value="ppg">PostgreSQL (Percona)</option>
+                <option value="psmdb">Percona Server for MongoDB</option>
+                <option value="valkey">Percona Valkey</option>
               </select>
             </Field>
             <Field label="Major" help={HELP.gdbProduct}>
@@ -10664,6 +10672,9 @@ function GDBFields({ node: n, patchNode, deployed }) {
               <select className={`${inputCls} ${lock}`} disabled={deployed} value={n.gdbVersion || ''}
                 onChange={(e) => patchNode(n.id, { gdbVersion: e.target.value })}>
                 <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
+                {/* A collected core brings the node's exact version-release (17.5-1), which the
+                    catalogue lists by its minor: it is kept as it came. */}
+                {n.gdbVersion && !minors.includes(n.gdbVersion) && <option value={n.gdbVersion}>{n.gdbVersion}</option>}
                 {minors.map((v) => <option key={v} value={v}>{v}</option>)}
               </select>
             </Field>

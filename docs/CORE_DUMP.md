@@ -81,9 +81,13 @@ checks, and refuses with the reason.
 limits, maps, `coredump_filter`), `core_pattern`, the kernel log and the journal. For an abort,
 these files are taken before the signal, while the process is still there.
 
-A taken core of a MySQL-family node is then collected to the analyzer's directory on the Docker
-host, with `mysqld`, its libraries and the `.beside` directory, as the Query Runner's cores are.
-An analysis client that mounts that directory lists it. The Query Runner can also take a core at
+A taken core is then collected to the analyzer's directory on the Docker host, with the server
+binary (`mysqld`, `postgres`, `mongod` or `valkey-server`), its libraries and the `.beside`
+directory, as the Query Runner's cores are. This works for every engine above, live or abort, on
+VM and container nodes. An analysis client that mounts that directory lists it. A core that is
+already on a node (in the server's working directory, the engine's data directory,
+`/var/crash`, or systemd-coredump's or apport's store) is collected the same way from
+**Analyse a core from one of your nodes**. The Query Runner can also take a core at
 the right moment: add **Live core** or **Fatal core** to a run's evidence.
 
 ### By hand, and the kit
@@ -124,19 +128,31 @@ validated. The server that crashed can run as a VM, or anywhere else.
 1. Copy the core file and the crashed host's libraries to the Docker host, under
    **`GDB_MOUNT_ROOT`** (see [Where the files go](#where-the-files-go)). A core DBCanvas collected
    is already there.
-2. In **Database Stacks**, add a **Linux Client** and set its OS to the one the crashed server ran.
-   An el8 and an el9 build of the same version are different binaries with different symbols.
+2. In **Database Stacks**, add a **Linux Client** and set its OS and architecture to the ones the
+   crashed server ran. An el8 and an el9 build of the same version are different binaries with
+   different symbols. For a core DBCanvas collected, **Add the analysis client to the stack** fills
+   in the OS, architecture, product and exact version from the node the core came from.
 3. Tick **Use this client for core-dump analysis** and fill in:
 
    | Field | Value |
    | --- | --- |
    | **Core dump directory (on the Docker host)** | Directory holding one or more core files |
    | **Library directory (on the Docker host)** | Directory holding the crashed server binary and its libraries |
-   | **Product** | **Percona Server** or **PXC** |
+   | **Product** | **Percona Server**, **PXC**, **PostgreSQL (Percona)**, **Percona Server for MongoDB** or **Percona Valkey** |
    | **Major**, **Version** | The exact version that crashed |
 
+   A collected core's version is the node's installed package version-release (`17.5-1`,
+   `8.4.13-13.1`), which the version list keeps: it is the catalogue's build with its release.
+
 4. Deploy. Installing gdb and the debug packages adds a couple of minutes. The server package is
-   installed for its symbols but never started.
+   installed at that exact version, for its binary and symbols, but never started. When the Linux
+   Client image has no repository for the product, `percona-release` is installed and the series
+   is enabled (`ppg-17`, `psmdb-80`, `valkey-91`, `ps-84-lts` …); on EL8 the AppStream module
+   that hides the packages (`mysql`, `postgresql`) is disabled. PostgreSQL, MongoDB and Valkey
+   clients are installed with the same steps **Analyse** runs (see
+   [Preparing the analysis client](#preparing-the-analysis-client)): the server package, then
+   each debug package checked with `rpm -q`. MongoDB's debug package is not installed at deploy
+   (the client is ready with symbols only), and Valkey's type donor is built at **Analyse**.
 
 The client's terminal remains a normal shell if you want to run gdb yourself.
 
@@ -147,7 +163,12 @@ The client's terminal remains a normal shell if you want to run gdb yourself.
 | Core dump directory | `/coredumps` | One or more core files; optionally `<core>.beside/` beside each |
 | Library directory | `/sysroot` | The crashed host's server binary plus every library `ldd` lists for it |
 
-Collect the library directory on the crashed host, then copy it to the Docker host:
+The server binary is `mysqld`, `postgres` (`/usr/pgsql-NN/bin/postgres` on EL,
+`/usr/lib/postgresql/NN/bin/postgres` on Debian and Ubuntu), `mongod` or `valkey-server`. In a
+copied tree it is found at its own path; in a flat directory, by its name.
+
+Collect the library directory on the crashed host, then copy it to the Docker host (here for
+MySQL; use the engine's binary instead of `mysqld`):
 
 ```
 mkdir -p /tmp/ldd_files
@@ -448,12 +469,14 @@ produces no core.
 
 ## Limits
 
-- Collecting a core from a node to the analyzer's directory, and the analysis client's deploy,
-  are for MySQL-family servers (Percona Server, PXC). A PostgreSQL, MongoDB or Valkey core is read
-  where an analysis client mounts it with its binary and libraries, or with the kit.
-- Preparation state is kept in memory: after DBCanvas restarts, a core that was read shows
-  **Read**, and one that was only prepared shows **Analyse** again (the packages are already
-  there, so it is quick).
+- The **Server** tab reads MySQL and PXC cores only; PostgreSQL, MongoDB and Valkey cores are
+  read with their readers.
+- A finished preparation is kept on the DBCanvas host, in `core-readers/_prep/` next to the
+  readers' cache, so a core stays **Read** or **Read · limited** after DBCanvas restarts. One
+  that was being prepared when DBCanvas stopped shows **Analyse** again. An analysis client that
+  is deployed again is a new container, and its cores start over.
+- On Debian and Ubuntu, PostgreSQL, MongoDB and Valkey clients read with symbols only (see the
+  table under [Preparing the analysis client](#preparing-the-analysis-client)).
 
 ## See also
 

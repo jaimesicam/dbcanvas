@@ -42,8 +42,9 @@ export const gdbApi = {
   mountRoot: () => request('GET', '/api/gdb/targets').then((r) => r?.mountRoot || ''),
 }
 
-// nodeCoresApi: the core files a MySQL-family node of a stack has written, and the job that
-// brings one (with mysqld and its libraries) to the analyzer's directory on the Docker host.
+// nodeCoresApi: the core files a database node of a stack (MySQL, PXC, PostgreSQL, MongoDB,
+// Valkey) has written, and the job that brings one (with the server binary and its libraries)
+// to the analyzer's directory on the Docker host.
 export function nodeCoresApi(stackId, nodeId) {
   const base = `/api/stacks/${stackId}/nodes/${encodeURIComponent(nodeId)}/cores`
   return {
@@ -64,14 +65,21 @@ export const clientForCore = (targets, where) =>
   (targets || []).find((t) => where && t.coreDir === where.coreDir) || null
 
 // analysisClientProps is the Linux Client node that can read a collected core: the same
-// product, version and OS as the server that crashed, because debug symbols belong to one
-// build and no other.
+// product, version, OS and architecture as the server that crashed, because debug symbols
+// belong to one build and no other.
 export function analysisClientProps(where) {
   return {
     gdbEnabled: true, gdbCoreDir: where.coreDir, gdbLibDir: where.libDir,
     gdbProduct: where.product || 'ps', gdbMajor: where.major || '', gdbVersion: where.version || '',
     ...(where.os ? { os: where.os } : {}), ...(where.osVersion ? { osVersion: where.osVersion } : {}),
+    ...(where.arch ? { arch: where.arch } : {}),
   }
+}
+
+// GDB_PRODUCT_LABEL names an analysis client's product, as the designer's picker does.
+export const GDB_PRODUCT_LABEL = {
+  ps: 'Percona Server', pxc: 'PXC', ppg: 'Percona Distribution for PostgreSQL',
+  psmdb: 'Percona Server for MongoDB', valkey: 'Percona Valkey',
 }
 
 export function gdbNodeApi(stackId, nodeId) {

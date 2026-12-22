@@ -274,13 +274,16 @@ func TestGDBInstallEnv(t *testing.T) {
 // crashed host next to its libraries, and that copy *is* the binary that produced the core — no
 // version guess can be wrong about it, where the installed package's can.
 func TestGDBBinaryProbePrefersTheMountedCopy(t *testing.T) {
-	mounted := strings.Index(gdbBinaryProbeScript, gdbSysrootMount+"/mysqld")
-	installed := strings.Index(gdbBinaryProbeScript, gdbServerBinary)
+	mounted := strings.Index(gdbBinaryProbeScript, `"$M/$NAME"`)
+	installed := strings.Index(gdbBinaryProbeScript, `for c in "$PKGBIN"`)
 	if mounted < 0 {
 		t.Fatal("the probe never looks in the mounted library directory")
 	}
 	if installed < 0 || mounted > installed {
 		t.Error("the probe checks the installed package before the mounted copy")
+	}
+	if !strings.Contains(gdbBinaryProbeScript, "NAME=${NAME:-mysqld}") || !strings.Contains(gdbBinaryProbeScript, "PKGBIN=${PKGBIN:-"+gdbServerBinary+"}") {
+		t.Error("without NAME and PKGBIN the probe no longer means mysqld at " + gdbServerBinary)
 	}
 	for _, want := range []string{"source=", "buildid=", "debuglink=", "syms=", "sameas="} {
 		if !strings.Contains(gdbBinaryProbeScript, want) {
@@ -304,14 +307,14 @@ func TestGDBBinaryProbePrefersTheMountedCopy(t *testing.T) {
 // /usr/lib/debug/<its own directory>/ — or the debuglink resolves to nothing and every frame loses
 // its arguments and line numbers.
 func TestGDBLinkDebugScript(t *testing.T) {
-	for _, want := range []string{`mkdir -p "/usr/lib/debug$DIR"`, "/usr/lib/debug/usr/sbin/*.debug", "ln -sf"} {
+	for _, want := range []string{`mkdir -p "/usr/lib/debug$DIR"`, `"/usr/lib/debug$PDIR"/*.debug`, "ln -sf", `PDIR=$(dirname "${PKGBIN:-` + gdbServerBinary + `}")`} {
 		if !strings.Contains(gdbLinkDebugScript, want) {
 			t.Errorf("the link step is missing %q", want)
 		}
 	}
 	// A binary that is already where the package put it needs no linking, and linking a directory
 	// onto itself would be a loop.
-	if !strings.Contains(gdbLinkDebugScript, "/usr/sbin|/usr/bin) exit 0") {
+	if !strings.Contains(gdbLinkDebugScript, `/usr/sbin|/usr/bin|"$PDIR") exit 0`) {
 		t.Error("the link step does not skip a binary that is already in the package's own directory")
 	}
 }

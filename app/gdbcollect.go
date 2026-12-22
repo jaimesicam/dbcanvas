@@ -22,17 +22,21 @@ import (
 //
 // What it did not cover is the crash you reproduce here. A node of this stack dumps core, and
 // the file is then inside that node while the analyzer reads a host directory: getting from one
-// to the other took finding the core, collecting mysqld and what `ldd` names, and two copies
-// made outside the app. This file is those steps as one job:
+// to the other took finding the core, collecting the server binary and what `ldd` names, and two
+// copies made outside the app. This file is those steps as one job, for every engine a core can
+// be taken of (MySQL and PXC, PostgreSQL, MongoDB, Valkey):
 //
 //  1. find the cores on the node (handleNodeCores),
-//  2. on the node, compress the core and pack mysqld with its shared libraries, and the files
+//  2. on the node, compress the core and pack the server binary (mysqld, postgres, mongod,
+//     valkey-server) with its shared libraries, and the files
 //     DBCanvas collected beside the core when it took it (<core>.beside/, which lands beside the
 //     core again: /coredumps/<core>.beside on the analysis client, where the readers look),
 //  3. write both under GDB_MOUNT_ROOT/dbcanvas/<stack>-<host>/{cores,libs} through a helper
 //     container that has the root mounted — the app itself never touches a host path,
-//  4. say which product, version and OS the analysis client has to be built for, taken from
-//     the node's own design, so the client's symbols match the binary that crashed.
+//  4. say which product, version, OS and architecture the analysis client has to be built for:
+//     the series from the node's design, the exact version-release from the package the node
+//     has installed, the architecture from the node itself — so the client installs the same
+//     build and its symbols match the binary that crashed.
 //
 // The bytes travel through the app in pieces (exec out of the node, the archive API into the
 // helper), because that is the one path that works the same for a container node and a VM node.
@@ -63,28 +67,57 @@ type coreCollected struct {
 	Core      string `json:"core"`
 	CoreBytes int64  `json:"coreBytes"` // the core as it lies in CoreDir, uncompressed
 	Libs      int    `json:"libs"`      // shared libraries unpacked beside the binary
+	Engine    string `json:"engine"`    // mysql | postgres | mongodb | valkey
 	Product   string `json:"product"`
 	Major     string `json:"major"`
-	Version   string `json:"version"`
+	Version   string `json:"version"` // the installed package's version-release, catalogue-shaped
 	OS        string `json:"os"`
 	OSVersion string `json:"osVersion"`
+	Arch      string `json:"arch,omitempty"` // amd64 | arm64
+	// Binary is the server binary's file name, Package and PackageVersion the package that
+	// installed it on the node, as rpm or dpkg said.
+	Binary         string `json:"binary,omitempty"`
+	Package        string `json:"package,omitempty"`
+	PackageVersion string `json:"packageVersion,omitempty"`
 }
 
+// coreEngineNames are the process names of an engine's server, for the node's scripts.
+const coreEngineNames = `case "${ENGINE:-mysql}" in
+  postgres) NAMES="postgres postmaster" ;;
+  mongodb) NAMES="mongod mongos" ;;
+  valkey) NAMES="valkey-server redis-server" ;;
+  *) NAMES="mysqld mariadbd" ;;
+esac
+`
+
 // coreListScript prints "<bytes>\t<mtime>\t<path>" for every core file in the places a
-// crashing mysqld leaves one: its data directory (core_file with the kernel's default
-// pattern), systemd-coredump's store, and /var/crash.
-const coreListScript = `D=$(my_print_defaults mysqld 2>/dev/null | sed -n 's/^--datadir=//p' | tail -1)
-[ -n "$D" ] || D=/var/lib/mysql
-for d in "$D" /var/lib/mysql /var/lib/systemd/coredump /var/crash; do
+// crashing server of $ENGINE (mysql when unset) leaves one: the server's working directory
+// (a relative core_pattern: PostgreSQL's data directory, MongoDB's dbPath, Valkey's dir), the
+// engine's usual data directories, systemd-coredump's and apport's stores, and /var/crash, where
+// Take a core writes.
+const coreListScript = coreEngineNames + `D=""
+case "${ENGINE:-mysql}" in
+  postgres) D="/var/lib/pgsql/*/data /var/lib/postgresql/*/main /var/lib/pgsql/data" ;;
+  mongodb) D="/var/lib/mongo /var/lib/mongodb" ;;
+  valkey) D="/var/lib/valkey /var/lib/redis" ;;
+  *) D="$(my_print_defaults mysqld 2>/dev/null | sed -n 's/^--datadir=//p' | tail -1) /var/lib/mysql" ;;
+esac
+for n in $NAMES; do p=$(pgrep -o -x "$n" 2>/dev/null) && D="$D $(readlink -f /proc/$p/cwd 2>/dev/null)"; done
+for d in $D /var/lib/systemd/coredump /var/lib/apport/coredump /var/crash; do
   [ -d "$d" ] || continue
-  find "$d" -maxdepth 1 -type f \( -name core -o -name 'core.*' -o -name 'core-*' \) -size +1M -printf '%s\t%T@\t%p\n' 2>/dev/null
+  find "$d" -maxdepth 1 -type f \( -name core -o -name 'core.*' -o -name 'core-*' -o -name 'core_*' \) -size +1M -printf '%s\t%T@\t%p\n' 2>/dev/null
 done | sort -u -t "$(printf '\t')" -k3,3`
 
 // coreStageScript compresses the core and packs the server binary with every library the
 // loader resolves for it, dereferencing symlinks so the archive holds the files themselves.
 // A core systemd-coredump already compressed is recompressed as gzip, which the helper is
 // certain to be able to read.
-const coreStageScript = `set -e
+//
+// The binary is the running server's (/proc/<pid>/exe), else the first of the engine's names on
+// PATH, else PostgreSQL's versioned bin directory, which is not on PATH. It reports the package
+// that installed it and its exact version-release, and the node's architecture: what the
+// analysis client has to install for the build ids to match.
+const coreStageScript = coreEngineNames + `set -e
 T="` + coreStageDir + `"; rm -rf "$T"; mkdir -p "$T"
 [ -f "$CORE" ] || { echo "$CORE is not a file on this node"; exit 1; }
 case "$CORE" in
@@ -94,8 +127,20 @@ case "$CORE" in
   *.gz)  cp "$CORE" "$T/core.gz" ;;
   *)     gzip -1 -c "$CORE" > "$T/core.gz" ;;
 esac
-BIN=$(readlink -f "$(command -v mysqld 2>/dev/null || echo /usr/sbin/mysqld)")
-[ -x "$BIN" ] || { echo "mysqld was not found on this node"; exit 1; }
+BIN=""
+for n in $NAMES; do p=$(pgrep -o -x "$n" 2>/dev/null) && BIN=$(readlink -f "/proc/$p/exe" 2>/dev/null) && [ -x "$BIN" ] && break; BIN=""; done
+if [ -z "$BIN" ]; then for n in $NAMES; do c=$(command -v "$n" 2>/dev/null) && BIN=$(readlink -f "$c") && break; done; fi
+if [ -z "$BIN" ] && [ "${ENGINE:-mysql}" = postgres ]; then BIN=$(ls -d /usr/pgsql-*/bin/postgres /usr/lib/postgresql/*/bin/postgres 2>/dev/null | sort -V | tail -1); fi
+if [ -z "$BIN" ] && [ "${ENGINE:-mysql}" = mysql ]; then BIN=$(readlink -f /usr/sbin/mysqld 2>/dev/null); fi
+[ -n "$BIN" ] && [ -x "$BIN" ] || { echo "the ${ENGINE:-mysql} server binary was not found on this node"; exit 1; }
+PKG=""; PV=""
+if command -v rpm >/dev/null 2>&1 && rpm -qf "$BIN" >/dev/null 2>&1; then
+  PKG=$(rpm -qf --qf '%{NAME}\n' "$BIN" | head -1); PV=$(rpm -qf --qf '%{VERSION}-%{RELEASE}\n' "$BIN" | head -1)
+elif command -v dpkg >/dev/null 2>&1; then
+  PKG=$(dpkg -S "$BIN" 2>/dev/null | head -1 | cut -d: -f1)
+  [ -n "$PKG" ] || PKG=$(dpkg -S "${BIN#/usr}" 2>/dev/null | head -1 | cut -d: -f1)
+  [ -n "$PKG" ] && PV=$(dpkg-query -W -f '${Version}' "$PKG" 2>/dev/null)
+fi
 # ldd prints /lib64/libc.so.6 where the core names /usr/lib64/libc.so.6 (/lib64 is a link on a
 # /usr-merged host): each library is packed under the directory's resolved path as well, so gdb's
 # sysroot lookup finds it at the path the core names. The core names the real file behind a
@@ -111,7 +156,7 @@ B="$CORE.beside"
 [ -d "$B" ] || B=$(grep -lxF -- "$CORE" /var/crash/*.beside/core.txt 2>/dev/null | head -1)
 B=${B%/core.txt}
 if [ -n "$B" ] && [ -d "$B" ]; then tar -czf "$T/beside.tgz" -C "$B" . 2>/dev/null || rm -f "$T/beside.tgz"; fi
-printf 'core=%s\nlibs=%s\nbin=%s\nbeside=%s\n' "$(stat -c %s "$T/core.gz")" "$(stat -c %s "$T/libs.tgz")" "$BIN" "$(stat -c %s "$T/beside.tgz" 2>/dev/null || echo 0)"`
+printf 'core=%s\nlibs=%s\nbin=%s\nbeside=%s\npkg=%s\npkgver=%s\narch=%s\n' "$(stat -c %s "$T/core.gz")" "$(stat -c %s "$T/libs.tgz")" "$BIN" "$(stat -c %s "$T/beside.tgz" 2>/dev/null || echo 0)" "$PKG" "$PV" "$(uname -m)"`
 
 var coreSafePath = regexp.MustCompile(`^/[A-Za-z0-9._/@:+-]+$`)
 
@@ -120,36 +165,126 @@ func coreCollectKey(stackID int64, nodeID string) string {
 }
 
 // coreSourceBuild is what the node runs, from its design: the facts an analysis client has to
-// be deployed with for its debug symbols to match.
+// be deployed with for its debug symbols to match. The version is refined from the package the
+// node has installed once the core is packed (coreApplyInstalled).
 func coreSourceBuild(doc designDoc, nid string) coreCollected {
-	out := coreCollected{Product: "ps"}
+	out := coreCollected{Engine: "mysql", Product: "ps"}
 	for _, n := range doc.Nodes {
 		if n.ID != nid {
 			continue
 		}
-		out.Major, out.Version, out.OS, out.OSVersion = n.PSMajor, n.PSVersion, n.OS, n.OSVersion
+		engine := coreTakeEngine(n.Type)
+		if engine == "" {
+			engine = "mysql"
+		}
+		out.Engine = engine
+		out.Product = coreProductOfEngine(engine, false)
+		out.OS, out.OSVersion, out.Arch = n.OS, n.OSVersion, archOr(n.Arch)
+		switch engine {
+		case "postgres":
+			out.Major, out.Version = n.PGMajor, n.PGVersion
+		case "mongodb":
+			out.Major, out.Version = n.PSMDBMajor, n.PSMDBVersion
+		case "valkey":
+			out.Major, out.Version = n.ValkeyMajor, n.ValkeyVersion
+		default:
+			out.Major, out.Version = n.PSMajor, n.PSVersion
+		}
 		for _, f := range doc.Frames {
 			if f.ID != n.FrameID || n.FrameID == "" {
 				continue
 			}
-			out.Major, out.Version = mysqlFrameSeries(f)
-			out.OS, out.OSVersion = f.OS, f.OSVersion
-			if f.Type == "pxc" {
-				out.Product = "pxc"
+			switch engine {
+			case "postgres":
+				if f.PGMajor != "" {
+					out.Major, out.Version = f.PGMajor, f.PGVersion
+				}
+			case "mongodb":
+				if f.PSMDBMajor != "" {
+					out.Major, out.Version = f.PSMDBMajor, f.PSMDBVersion
+				}
+			case "valkey":
+				if f.ValkeyMajor != "" {
+					out.Major, out.Version = f.ValkeyMajor, f.ValkeyVersion
+				}
+			default:
+				out.Major, out.Version = mysqlFrameSeries(f)
+				if f.Type == "pxc" {
+					out.Product = "pxc"
+				}
+			}
+			if f.OS != "" {
+				out.OS, out.OSVersion = f.OS, f.OSVersion
+			}
+			if f.Arch != "" {
+				out.Arch = archOr(f.Arch)
 			}
 		}
 	}
 	return out
 }
 
-// handleNodeCores lists the core files on a MySQL-family node, with the state of a collection
-// running or finished for it.
+// coreCatalogVersion turns a package's version-release as rpm or dpkg reports it into the
+// catalogue's shape, which the install scripts pin with: the epoch and the distribution suffix
+// go (1:17.5-1.el9 → 17.5-1, 8.4.13-13.1.el9 → 8.4.13-13.1, 9.1.5-1.noble → 9.1.5-1).
+func coreCatalogVersion(vr string) string {
+	vr = strings.TrimSpace(vr)
+	if i := strings.Index(vr, ":"); i > 0 && i < 4 {
+		vr = vr[i+1:]
+	}
+	return coreDistSuffix.ReplaceAllString(vr, "")
+}
+
+var coreDistSuffix = regexp.MustCompile(`[.~+][A-Za-z][A-Za-z0-9._~+]*$`)
+
+// coreArchName is the DBCanvas name (amd64, arm64) of a `uname -m`.
+func coreArchName(m string) string {
+	switch strings.TrimSpace(m) {
+	case "aarch64", "arm64":
+		return "arm64"
+	case "x86_64", "amd64":
+		return "amd64"
+	}
+	return ""
+}
+
+// coreApplyInstalled refines the build from what the node's staging said: the exact installed
+// version (the design may say "latest", or name a minor whose release differs), the series it
+// belongs to, the architecture the node really runs, and the binary's name.
+func coreApplyInstalled(where *coreCollected, kv map[string]string) {
+	where.Package, where.PackageVersion = kv["pkg"], kv["pkgver"]
+	if v := coreCatalogVersion(kv["pkgver"]); v != "" {
+		// What is installed is what crashed, whatever the design asked for.
+		where.Version = v
+		if m := coreMajorOf(where.Product, v); m != "" {
+			where.Major = m
+		}
+	}
+	if a := coreArchName(kv["arch"]); a != "" {
+		where.Arch = a
+	}
+	if b := kv["bin"]; b != "" {
+		where.Binary = path.Base(b)
+	}
+}
+
+// loadRunningCoreNode resolves a running node of an engine a core can be taken of.
+func (a *App) loadRunningCoreNode(w http.ResponseWriter, r *http.Request) (Deployment, string, bool) {
+	dep, typ, ok := a.loadRunningNodeWhere(w, r, func(typ string) bool { return coreTakeEngine(typ) != "" })
+	if !ok {
+		return dep, "", false
+	}
+	return dep, coreTakeEngine(typ), true
+}
+
+// handleNodeCores lists the core files on a database node (MySQL, PXC, PostgreSQL, MongoDB,
+// Valkey), with the state of a collection running or finished for it.
 func (a *App) handleNodeCores(w http.ResponseWriter, r *http.Request) {
-	dep, _, ok := a.loadRunningDBNode(w, r, "mysql")
+	dep, engine, ok := a.loadRunningCoreNode(w, r)
 	if !ok {
 		return
 	}
-	res, err := a.engCtx(r.Context()).Exec(r.Context(), dep.ContainerID, []string{"bash", "-c", coreListScript}, nil)
+	res, err := a.engCtx(r.Context()).Exec(r.Context(), dep.ContainerID, []string{"bash", "-c", coreListScript}, []string{"ENGINE=" + engine})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "look for core files: "+err.Error())
 		return
@@ -164,7 +299,7 @@ func (a *App) handleNodeCores(w http.ResponseWriter, r *http.Request) {
 		at, _ := strconv.ParseFloat(f[1], 64)
 		cores = append(cores, nodeCore{Path: f[2], Bytes: size, At: int64(at)})
 	}
-	out := map[string]any{"cores": cores, "mountRoot": gdbMountRoot(), "vm": isLimaID(dep.ContainerID)}
+	out := map[string]any{"cores": cores, "mountRoot": gdbMountRoot(), "vm": isLimaID(dep.ContainerID), "engine": engine}
 	if v, loaded := a.captures.Load(coreCollectKey(dep.StackID, r.PathValue("nid"))); loaded {
 		out["collect"] = v.(*captureState)
 	}
@@ -174,7 +309,7 @@ func (a *App) handleNodeCores(w http.ResponseWriter, r *http.Request) {
 // handleNodeCoreCollect starts the job that brings one core, and the binary and libraries it
 // needs, to the analyzer's directory on the Docker host.
 func (a *App) handleNodeCoreCollect(w http.ResponseWriter, r *http.Request) {
-	dep, _, ok := a.loadRunningDBNode(w, r, "mysql")
+	dep, _, ok := a.loadRunningCoreNode(w, r)
 	if !ok {
 		return
 	}
@@ -233,8 +368,8 @@ func (a *App) startCoreCollect(eng Engine, st Stack, dep Deployment, nid, corePa
 		state.Finished = time.Now().UTC().Format(time.RFC3339)
 		a.captures.Store(key, state)
 		a.notifyStack(st.ID, "capture.done", "success", "Core dump collected",
-			fmt.Sprintf("%s: %s (%s) is in %s, with mysqld and %d libraries. Open Diagnose, Core dump.",
-				host, where.Core, humanBytes(float64(where.CoreBytes)), where.CoreDir, where.Libs), nid)
+			fmt.Sprintf("%s: %s (%s) is in %s, with %s and %d libraries. Open Diagnose, Core dump.",
+				host, where.Core, humanBytes(float64(where.CoreBytes)), where.CoreDir, where.Binary, where.Libs), nid)
 	}()
 	return true
 }
@@ -246,18 +381,28 @@ func (a *App) startCoreCollect(eng Engine, st Stack, dep Deployment, nid, corePa
 // helper is always a container on the Docker host, where the mount root is.
 func (a *App) collectNodeCore(ctx context.Context, src, host Engine, nodeID, corePath string, where *coreCollected, progress func(string)) error {
 	defer src.Exec(context.WithoutCancel(ctx), nodeID, []string{"bash", "-c", "rm -rf " + coreStageDir}, nil)
-	out, err := engScript(ctx, src, nodeID, coreStageScript, []string{"CORE=" + corePath})
+	engine := where.Engine
+	if engine == "" {
+		engine = "mysql"
+	}
+	out, err := engScript(ctx, src, nodeID, coreStageScript, []string{"CORE=" + corePath, "ENGINE=" + engine})
 	if err != nil {
 		return fmt.Errorf("pack the core on the node: %w", err)
 	}
+	kv := map[string]string{}
 	sizes := map[string]int64{}
 	for _, ln := range strings.Split(out, "\n") {
 		if k, v, ok := strings.Cut(strings.TrimSpace(ln), "="); ok {
+			kv[k] = v
 			sizes[k], _ = strconv.ParseInt(v, 10, 64)
 		}
 	}
 	if sizes["core"] <= 0 || sizes["libs"] <= 0 {
 		return fmt.Errorf("the node packed nothing: %s", lastLines(out, 200))
+	}
+	coreApplyInstalled(where, kv)
+	if where.Binary == "" {
+		where.Binary = gdbBinaryNameOf(where.Product)
 	}
 
 	root := gdbMountRoot()
@@ -303,8 +448,8 @@ tar -xzf "$IN/libs.tgz" -C "$DEST/libs"
 if [ -f "$IN/beside.tgz" ]; then rm -rf "$DEST/cores/$NAME.beside"; mkdir -p "$DEST/cores/$NAME.beside" && tar -xzf "$IN/beside.tgz" -C "$DEST/cores/$NAME.beside"; fi
 rm -rf "$IN"
 chmod -R a+rX "$DEST"
-printf 'core=%s\nlibs=%s\nmysqld=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(find "$DEST/libs" -name '*.so*' -type f -exec cksum {} + | awk '{print $1, $2}' | sort -u | wc -l)" "$(find "$DEST/libs" -name mysqld -type f | wc -l)"`,
-		[]string{"IN=" + in, "DEST=" + dest, "NAME=" + where.Core})
+printf 'core=%s\nlibs=%s\nbin=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(find "$DEST/libs" -name '*.so*' -type f -exec cksum {} + | awk '{print $1, $2}' | sort -u | wc -l)" "$(find "$DEST/libs" -name "$BINNAME" -type f | wc -l)"`,
+		[]string{"IN=" + in, "DEST=" + dest, "NAME=" + where.Core, "BINNAME=" + where.Binary})
 	if err != nil {
 		return fmt.Errorf("unpack under %s: %w", where.CoreDir, err)
 	}
@@ -319,8 +464,8 @@ printf 'core=%s\nlibs=%s\nmysqld=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(fi
 	if arrived["core"] <= 0 {
 		return fmt.Errorf("the core arrived empty in %s", where.CoreDir)
 	}
-	if arrived["mysqld"] == 0 {
-		return fmt.Errorf("mysqld did not arrive in %s", where.LibDir)
+	if arrived["bin"] == 0 {
+		return fmt.Errorf("%s did not arrive in %s", where.Binary, where.LibDir)
 	}
 	where.CoreBytes, where.Libs = arrived["core"], int(arrived["libs"])
 	return nil

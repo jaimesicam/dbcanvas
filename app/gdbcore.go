@@ -108,8 +108,8 @@ func gdbBinds(coreDir, libDir string) []string {
 // ---------------------------------------------------------------- packages
 
 // gdbProducts are the products whose debug symbols can be installed, in the order the designer
-// offers them. Keyed by the same strings the version catalogs use.
-var gdbProducts = []string{"ps", "pxc"}
+// offers them. Keyed by the same strings the version catalogs use, and by coreDebugPlanFor.
+var gdbProducts = []string{"ps", "pxc", "ppg", "psmdb", "valkey"}
 
 // gdbProductLabel names a product the way its own project does.
 func gdbProductLabel(p string) string {
@@ -118,8 +118,66 @@ func gdbProductLabel(p string) string {
 		return "Percona Server for MySQL"
 	case "pxc":
 		return "Percona XtraDB Cluster"
+	case "ppg":
+		return "Percona Distribution for PostgreSQL"
+	case "psmdb":
+		return "Percona Server for MongoDB"
+	case "valkey":
+		return "Percona Valkey"
 	}
 	return p
+}
+
+// gdbMySQLFamily is true for the products the original MySQL route (gdbPackages,
+// gdbInstallRHEL/Debian) installs; the others are installed from their coreDebugPlan.
+func gdbMySQLFamily(product string) bool { return product == "" || product == "ps" || product == "pxc" }
+
+// gdbCatalogFor is the version catalogue a product's builds are offered from, per OS image.
+func gdbCatalogFor(product string) []PXCImage {
+	switch product {
+	case "pxc":
+		return loadPXCCatalog()
+	case "ppg":
+		return loadPPGCatalog()
+	case "psmdb":
+		return loadPSMDBCatalog()
+	case "valkey":
+		return loadValkeyCatalog()
+	}
+	return loadPSCatalog()
+}
+
+// gdbServerBinaryFor is where a product's package puts the daemon gdb reads, on one OS family.
+func gdbServerBinaryFor(product, os, major string) string {
+	if p, err := coreDebugPlanFor(product, os, major); err == nil && p.Binary != "" {
+		return p.Binary
+	}
+	return gdbServerBinary
+}
+
+// gdbBinaryNameOf is the daemon's file name: what is looked for in the library directory.
+func gdbBinaryNameOf(product string) string {
+	switch product {
+	case "ppg":
+		return "postgres"
+	case "psmdb":
+		return "mongod"
+	case "valkey":
+		return "valkey-server"
+	}
+	return "mysqld"
+}
+
+// gdbVersionInCatalog says whether a pinned version is one the catalogue lists. A collected core
+// carries the exact version-release its node had installed (8.4.13-13.1, 17.5-1), which is a
+// catalogue minor (8.4.13-13, 17.5) with more after a "." or "-": that is the same build.
+func gdbVersionInCatalog(minors []string, v string) bool {
+	for _, m := range minors {
+		if v == m || strings.HasPrefix(v, m+".") || strings.HasPrefix(v, m+"-") {
+			return true
+		}
+	}
+	return false
 }
 
 // gdbPackages is the package list to install for one product, on one OS family, for one series.
@@ -332,7 +390,10 @@ type gdbNodeConfig struct {
 // directory on the host — one per typo. So the probe binds GDB_MOUNT_ROOT, which the administrator
 // created deliberately and every allowed path lives under, and looks *inside* it. One bind, no
 // side effects, and a root that does not exist is a single clear failure rather than an accident.
-func (a *App) gdbProbeMounts(ctx context.Context, image, coreDir, libDir string) (cores, libs, binaries int, err error) {
+//
+// binName is the daemon looked for in the library directory (mysqld, postgres, mongod,
+// valkey-server).
+func (a *App) gdbProbeMounts(ctx context.Context, image, coreDir, libDir, binName string) (cores, libs, binaries int, err error) {
 	root := gdbMountRoot()
 	rel := func(p string) (string, bool) {
 		if p == root {
@@ -374,9 +435,9 @@ func (a *App) gdbProbeMounts(ctx context.Context, image, coreDir, libDir string)
 [ -d "$L" ] || { echo "missing=libs"; exit 0; }
 printf 'cores=%s
 libs=%s
-mysqld=%s
-'   "$(find "$C" -maxdepth 1 -type f 2>/dev/null | wc -l)"   "$(find "$L" -name '*.so*' 2>/dev/null | wc -l)"   "$(find "$L" -maxdepth 3 -name mysqld -type f 2>/dev/null | wc -l)"`},
-		[]string{"CORE=" + coreRel, "LIBS=" + libRel})
+bin=%s
+'   "$(find "$C" -maxdepth 1 -type f 2>/dev/null | wc -l)"   "$(find "$L" -name '*.so*' 2>/dev/null | wc -l)"   "$(find "$L" -maxdepth 5 -name "$BINNAME" -type f 2>/dev/null | wc -l)"`},
+		[]string{"CORE=" + coreRel, "LIBS=" + libRel, "BINNAME=" + binName})
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("run the mount probe: %w", err)
 	}
@@ -394,17 +455,19 @@ mysqld=%s
 			cores = n
 		case "libs":
 			libs = n
-		case "mysqld":
+		case "bin":
 			binaries = n
 		}
 	}
 	return cores, libs, binaries, nil
 }
 
-// gdbResolveBinary picks the executable gdb will read and reports what is known about it.
-func (a *App) gdbResolveBinary(ctx context.Context, id string) gdbBinaryInfo {
+// gdbResolveBinary picks the executable gdb will read and reports what is known about it. env is
+// gdbBinaryEnv: the daemon's file name (mysqld, postgres, mongod, valkey-server) and where its
+// package installs it.
+func (a *App) gdbResolveBinary(ctx context.Context, id string, env []string) gdbBinaryInfo {
 	var info gdbBinaryInfo
-	res, err := a.engCtx(ctx).Exec(ctx, id, []string{"sh", "-c", gdbBinaryProbeScript}, nil)
+	res, err := a.engCtx(ctx).Exec(ctx, id, []string{"sh", "-c", gdbBinaryProbeScript}, env)
 	if err != nil || res.Code != 0 {
 		return info
 	}
@@ -469,14 +532,21 @@ type gdbBinaryInfo struct {
 // With no build-id there is also nothing to compare builds *by*, so the two binaries are compared
 // directly instead: `cmp` over 80 MB out of the page cache is cheaper than being wrong about which
 // build produced the core.
+//
+// NAME and PKGBIN (gdbBinaryEnv) say which daemon: mysqld at /usr/sbin/mysqld when unset, or
+// postgres, mongod, valkey-server at the path their package uses. A collected library directory
+// holds the binary at its own path (usr/pgsql-17/bin/postgres), which is $PKGBIN under the mount.
 const gdbBinaryProbeScript = `set -e
+NAME=${NAME:-mysqld}
+PKGBIN=${PKGBIN:-` + gdbServerBinary + `}
+M=` + gdbSysrootMount + `
 BIN=""
 SRC=""
-for c in ` + gdbSysrootMount + `/mysqld ` + gdbSysrootMount + `/usr/sbin/mysqld ` + gdbSysrootMount + `/sbin/mysqld; do
+for c in "$M/$NAME" "$M$PKGBIN" "$M/usr/sbin/$NAME" "$M/sbin/$NAME" "$M/usr/bin/$NAME"; do
   [ -f "$c" ] && { BIN="$c"; SRC=mounted; break; }
 done
 if [ -z "$BIN" ]; then
-  for c in ` + gdbServerBinary + ` /usr/sbin/mysqld-debug /usr/bin/mysqld; do
+  for c in "$PKGBIN" "/usr/sbin/$NAME-debug" "/usr/sbin/$NAME" "/usr/bin/$NAME"; do
     [ -x "$c" ] && { BIN="$c"; SRC=installed; break; }
   done
 fi
@@ -507,10 +577,15 @@ echo "syms=$SYMS"
 
 # Is the mounted copy the same build as the packages installed here? With no build-id to compare,
 # the bytes are the comparison.
-if [ "$SRC" = mounted ] && [ -f ` + gdbServerBinary + ` ]; then
-  if cmp -s "$BIN" ` + gdbServerBinary + `; then echo "sameas=yes"; else echo "sameas=no"; fi
+if [ "$SRC" = mounted ] && [ -f "$PKGBIN" ]; then
+  if cmp -s "$BIN" "$PKGBIN"; then echo "sameas=yes"; else echo "sameas=no"; fi
 fi
 `
+
+// gdbBinaryEnv is the environment gdbBinaryProbeScript and gdbLinkDebugScript read for a product.
+func gdbBinaryEnv(product, os, major string) []string {
+	return []string{"NAME=" + gdbBinaryNameOf(product), "PKGBIN=" + gdbServerBinaryFor(product, os, major)}
+}
 
 // gdbLinkDebugScript makes the package's debug files reachable for a binary that is not where the
 // package put it.
@@ -520,13 +595,18 @@ fi
 // same files are linked into /usr/lib/debug/sysroot/ as well — symlinks, into a directory on the
 // node's own filesystem, leaving the read-only mount untouched. It is two lines, and it is the
 // difference between a backtrace with arguments and line numbers and one without.
+//
+// PKGBIN is where the package put the daemon (/usr/sbin/mysqld when unset), so its debug files
+// are under /usr/lib/debug$(dirname PKGBIN). A binary with a build-id needs none of this: gdb
+// finds /usr/lib/debug/.build-id/… wherever the binary is.
 const gdbLinkDebugScript = `set -e
 [ -n "$BIN" ] || exit 0
 DIR=$(dirname "$BIN")
-case "$DIR" in /usr/sbin|/usr/bin) exit 0 ;; esac
-[ -d /usr/lib/debug/usr/sbin ] || exit 0
+PDIR=$(dirname "${PKGBIN:-` + gdbServerBinary + `}")
+case "$DIR" in /usr/sbin|/usr/bin|"$PDIR") exit 0 ;; esac
+[ -d "/usr/lib/debug$PDIR" ] || exit 0
 mkdir -p "/usr/lib/debug$DIR"
-for f in /usr/lib/debug/usr/sbin/*.debug; do
+for f in "/usr/lib/debug$PDIR"/*.debug; do
   [ -e "$f" ] || continue
   ln -sf "$f" "/usr/lib/debug$DIR/$(basename "$f")"
 done
@@ -658,7 +738,7 @@ for f in *; do
       # [dso], [vdso], [stack]: mappings with no file of their own.
       case "$name" in \[*|"") continue ;; esac
       case "$name" in
-        *mysqld*|*/usr/sbin/*) printf 'buildid\t%s\n' "$bid" ;;
+        *mysqld*|*/usr/sbin/*|*/postgres|*/postmaster|*/mongod|*/mongos|*/valkey-server|*/redis-server) printf 'buildid\t%s\n' "$bid" ;;
       esac
       if [ "$obj" != "-" ] || { case "$name" in /*) insysroot "$name" ;; *) false ;; esac; }; then
         printf 'found\t1\n'
@@ -843,10 +923,7 @@ func (a *App) gdbNodeIssues(n designNode, st Stack) []issue {
 	// build and an el9 build of one version have different build-ids, so symbols for the wrong
 	// OS do not apply to the core at all. Offering only what exists for this node's OS is what
 	// keeps that honest, and a version that is not in it is an error rather than a surprise.
-	cat := loadPSCatalog()
-	if product == "pxc" {
-		cat = loadPXCCatalog()
-	}
+	cat := gdbCatalogFor(product)
 	var entry *PXCImage
 	for i := range cat {
 		if cat[i].OS == n.OS && cat[i].OSVersion == n.OSVersion && cat[i].Arch == archOr(n.Arch) {
@@ -865,7 +942,7 @@ func (a *App) gdbNodeIssues(n designNode, st Stack) []issue {
 			name, gdbProductLabel(product), n.GDBMajor, n.OS, n.OSVersion)})
 		return out
 	}
-	if v := strings.TrimSpace(n.GDBVersion); v != "" && !sliceHas(minors, v) {
+	if v := strings.TrimSpace(n.GDBVersion); v != "" && !gdbVersionInCatalog(minors, v) {
 		out = append(out, issue{Level: "error", Message: fmt.Sprintf("%s asks for %s %s, which is not in the catalog for %s %s — pick one from the list, or run `dbcanvas versions update` for a newer catalogue",
 			name, gdbProductLabel(product), v, n.OS, n.OSVersion)})
 	}

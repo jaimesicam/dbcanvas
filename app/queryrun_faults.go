@@ -834,7 +834,7 @@ func (a *App) qrCollectAfterAbort(t qrFaultTarget, at time.Time) {
 	for time.Now().Before(deadline) {
 		time.Sleep(10 * time.Second)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		out, err := a.qrNodeScript(ctx, t.stackID, t.nodeID, coreListScript, 50*time.Second)
+		out, err := a.qrNodeScript(ctx, t.stackID, t.nodeID, "ENGINE="+t.engine+"\n"+coreListScript, 50*time.Second)
 		cancel()
 		if err != nil {
 			continue // the node may be restarting mysqld

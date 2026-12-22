@@ -1308,9 +1308,9 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Stop a running Sample Client Code job. The step already in flight finishes; nothing after it starts."},
 
 		{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/cores", Group: gGDB, Handler: m((*App).handleNodeCores),
-			Summary: "The core files on a MySQL-family node, and the state of the job collecting one for the analyzer."},
+			Summary: "The core files on a database node (MySQL, PXC, PostgreSQL, MongoDB, Valkey), and the state of the job collecting one for the analyzer."},
 		{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/cores/collect", Group: gGDB, Handler: m((*App).handleNodeCoreCollect),
-			Summary: "Copy a core file from a node, with mysqld and its libraries, to the analyzer's directory on the Docker host."},
+			Summary: "Copy a core file from a node, with the server binary (mysqld, postgres, mongod, valkey-server), its libraries and its .beside directory, to the analyzer's directory on the Docker host. The job's result names the product, exact version, OS and architecture the analysis client must have."},
 		{Method: "POST", Path: "/api/gdb/cores/take", Group: gGDB, Handler: m((*App).handleCoreTake),
 			Summary: "Take a core of a node's server: live with DBCanvas's core writer (never left stopped), or a fatal core where it lands on the node; dryRun gives the size, pause and warnings first. Body: {stackId, nodeId, kind: live|abort, confirm, pid, dryRun}."},
 		{Method: "GET", Path: "/api/gdb/collected", Group: gGDB, Handler: m((*App).handleCollectedCores),

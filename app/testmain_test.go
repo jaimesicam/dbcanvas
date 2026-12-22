@@ -21,6 +21,9 @@ func TestMain(m *testing.M) {
 	}
 	ctlShortDir = func() string { return filepath.Join(base, "s") }
 	limaShortRoot = func() string { return filepath.Join(base, "l") }
+	// The readers' host cache, and the analysis-client preparations kept beside it, stay out of
+	// the source tree.
+	coreReaderCacheDir = func() string { return filepath.Join(base, "core-readers") }
 	code := m.Run()
 	os.RemoveAll(base)
 	os.Exit(code)

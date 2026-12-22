@@ -12,14 +12,14 @@ package main
 // server's exact version-release, which every debug package is pinned to.
 //
 // Environment: TOOLS, REPO, PKGS, OPT, VER (catalog minor or ""), MAIN (the package whose
-// version-release is reported).
+// version-release is reported), MODULES (EL8 AppStream modules to disable: mysql, postgresql).
 const corePrepBaseRHEL = pinInstallRHEL + `set -u
 dnf -y -q install $TOOLS >/dev/null 2>&1 || echo "@@WARN some tools did not install: $TOOLS"
 if ! rpm -q percona-release >/dev/null 2>&1; then
   dnf -y -q install https://repo.percona.com/yum/percona-release-latest.noarch.rpm >/dev/null 2>&1 \
     || echo "@@WARN percona-release did not install"
 fi
-dnf -y -q module disable mysql >/dev/null 2>&1 || true
+for m in ${MODULES:-mysql}; do dnf -y -q module disable "$m" >/dev/null 2>&1 || true; done
 [ -n "$REPO" ] && { percona-release enable "$REPO" release >/dev/null 2>&1 || percona-release setup -y "$REPO" >/dev/null 2>&1 || true; }
 if ! rpm -q "$MAIN" >/dev/null 2>&1; then
   out=$(pin_install $PKGS $(pin_present $OPT) 2>&1) || echo "@@WARN the server packages did not install: $(printf '%s' "$out" | tail -2 | tr '\n' ' ')"
@@ -32,6 +32,12 @@ const corePrepBaseDebian = pinInstallDebian + `set -u
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq >/dev/null 2>&1
 apt-get install -y -qq $TOOLS >/dev/null 2>&1 || echo "@@WARN some tools did not install: $TOOLS"
+if ! command -v percona-release >/dev/null 2>&1; then
+  apt-get install -y -qq curl gnupg lsb-release >/dev/null 2>&1
+  curl -fsSL --retry 3 -o /tmp/percona-release.deb "https://repo.percona.com/apt/percona-release_latest.$(lsb_release -sc)_all.deb" \
+    && apt-get install -y -qq /tmp/percona-release.deb >/dev/null 2>&1 || echo "@@WARN percona-release did not install"
+  rm -f /tmp/percona-release.deb
+fi
 if command -v percona-release >/dev/null 2>&1 && [ -n "$REPO" ]; then
   percona-release enable "$REPO" release >/dev/null 2>&1 || percona-release setup -y "$REPO" >/dev/null 2>&1 || true
   apt-get update -qq >/dev/null 2>&1

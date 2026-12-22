@@ -47,13 +47,18 @@ func captureKey(stackID int64, nodeID, kind string) string {
 // loadRunningDBNode resolves a running node of the wanted engine ("postgres"|"mysql"),
 // returning its deployment and design type. Errors are written to w.
 func (a *App) loadRunningDBNode(w http.ResponseWriter, r *http.Request, wantEngine string) (Deployment, string, bool) {
+	return a.loadRunningNodeWhere(w, r, func(typ string) bool { return engineForType(typ) == wantEngine })
+}
+
+// loadRunningNodeWhere is loadRunningDBNode for the node types typeOK accepts.
+func (a *App) loadRunningNodeWhere(w http.ResponseWriter, r *http.Request, typeOK func(string) bool) (Deployment, string, bool) {
 	st, _, ok := a.loadOwnedStack(w, r)
 	if !ok {
 		return Deployment{}, "", false
 	}
 	nid := r.PathValue("nid")
 	typ := nodeTypeIn(st, nid)
-	if engineForType(typ) != wantEngine {
+	if !typeOK(typ) {
 		writeErr(w, http.StatusBadRequest, "this capture is not available for this node type")
 		return Deployment{}, "", false
 	}

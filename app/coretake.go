@@ -522,9 +522,10 @@ func (a *App) handleCoreTake(w http.ResponseWriter, r *http.Request) {
 		core, _ := res["core"].(string)
 		state.Status, state.Message, state.Name = captureDone, "live core written to "+core, core
 		msg := coreLiveMessage(core, res["writer"])
-		// MySQL-family cores go on to the analyzer's directory, with the files beside them, as
-		// the Query Runner's do (gdbcollect.go); an analysis client that mounts it lists them.
-		collecting := engine == "mysql" && coreSafePath.MatchString(core) &&
+		// The core goes on to the analyzer's directory, with the server binary, its libraries and
+		// the files beside it, as the Query Runner's do (gdbcollect.go); an analysis client that
+		// mounts it lists it.
+		collecting := coreSafePath.MatchString(core) &&
 			a.qrCollectCore(qrFaultTarget{stackID: req.StackID, nodeID: req.NodeID, engine: engine}, core)
 		if collecting {
 			msg += "; it is being collected for an analysis client (Diagnose, Core dump, the node's cores)"
@@ -620,8 +621,8 @@ func (a *App) coreWaitAfterAbort(stackID int64, nodeID string, state *captureSta
 			cancel()
 			state.Status, state.Name = captureDone, f[1]
 			state.Message = "fatal core written to " + f[1] + "; collected beside it: " + beside
-			if st, _, err := a.qrNodeDeployment(stackID, nodeID); err == nil && coreTakeEngine(nodeTypeIn(st, nodeID)) == "mysql" &&
-				a.qrCollectCore(qrFaultTarget{stackID: stackID, nodeID: nodeID, engine: "mysql"}, f[1]) {
+			if st, _, err := a.qrNodeDeployment(stackID, nodeID); err == nil && coreTakeEngine(nodeTypeIn(st, nodeID)) != "" &&
+				a.qrCollectCore(qrFaultTarget{stackID: stackID, nodeID: nodeID, engine: coreTakeEngine(nodeTypeIn(st, nodeID))}, f[1]) {
 				state.Message += "; it is being collected for an analysis client"
 			}
 			state.Finished = time.Now().UTC().Format(time.RFC3339)

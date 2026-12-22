@@ -3,7 +3,7 @@ import { Icon } from '../components/Icons.jsx'
 import { Button, Badge, Card, inputCls } from '../components/ui.jsx'
 import { Panel, PanelMaximize, EventLog } from '../components/DebugPanel.jsx'
 import {
-  gdbApi, gdbNodeApi, nodeCoresApi, collectedCore, clientForCore, analysisClientProps, openGDBSession, GDB_STATUS_TONE, GDB_STATUS_TEXT,
+  gdbApi, gdbNodeApi, nodeCoresApi, collectedCore, clientForCore, analysisClientProps, GDB_PRODUCT_LABEL, openGDBSession, GDB_STATUS_TONE, GDB_STATUS_TEXT,
   gdbTargetKey, shortFunc, libraryOf, sourceOf, isSystemFrame, formatBytes,
   canExpand, valueSummary, groupThreadStacks, threadStacksAsText,
   isIdleSession, LOG_PRIO, wsrepTone, formatStarted, lsnGap,
@@ -11,7 +11,6 @@ import {
 } from '../lib/gdbApi.js'
 import { useHandoff, sendHandoff } from '../lib/handoff.js'
 import { useDialog } from '../components/Dialog.jsx'
-import { stalkApi } from '../lib/stalkApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
@@ -1116,7 +1115,8 @@ export function NodeCores({ targets, onOpen }) {
   const [stackId, nodeId] = sel ? [Number(sel.split(':')[0]), sel.split(':').slice(1).join(':')] : [0, '']
   const api = useMemo(() => (sel ? nodeCoresApi(stackId, nodeId) : null), [sel]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (open) stalkApi.nodes().then((n) => setNodes((n || []).filter((x) => !String(x.nodeId).includes('#')))).catch(() => {}) }, [open])
+  // The nodes a core can be taken of, every engine (the cores list's `nodes`).
+  useEffect(() => { if (open) coreApi().cores().then((r) => setNodes((r?.nodes || []).filter((x) => !String(x.nodeId).includes('#')))).catch(() => {}) }, [open])
   const look = useCallback(async () => {
     if (!api) return
     try { setInfo(await api.list()); setErr('') } catch (e) { setErr(e.message); setInfo(null) }
@@ -1163,17 +1163,19 @@ export function NodeCores({ targets, onOpen }) {
         <div className="space-y-3 border-t px-3 py-3 text-sm">
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-64">
-              <TargetPicker label="MySQL or PXC node" targets={nodes.map((n) => nodeTarget(n))} value={sel || null}
-                onChange={(t) => setSel(t.key)} placeholder="Pick the node that crashed" empty="No running MySQL or PXC node yet." />
+              <TargetPicker label="Database node" targets={nodes.map((n) => nodeTarget(n))} value={sel || null}
+                onChange={(t) => setSel(t.key)} placeholder="Pick the node that crashed" empty="No running MySQL, PXC, PostgreSQL, MongoDB or Valkey node yet." />
             </div>
             <Button size="sm" variant="subtle" disabled={!sel} onClick={look}><Icon.Refresh size={14} /> Look again</Button>
           </div>
           {err && <p className="text-xs text-danger">{err}</p>}
           {sel && info && info.cores.length === 0 && (
             <p className="text-xs text-muted">
-              No core file on this node. A server writes one only when it was started with <span className="font-mono">core_file</span>{' '}
-              (the node's <span className="font-medium text-fg">Keep core dumps</span> setting){info.vm ? '.' : <>, and this node is a container: it shares this
-              machine's kernel, which decides where cores go and usually writes none. Reproduce the crash on a VM node.</>}
+              No core file on this node.{info.engine === 'mysql' || !info.engine
+                ? <> A MySQL server writes one only when it was started with <span className="font-mono">core_file</span>{' '}
+                  (the node's <span className="font-medium text-fg">Keep core dumps</span> setting)</>
+                : <> Take a core of it above, live or by abort</>}{info.vm ? '.' : <>, and this node is a container: it shares this
+              machine's kernel, which decides where a crash core goes and usually writes none. A live core works here; for a fatal one, reproduce the crash on a VM node.</>}
             </p>
           )}
           {sel && info && info.cores.length > 0 && (
@@ -1184,7 +1186,7 @@ export function NodeCores({ targets, onOpen }) {
                   <span className="text-muted">{formatBytes(c.bytes)}</span>
                   <Time at={new Date(c.at * 1000).toISOString()} className="text-muted" />
                   <Button size="sm" variant="primary" className="ml-auto" disabled={busy || running} onClick={() => bring(c.path)}
-                    title={`Copies the core, mysqld and its libraries to ${info.mountRoot}/dbcanvas on the Docker host, where an analysis client can mount them.`}>
+                    title={`Copies the core, the server binary and its libraries to ${info.mountRoot}/dbcanvas on the Docker host, where an analysis client can mount them.`}>
                     Bring it to the analyzer
                   </Button>
                 </li>
@@ -1229,8 +1231,8 @@ export function NodeCores({ targets, onOpen }) {
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-muted">
-                    It needs an analysis client built for the server that crashed: {where.product === 'pxc' ? 'PXC' : 'Percona Server'}{' '}
-                    {where.version || where.major || 'latest'} on {where.os || 'the same OS'} {where.osVersion || ''}.
+                    It needs an analysis client built for the server that crashed: {GDB_PRODUCT_LABEL[where.product] || 'Percona Server'}{' '}
+                    {where.version || where.major || 'latest'} on {where.os || 'the same OS'} {where.osVersion || ''}{where.arch ? ` (${where.arch})` : ''}.
                   </span>
                   <Button size="sm" variant="primary" onClick={addClient}
                     title="Adds a Linux Client to the stack with these directories and this build filled in. Deploy it, then come back here.">

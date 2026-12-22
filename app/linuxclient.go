@@ -109,7 +109,8 @@ func (a *App) provisionLinuxClient(st Stack, n designNode, doc designDoc) {
 			// an analyzer that says the core directory is empty — with nothing in any log to say
 			// the path was wrong. See gdbProbeMounts.
 			pr.phase("Checking the mounted paths", 35)
-			cores, libs, binaries, err := a.gdbProbeMounts(ctx, image, cfg.CoreDir, cfg.LibDir)
+			binName := gdbBinaryNameOf(cfg.gdbNodeConfig.Product)
+			cores, libs, binaries, err := a.gdbProbeMounts(ctx, image, cfg.CoreDir, cfg.LibDir, binName)
 			if err != nil {
 				pr.fail("check the mounted paths: %v", err)
 				return
@@ -121,15 +122,15 @@ func (a *App) provisionLinuxClient(st Stack, n designNode, doc designDoc) {
 			if libs == 0 {
 				pr.logln("warning: " + cfg.LibDir + " holds no shared libraries — gdb will fall back to this node's own, which are not the ones the crashed process had")
 			}
-			// The recipe copies `mysqld` into that directory alongside everything
-			// `ldd $(which mysqld)` named. When it is there, it is the binary that crashed and
-			// gdb reads it in preference to the installed package's — no version guess can be
-			// wrong about the actual bytes.
+			// The recipe copies the server binary (mysqld, postgres, mongod, valkey-server) into
+			// that directory alongside everything `ldd` named for it. When it is there, it is the
+			// binary that crashed and gdb reads it in preference to the installed package's — no
+			// version guess can be wrong about the actual bytes.
 			if binaries == 0 {
-				pr.logln("note: no mysqld in " + cfg.LibDir + " — the installed package's binary will be used instead, so the version picked here has to be exactly the one that crashed")
+				pr.logln("note: no " + binName + " in " + cfg.LibDir + " — the installed package's binary will be used instead, so the version picked here has to be exactly the one that crashed")
 			}
-			pr.logln(fmt.Sprintf("mounting %s (%d file(s)) and %s (%d library file(s), %d mysqld), both read-only",
-				cfg.CoreDir, cores, cfg.LibDir, libs, binaries))
+			pr.logln(fmt.Sprintf("mounting %s (%d file(s)) and %s (%d library file(s), %d %s), both read-only",
+				cfg.CoreDir, cores, cfg.LibDir, libs, binaries, binName))
 			spec.Binds = append(spec.Binds, gdbBinds(cfg.CoreDir, cfg.LibDir)...)
 		}
 		applyVMSize(&spec, n.limits())
@@ -246,40 +247,56 @@ func gdbProductOf(n designNode) string {
 // analyzer's first job is telling you whether the backtrace it is about to show means anything.
 func (a *App) linuxClientInstallGDB(ctx context.Context, id string, n designNode, cfg *linuxClientConfig, pr *pxcProg) {
 	product, major, version := cfg.Product, cfg.Major, cfg.Version
-	pkgs := gdbPackages(product, n.OS, major)
+	symbolsOnly := false
 	pr.phase("Installing gdb and debug symbols", 80)
-	pr.logln(fmt.Sprintf("%s %s%s: %s", gdbProductLabel(product), major,
-		map[bool]string{true: " " + version, false: " (latest)"}[version != ""],
-		strings.Join(pkgs, ", ")))
-
-	script := gdbInstallRHEL
-	if isDebianOS(n.OS) {
-		script = gdbInstallDebian
-	}
-	if err := a.runStep(ctx, id, script, gdbInstallEnv(product, n.OS, major, version), pr.logln); err != nil {
-		cfg.Status = "the debug symbols did not install: " + lastLines(err.Error(), 160)
-		pr.logln("core-dump analysis will be limited: " + cfg.Status)
-		return
+	if gdbMySQLFamily(product) {
+		pkgs := gdbPackages(product, n.OS, major)
+		pr.logln(fmt.Sprintf("%s %s%s: %s", gdbProductLabel(product), major,
+			map[bool]string{true: " " + version, false: " (latest)"}[version != ""],
+			strings.Join(pkgs, ", ")))
+		script := gdbInstallRHEL
+		if isDebianOS(n.OS) {
+			script = gdbInstallDebian
+		}
+		if err := a.runStep(ctx, id, script, gdbInstallEnv(product, n.OS, major, version), pr.logln); err != nil {
+			cfg.Status = "the debug symbols did not install: " + lastLines(err.Error(), 160)
+			pr.logln("core-dump analysis will be limited: " + cfg.Status)
+			return
+		}
+	} else {
+		// PostgreSQL, MongoDB and Valkey: the same install the analysis-client preparation runs
+		// (coreDebugPlanFor, coreInstallServer, coreInstallDebugPkg), so the two cannot drift.
+		var ok bool
+		if symbolsOnly, ok = a.linuxClientInstallPlan(ctx, id, n.OS, product, major, version, cfg, pr.logln); !ok {
+			return
+		}
 	}
 
 	// What actually landed, asked of the node rather than assumed. "The package installed" and
 	// "gdb has symbols for this binary" are different statements, and only the second one is
 	// worth anything — see gdbPackages on why they come apart.
-	info := a.gdbResolveBinary(ctx, id)
-	// The package put its debug file where gdb would look for /usr/sbin/mysqld. When the binary
-	// being read is the copy in the mount, that is the wrong place — see gdbLinkDebugScript.
+	benv := gdbBinaryEnv(product, n.OS, major)
+	binName := gdbBinaryNameOf(product)
+	info := a.gdbResolveBinary(ctx, id, benv)
+	// The package put its debug file where gdb would look for the installed binary. When the
+	// binary being read is the copy in the mount, that is the wrong place — see gdbLinkDebugScript.
 	if info.Path != "" && info.From == "mounted" {
-		if err := a.runStep(ctx, id, gdbLinkDebugScript, []string{"BIN=" + info.Path}, pr.logln); err != nil {
+		if err := a.runStep(ctx, id, gdbLinkDebugScript, append([]string{"BIN=" + info.Path}, benv...), pr.logln); err != nil {
 			pr.logln("could not link the debug files next to the mounted binary: " + err.Error())
 		} else {
-			info = a.gdbResolveBinary(ctx, id) // ask again, now that they are reachable
+			info = a.gdbResolveBinary(ctx, id, benv) // ask again, now that they are reachable
 		}
 	}
 	cfg.Binary, cfg.BinaryFrom = info.Path, info.From
 	cfg.BuildID, cfg.HasSyms = info.BuildID, info.HasSyms
 	switch {
 	case info.Path == "":
-		cfg.Status = "no mysqld to debug against — neither in the mounted library directory nor from the package"
+		cfg.Status = "no " + binName + " to debug against — neither in the mounted library directory nor from the package"
+	case !info.HasSyms && symbolsOnly:
+		// MongoDB by design (its debug package is never handed to gdb whole), or an OS with no
+		// debug package: the binary's own symbol table names the functions.
+		cfg.Status = "ready"
+		pr.logln("symbols only: " + info.Path + "'s own symbol table names the functions; Analyse adds the types where this build has them")
 	case !info.HasSyms:
 		cfg.Status = "no separate debug symbols for " + info.Path +
 			" — backtraces will name functions without arguments or line numbers"
@@ -291,7 +308,7 @@ func (a *App) linuxClientInstallGDB(ctx context.Context, id string, n designNode
 	// package installed here is the one failure that yields a *wrong* stack rather than a poor
 	// one: the symbols will happily decorate a different build with the wrong names.
 	if info.SameAsInstalled == "no" {
-		cfg.Status = "the copied mysqld is not the same build as the " + gdbProductLabel(product) +
+		cfg.Status = "the copied " + binName + " is not the same build as the " + gdbProductLabel(product) +
 			" " + version + " packages installed here — pick the version and OS the crashed server ran"
 		pr.logln("warning: " + cfg.Status)
 	}
@@ -303,6 +320,70 @@ func (a *App) linuxClientInstallGDB(ctx context.Context, id string, n designNode
 		info.HasSyms,
 		map[string]string{"yes": " (identical to the installed build)", "no": " (DIFFERENT build from the installed one)"}[info.SameAsInstalled],
 		cfg.CoreCount))
+}
+
+// linuxClientInstallPlan installs a non-MySQL product's server package, pinned to the version the
+// core came from, and its required debug packages, from the product's coreDebugPlan. It reports
+// whether the client reads cores of this build with symbols only by design (the plan's default,
+// or no debug package for this OS), and false in ok when nothing could be installed — cfg.Status then
+// says why, and the deploy goes on as a plain Linux Client with the core mounted.
+func (a *App) linuxClientInstallPlan(ctx context.Context, id, osName, product, major, version string, cfg *linuxClientConfig, logln func(string)) (symbolsOnly, ok bool) {
+	plan, err := coreDebugPlanFor(product, osName, major)
+	if err != nil {
+		cfg.Status = err.Error()
+		logln("core-dump analysis will be limited: " + cfg.Status)
+		return false, false
+	}
+	debian := isDebianOS(osName)
+	debs := plan.Debug
+	if plan.Extract {
+		debs = nil // MongoDB: unpacked for the thin file at Analyse, never installed
+	}
+	logln(fmt.Sprintf("%s %s%s from %s: %s", plan.Label, plan.Major,
+		map[bool]string{true: " " + version, false: " (latest)"}[version != ""], plan.Repo,
+		strings.Join(append(append([]string{}, plan.Server...), debs...), ", ")))
+	cl, err := a.coreClientProbe(ctx, id)
+	if err != nil {
+		cfg.Status = err.Error()
+		logln("core-dump analysis will be limited: " + cfg.Status)
+		return false, false
+	}
+	pkg, vr, warns, err := a.coreInstallServer(ctx, id, plan, debian, version)
+	for _, w := range warns {
+		logln("warning: " + w)
+	}
+	if err != nil || vr == "" {
+		cfg.Status = plan.Server[0] + " did not install"
+		if err != nil {
+			cfg.Status += ": " + lastLines(err.Error(), 160)
+		}
+		logln("core-dump analysis will be limited: " + cfg.Status)
+		return false, false
+	}
+	logln(fmt.Sprintf("%s %s installed (never started)", pkg, vr))
+	var failed []string
+	for _, d := range debs {
+		ps := a.coreInstallDebugPkg(ctx, id, plan, debian, cl, vr, d, true)
+		if ps.State != "ok" {
+			failed = append(failed, d)
+			logln(fmt.Sprintf("%s: %s %s", d, ps.State, ps.Error))
+			continue
+		}
+		logln(fmt.Sprintf("%s: %s (%s)", d, ps.Installed, ps.From))
+	}
+	for _, d := range plan.DebugOpt {
+		if plan.Extract {
+			break
+		}
+		if ps := a.coreInstallDebugPkg(ctx, id, plan, debian, cl, vr, d, false); ps.State == "ok" {
+			logln(fmt.Sprintf("%s: %s (%s)", d, ps.Installed, ps.From))
+		}
+	}
+	if len(failed) > 0 {
+		logln("not installed: " + strings.Join(failed, ", ") + " — readers that need types will not run; the symbols-only ones will")
+	}
+	// A failed debug package is not symbols-only by design: the deploy's status says so.
+	return plan.Mode == "symbols" || len(debs) == 0, true
 }
 
 // shortBuildID trims a 40-character hex build-id to something a log line can carry.

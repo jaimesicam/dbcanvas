@@ -106,37 +106,25 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 	setN(0, "")
 
 	// The server and the tools.
-	script, env := corePrepBaseRHEL, []string{
-		"TOOLS=" + strings.Join(corePrepTools(p, debian), " "),
-		"REPO=" + p.Repo, "PKGS=" + strings.Join(p.Server, " "), "OPT=" + strings.Join(p.ServerOpt, " "),
-		"VER=" + in.Version, "MAIN=" + p.Server[0],
-	}
-	if debian {
-		script = corePrepBaseDebian
-	}
-	res, err := a.engCtx(ctx).Exec(ctx, cid, []string{"bash", "-c", script}, env)
+	pkg, vr, warns, err := a.coreInstallServer(ctx, cid, p, debian, in.Version)
 	if err != nil {
 		end(corePrepInstall, "failed", "the analysis client did not answer: "+err.Error(), t0)
 		st.set(func() { st.SymbolsOnly = true })
 		return
 	}
-	at := coreParseAt(res.Stdout)
-	for _, w := range at["WARN"] {
+	for _, w := range warns {
 		warn(w)
 	}
-	vr := ""
-	if s := at["SERVER"]; len(s) > 0 {
-		if f := strings.Fields(s[len(s)-1]); len(f) == 2 {
-			vr = f[1]
-			corePrepMu.Lock()
-			st.Client.ServerPkg, st.Client.ServerVR = f[0], vr
-			corePrepMu.Unlock()
-		}
+	if vr != "" {
+		corePrepMu.Lock()
+		st.Client.ServerPkg, st.Client.ServerVR = pkg, vr
+		corePrepMu.Unlock()
 	}
 	if vr == "" {
 		warn(p.Server[0] + " is not installed: the debug packages cannot be pinned to the core's build")
 	}
-	if in.Version != "" && vr != "" && !strings.HasPrefix(vr, strings.TrimSuffix(in.Version, "*")) {
+	if want := strings.TrimSuffix(in.Version, "*"); want != "" && vr != "" &&
+		!strings.HasPrefix(vr, want) && !strings.HasPrefix(coreCatalogVersion(vr), want) {
 		warn(fmt.Sprintf("%s %s is installed but the core is from %s: its symbols would describe another build",
 			p.Server[0], vr, in.Version))
 	}
@@ -144,24 +132,8 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 
 	// Each debug package, n of m.
 	n, failed := 1, []string{}
-	pkgScript := corePkgRHEL
-	if debian {
-		pkgScript = corePkgDebian
-	}
 	run := func(name string, required bool) {
-		url := ""
-		if !debian {
-			url = coreFallbackURL(p.Repo, st.Client.EL, st.Client.Arch, name, vr)
-		}
-		optional := map[bool]string{true: "no", false: "yes"}[required]
-		res, err := a.engCtx(ctx).Exec(ctx, cid, []string{"bash", "-c", pkgScript},
-			[]string{"PKG=" + name, "VR=" + vr, "REPO=" + p.Repo, "URL=" + url, "OPTIONAL=" + optional})
-		var ps corePkgState
-		if err != nil {
-			ps = corePkgState{Name: name, Required: required, State: "failed", Error: err.Error()}
-		} else {
-			ps = parseCorePkgLine(name, required, res.Stdout)
-		}
+		ps := a.coreInstallDebugPkg(ctx, cid, p, debian, *st.Client, vr, name, required)
 		corePrepMu.Lock()
 		st.Packages = append(st.Packages, ps)
 		corePrepMu.Unlock()
@@ -196,6 +168,71 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 	if p.Mode == "symbols" {
 		st.set(func() { st.SymbolsOnly = true })
 	}
+}
+
+// coreBaseEnv is the environment of corePrepBaseRHEL/Debian for a plan: the tools, the series'
+// repository, the server packages pinned to version, and the package whose version-release is
+// reported.
+func coreBaseEnv(p coreDebugPlan, debian bool, version string) []string {
+	return []string{
+		"TOOLS=" + strings.Join(corePrepTools(p, debian), " "),
+		"REPO=" + p.Repo, "PKGS=" + strings.Join(p.Server, " "), "OPT=" + strings.Join(p.ServerOpt, " "),
+		"VER=" + version, "MAIN=" + p.Server[0], "MODULES=" + coreDisableModules(p.Product),
+	}
+}
+
+// coreDisableModules are the EL8 AppStream modules that hide a product's packages: the mysql
+// module hides Percona Server's, the postgresql module the ppg-NN ones (patroni.go disables it
+// for the same reason). A no-op where the module does not exist.
+func coreDisableModules(product string) string {
+	switch product {
+	case "ppg":
+		return "postgresql"
+	case "ps", "pxc":
+		return "mysql"
+	}
+	return ""
+}
+
+// coreInstallServer installs the tools, percona-release, the series' repository and the server
+// packages pinned to version, on the analysis client, and returns the installed server package
+// and its exact version-release ("" when it is not installed) with the script's warnings. The
+// preparation's install step and the Linux Client's deploy both run it.
+func (a *App) coreInstallServer(ctx context.Context, cid string, p coreDebugPlan, debian bool, version string) (pkg, vr string, warns []string, err error) {
+	script := corePrepBaseRHEL
+	if debian {
+		script = corePrepBaseDebian
+	}
+	res, err := a.engCtx(ctx).Exec(ctx, cid, []string{"bash", "-c", script}, coreBaseEnv(p, debian, version))
+	if err != nil {
+		return "", "", nil, err
+	}
+	at := coreParseAt(res.Stdout)
+	warns = at["WARN"]
+	if s := at["SERVER"]; len(s) > 0 {
+		if f := strings.Fields(s[len(s)-1]); len(f) == 2 {
+			pkg, vr = f[0], f[1]
+		}
+	}
+	return pkg, vr, warns, nil
+}
+
+// coreInstallDebugPkg installs one debug package at the server's version-release (corePkgRHEL:
+// the repository, then the series enabled, then the exact rpm by URL) and says what rpm -q found.
+func (a *App) coreInstallDebugPkg(ctx context.Context, cid string, p coreDebugPlan, debian bool, cl coreClientInfo, vr, name string, required bool) corePkgState {
+	script, url := corePkgRHEL, ""
+	if debian {
+		script = corePkgDebian
+	} else {
+		url = coreFallbackURL(p.Repo, cl.EL, cl.Arch, name, vr)
+	}
+	optional := map[bool]string{true: "no", false: "yes"}[required]
+	res, err := a.engCtx(ctx).Exec(ctx, cid, []string{"bash", "-c", script},
+		[]string{"PKG=" + name, "VR=" + vr, "REPO=" + p.Repo, "URL=" + url, "OPTIONAL=" + optional})
+	if err != nil {
+		return corePkgState{Name: name, Required: required, State: "failed", Error: err.Error()}
+	}
+	return parseCorePkgLine(name, required, res.Stdout)
 }
 
 // corePrepTypes builds the per-build type file MongoDB and Valkey need, from cache when it exists.
