@@ -48,7 +48,7 @@ export const PKT_TCP_EVENTS = [
   { v: 'retrans', label: 'retransmissions reach a rate' },
 ]
 
-// core: take a live core of a recorded database server at the first hit; coreNode, a
+// core: take a live core of a recorded database server at each hit (up to 3 per recording); coreNode, a
 // "stackId:nodeId" key, names which ('' = the hit's server, else the first one recorded).
 export const emptyRecorder = () => ({ on: false, seconds: 30, afterS: 5, waitS: 600, rearm: false, maxHits: 5, triggers: [], core: false, coreNode: '' })
 

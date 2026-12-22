@@ -492,35 +492,63 @@ def slot_ranges(bitmap):
 
 
 # -- secrets
+def vk_hide(value, label):
+    """one secret, masked: "******** (set, N bytes[, ref sN])" through _lib/mask.py's masked() when
+    _lib is inlined (in a run by the app the ref is what Reveal answers), else "********" (loaded bare)"""
+    mk = globals().get("masked")
+    if mk is None:
+        return "********"
+    if value is None or value == "":
+        return value
+    if globals().get("dbc_raw") and dbc_raw():
+        return value
+    return mk(value, label)
+
+
 def vk_mask_argv(args):
     """never show credentials (pure): AUTH <all>, HELLO ... AUTH user pass, MIGRATE ... AUTH pass |
     AUTH2 user pass, ACL SETUSER >pass <pass #hash !hash, CONFIG SET *pass*|*auth* values"""
     if not args: return args
     c = args[0].lower(); out = list(args)
-    if c == "auth": return [args[0]] + ["********"] * (len(args) - 1)
+    if c == "auth": return [args[0]] + [vk_hide(a, "AUTH argument") for a in args[1:]]
     for i, a in enumerate(args):
         if i == 0: continue
         al = a.lower()
         if c == "migrate":
-            if al == "auth" and i + 1 < len(out): out[i + 1] = "********"
-            if al == "auth2" and i + 2 < len(out): out[i + 2] = "********"
+            if al == "auth" and i + 1 < len(out): out[i + 1] = vk_hide(args[i + 1], "MIGRATE AUTH password")
+            if al == "auth2" and i + 2 < len(out): out[i + 2] = vk_hide(args[i + 2], "MIGRATE AUTH2 password")
         elif al in ("auth", "auth2"):
-            for j in (i + 1, i + 2):
-                if j < len(out): out[j] = "********"
+            for j, what in ((i + 1, "user"), (i + 2, "password")):
+                if j < len(out): out[j] = vk_hide(args[j], "%s %s %s" % (args[0].upper(), a.upper(), what))
     if c == "acl":
-        out = [a if i < 3 or a[:1] not in "><#!" else a[:1] + "********" for i, a in enumerate(out)]
+        out = [a if i < 3 or a[:1] not in "><#!" else a[:1] + vk_hide(a[1:], "ACL %s %s" % (
+            "SETUSER" if len(args) < 2 else args[1].upper(), "password" if a[:1] in "><" else "password hash"))
+               for i, a in enumerate(out)]
     if c == "config" and len(args) > 2 and args[1].lower() == "set":
         for i in range(2, len(out) - 1, 2):
-            if re.search(r"pass|auth", out[i].lower()): out[i + 1] = "********"
+            if re.search(r"pass|auth", out[i].lower()): out[i + 1] = vk_hide(args[i + 1], "CONFIG SET " + args[i])
     return out
 
 
-def mask_raw(s):
-    return "[hidden: buffer contains AUTH/HELLO/pass]" if re.search(r"auth|hello|pass", s, re.I) else s
+def mask_raw(s, label="query buffer"):
+    """a raw buffer (RESP) that may hold AUTH/HELLO/a password: hidden whole; with _lib inlined the
+    hidden buffer is masked too (length, and a Reveal ref in a run by the app)"""
+    if not re.search(r"auth|hello|pass", s, re.I):
+        return s
+    hid = "[hidden: buffer contains AUTH/HELLO/pass]"
+    if globals().get("masked") is None:
+        return hid
+    if globals().get("dbc_raw") and dbc_raw():
+        return s
+    return hid + " " + vk_hide(s, label)
 
 
-def mask_val(s):
-    return "(empty)" if not s else "******** (set, %d bytes)" % len(s)
+def mask_val(s, label=None):
+    """a sensitive config's value: (empty), or ******** (set, N bytes[, ref sN])"""
+    if not s: return "(empty)"
+    if globals().get("masked") is None:
+        return "******** (set, %d bytes)" % len(s.encode("utf-8") if isinstance(s, str) else s)
+    return vk_hide(s, label or "sensitive config")
 
 
 # -- version: VALKEY_VERSION is a literal in .rodata, beside REDIS_VERSION ("7.2.4", kept for compatibility)
@@ -798,7 +826,7 @@ def body(env):
             except Exception as e:
                 bad.append("%s (%s)" % (name, str(e)[:60])); continue
             if cur != dfl:
-                if fl & 2: cur = mask_val(cur)
+                if fl & 2: cur = mask_val(cur, "config " + name)
                 rows.append({"name": name, "value": cur, "default": dfl, "immutable": bool(fl & 1), "sensitive": bool(fl & 2)})
         try:
             save = " ".join("%d %d" % (I(SRV["saveparams"][i]["seconds"]), I(SRV["saveparams"][i]["changes"])) for i in range(I(SRV["saveparamslen"])))

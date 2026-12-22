@@ -314,7 +314,13 @@ moment. Tick **Record until…** to make the capture a flight recording:
 
 3. Start it. Each node records into two-second slice files; DBCanvas reads every closed slice
    off the node and deletes it there, so a node never holds more than the slice it is
-   writing. The page shows what is kept so far and what it is waiting for.
+   writing. tcpdump starts a new slice only when a packet arrives, so on a quiet server the
+   answer to a slow query can sit in the newest slice for as long as the quiet lasts: once
+   that slice has not changed for two seconds, DBCanvas reads a copy of it (leaving it on the
+   node), checks it with the slices before it, and replaces the copy with the slice itself once
+   it closes, so no frame is kept twice. The slice before the newest is kept while it is the
+   one before, so an answer is timed against its request even after a long wait. The page
+   shows what is kept so far and what it is waiting for.
 
 When a trigger fires, the page says which, when and on which frame, records M seconds more,
 and ends with the N seconds before the trigger and the M after, decoded as any capture. Tick
@@ -323,10 +329,12 @@ capture is the windows joined, each listed with **Show the frame**, which opens 
 Ladder.
 
 Tick **Take a core of the server at the hit** to have a live core of a recorded database server
-taken when the first trigger fires (the server of the hit, or the one you pick): DBCanvas's core
-writer copies its memory while it is stopped, about a second per GiB, so the frames just after the
-hit show that pause. One core per recording; it is collected for the Core dump page, the hit says
-when it was taken with **Open the core**, and the core's Overview names the capture. See
+taken when a trigger fires (the server of the hit, or the one you pick): DBCanvas's core writer
+copies its memory while it is stopped, about a second per GiB, so the frames just after the hit
+show that pause. A re-arming recording takes one core per hit, up to 3 per recording; a hit that
+comes while the last core is still being taken, or after the third, gets none, and a note says
+why. Each core is collected for the Core dump page, its hit says when it was taken with **Open the
+core**, and the core's Overview names the capture and the hit. See
 [Core dump: A core taken at a Packets hit](CORE_DUMP.md#a-core-taken-at-a-packets-hit).
 
 A trigger only sees what can be decoded: an error inside a TLS connection cannot fire it. A

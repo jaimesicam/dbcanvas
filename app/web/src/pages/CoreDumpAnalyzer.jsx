@@ -16,7 +16,7 @@ import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { Time } from '../lib/time.js'
 import { coreApi, coreKey } from '../lib/coreApi.js'
-import { lwpThreads } from '../lib/coreModel.js'
+import { lwpThreads, VIEWS } from '../lib/coreModel.js'
 import { CoresHome } from '../components/coredump/Open.jsx'
 import { CoreWorkspace } from '../components/coredump/CoreViews.jsx'
 import { ByHandStandalone } from '../components/coredump/ByHand.jsx'
@@ -135,9 +135,17 @@ export default function CoreDumpAnalyzer() {
     setPicked({ id, name: rest.join('~') }); setShowHome(false); setView('overview')
   }
   useHandoff('dbcanvas.openCore', openCoreById)
-  // An investigation's item sent from this page: its core, at the view it came from.
+  // An investigation's item sent from this page: its core, at the view it came from, and the
+  // reader, section or wait root it holds (coreFocus → CoreWorkspace). An old link names the
+  // view alone and opens just that.
+  const [coreFocus, setCoreFocus] = useState(null)
   useHandoff('dbcanvas.openCoreAt', (raw) => {
-    try { const o = JSON.parse(raw); openCoreById(o.core); if (o.view) setView(o.view) } catch { /* not ours */ }
+    let o
+    try { o = JSON.parse(raw) } catch { return /* not ours */ }
+    if (!o?.core) return
+    openCoreById(o.core)
+    if (o.view) setView(VIEWS.some((v) => v.id === o.view) ? o.view : 'overview')
+    setCoreFocus(o.reader || o.root ? { core: o.core, reader: o.reader || '', section: o.section, root: o.root || '', n: Date.now() } : null)
   })
   useEffect(() => {
     // targets is null until the fetch above lands, so this must not assume an array.
@@ -514,7 +522,7 @@ export default function CoreDumpAnalyzer() {
       {onCore ? (
         <CoreWorkspace
           key={openCore.id}
-          api={capi} coreId={openCore.id} view={view} onView={setView}
+          api={capi} coreId={openCore.id} view={view} onView={setView} focus={coreFocus} onFocusTaken={() => setCoreFocus(null)}
           onOpenCore={(id) => { const c = (home?.cores || []).find((x) => x.id === id); if (c) { setPicked({ id: c.id, name: c.name, binary: c.binary }); setView('overview') } else openCoreById(id) }}
           ctx={{ api: capi, binary: openCore.binary, coreName: openCore.name, threads: sessionOnOpen ? state?.threads : undefined, onThread: threadByLwp }}
           head={(

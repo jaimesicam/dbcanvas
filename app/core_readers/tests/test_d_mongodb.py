@@ -1,6 +1,6 @@
 # Unit tests of the mongodb readers' pure functions, with fixtures from the lab's out/ files
 # (coredump-lab-2026-12-19/mongodb).
-import json, os, re, shutil, struct, subprocess, sys, tempfile, unittest
+import json, os, re, shutil, struct, subprocess, sys, tempfile, types, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import d_harness as H
@@ -63,13 +63,55 @@ class Mongo(unittest.TestCase):
         self.assertEqual(d["lsid"]["id"], {"$uuid": bytes(range(16)).hex()})
         self.assertEqual(d["txnNumber"], 2 ** 40)
         m = L.mask_bson(d)
-        self.assertEqual(m["security"], {"keyFile": "<masked>", "password": "<masked>"})
+        self.assertEqual(m["security"], {"keyFile": "******** (set, 18 bytes)", "password": "******** (set, 6 bytes)"})
         self.assertEqual(m["insert"], "orders")
         self.assertIn("(", L.js({"a": "x" * 2000}, 50))
 
     def test_mask_log_line(self):
         s = '{"attr":{"user":"bob","pwd":"x","keyFile":"/etc/k"}}'
-        self.assertEqual(L.mask_log_line(s), '{"attr":{"user":"bob","pwd":"<masked>","keyFile":"<masked>"}}')
+        self.assertEqual(L.mask_log_line(s), '{"attr":{"user":"bob","pwd":"******** (set, 1 bytes)","keyFile":"******** (set, 6 bytes)"}}')
+        u = '{"attr":{"uri":"mongodb://app:s3cr3t@rs0.example:27017/?replicaSet=rs0"}}'
+        self.assertEqual(L.mask_log_line(u), '{"attr":{"uri":"mongodb://app:******** (set, 6 bytes)@rs0.example:27017/?replicaSet=rs0"}}')
+
+    def test_mask_commands_and_uris(self):
+        m = L.mask_bson({"createUser": "bob", "pwd": "hunter2", "roles": ["readWrite"], "$db": "admin"})
+        self.assertEqual(m, {"createUser": "bob", "pwd": "******** (set, 7 bytes)", "roles": ["readWrite"], "$db": "admin"})
+        m = L.mask_bson({"saslContinue": 1, "conversationId": 1, "payload": {"$binary": "c2VjcmV0", "subType": 0, "len": 6}})
+        self.assertEqual(m["payload"], {"$binary": "******** (set, 8 bytes)", "subType": 0, "len": 6})
+        m = L.mask_bson({"net": {"port": 27017}, "replication": {"uri": "mongodb://u:pw@h/"}})
+        self.assertEqual(m["replication"]["uri"], "mongodb://u:******** (set, 2 bytes)@h/")
+        self.assertEqual(m["net"], {"port": 27017})
+
+    def test_mask_refs_in_a_run_by_the_app(self):
+        """DBC_SECRETS=1 (the app's run): masked values name refs, labelled by command and field"""
+        L.DBC_SECRETS = 1
+        L.__dict__.pop("_DBC_SECRETS_LOCAL", None)
+        try:
+            out = [L.mask_bson({"createUser": "bob", "pwd": "hunter2"}),
+                   L.mask_bson({"config": "/etc/mongod.conf", "security": {"keyFile": "/etc/mongo.key"}}),
+                   L.mask_log_line('{"attr":{"pwd":"logpw","uri":"mongodb://a:uripw@h/"}}')]
+            text = json.dumps(out)
+            for secret in ("hunter2", "/etc/mongo.key", "logpw", "uripw"):
+                self.assertNotIn(secret, text)
+            self.assertRegex(out[0]["pwd"], r"^\*{8} \(set, 7 bytes, ref s[0-9]+\)$")
+            vals = json.loads(L.dbc_secrets_line("mongodb.ops", text).split(">> ", 1)[1])
+            by_label = dict((v["label"], v["value"]) for v in vals.values())
+            self.assertEqual(by_label["createUser pwd"], "hunter2")
+            self.assertEqual(by_label["security.keyFile"], "/etc/mongo.key")
+            self.assertEqual(by_label["log pwd"], "logpw")
+            self.assertEqual(by_label["connection string password"], "uripw")
+        finally:
+            del L.DBC_SECRETS
+            L.__dict__.pop("_DBC_SECRETS_LOCAL", None)
+        self.assertNotIn("ref s", L.mask_bson({"createUser": "b", "pwd": "x"})["pwd"])
+
+    def test_mask_bare_common(self):
+        """mongodb/_common.py loaded on its own (no _lib): still masked, without a length"""
+        B = types.ModuleType("mongodb_common_bare")
+        exec(compile(H.readf(os.path.join(H.ROOT, "mongodb", "_common.py")), "mongodb/_common.py", "exec"), B.__dict__)
+        self.assertNotIn("masked", B.__dict__)
+        self.assertEqual(B.mask_bson({"security": {"keyFile": "/k", "password": "s"}}), {"security": {"keyFile": "<masked>", "password": "<masked>"}})
+        self.assertEqual(B.mask_log_line('{"pwd":"x","u":"mongodb://a:b@h"}'), '{"pwd":"<masked>","u":"mongodb://a:<masked>@h"}')
 
     def test_nss(self):
         raw = bytearray(24); b = bytes([3]) + b"lab.orders"; raw[:len(b)] = b; raw[23] = (len(b) << 2) | 2

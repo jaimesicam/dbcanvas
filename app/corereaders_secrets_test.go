@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -150,6 +151,8 @@ func TestCoreSecretsStoredApartAndRevealed(t *testing.T) {
 	}
 	if rec := reveal(principal{User: u}, "s9"); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown ref: %d", rec.Code)
+	} else if b := rec.Body.String(); !strings.Contains(b, "run the reader again to reveal it") || !strings.Contains(b, "not kept on this DBCanvas") {
+		t.Fatalf("the 404 must say to run the reader again: %s", b)
 	}
 
 	// a run again replaces the values; removing the core's results forgets them
@@ -158,6 +161,48 @@ func TestCoreSecretsStoredApartAndRevealed(t *testing.T) {
 	}
 	if _, _, err := store.CoreSecret(id.String(), "any.example", "s1"); err == nil {
 		t.Fatal("re-run must replace the values")
+	}
+}
+
+// A result read before Reveal existed, elsewhere or by hand has no stored value: Reveal answers 404
+// and says, in words, to run the reader again on this DBCanvas.
+func TestCoreRevealNotKeptSays404RunAgain(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	app := &App{store: store}
+	u, _ := store.CreateUser("owner")
+	st, err := store.CreateStack("s", "2h", nil, []byte(defaultDesign))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := coreID{StackID: st.ID, NodeID: "n1", Core: "core.9"}
+	req := httptest.NewRequest("POST", "/x", strings.NewReader(`{"field":"s1"}`))
+	req.SetPathValue("core", id.String())
+	req.SetPathValue("rid", "valkey.info")
+	req = withPrincipal(req, principal{User: u})
+	rec := httptest.NewRecorder()
+	app.handleCoreReveal(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("no stored value: %d %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	msg := body.Error
+	if msg == "" {
+		msg = rec.Body.String()
+	}
+	for _, w := range []string{"not kept on this DBCanvas", "run the reader again to reveal it", "before Reveal existed"} {
+		if !strings.Contains(msg, w) {
+			t.Fatalf("404 body %q lacks %q", msg, w)
+		}
+	}
+	if es, _ := store.AuditList(10); len(es) != 0 {
+		t.Fatalf("a reveal with nothing to answer is not audited: %+v", es)
 	}
 }
 
@@ -193,3 +238,49 @@ func TestCoreCompareIgnoresRefs(t *testing.T) {
 }
 
 func waitShort() { time.Sleep(10 * time.Millisecond) }
+
+// GET /api/system/audit pages newest first: ?limit= a page, ?before= the next one, next says
+// where the next page starts (0: none).
+func TestAuditListPages(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	app := &App{store: store}
+	for i := 1; i <= 5; i++ {
+		if err := store.AuditAdd(auditEntry{UserID: 1, Who: "owner", Action: "core.reveal", Target: "1:n1:core.1",
+			Detail: "reader mysql.threadmap, field s" + strconv.Itoa(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type page struct {
+		Entries []auditEntry `json:"entries"`
+		Next    int64        `json:"next"`
+	}
+	get := func(q string) (int, page) {
+		rec := httptest.NewRecorder()
+		app.handleAuditList(rec, httptest.NewRequest("GET", "/api/system/audit"+q, nil))
+		var p page
+		_ = json.Unmarshal(rec.Body.Bytes(), &p)
+		return rec.Code, p
+	}
+	code, p := get("?limit=2")
+	if code != 200 || len(p.Entries) != 2 || p.Entries[0].ID != 5 || p.Entries[1].ID != 4 || p.Next != 4 {
+		t.Fatalf("first page: %d %+v", code, p)
+	}
+	_, p = get("?limit=2&before=" + strconv.FormatInt(p.Next, 10))
+	if len(p.Entries) != 2 || p.Entries[0].ID != 3 || p.Entries[1].ID != 2 || p.Next != 2 {
+		t.Fatalf("second page: %+v", p)
+	}
+	_, p = get("?limit=2&before=2")
+	if len(p.Entries) != 1 || p.Entries[0].ID != 1 || p.Next != 0 {
+		t.Fatalf("last page: %+v", p)
+	}
+	if _, p = get(""); len(p.Entries) != 5 || p.Next != 0 {
+		t.Fatalf("default: %+v", p)
+	}
+	if code, _ := get("?before=x"); code != http.StatusBadRequest {
+		t.Fatalf("bad before: %d", code)
+	}
+}

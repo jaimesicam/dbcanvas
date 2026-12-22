@@ -203,7 +203,7 @@ import Api, {
   CliCommands as ApiCliCommands, CliHelpText as ApiCliHelpText,
 } from '../src/pages/Api.jsx'
 import WhatsNew, { WhatsNewLink } from '../src/components/WhatsNew.jsx'
-import { TooltipOptions, TOOLTIP_MODES } from '../src/pages/Settings.jsx'
+import { TooltipOptions, TOOLTIP_MODES, AuditLog, AuditLogTable, auditDetail, auditCore, AUDIT_ACTIONS } from '../src/pages/Settings.jsx'
 import { THEMES, themeId, resolveTheme } from '../src/theme/ThemeProvider.jsx'
 import { tileGradient, tileStyle } from '../src/lib/engines.js'
 import {
@@ -301,11 +301,11 @@ import { HitCore as PktHitCore } from '../src/components/packets/Recorder.jsx'
 import { ByHandView as CoreByHand } from '../src/components/coredump/ByHand.jsx'
 import { UploadCore, UploadResult as CoreUploadResult, NeedsClient as CoreNeedsClient } from '../src/components/coredump/Upload.jsx'
 import { uploadKey as coreUploadKey } from '../src/lib/coreUpload.js'
-import { CoreTabs, CoreWorkspace } from '../src/components/coredump/CoreViews.jsx'
+import { CoreTabs, CoreWorkspace, linkTarget as coreLinkTarget } from '../src/components/coredump/CoreViews.jsx'
 import { ComparePicker as CoreComparePicker, CompareView as CoreCompareView, cmpAnchor, MembersPicker as CoreMembersPicker, MembersView as CoreMembersView, membersOf as coreMembersOf, behindLabel as coreBehindLabel } from '../src/components/coredump/Compare.jsx'
 import { TakenBy as CoreTakenBy } from '../src/components/coredump/Overview.jsx'
-import { SendToCase as CoreSendToCase, coreCaseChoices, RevealText as CoreRevealText } from '../src/components/coredump/SendToCase.jsx'
-import { splitMasked as coreSplitMasked, stripRefs as coreStripRefs } from '../src/lib/coreSecrets.js'
+import { SendToCase as CoreSendToCase, coreCaseChoices, RevealText as CoreRevealText, RevealGone as CoreRevealGone, revealFailure as coreRevealFailure } from '../src/components/coredump/SendToCase.jsx'
+import { splitMasked as coreSplitMasked, stripRefs as coreStripRefs, hasMaskNoRef as coreHasMaskNoRef, NOT_KEPT_TEXT as CORE_NOT_KEPT } from '../src/lib/coreSecrets.js'
 
 const noop = () => {}
 let failures = 0
@@ -2254,6 +2254,28 @@ check('packets recorder: done with every hit', () => {
   if ((html.match(/>Show the frame</g) || []).length !== 3) throw new Error('one Show the frame per hit')
   const waited = recHtml(<PktRecorderHit cap={{ ...pktRecFx.doneNoHit, recorder: { ...pktRecFx.doneNoHit.recorder, ended: 'wait' } }} />)
   if (!waited.includes('The wait limit came first.')) throw new Error('why a recording with no hit ended')
+  return html
+})
+check('packets recorder: a core at each hit (recorder.cores)', () => {
+  const hits = pktRecHits(3)
+  const cores = [
+    { state: 'taken', label: 'ps-01', hit: 1, afterMs: 2400, message: 'live core written to /var/crash/core.mysqld.4242.1', coreId: '1~ps-01~core.mysqld.4242.1' },
+    { state: 'taken', label: 'ps-01', hit: 3, afterMs: 1100, message: 'live core written to /var/crash/core.mysqld.4242.3', coreId: '1~ps-01~core.mysqld.4242.3' },
+  ]
+  const rec = { ...pktRecFx.done.recorder, ring: { seconds: 30, afterS: 5, rearm: true, maxHits: 5, coreAtHit: true }, hit: hits[0], hits,
+    core: cores[1], cores, notes: ['no core at hit 2: the core of hit 1 was still being taken'] }
+  const html = recHtml(<PktRecorderHit cap={{ ...pktRecFx.done, recorder: rec }} tapLabels={{ t1: 'ps-01' }} onJump={noop} />)
+  for (const want of ['2.4 s after hit 1', '1.1 s after hit 3', 'Open the core of hit 1', 'Open the core of hit 3', 'The core taken at hit 3',
+    'no core at hit 2: the core of hit 1 was still being taken']) {
+    if (!html.includes(want)) throw new Error(`cores: no "${want}"`)
+  }
+  if ((html.match(/>Open the core</g) || []).length !== 2) throw new Error('one Open the core per core')
+  if (html.indexOf('after hit 1') > html.indexOf('hit 2') || html.indexOf('after hit 3') < html.lastIndexOf('>hit 3<')) throw new Error('a core is not under its hit')
+  // A capture recorded before cores: recorder.core alone, under its hit.
+  const old = recHtml(<PktRecorderHit cap={{ ...pktRecFx.done, recorder: { ...rec, cores: undefined, core: cores[0] } }} tapLabels={{ t1: 'ps-01' }} onJump={noop} />)
+  if ((old.match(/>Open the core</g) || []).length !== 1 || !old.includes('2.4 s after hit 1')) throw new Error('recorder.core alone')
+  const form = recHtml(<PktRecorderForm rec={{ ...pktEmptyRecorder(), on: true, core: true }} setRec={noop} engines={['mysql']} />).replace(/<!-- -->/g, '')
+  if (!form.includes('Take a core of the server at the hit') || !form.includes('One core per hit, up to 3 per recording')) throw new Error('the form says one core per recording')
   return html
 })
 check('packets recorder: done', () => {
@@ -4395,6 +4417,38 @@ check('core dump: envelopes, copy as text, time both ways, the gdb command, the 
   return 'ok'
 })
 
+check('core dump: a mask with no ref (read by hand, elsewhere, before Reveal) offers to run the reader again', () => {
+  const m = '******** (set, 7 bytes)'
+  if (!coreHasMaskNoRef(`pw ${m}`) || coreHasMaskNoRef('******** (set, 7 bytes, ref s1)') || coreHasMaskNoRef('no mask')) throw new Error('hasMaskNoRef')
+  const parts = coreSplitMasked(`a ${m} b ******** (set, 3 bytes, ref s2)`)
+  if (parts.length !== 4 || parts[1].ref !== '' || !parts[1].masked || parts[3].ref !== 's2') throw new Error(`split: ${JSON.stringify(parts)}`)
+  // in a reader's block: the admin's Reveal context and the reader's run make the action
+  const reader = { id: 'valkey.info', title: 'Info', applies: true, state: 'done' }
+  const env = { sections: [{ kind: 'kv', title: 'Config', items: [{ label: 'requirepass', value: m }] }] }
+  const api = { reveal: () => Promise.resolve({ value: 'x' }), run: () => Promise.resolve({}) }
+  const h = renderToString(<CoreReaderBlock reader={reader} env={env} ctx={{ coreApi: api, coreId: 'fx:1' }} onRun={noop} />)
+  if (!h.includes('Run the reader again to reveal') || !h.includes('******** (set, 7 bytes)') || h.includes('>Reveal<')) throw new Error(`no-ref action: ${h}`)
+  // text sections and table cells too
+  const t = renderToString(<CoreSection section={{ kind: 'text', title: 'argv', text: `AUTH ${m}` }} ctx={{ reveal: noop, rerun: noop }} />)
+  if (!t.includes('Run the reader again to reveal')) throw new Error(`text section: ${t}`)
+  // without the right to reveal (no Reveal context), or a reader that cannot run here: the mask only
+  if (renderToString(<CoreReaderBlock reader={reader} env={env} ctx={{}} onRun={noop} />).includes('Run the reader again')) throw new Error('offered without the right to reveal')
+  if (renderToString(<CoreReaderBlock reader={{ ...reader, applies: false }} env={env} ctx={{ coreApi: api, coreId: 'fx:1' }} />).includes('Run the reader again')) throw new Error('offered for a reader that does not apply')
+  return h
+})
+
+check('core dump: Reveal answering 404 says the value is not kept here and offers to run the reader again', () => {
+  const e = Object.assign(new Error('that value is not kept here: run the reader again on this DBCanvas to reveal it'), { status: 404 })
+  const f = coreRevealFailure(e)
+  if (!f.gone || f.err) throw new Error(`404: ${JSON.stringify(f)}`)
+  if (coreRevealFailure({ status: 403 }).err !== 'Only an admin can reveal it' || coreRevealFailure({ status: 403 }).gone) throw new Error('403')
+  const h = renderToString(<CoreRevealGone bytes={11} rerun={noop} />)
+  if (!h.includes(CORE_NOT_KEPT) || !h.includes('Run the reader again to reveal') || !h.includes('******** (set, 11 bytes)') || h.includes('>Reveal<')) throw new Error(`gone: ${h}`)
+  if (!CORE_NOT_KEPT.includes('run the reader again to reveal')) throw new Error('the words')
+  if (renderToString(<CoreRevealGone bytes={11} />).includes('Run the reader again to reveal')) throw new Error('an action with nothing to run')
+  return h
+})
+
 check('core dump: Reveal beside a masked value with a ref (admin, 30 s), none in copy as text; Send to an investigation', () => {
   const m = '******** (set, 11 bytes, ref s3)'
   const parts = coreSplitMasked(`pw ${m} end`)
@@ -4506,6 +4560,74 @@ check('core dump: sections mark read, inferred and absent in words, with the why
   return renderToString(<CoreMarked cell={{ value: null, state: 'absent', why: 'x' }} />)
 })
 
+check('core dump: an investigation\'s link goes to the reader, the one section or the wait root; an old link to the view', () => {
+  // the stored link (caseLink) as the place to go to
+  if (coreLinkTarget({ kind: 'core', core: 'fx:7412', view: 'locks' }) !== null) throw new Error('an old link names the view alone')
+  if (coreLinkTarget(null) !== null) throw new Error('no link')
+  const sec = coreLinkTarget({ kind: 'core', core: 'fx:7412', view: 'locks', reader: 'mysql.mdl', section: 1, n: 3 })
+  if (sec.reader !== 'mysql.mdl' || sec.section !== 1 || sec.root !== '' || sec.n !== 3) throw new Error(`section: ${JSON.stringify(sec)}`)
+  const zero = coreLinkTarget({ reader: 'mysql.mdl', section: 0 })
+  if (zero.section !== 0) throw new Error('section 0 is a section')
+  const whole = coreLinkTarget({ reader: 'mysql.rowlocks' })
+  if (whole.section !== null) throw new Error('no section: the whole reader')
+  const bad = coreLinkTarget({ reader: 'mysql.mdl', section: '2' })
+  if (bad.section !== null) throw new Error('a section that is not a number is the whole reader')
+  const root = coreLinkTarget({ view: 'waits', root: 'thread:7449' })
+  if (root.root !== 'thread:7449' || root.reader !== '' || root.section !== null) throw new Error(`root: ${JSON.stringify(root)}`)
+  // the reader block: the one section lit, or the whole block
+  const r = mergeReaders(FIX_REGISTRY, { readers: [{ id: 'mysql.mdl', state: 'done', took_ms: 10 }] })[0]
+  const env = normEnvelope(FIX_ENVELOPES['mysql.mdl'])
+  const lit = renderToString(<CoreReaderBlock reader={r} env={env} ctx={{}} onRun={noop} target={{ section: 1, reached: true, n: 1 }} onReached={noop} />)
+  if (!lit.includes('data-linked="section-1"') || !lit.includes('id="core-reader-mysql.mdl-s1"')) throw new Error('section 1 not marked')
+  const s1 = lit.slice(lit.indexOf('id="core-reader-mysql.mdl-s1"') - 200, lit.indexOf('id="core-reader-mysql.mdl-s1"') + 200)
+  if (!s1.includes('ring-2')) throw new Error('section 1 not lit')
+  const s0 = lit.slice(lit.indexOf('id="core-reader-mysql.mdl-s0"'), lit.indexOf('id="core-reader-mysql.mdl-s1"'))
+  if (s0.includes('ring-2')) throw new Error('section 0 lit too')
+  const blk = renderToString(<CoreReaderBlock reader={r} env={env} ctx={{}} onRun={noop} target={{ section: null, reached: true, n: 1 }} onReached={noop} />)
+  if (!blk.includes('data-linked="reader"') || !/<section[^>]*ring-2/.test(blk)) throw new Error('whole reader not lit')
+  const beyond = renderToString(<CoreReaderBlock reader={r} env={env} ctx={{}} onRun={noop} target={{ section: 9, reached: true, n: 1 }} onReached={noop} />)
+  if (!beyond.includes('data-linked="reader"')) throw new Error('a section the result no longer has: the block')
+  const none = renderToString(<CoreReaderBlock reader={r} env={env} ctx={{}} onRun={noop} />)
+  if (none.includes('data-linked') || /<section[^>]*ring-2/.test(none)) throw new Error('lit without a link')
+  // a section of a multi-section reader can be sent on its own
+  const send = renderToString(<CoreReaderBlock reader={r} env={env} ctx={{ coreApi: FIXTURE_API, coreId: 'fx:7412' }} onRun={noop} />)
+  if ((send.match(/Send this section/g) || []).length !== 2) throw new Error('one Send per section')
+  // the wait root
+  const wt = renderToString(<CoreWaitTree graph={FIX_WAITS} now={null} onOpen={noop} onEvidence={noop} focusRoot="session:131" onReached={noop} />)
+  if (!/data-root="session:131" aria-current="true"/.test(wt)) throw new Error('root line not lit')
+  if (/data-root="thread:7449" aria-current/.test(wt)) throw new Error('another root lit')
+  const wt0 = renderToString(<CoreWaitTree graph={FIX_WAITS} now={null} onOpen={noop} onEvidence={noop} />)
+  if (wt0.includes('aria-current')) throw new Error('lit without a link')
+  // the page takes a focus prop, and a workspace without one renders as before
+  return renderToString(<CoreWorkspace api={FIXTURE_API} coreId="fx:7412" view="waits" onView={noop} ctx={{}} stack={<div />}
+    focus={{ core: 'fx:7412', root: 'thread:7449', n: 1 }} onFocusTaken={noop} />)
+})
+
+check('settings: the audit log — newest first, who, when, the action in words, the core, reader and field', () => {
+  if (AUDIT_ACTIONS['core.reveal'] !== 'Revealed a masked value') throw new Error('core.reveal in words')
+  const d = auditDetail('reader mysql.threadmap, field s1 (statement: IDENTIFIED BY)')
+  if (d.reader !== 'mysql.threadmap' || d.field !== 's1' || d.label !== 'statement: IDENTIFIED BY') throw new Error(`detail: ${JSON.stringify(d)}`)
+  const d2 = auditDetail('reader any.example, field s3')
+  if (d2.reader !== 'any.example' || d2.field !== 's3' || d2.label !== '') throw new Error(`detail without label: ${JSON.stringify(d2)}`)
+  if (auditDetail('something else').text !== 'something else') throw new Error('other detail stays text')
+  const c = auditCore('6~pxc-1~core.1234')
+  if (c.stack !== '6' || c.node !== 'pxc-1' || c.core !== 'core.1234') throw new Error(`core: ${JSON.stringify(c)}`)
+  const html = renderToString(<AuditLogTable entries={[
+    { id: 2, at: '2026-12-20T10:00:05Z', userId: 1, who: 'owner (API token ci)', action: 'core.reveal', target: '6~pxc-1~core.1234', detail: 'reader mysql.threadmap, field s1 (statement: IDENTIFIED BY)' },
+    { id: 1, at: '2026-12-20T09:00:00Z', userId: 1, who: 'owner', action: 'other.thing', target: 'x', detail: 'free text' },
+  ]} />)
+  for (const want of ['Revealed a masked value', 'owner (API token ci)', 'core.1234', 'pxc-1, stack 6', 'mysql.threadmap', '>s1<', 'statement: IDENTIFIED BY', 'other.thing', 'free text', '<time', 'title="Open this core on the Core dump page"']) {
+    if (!html.includes(want)) throw new Error(`missing ${want}`)
+  }
+  if (html.indexOf('core.1234') > html.indexOf('other.thing')) throw new Error('not in the order given (newest first)')
+  // the time hovers the other zone (lib/time.js)
+  if (!/<time[^>]*title="[^"]+"/.test(html)) throw new Error('time without its hover')
+  if (!renderToString(<AuditLogTable entries={[]} />).includes('Nothing has been written')) throw new Error('empty log')
+  const shell = renderToString(<AuditLog load={() => new Promise(noop)} />)
+  if (!shell.includes('Audit log') || !shell.includes('Reading the audit log')) throw new Error('loading state')
+  return html
+})
+
 const T19 = (hms) => `2026-12-19T${hms}.000Z`
 const cellOfSt = (c) => c?.value
 // a fixture time as the page shows it (local clock), so the checks hold in any time zone
@@ -4530,6 +4652,12 @@ check('core dump: Locks — one queue per object, granted then waiting in order,
   const rec = real.find((q) => q.kind === 'row lock')
   if (!rec.object.includes('page 5 heap 87') || rec.note.state !== 'absent' || !rec.note.why.includes('innodb_buffer_pool_in_core_file') || rec.waiting[0].pos !== 2) throw new Error(`record queue ${JSON.stringify(rec)}`)
   if (real.find((q) => q.kind === 'innodb table lock')?.granted.length !== 2) throw new Error('InnoDB table locks')
+  // every locked record, not only those with a waiter: heap 88 is held by conn 116 and nobody waits
+  const held = real.find((q) => q.object === '`qr_lab`.`w`.PRIMARY space 12 page 5 heap 88')
+  if (!held || held.kind !== 'row lock' || held.waiting.length || held.granted.map((g) => `${g.ref}:${g.mode}`).join() !== 'session:116:X,REC_NOT_GAP' || held.granted[0].since.state !== 'inferred' || held.note?.state !== 'absent') throw new Error(`held record ${JSON.stringify(held)}`)
+  if (rec.granted.length !== 1 || rec.waiting.length !== 1) throw new Error(`the waited-for record is listed twice ${JSON.stringify(rec)}`)
+  if (real.indexOf(held) < real.indexOf(rec)) throw new Error('a record nobody waits for came before one with a waiter')
+  if (lockQueues(FIX_MYSQL_READERS, FIX_WAITS, { now }).notListed.length) throw new Error('nothing capped, yet notListed')
   // PostgreSQL: relations, tuples and transaction ids
   const pg = lockQueues(FIX_CORE_ENVELOPES['fx:118'], FIX_CORE_WAITS['fx:118']).queues
   const rel = pg.find((q) => q.object === 'relation db=5 rel=16390')
@@ -4574,6 +4702,26 @@ check('core dump: Sessions — longest wait first, a session\'s page with holds,
   if (d123.facts.find((x) => x.label === 'Changed variables').value !== 'lock_wait_timeout=1800') throw new Error('changed variables')
   const d113 = sessionDetail('session:113', FIX_MYSQL_READERS, FIX_WAITS, { now })
   if (!d113.wants.some((w) => w.what.startsWith('group commit:')) || d113.facts.find((x) => x.label === 'Last statements').state !== 'absent') throw new Error(`113 ${JSON.stringify(d113.wants)}`)
+  // record locks nobody waits for are holds too; many collapse per index and mode; the reader's cap is said
+  const d116 = sessionDetail('session:116', FIX_MYSQL_READERS, FIX_WAITS, { now })
+  if (!d116.holds.some((x) => x.what === 'Record lock X,REC_NOT_GAP on `qr_lab`.`w`.PRIMARY space 12 page 5 heap 88' && x.queueKey && !x.note.includes('blocks'))) throw new Error(`116 holds ${JSON.stringify(d116.holds)}`)
+  if (!d116.holds.some((x) => x.what.endsWith('heap 87') && x.note.includes('blocks session 121'))) throw new Error('116 blocking hold')
+  const big = JSON.parse(JSON.stringify(FIX_MYSQL_READERS))
+  const brl = big['mysql.rowlocks']
+  const bsec = brl.sections.find((x) => x.title.startsWith('Record locks held'))
+  for (let h = 100; h < 150; h++) bsec.rows.push({ record: `\`qr_lab\`.\`w\`.PRIMARY space 12 page ${6 + (h % 3)} heap ${h}`, trx: 'trx 48211 (conn 116)', mode: 'X', status: 'GRANTED', note: '' })
+  brl.facts.record_locks = { records: 2050, listed: 2000, not_listed: 50, cap: 2000 }
+  brl.sections.find((x) => x.title === 'Transactions').rows.find((x) => x.trx === '48211').records = 152
+  const bq = lockQueues(big, FIX_WAITS, { now })
+  if (bq.queues.filter((q) => q.kind === 'row lock').length !== 52 || bq.notListed[0]?.count !== 50 || !bq.notListed[0].text.includes('first 2,000 of 2,050 locked records')) throw new Error(`capped queues ${JSON.stringify(bq.notListed)}`)
+  const b116 = sessionDetail('session:116', big, FIX_WAITS, { now })
+  const recHolds = b116.holds.filter((x) => x.what.startsWith('Record lock'))
+  if (recHolds.filter((x) => x.queueKey).length !== 21 || !recHolds.some((x) => x.queueKey && x.what.endsWith('heap 87'))) throw new Error(`collapsed holds ${recHolds.map((x) => x.what).join(' | ')}`)
+  const sum = recHolds.find((x) => /: 31 more records$/.test(x.what))
+  if (!sum || !sum.what.startsWith('Record lock X on `qr_lab`.`w`.PRIMARY') || !sum.note.startsWith('on 2 pages')) throw new Error(`summary hold ${recHolds.map((x) => x.what).join(' | ')}`)
+  const nl = recHolds.find((x) => x.what.endsWith('not listed'))
+  if (!nl || !nl.what.includes('on 100 more records') || !nl.note.includes('locks 152 records')) throw new Error(`not listed hold ${JSON.stringify(nl)}`)
+  if (!renderToString(<CoreLockQueues envs={big} graph={FIX_WAITS} now={now} />).includes('50 more are not listed here')) throw new Error('Locks tab does not say the cap')
   // the mockup's shape still reads
   if (!sessionDetail('session:121', FIX_ENVELOPES, FIX_WAITS, {}).wants.some((w) => w.what.startsWith('Record lock X, REC_NOT_GAP'))) throw new Error('121 on the mockup shape')
   // PostgreSQL

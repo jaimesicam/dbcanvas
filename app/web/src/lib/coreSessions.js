@@ -104,11 +104,13 @@ function mdlKind(object, durations) {
 
 const PG_KIND = { relation: 'relation', tuple: 'tuple', transactionid: 'transaction id', virtualxid: 'virtual xid', advisory: 'advisory', page: 'page', extend: 'extend', object: 'object' }
 
-// lockQueues(envs, graph, {now}) → { queues, engines, none }
+// lockQueues(envs, graph, {now}) → { queues, readers, none, notListed }
 //   envs: { rid: envelope }; a queue: { key, kind, object, rid, granted: [entry], waiting: [entry],
 //   note: cell | null, waited }; an entry: { mode, who, ref, duration, since: cell, waited: cell,
 //   pos, note }. Queues with waiters come first, the longest wait first; then the rest by name.
-//   none: what to say when no lock reader has anything (Galera, Valkey).
+//   InnoDB record locks: every locked record (mysql.rowlocks' "Record locks held"), not only those
+//   with a waiter. none: what to say when no lock reader has anything (Galera, Valkey).
+//   notListed: [{ rid, count, text }] locks a reader counted but did not list (its cap).
 export function lockQueues(envs, graph, { now = null, engine = '' } = {}) {
   const gi = graphIndex(graph)
   const qs = new Map()
@@ -128,6 +130,7 @@ export function lockQueues(envs, graph, { now = null, engine = '' } = {}) {
     return { value: null, state: 'absent', why: 'the reader kept no start time for this wait' }
   }
   const sessTrx = mysqlTrxBySession(envs)
+  const notListed = []
 
   // MySQL metadata locks: every ticket held, the queues with waiters in order, the waits.
   const mdl = envs['mysql.mdl']
@@ -172,8 +175,7 @@ export function lockQueues(envs, graph, { now = null, engine = '' } = {}) {
   if (rl) {
     const lockData = rl.fields?.lock_data
     const waits = new Map(rowsOf(rl, /^Row lock waits/).map((r) => [str(r.waiter), r]))
-    const recQ = sectionOf(rl, /^Record lock queues|^Row locks$/)
-    for (const r of recQ?.rows || []) {
+    const addRec = (r) => {
       const object = str(r.record)
       const q = Q('mysql.rowlocks', object, 'row lock')
       const st = str(r.status)
@@ -185,12 +187,23 @@ export function lockQueues(envs, graph, { now = null, engine = '' } = {}) {
       if (/^granted$/i.test(st)) {
         const t = sessTrx.get(ref)
         q.granted.push({ mode: str(r.mode), who: label, ref, duration: 'transaction',
-          since: t && str(t.started) ? { value: atText(t.started), state: 'inferred', why: 'from the transaction start: a record lock keeps no time of its own' } : { value: null, state: 'absent', why: 'a record lock keeps no time of its own' }, note: '' })
+          since: t && str(t.started) ? { value: atText(t.started), state: 'inferred', why: 'from the transaction start: a record lock keeps no time of its own' } : { value: null, state: 'absent', why: 'a record lock keeps no time of its own' }, note: str(r.note) })
       } else {
         const w = waits.get(who)
         q.waiting.push({ mode: str(r.mode), who: label, ref, duration: 'transaction', pos: numOf(r.pos) ?? q.waiting.length + 1,
-          waited: waited(ref, ['row lock'], w?.since), note: w && str(w.all_blockers) ? `blocked by ${str(w.all_blockers)}` : '' })
+          waited: waited(ref, ['row lock'], w?.since), note: w && str(w.all_blockers) ? `blocked by ${str(w.all_blockers)}` : str(r.note) })
       }
+    }
+    // The records with a waiter, in queue order; then every other locked record (granted locks
+    // nobody waits for), which the reader lists capped: rowlocks' record_locks fact counts the rest.
+    const recQ = sectionOf(rl, /^Record lock queues|^Row locks$/)
+    const queued = new Set()
+    for (const r of recQ?.rows || []) { queued.add(str(r.record)); addRec(r) }
+    for (const r of rowsOf(rl, /^Record locks held/)) if (!queued.has(str(r.record))) addRec(r)
+    const rf = rl.facts?.record_locks
+    if (rf && numOf(rf.not_listed) > 0) {
+      notListed.push({ rid: 'mysql.rowlocks', count: numOf(rf.not_listed),
+        text: `mysql.rowlocks lists the first ${Number(rf.listed).toLocaleString('en-US')} of ${Number(rf.records).toLocaleString('en-US')} locked records (records with a waiter first): ${Number(rf.not_listed).toLocaleString('en-US')} more are not listed here` })
     }
     for (const q of qs.values()) {
       if (q.rid === 'mysql.rowlocks' && !q.note && lockData) q.note = { label: 'Which row', value: null, state: lockData.state || 'absent', why: lockData.why || '' }
@@ -265,7 +278,7 @@ export function lockQueues(envs, graph, { now = null, engine = '' } = {}) {
     q.waiting.sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0))
     q.waited = Math.max(0, ...q.waiting.map((w) => numOf(w.waited?.value) || 0))
   }
-  queues.sort((a, b) => (b.waiting.length > 0) - (a.waiting.length > 0) || b.waited - a.waited || b.waiting.length - a.waiting.length || a.object.localeCompare(b.object))
+  queues.sort((a, b) => (b.waiting.length > 0) - (a.waiting.length > 0) || b.waited - a.waited || b.waiting.length - a.waiting.length || a.object.localeCompare(b.object, undefined, { numeric: true }))
   const present = LOCK_READERS.filter((r) => envs[r])
   let none = ''
   if (!present.length) {
@@ -273,7 +286,7 @@ export function lockQueues(envs, graph, { now = null, engine = '' } = {}) {
       : engine === 'galera' ? 'Galera keeps no lock queues of its own: a conflict is a certification failure or a brute-force abort, shown on the Cluster tab. The node\'s metadata and row locks come from the MySQL lock readers.'
         : 'No lock reader has run on this core yet.'
   } else if (!queues.length) none = 'No lock is held or wanted in what the lock readers read.'
-  return { queues, readers: present, none }
+  return { queues, readers: present, none, notListed }
 }
 
 const mysqlWho = (who) => (/^\d/.test(who) ? `sessions ${who}` : who)
@@ -401,6 +414,8 @@ export function sessionDetail(ref, envs, graph, { verdict = null, queues = null,
       note: [to && to.kind !== 'object' && to.kind !== 'file' && to.kind !== 'disk' ? `held by ${to.label}` : '', e.since_s != null ? `for ${secText(e.since_s)}` : '', e.evidence ? `from ${e.evidence}` : ''].filter(Boolean).join(' · '), ref: to && /^(session|backend|op|client|thread):/.test(to.id) ? to.id : '' })
   }
 
+  collapseRecordHolds(holds, qs, ref, envs)
+
   const facts = factsOf(s, envs, gi, now)
   for (const f of facts) if (f.hold) holds.push(f.hold)
 
@@ -437,6 +452,54 @@ export function sessionDetail(ref, envs, graph, { verdict = null, queues = null,
     ref, id: s.id, engine: s.engine, rid: s.rid, who: s.who, state: s.state, kind: s.kind,
     chip: s.kind || (s.running ? 'running' : 'idle'), name, lead, statement: s.statement, statementNote: note,
     holds, wants, facts: facts.filter((f) => f.label), lwp: s.lwp ?? node?.lwp ?? null, behind,
+  }
+}
+
+// collapseRecordHolds: a transaction can hold thousands of record locks. The ones that block
+// someone stay, and the first RECORD_HOLDS others; the rest become one line per index and mode.
+// Locked records the reader counted but did not list (its cap) are said, from the transaction's
+// own count. holds is changed in place.
+export const RECORD_HOLDS = 20
+const RECORD_KIND = LOCK_KIND_LABEL['row lock']
+function collapseRecordHolds(holds, qs, ref, envs) {
+  const byKey = new Map(qs.map((q) => [q.key, q]))
+  const isRec = (h) => byKey.get(h.queueKey)?.kind === 'row lock'
+  const rec = holds.filter(isRec)
+  const blocking = rec.filter((h) => byKey.get(h.queueKey).waiting.some((w) => w.ref && w.ref !== ref))
+  const quiet = rec.filter((h) => !blocking.includes(h))
+  const rest = quiet.slice(RECORD_HOLDS)
+  if (rest.length) {
+    const groups = new Map()
+    for (const h of rest) {
+      const q = byKey.get(h.queueKey)
+      const g = q.granted.find((x) => x.ref === ref)
+      const where = q.object.replace(/\s+space \S+ page \S+ heap \S+$/, '')
+      const k = `${where}|${g?.mode || ''}`
+      if (!groups.has(k)) groups.set(k, { where, mode: g?.mode || '', n: 0, pages: new Set() })
+      const e = groups.get(k)
+      e.n++
+      const m = /space (\S+) page (\S+)/.exec(q.object)
+      if (m) e.pages.add(`${m[1]}:${m[2]}`)
+    }
+    const keep = new Set([...blocking, ...quiet.slice(0, RECORD_HOLDS)])
+    const others = holds.filter((h) => !isRec(h) || keep.has(h))
+    holds.length = 0
+    holds.push(...others)
+    for (const e of groups.values()) {
+      holds.push({ what: `${RECORD_KIND} ${e.mode} on ${e.where}: ${e.n.toLocaleString('en-US')} more ${e.n === 1 ? 'record' : 'records'}`,
+        note: `on ${e.pages.size.toLocaleString('en-US')} ${e.pages.size === 1 ? 'page' : 'pages'} · nobody waits for them · each is a queue in Locks` })
+    }
+  }
+  // the transaction's own count against what the reader listed
+  const rf = envs['mysql.rowlocks']?.facts?.record_locks
+  if (rf && numOf(rf.not_listed) > 0) {
+    const t = rowsOf(envs['mysql.rowlocks'], /^Transactions$/).find((x) => refOf(str(x.session), 'mysql') === ref)
+    const n = t ? numOf(t.records) : null
+    const listed = qs.filter((q) => q.kind === 'row lock' && (q.granted.some((g) => g.ref === ref) || q.waiting.some((w) => w.ref === ref))).length
+    if (n != null && n > listed) {
+      holds.push({ what: `${RECORD_KIND}s on ${(n - listed).toLocaleString('en-US')} more ${n - listed === 1 ? 'record' : 'records'}, not listed`,
+        note: `the transaction locks ${n.toLocaleString('en-US')} records; mysql.rowlocks lists ${Number(rf.listed).toLocaleString('en-US')} records of the server (cap ${Number(rf.cap).toLocaleString('en-US')})` })
+    }
   }
 }
 

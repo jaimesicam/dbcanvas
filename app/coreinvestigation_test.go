@@ -58,6 +58,22 @@ func TestCoreCaseUploadsAndAdd(t *testing.T) {
 	if !strings.Contains(string(ups[2].Data), "******** (set, 6 bytes)") {
 		t.Fatalf("all sections:\n%s", ups[2].Data)
 	}
+	// the link names the exact place: the reader and the section sent, or the root
+	if l := ups[1].Link; l.Reader != "mysql.mdl" || l.Section == nil || *l.Section != 0 || l.Root != "" {
+		t.Fatalf("section link: %+v", l)
+	}
+	if l := ups[2].Link; l.Reader != "mysql.mdl" || l.Section != nil {
+		t.Fatalf("whole-reader link: %+v", l)
+	}
+	if l := ups[0].Link; l.Reader != "" || l.Section != nil || l.Root != "" {
+		t.Fatalf("verdict link: %+v", l)
+	}
+	if b, _ := json.Marshal(ups[1].Link); !strings.Contains(string(b), `"reader":"mysql.mdl","section":0`) {
+		t.Fatalf("section 0 must be stored, not omitted: %s", b)
+	}
+	if b, _ := json.Marshal(ups[2].Link); strings.Contains(string(b), `"section"`) {
+		t.Fatalf("whole reader: no section: %s", b)
+	}
 	chain := string(ups[3].Data)
 	if ups[3].Link.View != "waits" || ups[3].Link.Root != "s:7" || !strings.Contains(chain, "  session 9 waits [mdl] on db.t for 12.5 s") ||
 		!strings.Contains(chain, "    session 11 waits [row]") {
@@ -76,6 +92,15 @@ func TestCoreCaseUploadsAndAdd(t *testing.T) {
 	it := c.Items[0]
 	if it.Medium != medCore || it.Link == nil || it.Link.Kind != "core" || it.Window.From == 0 || !it.Clock.Fixed || it.Facts.Summary == "" {
 		t.Fatalf("item: %+v", it)
+	}
+	// stored with the investigation: the section and the root come back
+	for _, x := range c.Items {
+		switch {
+		case x.Name == ups[1].Name && (x.Link.Section == nil || *x.Link.Section != 0 || x.Link.Reader != "mysql.mdl"):
+			t.Fatalf("stored section link: %+v", x.Link)
+		case x.Name == ups[3].Name && (x.Link.Root != "s:7" || x.Link.View != "waits"):
+			t.Fatalf("stored root link: %+v", x.Link)
+		}
 	}
 	// the same again: already there
 	_, skipped, _ = app.caseAdd(u, cid, ups[:1], "", nil)

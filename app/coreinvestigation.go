@@ -168,8 +168,12 @@ func coreCaseUploads(id coreID, node string, v coreVerdict, envs []*coreEnvelope
 		f := facts
 		f.Summary = what
 		data := head(what+" ("+s.Reader+")") + strings.Join(parts, "\n\n") + "\n"
-		ups = append(ups, caseUpload{Name: name + ".txt", Data: []byte(coreRefStrip(data)), Medium: medCore, Facts: &f,
-			Link: link(view, s.Reader, "", what)})
+		l := link(view, s.Reader, "", what)
+		if s.Section != nil {
+			n := *s.Section
+			l.Section = &n
+		}
+		ups = append(ups, caseUpload{Name: name + ".txt", Data: []byte(coreRefStrip(data)), Medium: medCore, Facts: &f, Link: l})
 	}
 	for _, root := range req.Roots {
 		t, label := coreRootChainText(waits, root)

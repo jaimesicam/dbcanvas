@@ -79,6 +79,7 @@ type pktTap struct {
 	decoded     *pktDecoded
 	liveRaw     []byte             // the file as read so far while the capture runs (pktlive.go)
 	ring        []pktRingSliceData // a flight recorder's slices kept (pktrecorder.go)
+	ringOpen    string             // the provisional copy of the newest slice kept: "<start>:<size>" (pktRingTake)
 }
 
 // pktTapSpec is one tap as the browser asks for it.

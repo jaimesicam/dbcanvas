@@ -15,18 +15,19 @@ import {
 } from '../../lib/coreModel.js'
 import { scriptUrl } from '../../lib/coreApi.js'
 import { RevealText, SendToCase } from './SendToCase.jsx'
-import { hasMaskRef } from '../../lib/coreSecrets.js'
+import { hasMaskRef, hasMaskNoRef } from '../../lib/coreSecrets.js'
 
 // ---------------------------------------------------------------- small parts
 
 // Marked is one value with its mark. "read" is the plain case and carries no mark; "inferred"
 // says so in a word beside the value; "absent" shows the word instead of a value. The why is a
 // tooltip on a focusable element, so the keyboard reaches it as the pointer does.
-export function Marked({ cell, mono = false, reveal }) {
+export function Marked({ cell, mono = false, reveal, rerun }) {
   const c = cellOf(cell)
   const text = show(c.value)
-  // a masked value the app can reveal (spec 12): Reveal beside it
-  if (reveal && c.state !== 'absent' && hasMaskRef(text)) return <RevealText text={text} reveal={reveal} mono={mono} />
+  // a masked value the app can reveal (spec 12): Reveal beside it; one with no ref kept here:
+  // "Run the reader again to reveal"
+  if (reveal && c.state !== 'absent' && (hasMaskRef(text) || (rerun && hasMaskNoRef(text)))) return <RevealText text={text} reveal={reveal} rerun={rerun} mono={mono} />
   if (c.state === 'absent') {
     return (
       <Hint text={c.why || 'Not in this core.'}>
@@ -91,7 +92,7 @@ export function ReaderPill({ reader }) {
 export function GenericSection({ section, ctx = {} }) {
   if (!section) return null
   if (section.kind === 'text') {
-    return <pre className="whitespace-pre-wrap break-words rounded-lg bg-surface2 p-2.5 font-mono text-[11px] leading-relaxed text-fg"><RevealText text={section.text} reveal={ctx.reveal} /></pre>
+    return <pre className="whitespace-pre-wrap break-words rounded-lg bg-surface2 p-2.5 font-mono text-[11px] leading-relaxed text-fg"><RevealText text={section.text} reveal={ctx.reveal} rerun={ctx.rerun} /></pre>
   }
   if (section.kind === 'kv') {
     return (
@@ -99,7 +100,7 @@ export function GenericSection({ section, ctx = {} }) {
         {(section.items || []).map((it, i) => (
           <Fragment key={`${it.label}-${i}`}>
             <dt className="text-muted">{it.label}</dt>
-            <dd className="min-w-0 break-words text-fg"><Marked cell={{ value: it.value, state: it.state, why: it.why }} mono={it.mono} reveal={ctx.reveal} /></dd>
+            <dd className="min-w-0 break-words text-fg"><Marked cell={{ value: it.value, state: it.state, why: it.why }} mono={it.mono} reveal={ctx.reveal} rerun={ctx.rerun} /></dd>
           </Fragment>
         ))}
       </dl>
@@ -170,7 +171,7 @@ function SectionTable({ section, ctx }) {
                   )}
                   {cols.map((c, ci) => (
                     <td key={c.key} className={`px-2 py-1.5 ${c.mono ? 'font-mono' : ''} max-w-[28rem] break-words`}>
-                      {c.key === 'wait' && cellOf(r[c.key]).value ? <KindChip kind={cellOf(r[c.key]).value} /> : <Marked cell={r[c.key]} mono={c.mono} reveal={ctx.reveal} />}
+                      {c.key === 'wait' && cellOf(r[c.key]).value ? <KindChip kind={cellOf(r[c.key]).value} /> : <Marked cell={r[c.key]} mono={c.mono} reveal={ctx.reveal} rerun={ctx.rerun} />}
                       {ci === 0 && runCard(ctx, r) && (
                         <span className="ml-1.5 whitespace-nowrap rounded-full bg-primary/15 px-1.5 py-px text-[10.5px] font-medium text-primary"
                           title="A session of the Query Runner run that took this core">{`run card: ${runCard(ctx, r)}`}</span>
@@ -187,7 +188,7 @@ function SectionTable({ section, ctx }) {
                           {extra.map((k) => (
                             <Fragment key={k}>
                               <dt className="text-muted">{k}</dt>
-                              <dd className="min-w-0 break-words"><Marked cell={r[k]} reveal={ctx.reveal} /></dd>
+                              <dd className="min-w-0 break-words"><Marked cell={r[k]} reveal={ctx.reveal} rerun={ctx.rerun} /></dd>
                             </Fragment>
                           ))}
                         </dl>
@@ -265,9 +266,13 @@ export function ByHandDrawer({ reader, api, binary, core }) {
 
 // ReaderBlock is a reader on a tab: its title and state, run / re-run, copy as text, by hand,
 // and its sections. `focus` scrolls to it and moves the keyboard there (an evidence link).
-export function ReaderBlock({ reader, env, error, ctx, onRun, focus }) {
+// `target` ({ section, reached }) is an investigation's link to this reader: once the place is
+// on screen (the one section when it has one and the result is in, else the block) it is
+// scrolled to and lit, and onReached says so.
+export function ReaderBlock({ reader, env, error, ctx, onRun, focus, target, onReached }) {
   const [hand, setHand] = useState(false)
   const head = useRef(null)
+  const secRefs = useRef([])
   useEffect(() => {
     if (!focus || !head.current) return
     head.current.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
@@ -275,12 +280,30 @@ export function ReaderBlock({ reader, env, error, ctx, onRun, focus }) {
   }, [focus])
   const st = readerState(reader)
   const sections = env?.sections || []
+  // the section the link names, when this result has it
+  const litSec = target && target.section != null && target.section < sections.length ? target.section : -1
+  // the result has come in, or will not (not run, failed, off): the place is as found as it gets
+  const settled = !!env || !!error || reader.state !== 'done'
+  useEffect(() => {
+    if (!target || target.reached || !settled) return
+    const el = (litSec >= 0 && secRefs.current[litSec]) || head.current
+    if (!el) return
+    el.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+    head.current?.focus?.({ preventScroll: true })
+    onReached?.()
+  }, [target?.n, target?.reached, settled, litSec]) // eslint-disable-line react-hooks/exhaustive-deps
+  const litBlock = !!target?.reached && litSec < 0
   const asText = () => sections.map(sectionAsText).join('\n\n')
-  // Reveal for this reader's masked values (an admin's, audited; corereaders_secrets.go)
-  const rctx = ctx.coreApi?.reveal && ctx.coreId ? { ...ctx, reveal: (ref) => ctx.coreApi.reveal(ctx.coreId, reader.id, ref) } : ctx
+  // Reveal for this reader's masked values (an admin's, audited; corereaders_secrets.go); a mask
+  // with no value kept here offers to run just this reader again (its new result names refs)
+  const rerun = !reader.applies ? null : onRun ? () => onRun(reader.id)
+    : ctx.coreApi?.run && ctx.coreId ? () => ctx.coreApi.run(ctx.coreId, reader.id) : null
+  const rctx = ctx.coreApi?.reveal && ctx.coreId
+    ? { ...ctx, reveal: (ref) => ctx.coreApi.reveal(ctx.coreId, reader.id, ref), rerun } : ctx
   const id = `core-reader-${reader.id}`
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className={`ui-card rounded-xl border bg-surface ${focus ? 'ring-2 ring-primary/40' : ''}`}>
+    <section id={id} aria-labelledby={`${id}-h`} data-linked={target ? (litSec >= 0 ? `section-${litSec}` : 'reader') : undefined}
+      className={`ui-card rounded-xl border bg-surface ${focus || litBlock ? 'ring-2 ring-primary/40' : ''}`}>
       <div className="ui-card-head flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
         <h3 id={`${id}-h`} ref={head} tabIndex={-1} className="text-sm font-semibold text-fg focus:outline-none">
           {sections.length === 1 && sections[0].title ? sections[0].title : reader.title}
@@ -313,8 +336,19 @@ export function ReaderBlock({ reader, env, error, ctx, onRun, focus }) {
           <p className="text-xs text-muted">What it read before it stopped:</p>
         )}
         {sections.map((s, i) => (
-          <div key={i} className="space-y-1.5">
-            {sections.length > 1 && s.title && <h4 className="text-xs font-semibold text-fg">{s.title}</h4>}
+          <div key={i} id={`${id}-s${i}`} ref={(el) => { secRefs.current[i] = el }}
+            className={`space-y-1.5 ${litSec === i && target?.reached ? '-m-1.5 rounded-lg p-1.5 ring-2 ring-primary/40' : ''}`}>
+            {sections.length > 1 && (s.title || (ctx.coreApi?.toCase && ctx.coreId)) && (
+              <div className="flex items-center gap-2">
+                {s.title && <h4 className="text-xs font-semibold text-fg">{s.title}</h4>}
+                {ctx.coreApi?.toCase && ctx.coreId && (
+                  <span className="ml-auto">
+                    <SendToCase api={ctx.coreApi} coreId={ctx.coreId} node={ctx.node} what={{ sections: [{ reader: reader.id, section: i }] }}
+                      label="Send this section" variant="ghost" />
+                  </span>
+                )}
+              </div>
+            )}
             <GenericSection section={s} ctx={rctx} />
           </div>
         ))}

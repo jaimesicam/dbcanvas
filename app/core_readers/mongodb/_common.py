@@ -201,19 +201,69 @@ def bson_doc(buf, pos=0, arr=False):
 SECRET = re.compile(r"pass(word|wd)?|pwd|secret|key(file)?$|credential|token|saslContinue|payload|storedKey|serverKey", re.I)
 
 
-def mask_bson(o):
-    """mask secret-looking BSON keys (values only; documents are walked)"""
+def mg_hide(value, label):
+    """one secret, masked: "******** (set, N bytes[, ref sN])" through _lib/mask.py's masked() when
+    _lib is inlined (in a run by the app the ref is what Reveal answers), else "<masked>" (loaded bare)"""
+    mk = globals().get("masked")
+    if mk is None:
+        return "<masked>"
+    if globals().get("dbc_raw") and dbc_raw():
+        return value
+    if isinstance(value, bool) or value is None:
+        value = json.dumps(value)
+    elif not isinstance(value, (str, bytes, bytearray)):
+        value = str(value)
+    return mk(value, label) if value != "" else value
+
+
+_URL_PW = re.compile(r"(://[^:/@\s\"]+:)([^@/\s\"]+)(@)")
+
+
+def mg_url(s):
+    """a connection string's user:password@ masked (mask_url when _lib is inlined)"""
+    if not isinstance(s, str) or "://" not in s or "@" not in s:
+        return s
+    if globals().get("masked") is None:
+        return _URL_PW.sub(lambda m: m.group(1) + "<masked>" + m.group(3), s)
+    if globals().get("dbc_raw") and dbc_raw():
+        return s
+    return _URL_PW.sub(lambda m: m.group(1) + masked(m.group(2), "connection string password") + m.group(3), s)
+
+
+def mask_bson(o, path="", cmd=None):
+    """mask secret-looking BSON keys (values only; documents are walked; BinData under a secret key
+    is masked whole) and passwords in connection strings. A masked value's label names the command
+    and the field ("createUser pwd") or its path ("security.keyFile")."""
     if isinstance(o, dict):
-        return dict((k, ("<masked>" if SECRET.search(k) and not isinstance(v, (dict, list)) else mask_bson(v))) for k, v in o.items())
-    if isinstance(o, list): return [mask_bson(x) for x in o]
+        if not path and cmd is None and o:
+            k0 = next(iter(o)); v0 = o[k0]
+            cmd = k0 if isinstance(v0, (str, int, float)) and not isinstance(v0, bool) and not SECRET.search(k0) else ""
+        out = {}
+        for k, v in o.items():
+            p = (path + "." + k) if path else k
+            if SECRET.search(k) and not isinstance(v, list) and (not isinstance(v, dict) or "$binary" in v or "$uuid" in v):
+                if isinstance(v, dict):
+                    v = dict(v)
+                    hk = "$binary" if "$binary" in v else "$uuid"
+                    v[hk] = mg_hide(v[hk], ((cmd + " ") if cmd and not path else "") + p + " (hex)")
+                    out[k] = v
+                else:
+                    out[k] = mg_hide(v, ((cmd + " ") if cmd and not path else "") + p)
+            else:
+                out[k] = mask_bson(v, p, cmd)
+        return out
+    if isinstance(o, list): return [mask_bson(x, path, cmd) for x in o]
+    if isinstance(o, str): return mg_url(o)
     return o
 
 
-LOG_SECRET = re.compile(r'("(?:[A-Za-z_]*(?:pass(?:word|wd)?|pwd|secret|keyFile|credential|token|payload))"\s*:\s*)"[^"]*"', re.I)
+LOG_SECRET = re.compile(r'("([A-Za-z_]*(?:pass(?:word|wd)?|pwd|secret|keyFile|credential|token|payload))"\s*:\s*)"((?:[^"\\]|\\.)*)"', re.I)
 
 
 def mask_log_line(s):
-    return LOG_SECRET.sub(r'\1"<masked>"', s)
+    """a log line's secret-looking JSON string values and connection-string passwords masked"""
+    s = LOG_SECRET.sub(lambda m: m.group(1) + '"' + mg_hide(m.group(3), "log " + m.group(2)) + '"', s)
+    return mg_url(s)
 
 
 def bsonobj(v, cap=1 << 20):

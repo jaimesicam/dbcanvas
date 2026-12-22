@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Card, Button } from '../components/ui.jsx'
 import { casesApi } from '../lib/casesApi.js'
-import { sendHandoff, useHandoff } from '../lib/handoff.js'
+import { nudgeHandoff, sendHandoff, useHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { useDialog } from '../components/Dialog.jsx'
 import { fmtDateTime } from '../lib/time.js'
@@ -426,9 +426,11 @@ function Chip({ it, c, hover, setHover, onError }) {
 
 async function openInReader(c, it, onError) {
   if (it.link?.kind === 'core' && it.link.core) {
-    // sent from the Core dump page: back to that core's view (coreinvestigation.go)
+    // sent from the Core dump page: back to that core's view, and to the reader, section or wait
+    // root the item holds (coreinvestigation.go; CoreViews.jsx linkTarget)
     sendHandoff('dbcanvas.openCoreAt', JSON.stringify(it.link))
     location.hash = 'diagnose/core-dump'
+    nudgeHandoff()
     return
   }
   if (it.medium === 'pt-stalk') {

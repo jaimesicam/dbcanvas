@@ -228,7 +228,7 @@ func buildAPIRoutes() []apiRoute {
 		{Method: "POST", Path: "/api/system/docker/check", Group: gMeta, ReadOnly: true, Handler: m((*App).handleDockerCheck),
 			Summary: "Checks now whether Docker answers, and returns the answer as GET /api/system/docker does."},
 		{Method: "GET", Path: "/api/system/audit", Group: gMeta, Auth: authAdmin, Handler: m((*App).handleAuditList),
-			Summary: "The audit log, newest first (?limit=, at most 1000): who did what that must be answerable for later — today every Reveal of a core's masked value (who, when, core, reader, field; never the value)."},
+			Summary: "The audit log, newest first (?limit=, at most 1000, default 200; ?before= an entry id for the page after: next in the answer, 0 when none): who did what that must be answerable for later — today every Reveal of a core's masked value (who, when, core, reader, field; never the value)."},
 		{Method: "GET", Path: "/api/system/doctor", Group: gMeta, Auth: authAdmin, Handler: m((*App).handleDoctor),
 			Summary: "Checks on this installation: Docker, the architecture, node images, the version catalogues, the data folder, disk space, the encryption key, node passwords, stack networks, k3d and the bundled files. Each ok, warn or fail with what to do (dbcanvas doctor)."},
 

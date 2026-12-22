@@ -814,3 +814,44 @@ func TestCoreTimeMergedSourceNotRepeated(t *testing.T) {
 		}
 	}
 }
+
+// mysql.rowlocks lists every locked record, not only those with a waiter: the embedded script
+// writes the two record tables the Locks tab reads by title (coreSessions.js) and the
+// record_locks fact with what its cap left out, and an envelope carrying them parses whole.
+func TestCoreRowlocksEveryRecord(t *testing.T) {
+	reg, err := coreReaders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd := reg.get("mysql.rowlocks")
+	if rd == nil {
+		t.Fatal("mysql.rowlocks is not embedded")
+	}
+	for _, want := range []string{
+		`"Record lock queues (records with a waiter)"`, `"Record locks held (every locked record)"`,
+		`env.fact("record_locks"`, "REC_LOCK_CAP = 2000", `fld(t, "lock")["trx_locks"]`,
+	} {
+		if !strings.Contains(rd.body, want) {
+			t.Errorf("the served mysql.rowlocks has no %s", want)
+		}
+	}
+	out := `<<DBCANVAS mysql.rowlocks>> {"reader":"mysql.rowlocks","v":1,"ok":true,"sections":[` +
+		`{"title":"Record locks held (every locked record)","kind":"table","columns":[{"key":"record","label":"Record"}],` +
+		`"rows":[{"record":"t.PRIMARY space 3 page 4 heap 2","trx":"trx 10 (conn 1)","mode":"X,REC_NOT_GAP","status":"GRANTED","note":""}]}],` +
+		`"facts":{"record_locks":{"records":2500,"listed":2000,"not_listed":500,"cap":2000}},` +
+		`"fields":{"record_locks":{"state":"read","why":"500 more locked records not listed (cap 2000 records)"}}}`
+	env, _, err := parseCoreEnvelope(out, "mysql.rowlocks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rf struct {
+		Records   int `json:"records"`
+		NotListed int `json:"not_listed"`
+	}
+	if err := json.Unmarshal(env.Facts["record_locks"], &rf); err != nil || rf.Records != 2500 || rf.NotListed != 500 {
+		t.Fatalf("record_locks fact: %+v %v", rf, err)
+	}
+	if len(env.Sections) != 1 || !strings.Contains(string(env.Sections[0]), "every locked record") || env.Fields["record_locks"] == nil {
+		t.Fatalf("envelope: %+v", env)
+	}
+}

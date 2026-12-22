@@ -3,24 +3,28 @@ package main
 // pktcore.go — a core of the server at a flight recorder's hit (core dump spec section 3, "At a
 // moment"; Packets spec 7.7).
 //
-// A ring with coreAtHit takes a live core of a tapped database server when its first trigger
-// fires: the same take as Take a core's live core (the probe, then DBCanvas's core writer via the
+// A ring with coreAtHit takes a live core of a tapped database server when a trigger fires: the same take as Take a core's live core (the probe, then DBCanvas's core writer via the
 // collector; gcore only where python3 is missing; never an abort, never left stopped), collected
 // for the analyzer the usual way. The take is recorded as the Query Runner's are (coreqrlink.go,
 // source "packets"), so the core's Overview says "Taken at the Packets hit … (capture …)", and the
-// capture's recorder.core names the core, by its Core dump id once an analysis client lists it.
-// One core per recording: a re-arming recorder takes it at its first hit only (a core pauses the
-// server; one per hit would change what the next hits record).
+// capture's recorder.cores names each core, by its Core dump id once an analysis client lists it
+// (recorder.core is the latest of them). A re-arming recorder takes one core per hit, up to
+// pktCoresMax per recording, and none while the previous take is still running: a core pauses the
+// server, and a take at every hit of a busy trigger would change what the next hits record.
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// pktCoresMax is how many cores a recording takes at its hits.
+const pktCoresMax = 3
 
 // pktHitCore is the core taken at a hit, as the capture shows it.
 type pktHitCore struct {
@@ -90,34 +94,83 @@ func pktCoreAtHitCheck(c *pktCapture) error {
 	return nil
 }
 
-// pktCoreAtHit starts the take at a hit, once per recording.
+// pktCoreAtHit starts the take at a hit: one per hit, up to pktCoresMax per recording, and none
+// while the previous take is still running (a note says why a hit has none).
 func (a *App) pktCoreAtHit(c *pktCapture, h pktRecorderHit) {
 	c.mu.Lock()
-	if c.ring == nil || !c.ring.CoreAtHit || c.Recorder == nil || c.Recorder.Core != nil {
+	if c.ring == nil || !c.ring.CoreAtHit || c.Recorder == nil {
 		c.mu.Unlock()
+		return
+	}
+	hit := len(c.Recorder.Hits)
+	cores := c.Recorder.Cores
+	if len(cores) == 0 && c.Recorder.Core != nil {
+		cores = []pktHitCore{*c.Recorder.Core} // a capture stored before cores
+	}
+	skip := ""
+	for _, x := range cores {
+		if x.Hit == hit {
+			c.mu.Unlock()
+			return // this hit has its core
+		}
+		if x.State == "taking" {
+			skip = fmt.Sprintf("no core at hit %d: the core of hit %d was still being taken", hit, x.Hit)
+		}
+	}
+	if skip == "" && len(cores) >= pktCoresMax {
+		skip = fmt.Sprintf("no core at hit %d: a recording takes at most %d cores", hit, pktCoresMax)
+	}
+	if skip != "" {
+		c.mu.Unlock()
+		c.recNote(skip)
 		return
 	}
 	t := pktCoreTap(c, h.Tap)
 	if t == nil {
-		c.Recorder.Core = &pktHitCore{State: "failed", Hit: len(c.Recorder.Hits), HitTS: h.TS, Message: "no tapped node is a database server"}
+		pktCoreSetLocked(c, pktHitCore{State: "failed", Hit: hit, HitTS: h.TS, Message: "no tapped node is a database server"})
 		c.mu.Unlock()
 		return
 	}
-	hc := &pktHitCore{State: "taking", StackID: t.StackID, NodeID: t.NodeID, Label: t.Label, Hit: len(c.Recorder.Hits), HitTS: h.TS,
+	hc := pktHitCore{State: "taking", StackID: t.StackID, NodeID: t.NodeID, Label: t.Label, Hit: hit, HitTS: h.TS,
 		Message: "taking a live core of " + t.Label}
-	c.Recorder.Core = hc
+	pktCoreSetLocked(c, hc)
 	engine := coreTakeEngine(t.NodeType)
 	c.mu.Unlock()
-	go a.pktTakeCore(c, *hc, engine, h)
+	go a.pktTakeCore(c, hc, engine, h)
 }
 
-// pktCoreSet replaces the capture's core record (never changed in place: public() copies the
-// recorder shallowly) and keeps it on disk when the capture is.
+// pktCoreSetLocked puts a hit's core record in recorder.cores, in place of the one of the same
+// hit, and makes recorder.core the latest. Neither is changed in place: public() copies the
+// recorder shallowly. Called with c.mu held.
+func pktCoreSetLocked(c *pktCapture, hc pktHitCore) {
+	rec := c.Recorder
+	if rec == nil {
+		return
+	}
+	old := rec.Cores
+	if len(old) == 0 && rec.Core != nil {
+		old = []pktHitCore{*rec.Core}
+	}
+	cores := make([]pktHitCore, 0, len(old)+1)
+	done := false
+	for _, x := range old {
+		if x.Hit == hc.Hit && !done {
+			x, done = hc, true
+		}
+		cores = append(cores, x)
+	}
+	if !done {
+		cores = append(cores, hc)
+	}
+	sort.SliceStable(cores, func(i, j int) bool { return cores[i].Hit < cores[j].Hit })
+	last := cores[len(cores)-1]
+	rec.Cores, rec.Core = cores, &last
+}
+
+// pktCoreSet records a hit's core (pktCoreSetLocked) and keeps it on disk when the capture is.
 func pktCoreSet(c *pktCapture, hc pktHitCore) {
 	c.mu.Lock()
-	if c.Recorder != nil {
-		c.Recorder.Core = &hc
-	}
+	pktCoreSetLocked(c, hc)
 	stored := c.Stored
 	c.mu.Unlock()
 	if stored {
@@ -195,24 +248,34 @@ func (a *App) pktTakeCore(c *pktCapture, hc pktHitCore, engine string, h pktReco
 		hc.Message += "; it is being collected for the Core dump page"
 	}
 	recordCoreQRLink(coreQRLink{Source: coreLinkPackets, Kind: "gcore", Server: hc.Label, At: now, StackID: hc.StackID, NodeID: hc.NodeID,
-		CorePath: core, CoreDir: hc.CoreDir, CaptureID: c.ID, HitWhat: h.What, AfterHitMs: hc.AfterMs})
+		CorePath: core, CoreDir: hc.CoreDir, CaptureID: c.ID, Hit: hc.Hit, HitWhat: h.What, AfterHitMs: hc.AfterMs})
 	pktCoreSet(c, hc)
 }
 
 const pktCoreNotCollected = "; it was not collected: collect it from the node's cores on the Core dump page"
 
-// pktCoreIDFill names the core taken at the hit by its Core dump id, once an analysis client
+// pktCoreIDFill names each core taken at a hit by its Core dump id, once an analysis client
 // lists it (or its collection is recorded): the capture's link to the core's Overview.
 func (a *App) pktCoreIDFill(pub *pktCapture) {
 	if pub.Recorder == nil || pub.Recorder.Core == nil {
 		return
 	}
-	hc := *pub.Recorder.Core
-	if hc.CoreID == "" && hc.CoreDir != "" {
-		hc.CoreID = a.coreIDForDir(hc.CoreDir, hc.CoreName)
+	fill := func(hc pktHitCore) pktHitCore {
+		if hc.CoreID == "" && hc.CoreDir != "" {
+			hc.CoreID = a.coreIDForDir(hc.CoreDir, hc.CoreName)
+		}
+		if hc.State == "taken" && hc.CoreDir == "" && !strings.HasSuffix(hc.Message, pktCoreNotCollected) {
+			hc.Message += pktCoreNotCollected
+		}
+		return hc
 	}
-	if hc.State == "taken" && hc.CoreDir == "" && !strings.HasSuffix(hc.Message, pktCoreNotCollected) {
-		hc.Message += pktCoreNotCollected
-	}
+	hc := fill(*pub.Recorder.Core)
 	pub.Recorder.Core = &hc
+	if len(pub.Recorder.Cores) > 0 {
+		cores := make([]pktHitCore, len(pub.Recorder.Cores))
+		for i, x := range pub.Recorder.Cores {
+			cores[i] = fill(x)
+		}
+		pub.Recorder.Cores = cores
+	}
 }

@@ -173,6 +173,83 @@ class Rowlocks(unittest.TestCase):
         self.assertTrue(self.R.xid_text(1, b"MySQLXid\xfc]v\x07\x00\x00\x00\x00\xa1\x12\x02\x00", b"").startswith("internal binlog XA"))
         self.assertEqual(self.R.xid_text(1, b"\x01\x02", b"b"), "formatID=1 gtrid=0x0102 bqual='b'")
 
+    # ---- every locked record (granted locks nobody waits for included)
+    def test_bitmap_decoding(self):
+        r = self.R
+        # a next-key range lock on a page: supremum (1) and heaps 2..4, then heap 9 in the 2nd byte
+        self.assertEqual(r.heaps_of(b"\x1e\x02", 16), [1, 2, 3, 4, 9])
+        self.assertEqual(r.heaps_of(b"\xff", 3), [0, 1, 2])                # bits past n_bits ignored
+        self.assertEqual(r.heaps_of(b"\x80", 64), [7])                      # short bitmap: no IndexError
+        self.assertEqual(r.heaps_of(b"", 0), [])
+        self.assertEqual(r.heaps_of(b"\x01", None), [])
+        bm = bytearray(1024 // 8); bm[1000 >> 3] |= 1 << (1000 & 7)
+        self.assertEqual(r.heaps_of(bytes(bm), 1024), [1000])
+        self.assertEqual(r.bitmap_bytes(0), 0)
+        self.assertEqual(r.bitmap_bytes(1), 1)
+        self.assertEqual(r.bitmap_bytes(72), 9)
+        self.assertIsNone(r.bitmap_bytes(-1))
+        self.assertIsNone(r.bitmap_bytes(r.MAX_N_BITS + 1))                 # a torn lock_t
+        self.assertIsNone(r.bitmap_bytes(None))
+
+    def lk(self, trx, tm, space, page, heaps, table="`lab`.`t`", index="PRIMARY"):
+        return {"addr": id(heaps), "trx": trx, "tm": tm, "space": space, "page": page, "heaps": heaps,
+                "table": table, "index": index}
+
+    def test_records_of_and_rows_without_waiters(self):
+        r = self.R
+        xr = self.tm("X", "REC_NOT_GAP")
+        locks = [self.lk(10, xr, 3, 4, [2, 3]), self.lk(11, self.tm("S", "REC_NOT_GAP"), 3, 4, [3]),
+                 {"trx": 10, "tm": 1 | r.LOCK_TABLE, "table": "`lab`.`t`"}]           # a table lock: no record
+        recs = r.records_of(locks)
+        self.assertEqual(sorted(recs), [(3, 4, 2), (3, 4, 3)])
+        keys, more = r.capped_records(recs)
+        self.assertEqual((keys, more), ([(3, 4, 2), (3, 4, 3)], 0))
+        rows = r.held_rows(recs, keys, lambda t: "trx %d (conn %d)" % (t, t + 100))
+        self.assertEqual([(x["record"], x["trx"], x["mode"], x["status"]) for x in rows], [
+            ("`lab`.`t`.PRIMARY space 3 page 4 heap 2", "trx 10 (conn 110)", "X,REC_NOT_GAP", "GRANTED"),
+            ("`lab`.`t`.PRIMARY space 3 page 4 heap 3", "trx 10 (conn 110)", "X,REC_NOT_GAP", "GRANTED"),
+            ("`lab`.`t`.PRIMARY space 3 page 4 heap 3", "trx 11 (conn 111)", "S,REC_NOT_GAP", "GRANTED")])
+
+    def test_held_rows_notes_and_queue_order(self):
+        r = self.R
+        g = self.lk(1, self.tm("X"), 5, 6, [1]); w = self.lk(2, self.tm("X", "GAP", "II", wait=True), 5, 6, [1])
+        gap = self.lk(3, self.tm("S", "GAP"), 5, 7, [4])
+        recs = r.records_of([w, g, gap])
+        keys, _ = r.capped_records(recs)
+        self.assertEqual(keys[0], (5, 6, 1))                                 # the record with a waiter first
+        rows = r.held_rows(recs, keys, str, order={(5, 6, 1): [g, w]})
+        self.assertEqual([(x["trx"], x["status"]) for x in rows[:2]], [("1", "GRANTED"), ("2", "WAITING")])
+        self.assertTrue(rows[0]["note"].startswith("supremum"))
+        self.assertEqual(rows[2]["mode"], "S,GAP")
+        self.assertEqual(rows[2]["note"], "gap before the record only")
+
+    def test_cap(self):
+        r = self.R
+        big = self.lk(7, self.tm("X"), 9, 100, list(range(2, 2002)))       # 2000 records on one page
+        other = self.lk(7, self.tm("X"), 9, 101, list(range(2, 502)))      # 500 more
+        waiter = self.lk(8, self.tm("X", "REC_NOT_GAP", wait=True), 9, 101, [501])
+        recs = r.records_of([big, other, waiter])
+        self.assertEqual(len(recs), 2500)
+        keys, more = r.capped_records(recs, cap=2000)
+        self.assertEqual((len(keys), more), (2000, 500))
+        self.assertEqual(keys[0], (9, 101, 501))                             # never cut: the waited-for record
+        self.assertEqual(keys[1], (9, 100, 2))
+        rows = r.held_rows(recs, keys, str)
+        self.assertEqual(len(rows), 2001)                                    # 2000 records, one with 2 locks
+        text, fact = r.records_summary(len(recs), len(keys), more, cap=2000)
+        self.assertEqual(text, "2500 (the first 2000 listed, 500 more not listed)")
+        self.assertEqual(fact, {"records": 2500, "listed": 2000, "not_listed": 500, "cap": 2000})
+        self.assertEqual(r.records_summary(3, 3, 0)[0], "3")
+        self.assertEqual(r.capped_records(recs, cap=0), ([], 2500))
+        self.assertEqual(r.REC_LOCK_CAP, 2000)
+
+    def test_unknown_page_ids_sort(self):
+        r = self.R
+        recs = r.records_of([self.lk(1, self.tm("X"), None, None, [2]), self.lk(2, self.tm("X"), 1, 2, [3])])
+        keys, more = r.capped_records(recs)
+        self.assertEqual((keys, more), ([(1, 2, 3), (None, None, 2)], 0))
+        self.assertIn("space None page None heap 2", r.held_rows(recs, keys, str)[1]["record"])
+
 
 class Sessions(unittest.TestCase):
     def test_user_vars(self):

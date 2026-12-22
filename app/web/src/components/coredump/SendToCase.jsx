@@ -3,6 +3,9 @@
 //   RevealText: a masked value with a Reveal ref (lib/coreSecrets.js) gets a Reveal button. The
 //     value comes from POST …/readers/{rid}/reveal (admin only, written to the audit log), stays
 //     on screen for 30 s and is hidden again; it is never kept, copied as text or sent anywhere.
+//     A masked value without a ref (read by hand, on another DBCanvas, or before Reveal existed),
+//     or one Reveal answers 404 for, gets "Run the reader again to reveal" instead: rerun() runs
+//     just that reader again, and its new result names refs, so Reveal is offered then.
 //   SendToCase: "Send to an investigation" (spec 9; the mockup's button beside "Compare with
 //     another core"): the verdict, chosen readers' sections or a wait root's chain go into a new or
 //     an existing investigation as evidence, each linking back to this core's view
@@ -11,27 +14,79 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../ui.jsx'
 import { casesApi } from '../../lib/casesApi.js'
-import { splitMasked, hasMaskRef, REVEAL_SECONDS } from '../../lib/coreSecrets.js'
+import { splitMasked, hasMaskRef, hasMaskNoRef, NOT_KEPT_TEXT, REVEAL_SECONDS } from '../../lib/coreSecrets.js'
 
-// RevealText: text with its masked values; reveal(ref) → Promise<{value, showS}>.
-export function RevealText({ text, reveal, mono = false }) {
-  if (!reveal || !hasMaskRef(text)) return <span className={mono ? 'font-mono' : ''}>{text}</span>
+// RevealText: text with its masked values; reveal(ref) → Promise<{value, showS}>; rerun() → Promise
+// runs the reader again (for masks this DBCanvas keeps no value of).
+export function RevealText({ text, reveal, rerun, mono = false }) {
+  const withRef = reveal && hasMaskRef(text)
+  const noRef = reveal && rerun && hasMaskNoRef(text)
+  if (!withRef && !noRef) return <span className={mono ? 'font-mono' : ''}>{text}</span>
   return (
     <span className={mono ? 'font-mono' : ''}>
-      {splitMasked(text).map((p, i) => (p.ref ? <Masked key={i} bytes={p.bytes} ref_={p.ref} reveal={reveal} /> : <span key={i}>{p.text}</span>))}
+      {splitMasked(text).map((p, i) => (p.ref ? <Masked key={i} bytes={p.bytes} ref_={p.ref} reveal={reveal} rerun={rerun} />
+        : p.masked ? (rerun ? <NotKept key={i} bytes={p.bytes} rerun={rerun} /> : <span key={i}>{`******** (set, ${p.bytes} bytes)`}</span>)
+          : <span key={i}>{p.text}</span>))}
     </span>
   )
 }
 
-function Masked({ bytes, ref_, reveal }) {
+// RerunToReveal: the action for a masked value with nothing kept here.
+function RerunToReveal({ rerun, why = NOT_KEPT_TEXT }) {
+  const [st, setSt] = useState('') // '' | 'running' | 'started' | error text
+  const go = async () => {
+    setSt('running')
+    try { await rerun(); setSt('started') } catch (e) { setSt(e?.message || 'the reader could not be started') }
+  }
+  return (
+    <>
+      <button type="button" onClick={go} disabled={st === 'running' || st === 'started'} title={why} data-rerun-reveal="1"
+        className="rounded border px-1 text-[10px] text-muted hover:bg-surface2 hover:text-fg disabled:opacity-50">
+        {st === 'running' ? 'Starting…' : 'Run the reader again to reveal'}
+      </button>
+      {st === 'started' && <span className="text-[10px] text-muted" aria-live="polite">Reading again: Reveal is offered when it is done</span>}
+      {st && st !== 'running' && st !== 'started' && <span className="text-[10px] text-danger">{st}</span>}
+    </>
+  )
+}
+
+function NotKept({ bytes, rerun }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1" data-mask-noref="1">
+      <span>{`******** (set, ${bytes} bytes)`}</span>
+      <RerunToReveal rerun={rerun} why="This result names no Reveal ref: it was read by hand, on another DBCanvas, or before Reveal existed. Running the reader again here keeps the value for Reveal." />
+    </span>
+  )
+}
+
+// revealFailure: what a refused Reveal shows. 404: the value is not kept on this DBCanvas (the
+// result came from elsewhere, or the reader has not run here since): offer to run it again.
+export function revealFailure(e) {
+  if (e?.status === 404) return { gone: true, err: '' }
+  return { gone: false, err: e?.status === 403 ? 'Only an admin can reveal it' : (e?.message || 'Reveal failed') }
+}
+
+// RevealGone: a masked value whose Reveal answered 404, with the words and the action.
+export function RevealGone({ bytes, rerun }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <span>{`******** (set, ${bytes} bytes)`}</span>
+      <span className="text-[10px] text-muted" data-reveal-gone="1">{NOT_KEPT_TEXT}</span>
+      {rerun && <RerunToReveal rerun={rerun} />}
+    </span>
+  )
+}
+
+function Masked({ bytes, ref_, reveal, rerun }) {
   const [shown, setShown] = useState(null) // { value, left }
   const [err, setErr] = useState('')
+  const [gone, setGone] = useState(false) // Reveal said 404: the value is not kept here
   const [busy, setBusy] = useState(false)
   const timer = useRef(null)
   useEffect(() => () => clearInterval(timer.current), [])
   const hide = () => { clearInterval(timer.current); setShown(null) }
   const go = async () => {
-    setErr(''); setBusy(true)
+    setErr(''); setGone(false); setBusy(true)
     try {
       const r = await reveal(ref_)
       const secs = Math.min(Number(r?.showS) || REVEAL_SECONDS, REVEAL_SECONDS)
@@ -42,7 +97,8 @@ function Masked({ bytes, ref_, reveal }) {
         return { ...s, left: s.left - 1 }
       }), 1000)
     } catch (e) {
-      setErr(e.status === 403 ? 'Only an admin can reveal it' : e.message)
+      const f = revealFailure(e)
+      setGone(f.gone); setErr(f.err)
     } finally { setBusy(false) }
   }
   if (shown) {
@@ -54,9 +110,10 @@ function Masked({ bytes, ref_, reveal }) {
       </span>
     )
   }
+  if (gone) return <RevealGone bytes={bytes} rerun={rerun} />
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <span>******** (set, {bytes} bytes)</span>
+      <span>{`******** (set, ${bytes} bytes)`}</span>
       <button type="button" onClick={go} disabled={busy}
         title="Show the value for 30 seconds. Needs the admin right; the reveal is written to the audit log."
         className="rounded border px-1 text-[10px] text-muted hover:bg-surface2 hover:text-fg disabled:opacity-50">

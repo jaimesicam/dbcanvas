@@ -1,6 +1,6 @@
 # valkey.persistence — persistence (RDB/AOF child, last save, AOF buffer and fsync state), the
 # background (bio) job queues ("the main thread waits on an fsync"), ACL users (flags and number of
-# passwords, never the hashes), the ACL LOG, and where credentials sit in the core (never their values).
+# passwords, never the hashes), the ACL LOG, and where credentials sit in the core (masked: length, and a Reveal ref in a run by the app).
 # Run: DBC_TYPE_DONOR=<unstripped valkey-server> gdb -q -batch -nx -x persistence.py /usr/bin/valkey-server CORE
 # Verified on Percona Valkey 9.1.5 (el9 aarch64): lastsave, AOF state, bio queues (all 0) equal to INFO
 # persistence (lab 08-persistence-bio-acl.py). A fork child, a stuck fsync and ACL LOG entries were not
@@ -492,35 +492,63 @@ def slot_ranges(bitmap):
 
 
 # -- secrets
+def vk_hide(value, label):
+    """one secret, masked: "******** (set, N bytes[, ref sN])" through _lib/mask.py's masked() when
+    _lib is inlined (in a run by the app the ref is what Reveal answers), else "********" (loaded bare)"""
+    mk = globals().get("masked")
+    if mk is None:
+        return "********"
+    if value is None or value == "":
+        return value
+    if globals().get("dbc_raw") and dbc_raw():
+        return value
+    return mk(value, label)
+
+
 def vk_mask_argv(args):
     """never show credentials (pure): AUTH <all>, HELLO ... AUTH user pass, MIGRATE ... AUTH pass |
     AUTH2 user pass, ACL SETUSER >pass <pass #hash !hash, CONFIG SET *pass*|*auth* values"""
     if not args: return args
     c = args[0].lower(); out = list(args)
-    if c == "auth": return [args[0]] + ["********"] * (len(args) - 1)
+    if c == "auth": return [args[0]] + [vk_hide(a, "AUTH argument") for a in args[1:]]
     for i, a in enumerate(args):
         if i == 0: continue
         al = a.lower()
         if c == "migrate":
-            if al == "auth" and i + 1 < len(out): out[i + 1] = "********"
-            if al == "auth2" and i + 2 < len(out): out[i + 2] = "********"
+            if al == "auth" and i + 1 < len(out): out[i + 1] = vk_hide(args[i + 1], "MIGRATE AUTH password")
+            if al == "auth2" and i + 2 < len(out): out[i + 2] = vk_hide(args[i + 2], "MIGRATE AUTH2 password")
         elif al in ("auth", "auth2"):
-            for j in (i + 1, i + 2):
-                if j < len(out): out[j] = "********"
+            for j, what in ((i + 1, "user"), (i + 2, "password")):
+                if j < len(out): out[j] = vk_hide(args[j], "%s %s %s" % (args[0].upper(), a.upper(), what))
     if c == "acl":
-        out = [a if i < 3 or a[:1] not in "><#!" else a[:1] + "********" for i, a in enumerate(out)]
+        out = [a if i < 3 or a[:1] not in "><#!" else a[:1] + vk_hide(a[1:], "ACL %s %s" % (
+            "SETUSER" if len(args) < 2 else args[1].upper(), "password" if a[:1] in "><" else "password hash"))
+               for i, a in enumerate(out)]
     if c == "config" and len(args) > 2 and args[1].lower() == "set":
         for i in range(2, len(out) - 1, 2):
-            if re.search(r"pass|auth", out[i].lower()): out[i + 1] = "********"
+            if re.search(r"pass|auth", out[i].lower()): out[i + 1] = vk_hide(args[i + 1], "CONFIG SET " + args[i])
     return out
 
 
-def mask_raw(s):
-    return "[hidden: buffer contains AUTH/HELLO/pass]" if re.search(r"auth|hello|pass", s, re.I) else s
+def mask_raw(s, label="query buffer"):
+    """a raw buffer (RESP) that may hold AUTH/HELLO/a password: hidden whole; with _lib inlined the
+    hidden buffer is masked too (length, and a Reveal ref in a run by the app)"""
+    if not re.search(r"auth|hello|pass", s, re.I):
+        return s
+    hid = "[hidden: buffer contains AUTH/HELLO/pass]"
+    if globals().get("masked") is None:
+        return hid
+    if globals().get("dbc_raw") and dbc_raw():
+        return s
+    return hid + " " + vk_hide(s, label)
 
 
-def mask_val(s):
-    return "(empty)" if not s else "******** (set, %d bytes)" % len(s)
+def mask_val(s, label=None):
+    """a sensitive config's value: (empty), or ******** (set, N bytes[, ref sN])"""
+    if not s: return "(empty)"
+    if globals().get("masked") is None:
+        return "******** (set, %d bytes)" % len(s.encode("utf-8") if isinstance(s, str) else s)
+    return vk_hide(s, label or "sensitive config")
 
 
 # -- version: VALKEY_VERSION is a literal in .rodata, beside REDIS_VERSION ("7.2.4", kept for compatibility)
@@ -707,19 +735,29 @@ def body(env):
         for v in list_iter(lp, 50):
             e = v.cast(et).dereference()
             log.append({"count": I(e["count"]), "reason": ACL_REASON.get(I(e["reason"]), I(e["reason"])), "object": esc(sds(e["object"], 80)),
-                        "username": esc(sds(e["username"], 60)), "at": I(e["ctime"]), "client": mask_raw(esc(sds(e["cinfo"], 200)))})
+                        "username": esc(sds(e["username"], 60)), "at": I(e["ctime"]), "client": mask_raw(esc(sds(e["cinfo"], 200)), "ACL LOG client info")})
         env.section_table("ACL LOG", [("count", "Count"), ("reason", "Reason"), ("object", "Object"), ("username", "User"), ("at", "At ms"), ("client", "Client")], log)
     section(env, "ACL", acl)
+
+    def cred_text(nm, a):
+        """requirepass/masterauth: not set, or masked ("******** (set, N bytes[, ref sN])" with _lib
+        inlined; Reveal in a run by the app), and where it is"""
+        if not a: return "not set"
+        n = sdslen(a) or 0
+        if globals().get("masked") is None or n <= 0 or n > 4096:
+            return "set, %d bytes, CLEARTEXT in the core" % n
+        v = sds(a, n)
+        return "%s, CLEARTEXT in the core" % vk_hide(v, nm) if v else "set, %d bytes, CLEARTEXT in the core" % n
 
     def creds():
         kv = []
         for nm in ("requirepass", "primary_auth", "masterauth"):
             if has(SRV, nm):
                 a = I(SRV[nm])
-                kv.append(("server." + nm, ("set, %d bytes, CLEARTEXT in the core" % (sdslen(a) or 0)) if a else "not set"))
+                kv.append(("server." + nm, cred_text(nm, a)))
         kv.append(("primary user", gf(lambda: cs(sf(SRV, "primary_user", "masteruser")), "") or "(none)"))
         kv.append(("elsewhere", "ACL users' SHA-256 hashes (Users rax), AUTH/HELLO arguments in client buffers while processed, freed heap"))
-        env.section_kv("Where credentials are in this core (values never shown)", kv)
+        env.section_kv("Where credentials are in this core (values masked)", kv)
     section(env, "credentials", creds)
 
 

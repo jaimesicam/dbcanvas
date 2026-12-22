@@ -37,8 +37,8 @@ Opening a core shows its tabs:
 | --- | --- |
 | **Overview** | The verdict paragraph, when the core was taken (a lower and an upper bound, with their sources), the tiles, the widest waits, every reader with its state, and what was collected beside the core |
 | **Waits** | One wait-for graph joined from every reader: who waits on whom, the roots and how many wait behind each, deadlocks |
-| **Sessions** | Every session (MySQL), backend (PostgreSQL), operation (MongoDB) or client (Valkey), the longest wait first. Selecting one (arrow keys move through the list) opens its page: a sentence on what it is doing or waiting for and how many wait behind it (from the wait graph, with the verdict's own words about it), its statement, what it **holds** and **wants** (each lock links to its queue on the Locks tab), and what was read from it: transaction, read view or snapshot, connection, last statements, changed variables, prepared and temporary tables, and its thread with a link to its stack. Each value is marked read, inferred (focus it for how) or absent (with why). The readers' tables follow |
-| **Locks** | One queue per locked object, in order: who holds it (mode, holder, duration, since) and then who waits (mode, waiter, how long). MySQL: metadata locks per table, schema and the global lock, `LOCK TABLES`, user locks (`GET_LOCK`), InnoDB record locks per index, page and heap number, and InnoDB table locks; PostgreSQL: relations, tuples and transaction ids; MongoDB: the lock manager's resources. Queues with waiters come first, the longest wait first; **Copy as text** copies them all. Galera and Valkey keep no lock queues, and the tab says so. The readers' tables follow |
+| **Sessions** | Every session (MySQL), backend (PostgreSQL), operation (MongoDB) or client (Valkey), the longest wait first. Selecting one (arrow keys move through the list) opens its page: a sentence on what it is doing or waiting for and how many wait behind it (from the wait graph, with the verdict's own words about it), its statement, what it **holds** and **wants** (each lock links to its queue on the Locks tab; an InnoDB transaction's record locks are all listed when they block someone, the first 20 others one by one and the rest counted per index and mode), and what was read from it: transaction, read view or snapshot, connection, last statements, changed variables, prepared and temporary tables, and its thread with a link to its stack. Each value is marked read, inferred (focus it for how) or absent (with why). The readers' tables follow |
+| **Locks** | One queue per locked object, in order: who holds it (mode, holder, duration, since) and then who waits (mode, waiter, how long). MySQL: metadata locks per table, schema and the global lock, `LOCK TABLES`, user locks (`GET_LOCK`), InnoDB record locks per index, page and heap number (every locked record, read from each transaction's own lock list, whether or not anyone waits for it; `mysql.rowlocks` lists at most 2,000 records, records with a waiter first, and the tab says how many more it counted), and InnoDB table locks; PostgreSQL: relations, tuples and transaction ids; MongoDB: the lock manager's resources. Queues with waiters come first, the longest wait first; **Copy as text** copies them all. Galera and Valkey keep no lock queues, and the tab says so. The readers' tables follow |
 | **Engine**, **Cluster**, **Server** | The readers' sections for that subject. **Cluster** appears for Galera cores. **Server** also keeps the one-pass server state described in [Server state](#server-state) |
 | **Stack** | The live gdb session: threads, the stack, frame values, source, Evaluate and the gdb console (see [The Stack tab](#the-stack-tab)) |
 | **By hand** | Every reader with its question, command line, sample output and script, and the kit for the engine |
@@ -564,13 +564,42 @@ removes them.
 Only an admin may: the owner's browser, the control socket or a token with the `admin` scope; a
 token with `write` and a shared-session guest are refused. Each reveal is written to the audit log
 (`GET /api/system/audit`, admin): who (and through which token), when, the core, the reader and the
-field, never the value. The page shows the value for 30 seconds, then masks it again; it is not
-kept. Results read on another DBCanvas, or before this release, keep only the mask: Reveal answers
-404, and running the reader again here makes the value revealable. Comparing two cores ignores the
+field, never the value. Admins read it under **Settings → Administration → Audit log**
+(`#settings/administration`): newest first, 50 to a page (**Older**, **Newer**), each entry with
+who, when (local time, UTC on hover), the action in words (*Revealed a masked value*), the core
+(click it to open that core on the Core dump page, at the reader the value was in) and the reader
+and field with the value's label. A shared-session guest never sees Settings; a refused read says
+*admins only*. Through the API it pages with `?limit=` (default 200, at most 1000) and `?before=`
+(an entry id): the answer's `next` is the `before` of the next page, 0 when there is none. The page
+shows the value for 30 seconds, then masks it again; it is not kept. Comparing two cores ignores the
 refs; copy as text, investigations, kits and scripts carry the mask without them.
 
-Valkey (`AUTH`, `requirepass` as `********`) and MongoDB (`<masked>`) mask without a length and
-have nothing to reveal yet.
+A result read on another DBCanvas, by hand or with the kit, or before this release, keeps only the
+mask (`******** (set, 8 bytes)`, no ref), and a ref whose value is no longer kept answers 404
+("that value is not kept on this DBCanvas: run the reader again to reveal it …"). In both cases the
+page offers **Run the reader again to reveal** beside the masked value (to whoever may reveal): it
+runs just that reader again here, and its new result names refs that Reveal answers.
+
+The readers mask this way, with a length and, in a run by DBCanvas, a ref:
+
+- **MySQL / Percona Server / PXC**: statement literals (`IDENTIFIED BY`, `PASSWORD(…)`,
+  `SOURCE_PASSWORD=`, `SET PASSWORD`), option values, environment variables, URL passwords.
+- **PostgreSQL**: settings whose names look like secrets, the password in a conninfo
+  (`primary_conninfo`, the WAL receiver's conninfo) or a `postgresql://user:…@host` URI, and
+  statement literals after `PASSWORD` (`ALTER/CREATE ROLE|USER … PASSWORD '…'`) in queries,
+  `debug_query_string` and error messages.
+- **Valkey**: `AUTH` and `HELLO … AUTH` arguments, `MIGRATE … AUTH`/`AUTH2`, `ACL SETUSER`
+  passwords and hashes (`>…`, `<…`, `#…`, `!…`), `CONFIG SET` of `*pass*`/`*auth*` values, sensitive
+  configs (`requirepass`, `masterauth`), `server.requirepass`/`masterauth` in the persistence
+  reader's credentials section, and a query buffer or ACL LOG client info that holds
+  `AUTH`/`HELLO`/a password (hidden whole, revealable whole).
+- **MongoDB**: command and option fields whose names look like secrets (`createUser pwd`,
+  `security.keyFile`, `credentials`, SASL `payload`, `storedKey`, `serverKey`, tokens), the same in
+  log lines, and passwords in connection strings (`mongodb://user:…@host`).
+
+A script loaded on its own, without the shared helpers (`_lib`), still masks (Valkey `********`,
+MongoDB `<masked>`, MySQL `<secret>`, PostgreSQL conninfo and statement passwords `********`),
+without a length.
 
 ### Send to an investigation
 
@@ -578,11 +607,17 @@ have nothing to reveal yet.
 shows of a core into an investigation (Investigations, `#diagnose/analysis`), a new one or one of
 yours: tick the verdict, the chain of a wait-graph root (what waits on it, directly and through
 others) and the readers whose sections to send. Each reader's block has the same button for its
-sections, and on the Waits tab each root has it for its chain. Each becomes one evidence item of
+sections (and, when it has more than one, **Send this section** beside each), and on the Waits tab
+each root has it for its chain. Each becomes one evidence item of
 kind *core dump*: text, masked as the page shows it (Reveal refs removed, revealed values never
 included), dated by the core's time bounds (UTC, so it lines up with the investigation's other
-evidence) and proposed to the core's node. Clicking it in the investigation opens the core again
-at the view it came from. Sending the same text twice is skipped as already there.
+evidence) and proposed to the core's node. The item keeps a link to the exact place it came from:
+`{kind: "core", core, view, reader, section, root, label}`, where `reader` is the reader a section
+came from, `section` the index of the one section sent (absent when the whole reader was), and
+`root` the wait-graph root of a chain. Clicking it in the investigation opens the core again at the
+view it came from, scrolls to that reader's block, that one section or that root's line on the
+Waits tab, and lights it for a few seconds. An item sent before this release, whose link names the
+view alone, opens the view; a reader that no longer applies to the core is said so above the tabs. Sending the same text twice is skipped as already there.
 
 ## Comparing two cores
 
@@ -670,14 +705,19 @@ A Packets flight recording can take a core of the server when its trigger fires:
 core of the server at the hit** (see [Packets: Record until something happens](PACKETS.md#record-until-something-happens)).
 It is a live core, taken as **Take a core** takes one (the core writer, never an abort, never left
 stopped), of the recorded database server you pick, else the server the hit was on, else the
-first recorded one; one per recording, at the first hit. It is collected like any other, and its
-Overview says "Taken at the Packets hit "MySQL error 1213 …" (capture …), 2.4 s after it: a live
-core of ps-01", with **Open the capture**. The capture's hit says when the core was taken and opens
-its Overview (**Open the core**) once the Core dump page lists it. In the API, the ring's
-`coreAtHit` and `coreNode` (`{stackId, nodeId}`) ask for it, the capture's `recorder.core`
-(`state` taking, taken or failed, `label`, `hit`, `afterMs`, `path`, `coreDir`, `coreName`,
-`coreId`, `message`) answers, and the core's `takenBy` has `source: "packets"`, `captureId`,
-`hitWhat` and `afterHitMs`. The record is kept with the Query Runner's.
+first recorded one. A re-arming recording takes one at each hit, up to 3 per recording, and none
+while the previous take is still running (the core pauses the server, and a take at every hit of a
+busy trigger would change what the next hits record); a hit that gets none says why in the
+recording's notes. Each core is collected like any other, and its Overview says "Taken at the
+Packets hit "MySQL error 1213 …" (capture …), 2.4 s after it: a live core of ps-01" ("Taken at
+Packets hit 2 …" for a later hit), with **Open the capture**. Each hit of the capture says when its
+core was taken and opens its Overview (**Open the core**) once the Core dump page lists it. In the
+API, the ring's `coreAtHit` and `coreNode` (`{stackId, nodeId}`) ask for it; the capture's
+`recorder.cores` answers with one record per core (`state` taking, taken or failed, `label`,
+`hit`, `afterMs`, `path`, `coreDir`, `coreName`, `coreId`, `message`), and `recorder.core` is the
+latest of them, as it was when a recording took one. The core's `takenBy` has `source:
+"packets"`, `captureId`, `hit`, `hitWhat` and `afterHitMs` of its own hit. The record is kept with
+the Query Runner's.
 
 ## The Stack tab
 

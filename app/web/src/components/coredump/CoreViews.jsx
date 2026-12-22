@@ -108,9 +108,17 @@ export function CoreTabs({ views, view, onView, counts = {} }) {
   )
 }
 
+// linkTarget: an item's link as the place to go to, or null when it names no reader or root (an
+// old link, or the verdict's: the view alone). section is a number, or null for the whole reader.
+export function linkTarget(l) {
+  if (!l || (!l.reader && !l.root)) return null
+  const section = Number.isInteger(l.section) && l.section >= 0 ? l.section : null
+  return { reader: l.reader || '', section: l.root ? null : section, root: l.root || '', n: l.n ?? 0 }
+}
+
 // ReaderTab: the readers of one view, grouped by engine where there is more than one (Engine:
 // InnoDB, PostgreSQL, MongoDB, Valkey).
-function ReaderTab({ view, data, ctx, focusRid, empty, before }) {
+function ReaderTab({ view, data, ctx, focusRid, target, onReached, empty, before }) {
   const list = useMemo(() => {
     const l = readersOfView(data.readers, view)
     if (view !== 'cluster') return l
@@ -128,7 +136,8 @@ function ReaderTab({ view, data, ctx, focusRid, empty, before }) {
           {groups.length > 1 && <h2 className="pt-1 text-xs font-semibold uppercase tracking-wide text-muted">{g.label}</h2>}
           {g.readers.map((r) => (
             <ReaderBlock key={r.id} reader={r} env={data.envs[r.id]?.env} error={data.envs[r.id]?.error}
-              ctx={ctx} onRun={data.run} focus={focusRid === r.id} />
+              ctx={ctx} onRun={data.run} focus={focusRid === r.id}
+              target={target?.reader === r.id && !target.root ? target : null} onReached={onReached} />
           ))}
         </div>
       ))}
@@ -190,7 +199,11 @@ const EMPTY = {
 //   ctx: { api, binary, coreName, threads, onThread(lwp) }  stack: the Stack tab's content
 //   server: today's one-pass server state, kept under the Server tab
 //   onOpenCore(id): open another core (the Compare view's "Open the earlier core")
-export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, head, onOpenCore }) {
+//   focus: { reader, section, root, n } — the place an investigation's item links to (its
+//     caseLink): the view that shows it is opened, then the reader block, the one section or the
+//     wait root is scrolled to and lit. n is new on each click, so the same link works twice.
+//     Taken once (onFocusTaken), and only for this core.
+export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, head, onOpenCore, focus, onFocusTaken }) {
   const data = useCoreData(api, coreId)
   const [comparing, setComparing] = useState(false)
   const engine = data.readers.find((r) => r.engine && r.engine !== 'any' && r.applies !== false)?.engine
@@ -202,6 +215,34 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
 
   useEffect(() => { if (!views.some((v) => v.id === view)) onView('overview') }, [views.length]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!focusRid) return undefined; const t = setTimeout(() => setFocusRid(''), 2500); return () => clearTimeout(t) }, [focusRid])
+
+  // An investigation's link: held until its place is on screen (the readers and the envelope load
+  // after the page opens), then lit for a few seconds. Picking a tab by hand drops it.
+  const [target, setTarget] = useState(null)
+  useEffect(() => {
+    if (!focus) return
+    const t = focus.core && focus.core !== coreId ? null : linkTarget(focus)
+    if (t) setTarget(t)
+    onFocusTaken?.()
+  }, [focus?.n, coreId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!target || target.viewed) return
+    if (target.root) { onView('waits'); setTarget((t) => t && { ...t, viewed: true }); return }
+    if (!data.registry || !data.readers.length) return // wait for the list: it says the reader's tab
+    const r = data.readers.find((x) => x.id === target.reader)
+    if (r) {
+      const v = tabs.has(r.view) && r.view !== 'stack' && r.view !== 'byhand' ? r.view : 'overview'
+      onView(v === 'cluster' && !views.some((x) => x.id === 'cluster') ? 'overview' : v)
+    }
+    setTarget((t) => t && { ...t, viewed: true, missing: !r })
+  }, [target, data.registry, data.readers]) // eslint-disable-line react-hooks/exhaustive-deps
+  const reached = useCallback(() => setTarget((t) => (t && !t.reached ? { ...t, reached: true } : t)), [])
+  useEffect(() => {
+    if (!target?.reached) return undefined
+    const t = setTimeout(() => setTarget(null), 4000)
+    return () => clearTimeout(t)
+  }, [target?.reached, target?.n])
+  const pickView = (v) => { setTarget(null); onView(v) }
 
   const tabs = new Set(VIEWS.map((v) => v.id))
   const goEvidence = useCallback((rid) => {
@@ -248,38 +289,44 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
               choices={coreCaseChoices({ verdict: data.verdict, waits: data.waits, readers: data.readers })} />
           </div>
         )}
-        <CoreTabs views={views} view={view} onView={onView} counts={counts} />
+        <CoreTabs views={views} view={view} onView={pickView} counts={counts} />
+        {target?.missing && (
+          <p role="status" className="rounded-lg border bg-surface px-3 py-2 text-xs text-muted">
+            The investigation's item came from the reader <span className="font-mono text-fg">{target.reader}</span>, which does not apply to this core here: shown is the view it was sent from.
+          </p>
+        )}
         <div id="core-tabpanel" role="tabpanel" aria-labelledby={`core-tab-${view}`} className="min-w-0">
           {view === 'overview' && (
             <Overview verdict={data.verdict} verdictErr={data.verdictErr} waits={data.waits} readers={data.readers} readersErr={data.readersErr}
               onEvidence={goEvidence} onRun={data.run} onReadAll={data.readAll} onOpen={openRef} onWaits={() => onView('waits')}
               onByHand={(rid) => { setHandRid(rid); onView('byhand') }}
-              extra={<ReaderTab view="overview" data={data} ctx={fullCtx} focusRid={focusRid} empty="" />} />
+              extra={<ReaderTab view="overview" data={data} ctx={fullCtx} focusRid={focusRid} target={target} onReached={reached} empty="" />} />
           )}
           {view === 'waits' && (
-            <ReaderTab view="waits" data={data} ctx={fullCtx} focusRid={focusRid} empty=""
+            <ReaderTab view="waits" data={data} ctx={fullCtx} focusRid={focusRid} target={target} onReached={reached} empty=""
               before={(
                 <section aria-label="Who waits on whom" className="ui-card rounded-xl border bg-surface p-4">
-                  <WaitTree graph={data.waits} now={now} onOpen={openRef} onEvidence={goEvidence} rootAction={rootAction} />
+                  <WaitTree graph={data.waits} now={now} onOpen={openRef} onEvidence={goEvidence} rootAction={rootAction}
+                    focusRoot={target?.root || ''} onReached={reached} />
                 </section>
               )} />
           )}
           {view === 'sessions' && (
-            <ReaderTab view="sessions" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.sessions}
+            <ReaderTab view="sessions" data={data} ctx={fullCtx} focusRid={focusRid} target={target} onReached={reached} empty={EMPTY.sessions}
               before={<SessionsLocksData data={data} kind="sessions" now={now} selected={selected}
                 onSelect={(ref, id) => setSelected(ref.startsWith('session:') ? String(id) : ref)}
                 onQueue={(k) => { setLockFocus(k); onView('locks') }} onThread={ctx.onThread} />} />
           )}
           {view === 'locks' && (
-            <ReaderTab view="locks" data={data} ctx={fullCtx} focusRid={focusRid} empty=""
+            <ReaderTab view="locks" data={data} ctx={fullCtx} focusRid={focusRid} target={target} onReached={reached} empty=""
               before={<SessionsLocksData data={data} kind="locks" now={now} focusKey={lockFocus}
                 onSession={(ref) => { setSelected(ref.startsWith('session:') ? ref.slice(8) : ref); onView('sessions') }} />} />
           )}
           {view === 'engine' && (
-            <ReaderTab view="engine" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.engine} />
+            <ReaderTab view="engine" data={data} ctx={fullCtx} focusRid={focusRid} target={target} onReached={reached} empty={EMPTY.engine} />
           )}
           {view === 'cluster' && (
-            <ReaderTab view="cluster" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.cluster}
+            <ReaderTab view="cluster" data={data} ctx={fullCtx} focusRid={focusRid} target={target} onReached={reached} empty={EMPTY.cluster}
               before={(
               <>
                 {api.compareMembers && (
@@ -292,7 +339,7 @@ export function CoreWorkspace({ api, coreId, view, onView, ctx, stack, server, h
             )} />
           )}
           {view === 'server' && (
-            <ReaderTab view="server" data={data} ctx={fullCtx} focusRid={focusRid} empty={EMPTY.server}
+            <ReaderTab view="server" data={data} ctx={fullCtx} focusRid={focusRid} target={target} onReached={reached} empty={EMPTY.server}
               before={server} />
           )}
           {view === 'stack' && stack}

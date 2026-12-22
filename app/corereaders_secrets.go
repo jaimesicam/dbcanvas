@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -180,7 +181,22 @@ func (s *Store) AuditList(limit int) ([]auditEntry, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	rows, err := s.db.Query(`SELECT id, at, user_id, who, action, target, detail FROM audit_log ORDER BY id DESC LIMIT ?`, limit)
+	return s.AuditPage(limit, 0)
+}
+
+// AuditPage lists at most limit entries older than before (an id; 0: from the newest), newest
+// first. The handler asks for one more than a page, to know whether another follows.
+func (s *Store) AuditPage(limit int, before int64) ([]auditEntry, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	if limit > 1001 {
+		limit = 1001
+	}
+	if before <= 0 {
+		before = math.MaxInt64
+	}
+	rows, err := s.db.Query(`SELECT id, at, user_id, who, action, target, detail FROM audit_log WHERE id < ? ORDER BY id DESC LIMIT ?`, before, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -214,21 +230,47 @@ func (a *App) auditWho(r *http.Request) (int64, string) {
 	return u.ID, who
 }
 
-// GET /api/system/audit → {entries: [...]}, newest first.
+// GET /api/system/audit?limit=&before= → {entries: [...], next}, newest first. before is an
+// entry id: the page holds the entries older than it. next is the before for the page after
+// this one, 0 when there is none.
 func (a *App) handleAuditList(w http.ResponseWriter, r *http.Request) {
-	n, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	es, err := a.store.AuditList(n)
+	q := r.URL.Query()
+	n, _ := strconv.Atoi(q.Get("limit"))
+	if n <= 0 || n > 1000 {
+		n = 200
+	}
+	var before int64
+	if v := q.Get("before"); v != "" {
+		b, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || b <= 0 {
+			writeErr(w, http.StatusBadRequest, "before is an entry id (a positive number)")
+			return
+		}
+		before = b
+	}
+	es, err := a.store.AuditPage(n+1, before) // one more says whether there is a next page
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entries": es})
+	var next int64
+	if len(es) > n {
+		es = es[:n]
+		next = es[n-1].ID
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": es, "next": next})
 }
 
 // ---------------------------------------------------------------- Reveal
 
 // coreRevealShowS is how long the page shows a revealed value.
 const coreRevealShowS = 30
+
+// coreRevealNotKept is the 404 body when no value is kept for a ref: the result was read before
+// Reveal existed, on another DBCanvas, by hand or with a kit, or the reader's later run replaced it.
+// The page answers it with "Run the reader again to reveal" (web SendToCase.jsx).
+const coreRevealNotKept = "that value is not kept on this DBCanvas: run the reader again to reveal it " +
+	"(a result read before Reveal existed, on another DBCanvas, by hand or with a kit keeps only the mask)"
 
 // POST /api/gdb/cores/{core}/readers/{rid}/reveal {field} → {field, label, value, showS}.
 // field is the ref the masked value names ("s3"). Admin only (the route is authAdmin).
@@ -260,7 +302,7 @@ func (a *App) handleCoreReveal(w http.ResponseWriter, r *http.Request) {
 	core := id.String()
 	label, value, err := a.store.CoreSecret(core, rid, ref)
 	if errors.Is(err, errNoCoreSecret) {
-		writeErr(w, http.StatusNotFound, "that value is not kept here: run the reader again on this DBCanvas to reveal it (results read elsewhere keep only the mask)")
+		writeErr(w, http.StatusNotFound, coreRevealNotKept)
 		return
 	}
 	if err != nil {

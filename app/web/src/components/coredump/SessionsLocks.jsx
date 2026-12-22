@@ -38,7 +38,7 @@ function Who({ entry, onSession }) {
 
 // LockQueues: every locked object with its queue. envs: { rid: envelope }.
 export function LockQueues({ envs, graph, now, engine, focusKey, onSession, limit = 40 }) {
-  const { queues, none } = useMemo(() => lockQueues(envs, graph, { now, engine }), [envs, graph, now, engine])
+  const { queues, none, notListed = [] } = useMemo(() => lockQueues(envs, graph, { now, engine }), [envs, graph, now, engine])
   const [all, setAll] = useState(false)
   const withWaiters = queues.filter((q) => q.waiting.length).length
   const focusIdx = focusKey ? queues.findIndex((q) => q.key === focusKey) : -1
@@ -60,6 +60,9 @@ export function LockQueues({ envs, graph, now, engine, focusKey, onSession, limi
         </span>
         <span className="ml-auto"><CopyButton text={() => queuesAsText(queues)} label="Copy as text" /></span>
       </div>
+      {notListed.map((n) => (
+        <p key={n.rid} className="text-xs text-muted" role="note">{n.text}.</p>
+      ))}
       <ul className="space-y-3">
         {shown.map((q) => (
           <li key={q.key} id={queueDomId(q.key)} tabIndex={-1} aria-label={`${LOCK_KIND_LABEL[q.kind] || q.kind} ${q.object}`}

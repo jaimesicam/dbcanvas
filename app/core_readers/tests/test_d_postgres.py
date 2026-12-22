@@ -1,6 +1,6 @@
 # Unit tests of the postgres readers' pure functions, with fixtures from the lab's out/ files
 # (coredump-lab-2026-12-19/postgresql). Run: python3 -m unittest discover -s app/core_readers/tests -p 'test_d_*.py'
-import os, re, shutil, subprocess, sys, tempfile, unittest
+import json, os, re, shutil, subprocess, sys, tempfile, types, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import d_harness as H
@@ -91,9 +91,43 @@ class Postgres(unittest.TestCase):
         self.assertTrue(H_PG.guc_is_secret("ssl_passphrase_command"))
         self.assertTrue(H_PG.guc_is_secret("ldap_bind_password"))
         self.assertFalse(H_PG.guc_is_secret("work_mem"))
-        self.assertEqual(H_PG.mask_conninfo("host=a user=r password='x y' port=5"), "host=a user=r password=******** port=5")
-        self.assertEqual(H_PG.mask_statement("ALTER ROLE app PASSWORD 'secret'"), "ALTER ROLE app PASSWORD '********'")
+        self.assertEqual(H_PG.mask_conninfo("host=a user=r password='x y' port=5"), "host=a user=r password=******** (set, 3 bytes) port=5")
+        self.assertEqual(H_PG.mask_conninfo("host=a password=abc"), "host=a password=******** (set, 3 bytes)")
+        self.assertEqual(H_PG.mask_conninfo("postgresql://rep:pw1@h:5432/db"), "postgresql://rep:******** (set, 3 bytes)@h:5432/db")
+        self.assertEqual(H_PG.mask_statement("ALTER ROLE app PASSWORD 'secret'"), "ALTER ROLE app PASSWORD '******** (set, 6 bytes)'")
+        self.assertEqual(H_PG.mask_statement("CREATE USER o PASSWORD 'it''s'"), "CREATE USER o PASSWORD '******** (set, 4 bytes)'")
+        self.assertEqual(H_PG.mask_statement("SELECT 1"), "SELECT 1")
         self.assertEqual(H_PG.mask_value("abc"), "******** (set, 3 bytes)")
+
+    def test_secrets_refs_in_a_run_by_the_app(self):
+        """DBC_SECRETS=1 (the app's run): conninfo and statement passwords name refs with labels"""
+        H_PG.DBC_SECRETS = 1
+        H_PG.__dict__.pop("_DBC_SECRETS_LOCAL", None)
+        try:
+            out = [H_PG.mask_conninfo("host=p user=rep password='re pl'"), H_PG.mask_statement("ALTER ROLE app PASSWORD 'hunter2'"),
+                   H_PG.mask_conninfo("postgresql://u:uripw@h/db")]
+            text = json.dumps(out)
+            for secret in ("re pl", "hunter2", "uripw"):
+                self.assertNotIn(secret, text)
+            self.assertRegex(out[0], r"password=\*{8} \(set, 5 bytes, ref s[0-9]+\)$")
+            self.assertRegex(out[1], r"PASSWORD '\*{8} \(set, 7 bytes, ref s[0-9]+\)'$")
+            vals = json.loads(H_PG.dbc_secrets_line("postgres.wal", text).split(">> ", 1)[1])
+            by_label = dict((v["label"], v["value"]) for v in vals.values())
+            self.assertEqual(by_label["conninfo password"], "re pl")
+            self.assertEqual(by_label["statement: PASSWORD"], "hunter2")
+            self.assertEqual(by_label["URL password"], "uripw")
+        finally:
+            del H_PG.DBC_SECRETS
+            H_PG.__dict__.pop("_DBC_SECRETS_LOCAL", None)
+        self.assertNotIn("ref s", H_PG.mask_statement("ALTER ROLE a PASSWORD 'x'"))
+
+    def test_secrets_bare_common(self):
+        """postgres/_common.py loaded on its own (no _lib): masked as before, without a length"""
+        B = types.ModuleType("postgres_common_bare")
+        exec(compile(H.readf(os.path.join(H.ROOT, "postgres", "_common.py")), "postgres/_common.py", "exec"), B.__dict__)
+        self.assertNotIn("masked", B.__dict__)
+        self.assertEqual(B.mask_conninfo("host=a user=r password='x y' port=5"), "host=a user=r password=******** port=5")
+        self.assertEqual(B.mask_statement("ALTER ROLE app PASSWORD 'secret'"), "ALTER ROLE app PASSWORD '********'")
 
     def test_locktag_text(self):
         self.assertEqual(H_PG.locktag_text("tuple", 5, 16426, 0, 1), "tuple db=5 rel=16426 tuple=(0,1)")

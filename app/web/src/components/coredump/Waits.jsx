@@ -2,15 +2,24 @@
 // root, roots widest first. A row under a row waits for it. Filters by kind (chips) and by table
 // or session (text); every row says its kind in words, how long, and how many wait behind it.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icons.jsx'
 import { inputCls } from '../ui.jsx'
 import { Hint } from '../Tooltip.jsx'
 import { KindChip } from './Sections.jsx'
 import { waitTree, flattenTree, nodeRef, rootLine, sinceAt } from '../../lib/coreModel.js'
 
-export function WaitTree({ graph, now, onOpen, onEvidence, compact = false, maxRows, rootAction }) {
+// focusRoot: a root's id an investigation's item links to: its line and its row are scrolled to
+// and lit, and onReached says so (once the graph has it, or has come in without it).
+export function WaitTree({ graph, now, onOpen, onEvidence, compact = false, maxRows, rootAction, focusRoot = '', onReached }) {
   const tree = useMemo(() => waitTree(graph), [graph])
+  const rootLi = useRef({})
+  const lit = focusRoot
+  useEffect(() => {
+    if (!focusRoot || !graph) return
+    rootLi.current[focusRoot]?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    onReached?.()
+  }, [focusRoot, graph]) // eslint-disable-line react-hooks/exhaustive-deps
   const [kind, setKind] = useState('all')
   const [text, setText] = useState('')
   const [collapsed, setCollapsed] = useState(() => new Set())
@@ -40,7 +49,8 @@ export function WaitTree({ graph, now, onOpen, onEvidence, compact = false, maxR
       {!compact && (
         <ul className="space-y-1 text-xs">
           {tree.roots.map((r, i) => (
-            <li key={r.key} className="flex gap-2">
+            <li key={r.key} ref={(el) => { rootLi.current[r.id] = el }} data-root={r.id} aria-current={lit === r.id ? 'true' : undefined}
+              className={`flex gap-2 ${lit === r.id ? '-mx-1 rounded bg-primary/10 px-1 ring-2 ring-primary/40' : ''}`}>
               <span className="shrink-0 font-mono text-muted">Root {i + 1}</span>
               <span className="text-fg">{rootLine(r, graph.total)}</span>
               {rootAction && <span className="ml-auto shrink-0">{rootAction(r)}</span>}
@@ -93,7 +103,8 @@ export function WaitTree({ graph, now, onOpen, onEvidence, compact = false, maxR
               const ref = nodeRef(r.node)
               const at = sinceAt(r.since, now)
               return (
-                <tr key={r.key} className={`border-b align-top last:border-0 ${r.depth === 0 ? 'bg-surface2/50' : ''} ${r.context ? 'opacity-55' : ''}`}>
+                <tr key={r.key} data-root={r.depth === 0 ? r.id : undefined}
+                  className={`border-b align-top last:border-0 ${r.depth === 0 && lit === r.id ? 'bg-primary/10' : r.depth === 0 ? 'bg-surface2/50' : ''} ${r.context ? 'opacity-55' : ''}`}>
                   <td className="px-2 py-1.5">
                     <KindChip kind={r.kind} />
                     {r.context && <span className="sr-only"> (shown as the path to a match)</span>}

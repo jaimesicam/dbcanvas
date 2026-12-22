@@ -473,14 +473,38 @@ def mask_value(s, label=None):
     return "******** (set, %d bytes)" % len(s) if not ref else "******** (set, %d bytes, ref %s)" % (len(s), ref)
 
 
+def _pg_hide(value, label, bare):
+    """one secret: masked() from _lib/mask.py when inlined ("******** (set, N bytes[, ref sN])"; the
+    ref, in a run by the app, is what Reveal answers), else BARE (loaded on its own)"""
+    mk = globals().get("masked")
+    if mk is None:
+        return bare
+    if globals().get("dbc_raw") and dbc_raw():
+        return value
+    return mk(value, label)
+
+
 def mask_conninfo(s):
-    return re.sub(r"(password\s*=\s*)('(?:[^'\\]|\\.)*'|\S+)", r"\1********", s or "")
+    """password=… in a conninfo (and user:password@ in a postgresql:// URI) masked"""
+    def one(m):
+        lit = m.group(2)
+        val = lit[1:-1].replace("\\'", "'").replace("\\\\", "\\") if len(lit) > 1 and lit[0] == lit[-1] == "'" else lit
+        return m.group(1) + _pg_hide(val, "conninfo password", "********")
+    s = re.sub(r"(password\s*=\s*)('(?:[^'\\]|\\.)*'|\S+)", one, s or "")
+    if globals().get("mask_url") and "://" in s:
+        s = mask_url(s)
+    return s
 
 
 def mask_statement(s):
     """literal passwords in statement text (ALTER/CREATE ROLE|USER ... PASSWORD '...')"""
     if not s: return s
-    s = re.sub(r"(?i)(\bPASSWORD\s+)('(?:[^']|'')*'|\S+)", r"\1'********'", s)
+    def one(m):
+        lit = m.group(2)
+        if len(lit) > 1 and lit[0] == lit[-1] == "'":
+            return m.group(1) + "'" + _pg_hide(lit[1:-1].replace("''", "'"), "statement: PASSWORD", "********") + "'"
+        return m.group(1) + "'" + _pg_hide(lit, "statement: PASSWORD", "********") + "'"
+    s = re.sub(r"(?i)(\bPASSWORD\s+)('(?:[^']|'')*'|\S+)", one, s)
     return mask_conninfo(s)
 
 

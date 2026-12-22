@@ -1,7 +1,8 @@
 # mysql.rowlocks -- InnoDB transactions and row locks out of a mysqld core: every transaction (state,
 # start, isolation, rows modified, tables locked, read view, undo, XA xid, session), every record
 # lock each one holds or waits for (table, index, mode, space/page/heap_no), the queue of every
-# record that has a waiter in queue order, the wait start (trx->lock.wait_started, wall clock), and
+# record that has a waiter in queue order, every locked record with its holders (capped at
+# REC_LOCK_CAP records, the rest counted), the wait start (trx->lock.wait_started, wall clock), and
 # the read views with the oldest one (who keeps purge from advancing). A PREPARED XA transaction
 # with no session is its own graph node "trx:<id>": nothing but XA COMMIT/ROLLBACK frees it.
 # The locked rows' key values are NOT in a core taken with innodb_buffer_pool_in_core_file=OFF.
@@ -548,8 +549,77 @@ def rec_has_to_wait(tm, tm2, on_supremum=False):
     return True
 
 
+# a record lock's bitmap has one bit per heap_no of its page: 64 KB pages hold at most ~8200
+# records, so an n_bits far past that is a torn or freed lock_t, not a bitmap to decode
+MAX_N_BITS = 1 << 16
+REC_LOCK_CAP = 2000         # records listed in "Record locks held"; the rest are counted only
+
+
 def heaps_of(bitmap, n_bits):
-    return [i for i in range(n_bits) if bitmap[i >> 3] & (1 << (i & 7))]
+    """lock_rec_get_nth_bit(): the heap_nos whose bit is set in a record lock's bitmap (bit i is
+    byte i/8, bit i%8). Only the bytes there are decoded; a bitmap shorter than n_bits is not an error."""
+    n = min(max(n_bits or 0, 0), len(bitmap) * 8)
+    return [i for i in range(n) if bitmap[i >> 3] & (1 << (i & 7))]
+
+
+def bitmap_bytes(n_bits):
+    """how many bytes follow the lock_t for n_bits, or None when n_bits is not plausible"""
+    if n_bits is None or n_bits < 0 or n_bits > MAX_N_BITS:
+        return None
+    return (n_bits + 7) // 8
+
+
+def rec_text(table, index, key):
+    """how a record is named in both record tables (the Locks tab matches on it)"""
+    return "%s.%s space %s page %s heap %s" % ((table, index) + tuple(key))
+
+
+def records_of(locks):
+    """lock dicts (tm, space, page, heaps, ...) -> {(space, page, heap_no): [the record locks on it]}"""
+    recs = {}
+    for li in locks:
+        if li.get("tm") is not None and li["tm"] & LOCK_REC:
+            for h in li.get("heaps") or ():
+                recs.setdefault((li.get("space"), li.get("page"), h), []).append(li)
+    return recs
+
+
+def _keysort(k):
+    return tuple((0, x) if isinstance(x, int) else (1, str(x)) for x in k)
+
+
+def capped_records(recs, cap=REC_LOCK_CAP):
+    """-> (keys to list, how many more are not listed): records with a waiter first (their queues
+    are what the waits are about), then by space, page, heap_no; at most cap"""
+    keys = sorted(recs, key=lambda k: (not any((li["tm"] or 0) & LOCK_WAIT for li in recs[k]), _keysort(k)))
+    cap = max(0, cap)
+    return keys[:cap], max(0, len(keys) - cap)
+
+
+def held_rows(recs, keys, tname, order=None):
+    """one row per lock on each record of keys: record, trx, mode, status, note. order: key -> the
+    locks in queue order (records with a waiter), else the locks as the transactions list them."""
+    out = []
+    for key in keys:
+        lst = (order or {}).get(key) or recs[key]
+        for li in lst:
+            note = ""
+            if key[2] == 1:
+                note = "supremum: the gap after the page's last record"
+            elif (li["tm"] or 0) & LOCK_GAP and not (li["tm"] or 0) & LOCK_INSERT_INTENTION:
+                note = "gap before the record only"
+            out.append({"record": rec_text(li.get("table", "?"), li.get("index", "?"), key), "trx": tname(li["trx"]),
+                        "mode": lock_mode_str(li["tm"]), "status": "WAITING" if li["tm"] & LOCK_WAIT else "GRANTED",
+                        "note": note})
+    return out
+
+
+def records_summary(total, listed, more, cap=REC_LOCK_CAP):
+    """the "Locked records" value and the record_locks fact"""
+    text = "%d" % total
+    if more:
+        text = "%d (the first %d listed, %d more not listed)" % (total, listed, more)
+    return text, {"records": total, "listed": listed, "not_listed": more, "cap": cap}
 
 
 def queue_order(addrs, nxt):
@@ -642,18 +712,30 @@ def run(env):
             except Exception:
                 r["space"] = mint(rl["space"]); r["page"] = mint(rl["page_no"])
             nb = mint(rl["n_bits"]) or 0
-            r["heaps"] = heaps_of(mrd(int(lk) + LT.sizeof, (nb + 7) // 8), nb) if nb else []
+            nbytes = bitmap_bytes(nb)
+            if nbytes is None:
+                raise ValueError("record lock n_bits %s is not plausible" % nb)
+            r["heaps"] = heaps_of(mrd(int(lk) + LT.sizeof, nbytes), nb) if nbytes else []
         else:
             r["table"] = tabname(fld(lk, "tab_lock")["table"])
         return r
 
-    alllocks = []; bytrx = {}
+    # Every lock of every transaction (trx->lock.trx_locks): the granted ones too, so a transaction
+    # that holds row locks nobody waits for still shows them. One unreadable lock is skipped and
+    # counted; the walk goes on along the list.
+    alllocks = []; bytrx = {}; lerrs = MErrs(); nbad = 0
     for a, t in trxs.items():
         try:
             for lk in mutlist(fld(t, "lock")["trx_locks"], "trx_locks"):
-                li = lock_info(lk); alllocks.append(li); bytrx.setdefault(a, []).append(li)
+                try:
+                    li = lock_info(lk)
+                except Exception as ex:
+                    lerrs.add("lock_t", "lock@0x%x of trx@0x%x" % (mint(lk) or 0, a), ex); nbad += 1
+                    continue
+                alllocks.append(li); bytrx.setdefault(a, []).append(li)
         except Exception as ex:
             env.error("locks of trx@0x%x: %s" % (a, merr(ex)))
+    lerrs.flush(env)
 
     info = {}       # trx addr -> facts
     for a, t in trxs.items():
@@ -730,13 +812,9 @@ def run(env):
         return nid
 
     # record queues with a waiter
-    recs = {}
-    for li in alllocks:
-        if li["tm"] & LOCK_REC:
-            for h in li["heaps"]:
-                recs.setdefault((li["space"], li["page"], h), []).append(li)
+    recs = records_of(alllocks)
     qrows = []; waitq = {}
-    for key, lst in sorted(recs.items()):
+    for key, lst in sorted(recs.items(), key=lambda kv_: _keysort(kv_[0])):
         if not any(li["tm"] & LOCK_WAIT for li in lst):
             continue
         heads = set(li["addr"] for li in lst)
@@ -758,7 +836,7 @@ def run(env):
             env.note("record space %s page %s heap %s: queue order not found on the hash chain; locks listed by transaction" % key)
         waitq[key] = (lst, bool(order))
         for i, li in enumerate(lst):
-            qrows.append({"record": "%s.%s space %s page %s heap %s" % ((li["table"], li["index"]) + key),
+            qrows.append({"record": rec_text(li["table"], li["index"], key),
                           "pos": (i + 1) if order else None, "trx": tname_(li["trx"]),
                           "mode": lock_mode_str(li["tm"]), "status": "WAITING" if li["tm"] & LOCK_WAIT else "GRANTED"})
 
@@ -803,6 +881,22 @@ def run(env):
                                               "query:Query"), wrows)
     env.section_table("Record lock queues (records with a waiter)", mcols("record:Record", "pos:Queue #", "trx:Transaction",
                                                                           "mode:Mode", "status:Status"), qrows)
+    # every locked record, granted or not, capped: one row per lock on each record
+    keys, more = capped_records(recs, REC_LOCK_CAP)
+    hrows = held_rows(recs, keys, tname_, order=dict((k, v[0]) for k, v in waitq.items()))
+    env.section_table("Record locks held (every locked record)", mcols("record:Record", "trx:Transaction", "mode:Mode",
+                                                                       "status:Status", "note:Note"), hrows)
+    rtext, rfact = records_summary(len(recs), len(keys), more, REC_LOCK_CAP)
+    if nbad:
+        rfact["unreadable_locks"] = nbad
+    env.fact("record_locks", rfact)
+    if more:
+        env.note("%d locked records: the first %d are listed (records with a waiter first), %d more not listed"
+                 % (len(recs), len(keys), more))
+    # capped: what is listed was read, the rest is counted; an unreadable lock_t leaves the list short
+    env.field("record_locks", "inferred" if nbad else "read",
+              "; ".join(x for x in ("%d more locked records not listed (cap %d records)" % (more, REC_LOCK_CAP) if more else "",
+                                    "%d lock_t not readable: their records are missing" % nbad if nbad else "") if x) or None)
     env.field("lock_data", "absent", "the locked rows' key values live in buffer pool pages, which a core taken "
               "with innodb_buffer_pool_in_core_file=OFF does not hold; space/page/heap_no identify the record")
     env.field("blockers", "read", "trx->lock.blocking_trx is the one blocker InnoDB keeps; the others are "
@@ -815,15 +909,16 @@ def run(env):
             continue
         tabs = ["%s(%s)" % (li["table"], LOCK_MODES.get(li["tm"] & 0xF)) for li in bytrx.get(a, []) if li["tm"] & LOCK_TABLE]
         nrec = sum(1 for li in bytrx.get(a, []) if li["tm"] & LOCK_REC)
+        nrows = len(records_of(bytrx.get(a, [])))      # distinct records, granted or wanted
         trows.append({"trx": d["id"] if d["id"] else "RO@0x%x" % a, "session": ("conn %s" % d["sess"]["id"]) if d["sess"] else "none",
                       "state": d["state"] + (" LOCK WAIT" if d["wait_lock"] else ""), "started": miso(d["start"]),
-                      "iso": d["iso"], "rows_modified": d["undo_no"], "rec_locks": nrec, "tables": ", ".join(tabs),
+                      "iso": d["iso"], "rows_modified": d["undo_no"], "rec_locks": nrec, "records": nrows, "tables": ", ".join(tabs),
                       "xid": d["xid"], "undo": d["undo"], "op": d["op"],
                       "query": d["sess"]["query"][:200] if d["sess"] else ""})
         if d["state"] == "PREPARED" and not d["sess"]:
             node_of(a)
     env.section_table("Transactions", mcols("trx:Trx id", "session:Session", "state:State", "started:Started", "iso:Isolation",
-                                            "rows_modified:Rows modified", "rec_locks:Record locks", "tables:Tables locked",
+                                            "rows_modified:Rows modified", "rec_locks:Record locks (lock_t)", "records:Locked records", "tables:Tables locked",
                                             "xid:XA xid", "undo:Undo", "op:Operation", "query:Query"), trows)
     orphans = [d for d in info.values() if d["state"] == "PREPARED" and not d["sess"]]
 
@@ -861,6 +956,9 @@ def run(env):
     except Exception as ex: items.append(mabsent("Next trx id", merr(ex)))
     items.append(mkv("Transactions", len(trows)))
     items.append(mkv("Locks", len(alllocks)))
+    items.append(mkv("Locked records", rtext, "inferred" if nbad else "read",
+                     ("the first %d are in Record locks held" % len(keys) if more else "") +
+                     ("; %d lock_t not readable" % nbad if nbad else "") or None))
     items.append(mkv("Transactions waiting for a lock", len(wrows)))
     items.append(mkv("PREPARED XA transactions without a session", len(orphans)))
     purge_holder = None

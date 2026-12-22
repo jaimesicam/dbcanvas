@@ -1,6 +1,6 @@
 # Unit tests of the valkey readers' pure functions, with fixtures from the lab's out/ files
 # (coredump-lab-2026-12-19/valkey). Memory-reading helpers run against a fake memory.
-import os, re, struct, sys, unittest
+import json, os, re, struct, sys, types, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import d_harness as H
@@ -30,18 +30,63 @@ class Valkey(unittest.TestCase):
         C._MEM = None
 
     def test_mask_argv(self):
-        self.assertEqual(C.vk_mask_argv(["AUTH", "user", "pw"]), ["AUTH", "********", "********"])
-        self.assertEqual(C.vk_mask_argv(["HELLO", "3", "AUTH", "default", "pw"]), ["HELLO", "3", "AUTH", "********", "********"])
+        M = "******** (set, %d bytes)"
+        self.assertEqual(C.vk_mask_argv(["AUTH", "user", "pw"]), ["AUTH", M % 4, M % 2])
+        self.assertEqual(C.vk_mask_argv(["HELLO", "3", "AUTH", "default", "pw"]), ["HELLO", "3", "AUTH", M % 7, M % 2])
         self.assertEqual(C.vk_mask_argv(["MIGRATE", "h", "6379", "", "0", "5000", "AUTH", "pw", "KEYS", "k"]),
-                         ["MIGRATE", "h", "6379", "", "0", "5000", "AUTH", "********", "KEYS", "k"])
+                         ["MIGRATE", "h", "6379", "", "0", "5000", "AUTH", M % 2, "KEYS", "k"])
         self.assertEqual(C.vk_mask_argv(["MIGRATE", "h", "6379", "", "0", "5000", "AUTH2", "u", "pw", "KEYS", "k"]),
-                         ["MIGRATE", "h", "6379", "", "0", "5000", "AUTH2", "u", "********", "KEYS", "k"])
+                         ["MIGRATE", "h", "6379", "", "0", "5000", "AUTH2", "u", M % 2, "KEYS", "k"])
         self.assertEqual(C.vk_mask_argv(["ACL", "SETUSER", "bob", "on", ">secret", "#abc", "~*"]),
-                         ["ACL", "SETUSER", "bob", "on", ">********", "#********", "~*"])
-        self.assertEqual(C.vk_mask_argv(["CONFIG", "SET", "requirepass", "x", "maxmemory", "1gb"]), ["CONFIG", "SET", "requirepass", "********", "maxmemory", "1gb"])
+                         ["ACL", "SETUSER", "bob", "on", ">" + M % 6, "#" + M % 3, "~*"])
+        self.assertEqual(C.vk_mask_argv(["CONFIG", "SET", "requirepass", "x", "maxmemory", "1gb"]), ["CONFIG", "SET", "requirepass", M % 1, "maxmemory", "1gb"])
         self.assertEqual(C.vk_mask_argv(["EVAL", "local n=0 while true do n=n+1 end", "1", "{bar}k1"]), ["EVAL", "local n=0 while true do n=n+1 end", "1", "{bar}k1"])
-        self.assertTrue(C.mask_raw("*2\r\n$4\r\nAUTH\r\n").startswith("[hidden"))
-        self.assertEqual(C.mask_val("abcd"), "******** (set, 4 bytes)")
+        raw = "*2\r\n$4\r\nAUTH\r\n$2\r\npw\r\n"
+        self.assertTrue(C.mask_raw(raw).startswith("[hidden"))
+        self.assertNotIn("pw\r", C.mask_raw(raw))
+        self.assertTrue(C.mask_raw(raw).endswith(M % len(raw)))
+        self.assertEqual(C.mask_raw("*1\r\n$4\r\nPING\r\n"), "*1\r\n$4\r\nPING\r\n")
+        self.assertEqual(C.mask_val("abcd"), M % 4)
+        self.assertEqual(C.mask_val(""), "(empty)")
+
+    def test_mask_refs_in_a_run_by_the_app(self):
+        """DBC_SECRETS=1 (the app's run): every masked value names a ref, and the secrets line holds
+        the value under a meaningful label; the envelope text itself never does"""
+        C.DBC_SECRETS = 1
+        C.__dict__.pop("_DBC_SECRETS_LOCAL", None)
+        try:
+            out = C.vk_mask_argv(["AUTH", "default", "hunter2"]) + C.vk_mask_argv(["HELLO", "3", "AUTH", "bob", "pa55"]) + \
+                C.vk_mask_argv(["ACL", "SETUSER", "bob", ">topsecret"]) + C.vk_mask_argv(["CONFIG", "SET", "masterauth", "mpw"]) + \
+                [C.mask_val("rpw123", "config requirepass"), C.mask_raw("*2\r\n$4\r\nAUTH\r\n$3\r\nxyz\r\n", "query buffer head")]
+            text = json.dumps(out)
+            for secret in ("hunter2", "pa55", "topsecret", "mpw", "rpw123", "xyz"):
+                self.assertNotIn(secret, text)
+            self.assertRegex(out[2], r"^\*{8} \(set, 7 bytes, ref s[0-9]+\)$")
+            self.assertRegex(out[-2], r"^\*{8} \(set, 6 bytes, ref s[0-9]+\)$")
+            line = C.dbc_secrets_line("valkey.clients", text)
+            vals = json.loads(line.split(">> ", 1)[1])
+            by_label = dict((v["label"], v["value"]) for v in vals.values())
+            self.assertEqual(by_label["AUTH argument"], "hunter2")
+            self.assertEqual(by_label["HELLO AUTH password"], "pa55")
+            self.assertEqual(by_label["ACL SETUSER password"], "topsecret")
+            self.assertEqual(by_label["CONFIG SET masterauth"], "mpw")
+            self.assertEqual(by_label["config requirepass"], "rpw123")
+            self.assertIn("xyz", by_label["query buffer head"])
+        finally:
+            del C.DBC_SECRETS
+            C.__dict__.pop("_DBC_SECRETS_LOCAL", None)
+        self.assertNotIn("ref s", C.vk_mask_argv(["AUTH", "x"])[1])
+
+    def test_mask_bare_common(self):
+        """valkey/_common.py loaded on its own (no _lib): still masked, without a length"""
+        B = types.ModuleType("valkey_common_bare")
+        exec(compile(H.readf(os.path.join(H.ROOT, "valkey", "_common.py")), "valkey/_common.py", "exec"), B.__dict__)
+        self.assertNotIn("masked", B.__dict__)
+        self.assertEqual(B.vk_mask_argv(["AUTH", "user", "pw"]), ["AUTH", "********", "********"])
+        self.assertEqual(B.vk_mask_argv(["ACL", "SETUSER", "bob", ">secret"]), ["ACL", "SETUSER", "bob", ">********"])
+        self.assertEqual(B.vk_mask_argv(["CONFIG", "SET", "requirepass", "x"]), ["CONFIG", "SET", "requirepass", "********"])
+        self.assertEqual(B.mask_raw("*2\r\n$4\r\nAUTH\r\n"), "[hidden: buffer contains AUTH/HELLO/pass]")
+        self.assertEqual(B.mask_val("abcd"), "******** (set, 4 bytes)")
 
     def test_flags_text_matches_client_list(self):
         seen = set(re.findall(r"flags=([A-Za-z]+)", lab("truth-client-list.txt")))

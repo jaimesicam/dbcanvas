@@ -8,6 +8,8 @@ import { useSettings } from '../settings/SettingsProvider.jsx'
 import { THEMES } from '../theme/ThemeProvider.jsx'
 import { TERMINAL_MODES, XTERM_DARK } from '../lib/terminalTheme.js'
 import { hashPage, hashSection } from '../lib/route.js'
+import { Time } from '../lib/time.js'
+import { sendHandoff, nudgeHandoff } from '../lib/handoff.js'
 
 // Settings — preferences, saved on the server (not in the browser) as soon as they are
 // changed.
@@ -445,6 +447,126 @@ export function ScratchboardOptions({ value, onPick }) {
   )
 }
 
+// ---------------------------------------------------------------- the audit log
+
+// AUDIT_ACTIONS: an entry's action in words (app/corereaders_secrets.go writes them).
+export const AUDIT_ACTIONS = {
+  'core.reveal': 'Revealed a masked value',
+}
+
+// auditDetail reads a Reveal's detail, "reader mysql.threadmap, field s1 (statement: IDENTIFIED
+// BY)", as { reader, field, label }; anything else stays text.
+export function auditDetail(detail) {
+  const m = /^reader (\S+), field (\S+?)(?: \((.*)\))?$/.exec(String(detail || ''))
+  return m ? { reader: m[1], field: m[2], label: m[3] || '' } : { text: String(detail || '') }
+}
+
+// auditCore: a core's id (<stackId>~<nodeId>~<core file>) as what the page names.
+export function auditCore(id) {
+  const [st, node, ...rest] = String(id || '').split('~')
+  return rest.length ? { stack: st, node, core: rest.join('~') } : null
+}
+
+// openAuditCore opens the core on the Core dump page, at the reader the value was in.
+function openAuditCore(target, reader) {
+  if (reader) sendHandoff('dbcanvas.openCoreAt', JSON.stringify({ kind: 'core', core: target, reader }))
+  else sendHandoff('dbcanvas.openCore', target)
+  location.hash = 'diagnose/core-dump'
+  nudgeHandoff()
+}
+
+// AuditLogTable is one page of entries, newest first. Exported for the render checks.
+export function AuditLogTable({ entries }) {
+  if (!entries?.length) {
+    return <p className="text-xs text-muted">Nothing has been written to the audit log yet. A Reveal of a masked value in a core dump is.</p>
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-xs">
+        <caption className="sr-only">The audit log, newest first</caption>
+        <thead>
+          <tr className="border-b text-left text-[11px] text-muted">
+            <th scope="col" className="px-2 py-1.5 font-medium">When</th>
+            <th scope="col" className="px-2 py-1.5 font-medium">Who</th>
+            <th scope="col" className="px-2 py-1.5 font-medium">What</th>
+            <th scope="col" className="px-2 py-1.5 font-medium">Core</th>
+            <th scope="col" className="px-2 py-1.5 font-medium">Reader and field</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((e) => {
+            const d = auditDetail(e.detail)
+            const c = e.action?.startsWith('core.') ? auditCore(e.target) : null
+            return (
+              <tr key={e.id} className="border-b align-top last:border-0">
+                <td className="whitespace-nowrap px-2 py-1.5"><Time at={e.at} /></td>
+                <td className="px-2 py-1.5 text-fg">{e.who}</td>
+                <td className="px-2 py-1.5 text-fg" title={e.action}>{AUDIT_ACTIONS[e.action] || e.action}</td>
+                <td className="px-2 py-1.5">
+                  {c ? (
+                    <button type="button" onClick={() => openAuditCore(e.target, d.reader)}
+                      title="Open this core on the Core dump page"
+                      className="text-left font-mono text-fg underline decoration-dotted underline-offset-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                      {c.core}
+                    </button>
+                  ) : <span className="font-mono">{e.target}</span>}
+                  {c && <span className="block text-[11px] text-muted">{`${c.node}, stack ${c.stack}`}</span>}
+                </td>
+                <td className="px-2 py-1.5">
+                  {d.reader ? (
+                    <>
+                      <span className="font-mono text-fg">{d.reader}</span>
+                      <span className="text-muted">{', field '}</span>
+                      <span className="font-mono text-fg">{d.field}</span>
+                      {d.label && <span className="block text-[11px] text-muted">{d.label}</span>}
+                    </>
+                  ) : <span className="text-muted">{d.text}</span>}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const AUDIT_PAGE = 50
+
+// AuditLog is the Administration tab's audit log: who revealed what, a page at a time. Admin
+// only on the server; a guest never sees Settings, and a refusal says so here.
+export function AuditLog({ load = api.audit }) {
+  const [pages, setPages] = useState([]) // the before of each page shown so far: [0, next, …]
+  const [data, setData] = useState(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const before = pages[pages.length - 1] || 0
+  const fetchPage = (b) => {
+    setBusy(true); setErr('')
+    return load({ limit: AUDIT_PAGE, before: b })
+      .then((r) => setData({ entries: r?.entries || [], next: r?.next || 0 }))
+      .catch((e) => setErr(e.status === 403 || e.status === 401 ? 'admins only' : e.message))
+      .finally(() => setBusy(false))
+  }
+  useEffect(() => { fetchPage(before) }, [before]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Row title="Audit log"
+      hint="What must be answerable for later, newest first: today every Reveal of a masked value in a core dump — who, when, which core, reader and field. Never the value itself.">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={() => fetchPage(before)} disabled={busy}>{busy ? 'Loading…' : 'Refresh'}</Button>
+        {pages.length > 0 && <Button size="sm" variant="ghost" onClick={() => setPages([])} disabled={busy}>Newest</Button>}
+        {pages.length > 0 && <Button size="sm" variant="ghost" onClick={() => setPages((p) => p.slice(0, -1))} disabled={busy}>Newer</Button>}
+        {data?.next > 0 && <Button size="sm" variant="ghost" onClick={() => setPages((p) => [...p, data.next])} disabled={busy}>Older</Button>}
+        {pages.length > 0 && <span className="text-xs text-muted">{`Page ${pages.length + 1}`}</span>}
+      </div>
+      {err === 'admins only'
+        ? <p className="text-xs text-muted">The audit log is for admins only.</p>
+        : err ? <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-xs text-danger">{err}</div>
+          : data ? <AuditLogTable entries={data.entries} /> : <p className="text-xs text-muted" role="status">Reading the audit log…</p>}
+    </Row>
+  )
+}
+
 // SectionHead names a group of settings inside a tab.
 function SectionHead({ title, hint }) {
   return (
@@ -634,6 +756,9 @@ export default function Settings() {
             <LiveWatch />
           </div>
         </div>
+
+        <SectionHead title="Audit log" hint="Who did what that must be answerable for later." />
+        <AuditLog />
         </>
       )}
     </div>

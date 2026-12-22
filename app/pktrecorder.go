@@ -5,7 +5,11 @@ package main
 // A capture with a ring records on every tap into two-second slice files (tcpdump -G).
 // Every couple of seconds the app reads each closed slice off the node and deletes it
 // there, so a node never holds more than the slice being written; the app keeps the
-// slices of the last N seconds per tap and drops older ones. The slices kept so far are
+// slices of the last N seconds per tap and drops older ones. tcpdump starts the next
+// slice only when a packet arrives, so on a quiet server the newest slice can hold the
+// answer to a slow query for as long as the quiet lasts: once it has not changed for a
+// slice, a copy of it is read without deleting it (tcpdump -U writes every packet out)
+// and kept as a provisional tail, replaced by the slice itself once it closes. The slices kept so far are
 // decoded and merged like a live capture, and the frames that are new since the last
 // look are checked against the triggers. When one fires, the recorder keeps everything
 // from N seconds before it, records afterS more, then ends; the slices are joined into
@@ -20,6 +24,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"regexp"
@@ -47,6 +52,10 @@ var pktRingMaxBytes = 64 << 20
 type pktRingSliceData struct {
 	TS   int64
 	Data []byte
+	// Open marks a provisional copy of the newest slice, read while tcpdump may still add to
+	// it; the next copy or the closed slice replaces it. Size is the file's size when read.
+	Open bool
+	Size int64
 }
 
 // pktRecorderInfo is what the page shows of a flight recording.
@@ -69,8 +78,11 @@ type pktRecorderInfo struct {
 	// Notes are what the page should know but is not a hit: a Query Runner run that
 	// finished without firing, a server log that could no longer be read.
 	Notes []string `json:"notes,omitempty"`
-	// Core is the live core taken at the first hit, when the ring asks for one (pktcore.go).
-	Core *pktHitCore `json:"core,omitempty"`
+	// Cores are the live cores taken at the hits, when the ring asks for them: one per hit, up
+	// to pktCoresMax (pktcore.go). Core is the latest of them, as it was when a recording took
+	// one only.
+	Core  *pktHitCore  `json:"core,omitempty"`
+	Cores []pktHitCore `json:"cores,omitempty"`
 }
 
 type pktRecorderHit struct {
@@ -107,20 +119,29 @@ func pktRecorderSupported(ring *pktRing, triggers []pktTrigger) error {
 	return nil
 }
 
-// pktRingListScript lists a tap's slice files, oldest first.
-// Each line is "<name> <mtime>", then "now <epoch>", so a slice that has been idle longer
-// than a slice is known to be closed: tcpdump only starts the next file when a packet
-// arrives, so on a quiet node the newest slice may never be followed by another.
+// pktRingListScript lists a tap's slice files. Each line is "<name> <mtime> <size>", then
+// "now <epoch>": tcpdump only starts the next file when a packet arrives, so on a quiet node
+// the newest slice may never be followed by another, and its mtime says how long it has
+// been quiet.
 const pktRingListScript = `cd "$DIR" 2>/dev/null || exit 0
-for f in "$ID".*.cap; do [ -f "$f" ] && echo "$f $(stat -c %Y "$f")"; done
+for f in "$ID".*.cap; do [ -f "$f" ] && echo "$f $(stat -c '%Y %s' "$f")"; done
 echo "now $(date +%s)"; exit 0`
 
 // pktRingTakeScript prints one slice as base64 and deletes it.
 const pktRingTakeScript = `f="$DIR/$NAME"; [ -f "$f" ] && base64 -w0 "$f" && rm -f "$f"; exit 0`
 
-// pktRingTake reads the tap's slice files off the node, all but the one being written
-// unless all is set (the recording has stopped), and deletes them there.
-func (a *App) pktRingTake(ctx context.Context, containerID, id string, all bool) ([]pktRingSliceData, error) {
+// pktRingCopyScript prints the newest slice as base64 and leaves it: tcpdump may still
+// write to it.
+const pktRingCopyScript = `f="$DIR/$NAME"; [ -f "$f" ] && base64 -w0 "$f"; exit 0`
+
+// pktRingOpenMark names a provisional copy: the slice's start and the file's size.
+func pktRingOpenMark(ts, size int64) string { return fmt.Sprintf("%d:%d", ts, size) }
+
+// pktRingTake reads the tap's slice files off the node and deletes them there: all of
+// them when all is set (the recording has stopped), else every closed one, and a copy of
+// the newest (Open) when it has been quiet for a slice and changed since the copy named
+// by openSeen.
+func (a *App) pktRingTake(ctx context.Context, containerID, id string, all bool, openSeen string) ([]pktRingSliceData, error) {
 	if !pktSafeName.MatchString(id) {
 		return nil, fmt.Errorf("invalid capture id")
 	}
@@ -130,22 +151,23 @@ func (a *App) pktRingTake(ctx context.Context, containerID, id string, all bool)
 		return nil, err
 	}
 	type named struct {
-		name      string
-		ts, mtime int64
+		name            string
+		ts, mtime, size int64
 	}
 	var files []named
 	var now int64
 	for _, line := range strings.Split(res.Stdout, "\n") {
 		f := strings.Fields(line)
-		if len(f) != 2 {
+		if len(f) == 2 && f[0] == "now" {
+			now, _ = strconv.ParseInt(f[1], 10, 64)
 			continue
 		}
-		if f[0] == "now" {
-			now, _ = strconv.ParseInt(f[1], 10, 64)
+		if len(f) != 3 {
 			continue
 		}
 		l := f[0]
 		mtime, _ := strconv.ParseInt(f[1], 10, 64)
+		size, _ := strconv.ParseInt(f[2], 10, 64)
 		if !pktRingSliceName.MatchString(l) || !strings.HasPrefix(l, id+".") {
 			continue
 		}
@@ -153,11 +175,17 @@ func (a *App) pktRingTake(ctx context.Context, containerID, id string, all bool)
 		if err != nil {
 			continue
 		}
-		files = append(files, named{l, ts, mtime})
+		files = append(files, named{l, ts, mtime, size})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].ts < files[j].ts })
-	if n := len(files); !all && n > 0 && (now == 0 || now-files[n-1].mtime <= pktRingSlice) {
-		files = files[:n-1] // tcpdump may still be writing the newest
+	var open *named
+	if n := len(files); !all && n > 0 {
+		// tcpdump may still be writing the newest: it is copied, never deleted, and only
+		// once it has been quiet for a slice (a reply waiting there for more traffic).
+		if last := files[n-1]; now > 0 && now-last.mtime >= pktRingSlice && pktRingOpenMark(last.ts, last.size) != openSeen {
+			open = &last
+		}
+		files = files[:n-1]
 	}
 	var out []pktRingSliceData
 	for _, f := range files {
@@ -170,9 +198,86 @@ func (a *App) pktRingTake(ctx context.Context, containerID, id string, all bool)
 		if err != nil || len(b) < 24 {
 			continue
 		}
-		out = append(out, pktRingSliceData{TS: f.ts, Data: b})
+		out = append(out, pktRingSliceData{TS: f.ts, Data: b, Size: f.size})
+	}
+	if open != nil {
+		r, err := a.engCtx(ctx).Exec(ctx, containerID, []string{"bash", "-c", pktRingCopyScript},
+			[]string{"DIR=" + pktCapDir, "NAME=" + open.name})
+		if err != nil {
+			return out, err
+		}
+		b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(r.Stdout))
+		if b = pktPcapWhole(b); err == nil && len(b) >= 24 {
+			out = append(out, pktRingSliceData{TS: open.ts, Data: b, Open: true, Size: open.size})
+		}
 	}
 	return out, nil
+}
+
+// pktPcapWhole cuts a classic pcap after its last whole record: a copy of a file being
+// written may end inside one.
+func pktPcapWhole(b []byte) []byte {
+	if len(b) < 24 {
+		return b
+	}
+	var order binary.ByteOrder
+	switch binary.LittleEndian.Uint32(b) {
+	case 0xa1b2c3d4, 0xa1b23c4d:
+		order = binary.LittleEndian
+	case 0xd4c3b2a1, 0x4d3cb2a1:
+		order = binary.BigEndian
+	default:
+		return b // not a classic pcap: as it is
+	}
+	off := 24
+	for off+16 <= len(b) {
+		n := int(order.Uint32(b[off+8:]))
+		if n < 0 || n > len(b)-off-16 {
+			break
+		}
+		off += 16 + n
+	}
+	return b[:off]
+}
+
+// ringAdd adds slices just read to a tap's window. A slice read again replaces the copy
+// kept of it, in the window or in a hit's segment: a provisional copy of the newest slice
+// is replaced by the next copy or by the slice once closed, so no frame is kept twice.
+// Called with c.mu held.
+func (c *pktCapture) ringAdd(t *pktTap, got []pktRingSliceData) {
+	rr := c.recState()
+	for _, s := range got {
+		found, kept := pktRingReplace(t.ring, s)
+		if !found {
+			found, kept = pktRingReplace(rr.segs[t.ID], s)
+		}
+		if !found {
+			t.ring, kept = append(t.ring, s), true
+		}
+		switch {
+		case !kept:
+		case s.Open:
+			t.ringOpen = pktRingOpenMark(s.TS, s.Size)
+		case strings.HasPrefix(t.ringOpen, strconv.FormatInt(s.TS, 10)+":"):
+			t.ringOpen = ""
+		}
+	}
+}
+
+// pktRingReplace puts s in place of the provisional copy of its slice in list: whether list
+// holds that slice, and whether s took its place (a closed slice is never read twice, so a
+// late copy of one is dropped).
+func pktRingReplace(list []pktRingSliceData, s pktRingSliceData) (found, kept bool) {
+	for i := len(list) - 1; i >= 0; i-- {
+		if list[i].TS == s.TS {
+			if list[i].Open {
+				list[i] = s
+				return true, true
+			}
+			return true, false
+		}
+	}
+	return false, false
 }
 
 // pktJoinSlices joins slice files into one pcap: the first file's header, then every
@@ -239,7 +344,10 @@ func (a *App) pktRingPoll(ctx context.Context, c *pktCapture, hosts map[string]p
 	}
 	got := map[string][]pktRingSliceData{}
 	for _, t := range taps {
-		got[t.ID], _ = a.pktRingTake(ctx, t.containerID, c.ID+"-"+t.ID, false)
+		c.mu.Lock()
+		seen := t.ringOpen
+		c.mu.Unlock()
+		got[t.ID], _ = a.pktRingTake(ctx, t.containerID, c.ID+"-"+t.ID, false, seen)
 	}
 	if c.ringStep(pktNow(), got) {
 		return true
@@ -273,7 +381,7 @@ func (c *pktCapture) ringStep(now float64, got map[string][]pktRingSliceData) bo
 	rec, ring, rr := c.Recorder, c.ring, c.recState()
 	for _, t := range c.Taps {
 		if g := got[t.ID]; len(g) > 0 {
-			t.ring = append(t.ring, g...)
+			c.ringAdd(t, g)
 		}
 	}
 	if rec.State == "triggered" && len(rec.Hits) > rr.closedHits {
@@ -302,8 +410,14 @@ func (c *pktCapture) ringStep(now float64, got map[string][]pktRingSliceData) bo
 			}
 		} else {
 			// A little more than the window: a log line or a run event can arrive a poll
-			// after the moment it names.
-			t.keepRingBudget(int64(now)-int64(ring.Seconds)-2*pktRingSlice, pktRingMaxBytes-seg)
+			// after the moment it names. The slice before the newest stays too: on a quiet
+			// server it holds the request whose answer just came in the newest (a slow
+			// query), and the answer is only timed against its request.
+			cutoff := int64(now) - int64(ring.Seconds) - 2*pktRingSlice
+			if n := len(t.ring); n >= 2 && cutoff > t.ring[n-2].TS+pktRingSlice {
+				cutoff = t.ring[n-2].TS + pktRingSlice
+			}
+			t.keepRingBudget(cutoff, pktRingMaxBytes-seg)
 			if seg >= pktRingMaxBytes && over == "" {
 				over = t.Label
 			}
@@ -632,7 +746,7 @@ func pktSafeMatchFrame(f *pktFilter, p *pktPacket) (ok bool) {
 // tap's segments joined (every hit's window, gaps between them), or, when nothing fired,
 // the last seconds before the recording stopped.
 func (a *App) pktRingFinish(ctx context.Context, c *pktCapture, t *pktTap, id string) ([]byte, error) {
-	got, err := a.pktRingTake(ctx, t.containerID, id, true)
+	got, err := a.pktRingTake(ctx, t.containerID, id, true, "")
 	a.engCtx(ctx).Exec(ctx, t.containerID, []string{"bash", "-c", pktCleanScript},
 		[]string{"DIR=" + pktCapDir, "ID=" + id})
 	buf := c.ringFinishTap(t, got, pktNow())
@@ -653,7 +767,7 @@ func (c *pktCapture) ringFinishTap(t *pktTap, got []pktRingSliceData, now float6
 	rr := c.recState()
 	rr.stop.Do(rr.closeWatches)
 	if !rr.closed {
-		t.ring = append(t.ring, got...)
+		c.ringAdd(t, got)
 	}
 	var buf []byte
 	rec := c.Recorder
@@ -671,7 +785,7 @@ func (c *pktCapture) ringFinishTap(t *pktTap, got []pktRingSliceData, now float6
 		t.keepRing(int64(now) - int64(c.ring.Seconds))
 		buf = pktJoinSlices(t.ring)
 	}
-	t.ring, t.liveRaw = nil, nil
+	t.ring, t.liveRaw, t.ringOpen = nil, nil, ""
 	if rec != nil {
 		if rec.Ended == "" {
 			rec.Ended = "stopped"

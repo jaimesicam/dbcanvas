@@ -52,4 +52,8 @@ export const api = {
   // Whether Docker answers, as the service last checked, and a check now (app/dockerstate.go).
   docker: () => request('GET', '/api/system/docker'),
   dockerCheck: () => request('POST', '/api/system/docker/check'),
+  // The audit log, newest first (app/corereaders_secrets.go): { entries, next }. before is the
+  // next of the page before (an entry id); admin only.
+  audit: ({ limit = 50, before = 0 } = {}) =>
+    request('GET', `/api/system/audit?limit=${limit}${before ? `&before=${before}` : ''}`),
 }

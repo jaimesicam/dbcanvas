@@ -61,9 +61,10 @@ type coreQRLink struct {
 	// Source is who took the core: "" for a Query Runner run, "packets" for a Packets flight
 	// recorder's hit (pktcore.go), "crash" for a crash the armed watch caught (corearm.go).
 	Source string `json:"source,omitempty"`
-	// CaptureID, HitWhat and AfterHitMs: the Packets capture, what fired its hit, and how long
-	// after the hit the core was written.
+	// CaptureID, Hit, HitWhat and AfterHitMs: the Packets capture, which of its hits (from 1),
+	// what fired it, and how long after the hit the core was written.
 	CaptureID  string `json:"captureId,omitempty"`
+	Hit        int    `json:"hit,omitempty"`
 	HitWhat    string `json:"hitWhat,omitempty"`
 	AfterHitMs int64  `json:"afterHitMs,omitempty"`
 	// CrashAt: when the caught crash core was written (its mtime on the node).
@@ -110,6 +111,9 @@ func coreQRLinkText(l coreQRLink) string {
 	switch l.Source {
 	case coreLinkPackets:
 		t := "Taken at the Packets hit"
+		if l.Hit > 1 {
+			t = fmt.Sprintf("Taken at Packets hit %d", l.Hit)
+		}
 		if l.HitWhat != "" {
 			t += fmt.Sprintf(" %q", pktTrimRunes(l.HitWhat, 120))
 		}

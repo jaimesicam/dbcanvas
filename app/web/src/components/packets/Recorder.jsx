@@ -102,8 +102,9 @@ export function RecorderForm({ rec, setRec, engines = [], nodes = [], runs: give
                 Take a core of the server at the hit <span className="text-xs text-muted">(a live core, never an abort)</span>
                 <span className="block text-[11px] text-muted">
                   DBCanvas&apos;s core writer copies the server&apos;s memory while it is stopped, about a second per GiB, so the
-                  frames just after the hit show that pause. One core per recording, at the first hit; it is collected for
-                  the Core dump page, whose Overview names this capture.
+                  frames just after the hit show that pause. One core per hit, up to {PKT_CORES_MAX} per recording (a hit
+                  that comes while the last core is still being taken gets none); each is collected for the Core dump page,
+                  whose Overview names this capture and the hit.
                 </span>
               </span>
             </label>
@@ -396,6 +397,7 @@ export function RecorderHit({ cap, tapLabels, onJump }) {
   }
   const after = r.ring?.afterS || 0
   const many = hits.length > 1 || !!r.ring?.rearm
+  const cores = pktHitCores(r)
   return (
     <div role="note" aria-label="What fired the recording"
       className="space-y-1.5 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
@@ -410,6 +412,7 @@ export function RecorderHit({ cap, tapLabels, onJump }) {
       <ol className="space-y-1.5" aria-label="Hits">
         {hits.map((h, i) => {
           const where = pktHitWhere(h, tapLabels)
+          const core = cores.find((x) => (x.hit || 1) === i + 1)
           return (
             <li key={`${h.ts}-${i}`} className="flex flex-wrap items-center gap-2">
               <Badge tone="warning">{many ? `hit ${i + 1}` : 'fired'}</Badge>
@@ -429,11 +432,12 @@ export function RecorderHit({ cap, tapLabels, onJump }) {
                   Show the frame
                 </Button>
               )}
+              {core && <div className="basis-full pl-2"><HitCore core={core} many={many} /></div>}
             </li>
           )
         })}
       </ol>
-      <HitCore core={r.core} />
+      {cores.filter((x) => !hits[(x.hit || 1) - 1]).map((x) => <HitCore key={`core-${x.hit}`} core={x} many={many} />)}
       {(ended || notes.length > 0) && (
         <p className="text-[11px] text-muted">
           {ended}
@@ -444,9 +448,19 @@ export function RecorderHit({ cap, tapLabels, onJump }) {
   )
 }
 
-// HitCore is the core taken at the hit (app/pktcore.go), with the button to its Overview once the
+// PKT_CORES_MAX is pktCoresMax (app/pktcore.go): the cores a recording takes at its hits.
+export const PKT_CORES_MAX = 3
+
+// pktHitCores is every core taken at a hit: recorder.cores, or recorder.core alone from a capture
+// recorded before there could be one per hit.
+export function pktHitCores(r) {
+  if (r?.cores?.length) return r.cores
+  return r?.core ? [r.core] : []
+}
+
+// HitCore is the core taken at a hit (app/pktcore.go), with the button to its Overview once the
 // Core dump page lists it.
-export function HitCore({ core }) {
+export function HitCore({ core, many }) {
   if (!core) return null
   const open = () => { sendHandoff('dbcanvas.openCore', core.coreId); location.hash = 'diagnose/core-dump'; nudgeHandoff() }
   const after = core.afterMs > 0 ? ` ${(core.afterMs / 1000).toFixed(1)} s after hit ${core.hit || 1}` : ''
@@ -454,11 +468,11 @@ export function HitCore({ core }) {
     : core.state === 'failed' ? core.message
       : `A live core of ${core.label} was taken${after}: ${core.message}.`
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[11px]" aria-label="The core taken at the hit">
+    <div className="flex flex-wrap items-center gap-2 text-[11px]" aria-label={many ? `The core taken at hit ${core.hit || 1}` : 'The core taken at the hit'}>
       <Badge tone={core.state === 'failed' ? 'danger' : core.state === 'taken' ? 'primary' : 'muted'}>core</Badge>
       <span className="min-w-0 flex-1 break-words">{text}</span>
       {core.coreId
-        ? <Button size="sm" variant="outline" onClick={open}>Open the core</Button>
+        ? <Button size="sm" variant="outline" onClick={open} aria-label={many ? `Open the core of hit ${core.hit || 1}` : undefined}>Open the core</Button>
         : core.state === 'taken' && core.coreDir && <span className="text-muted">It opens from Core dump once collected.</span>}
     </div>
   )

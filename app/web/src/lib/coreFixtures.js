@@ -478,16 +478,21 @@ export const FIX_MYSQL_READERS = {
       { record: '`qr_lab`.`w`.PRIMARY space 12 page 5 heap 87', pos: 1, trx: 'trx 48211 (conn 116)', mode: 'X,REC_NOT_GAP', status: 'GRANTED' },
       { record: '`qr_lab`.`w`.PRIMARY space 12 page 5 heap 87', pos: 2, trx: 'trx 48217 (conn 121)', mode: 'X,REC_NOT_GAP', status: 'WAITING' },
     ]),
+    tb('Record locks held (every locked record)', [['record'], ['trx'], ['mode'], ['status'], ['note']], [
+      { record: '`qr_lab`.`w`.PRIMARY space 12 page 5 heap 87', trx: 'trx 48211 (conn 116)', mode: 'X,REC_NOT_GAP', status: 'GRANTED', note: '' },
+      { record: '`qr_lab`.`w`.PRIMARY space 12 page 5 heap 87', trx: 'trx 48217 (conn 121)', mode: 'X,REC_NOT_GAP', status: 'WAITING', note: '' },
+      { record: '`qr_lab`.`w`.PRIMARY space 12 page 5 heap 88', trx: 'trx 48211 (conn 116)', mode: 'X,REC_NOT_GAP', status: 'GRANTED', note: '' },
+    ]),
     tb('Transactions', [['trx'], ['session'], ['state'], ['started'], ['iso'], ['rows_modified'], ['rec_locks'], ['tables'], ['xid'], ['undo'], ['op'], ['query']], [
-      { trx: '47102', session: 'conn 97', state: 'ACTIVE', started: T('10:00:31'), iso: 'REPEATABLE READ', rows_modified: 0, rec_locks: 0, tables: '', xid: '', undo: '', op: '', query: '' },
-      { trx: '48211', session: 'conn 116', state: 'ACTIVE', started: T('10:04:50'), iso: 'READ COMMITTED', rows_modified: 1, rec_locks: 1, tables: '`qr_lab`.`w`(IX)', xid: '', undo: '', op: '', query: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412' },
-      { trx: '48217', session: 'conn 121', state: 'ACTIVE LOCK WAIT', started: T('10:04:50'), iso: 'READ COMMITTED', rows_modified: 0, rec_locks: 1, tables: '`qr_lab`.`w`(IX)', xid: '', undo: '', op: 'starting index read', query: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412' },
+      { trx: '47102', session: 'conn 97', state: 'ACTIVE', started: T('10:00:31'), iso: 'REPEATABLE READ', rows_modified: 0, rec_locks: 0, records: 0, tables: '', xid: '', undo: '', op: '', query: '' },
+      { trx: '48211', session: 'conn 116', state: 'ACTIVE', started: T('10:04:50'), iso: 'READ COMMITTED', rows_modified: 2, rec_locks: 1, records: 2, tables: '`qr_lab`.`w`(IX)', xid: '', undo: '', op: '', query: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412' },
+      { trx: '48217', session: 'conn 121', state: 'ACTIVE LOCK WAIT', started: T('10:04:50'), iso: 'READ COMMITTED', rows_modified: 0, rec_locks: 1, records: 1, tables: '`qr_lab`.`w`(IX)', xid: '', undo: '', op: 'starting index read', query: 'UPDATE qr_lab.w SET t = t + 1 WHERE id = 412' },
     ]),
     tb('Read views (oldest last)', [['view'], ['owner'], ['up_limit_id'], ['low_limit_id'], ['low_limit_no'], ['active_ids']], [
       { view: '0x7f3a10', owner: 'trx 47102 (conn 97)', up_limit_id: 47102, low_limit_id: 47105, low_limit_no: 47105, active_ids: '47102, 47103' },
     ]),
-    { title: 'InnoDB transactions', kind: 'kv', items: [kv('History list length', 1204), kv('Transactions', 3), kv('Transactions waiting for a lock', 1)] },
-  ], fields: { lock_data: { state: 'absent', why: 'the locked rows\' key values live in buffer pool pages, which a core taken with innodb_buffer_pool_in_core_file=OFF does not hold' } } },
+    { title: 'InnoDB transactions', kind: 'kv', items: [kv('History list length', 1204), kv('Transactions', 3), kv('Locked records', '2'), kv('Transactions waiting for a lock', 1)] },
+  ], facts: { record_locks: { records: 2, listed: 2, not_listed: 0, cap: 2000 } }, fields: { record_locks: { state: 'read' }, lock_data: { state: 'absent', why: 'the locked rows\' key values live in buffer pool pages, which a core taken with innodb_buffer_pool_in_core_file=OFF does not hold' } } },
 }
 
 export const FIX_CORE_ENVELOPES = {

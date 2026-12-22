@@ -368,8 +368,11 @@ type caseLink struct {
 	Core   string `json:"core"`             // the core's id, <stackId>~<nodeId>~<core file>
 	View   string `json:"view,omitempty"`   // overview | waits | sessions | … (the page's tabs)
 	Reader string `json:"reader,omitempty"` // the reader a section came from
-	Root   string `json:"root,omitempty"`   // the wait-graph root a chain starts at
-	Label  string `json:"label,omitempty"`  // what the link says: "core.1234 on pxc-1, Overview"
+	// Section is the index of the one section sent (in the reader's envelope); absent: the whole
+	// reader. The page scrolls to and lights that section. Old links carry neither, and open the view.
+	Section *int   `json:"section,omitempty"`
+	Root    string `json:"root,omitempty"`  // the wait-graph root a chain starts at
+	Label   string `json:"label,omitempty"` // what the link says: "core.1234 on pxc-1, Overview"
 }
 
 func caseDetectTar(name string, data []byte) (string, []caseUpload) {
