@@ -347,6 +347,10 @@ func pmmWatchedProxySQL(doc designDoc, pmmID string) []pmmWatched {
 	return out
 }
 
+// stepNoRetry is the exit status a step script uses for a failure that another attempt cannot
+// change (a package the repository does not have): runStep returns it at once, whole.
+const stepNoRetry = 78
+
 // runStep runs a single bash script in the container with up to 10 retries,
 // logging each failed attempt. Mirrors the Intranet step loop.
 func (a *App) runStep(ctx context.Context, id, script string, env []string, logln func(string)) error {
@@ -365,6 +369,11 @@ func (a *App) runStep(ctx context.Context, id, script string, env []string, logl
 			lastErr = err.Error()
 		} else if lastErr = strings.TrimSpace(res.Stderr); lastErr == "" {
 			lastErr = strings.TrimSpace(res.Stdout)
+		}
+		if err == nil && res.Code == stepNoRetry {
+			// The script knows another attempt ends the same way, and its whole message is
+			// the reason, so it is not cut to the last 160 characters either.
+			return fmt.Errorf("%s", lastLines(lastErr, 1000))
 		}
 		logln(fmt.Sprintf("attempt %d/10 failed: %s", attempt, lastLines(lastErr, 160)))
 		select {

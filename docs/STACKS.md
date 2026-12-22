@@ -171,16 +171,25 @@ Replication offer a keyring file instead. They all offer the MySQL tools.
 
 **DuckDB engine** (MariaDB, MariaDB Replication and MariaDB Galera, under the version): installs
 mariadb.org's DuckDB storage engine plugin, so a table created with `ENGINE=DuckDB` is stored in
-DuckDB's columnar format and its queries run in DuckDB. The engine is at gamma maturity. It ships
-for MariaDB 11.4.13, 11.8.9, 12.3.3, 13.0.2 and 13.1.1 and later in each series, and 13.2; earlier
-releases and 10.6 / 10.11 cannot take it. The plugin package must match the server's exact version,
-and on Oracle Linux mariadb.org publishes it for the first releases above only, so pick one of
-them there (the deploy names the versions it has when the server's is missing); Ubuntu has it for
-every release. The deploy checks that the engine is loaded (`information_schema.ENGINES`). On a node
-with a memory limit, `duckdb_memory_limit` is set to half of it, since DuckDB otherwise sizes its
-memory from the host's. On **MariaDB Galera**, the `CREATE TABLE` reaches every member but Galera
-replicates InnoDB rows only, so a DuckDB table's rows stay on the member that wrote them. In a
-[compose entry](CLI.md#compose-entries) it is `duckdb=true`.
+DuckDB's columnar format and its queries run in DuckDB. The stable plugin (2.0.1) is built for
+MariaDB 11.4.14, 11.8.10, 12.3.4, 13.1.2 and 13.2.1 and later, on Oracle Linux 9 and 10
+(`MariaDB-plugin-duckdb`) and Ubuntu (`mariadb-plugin-duckdb`), but not Oracle Linux 8. An earlier
+gamma build exists for 11.4.13, 11.8.9, 12.3.3, 13.0.2 and 13.1.1 only (on Oracle Linux 8 too). The
+designer warns about the gamma build and refuses a version with no plugin, as well as 10.6 and
+10.11. The plugin must match the server's exact version. With no exact version picked, the deploy
+installs the newest release that has the plugin, which can be one release behind the newest server
+(the deploy log says so). The deploy checks that the engine is loaded (`information_schema.ENGINES`).
+
+The plugin package turns on `duckdb_allow_run_in_duckdb`, which lets any account with `SUPER` run
+SQL in DuckDB through `run_in_duckdb()`, with DuckDB's file and network access. DBCanvas turns it
+off again unless **Allow run_in_duckdb()** is ticked, which needs the stable plugin.
+`binlog_row_image` is set to `FULL`, since row-based replication into DuckDB tables needs full row
+images. On a node with a memory limit, `duckdb_memory_limit` is set to half of it, since DuckDB
+otherwise sizes its memory from the host's. On **MariaDB Galera**, the `CREATE TABLE` reaches every
+member but Galera replicates InnoDB rows only, so a DuckDB table's rows stay on the member that
+wrote them. On **MariaDB Replication**, a replica does not detect missing or conflicting rows in a
+DuckDB table, and replication into DuckDB tables is not crash-safe. In a
+[compose entry](CLI.md#compose-entries) they are `duckdb=true` and `duckdbRunInDuckdb=true`.
 
 **MySQL** and **MySQL Replication** also offer XtraBackup to SeaweedFS, with the same backups,
 restores and point-in-time recovery as Percona Server, and a keyring file (below). Oracle's packages do not include

@@ -148,6 +148,10 @@ type designNode struct {
 	// DuckDB installs mariadb.org's DuckDB storage engine plugin (columnar, for analytical
 	// queries) at the server's exact version; see mariadb_duckdb.go.
 	DuckDB bool `json:"duckdb"`
+	// DuckDBRunInDuckDB turns on duckdb_allow_run_in_duckdb, which the plugin package's own
+	// duckdb.cnf sets and dbcanvas otherwise turns off: run_in_duckdb() gives any SUPER account
+	// DuckDB's file and network access. Stable plugin builds only; see mariadb_duckdb.go.
+	DuckDBRunInDuckDB bool `json:"duckdbRunInDuckdb,omitempty"`
 	// MySQL Community node fields (Type=="mysqlce" standalone; "mysqlcerepl" and
 	// "mysqlceinnodb" members take these from their frame). Oracle's community
 	// packages from repo.mysql.com — only 8.0 and 8.4 are published for this image
@@ -585,6 +589,10 @@ type designFrame struct {
 	// DuckDB installs mariadb.org's DuckDB storage engine plugin (columnar, for analytical
 	// queries) at the server's exact version; see mariadb_duckdb.go.
 	DuckDB bool `json:"duckdb"`
+	// DuckDBRunInDuckDB turns on duckdb_allow_run_in_duckdb, which the plugin package's own
+	// duckdb.cnf sets and dbcanvas otherwise turns off: run_in_duckdb() gives any SUPER account
+	// DuckDB's file and network access. Stable plugin builds only; see mariadb_duckdb.go.
+	DuckDBRunInDuckDB bool `json:"duckdbRunInDuckdb,omitempty"`
 	// MySQL Community frame config (Type=="mysqlcerepl" replication |
 	// "mysqlceinnodb" InnoDB Cluster / Group Replication). Reuses the same shared
 	// fields, plus ReplMode and MySQLRouter for the InnoDB frame.
@@ -1552,7 +1560,7 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 			out = append(out, upstreamVersionIssues(n.Type, n.Label, n.OS, n.OSVersion, n.Arch,
 				n.MariaDBMajor, n.MariaDBVersion, n.MySQLCEMajor, n.MySQLCEVersion)...)
 			if n.Type == "mariadb" && n.DuckDB {
-				out = append(out, mariadbDuckDBIssues("MariaDB node "+n.Label, n.MariaDBMajor, n.MariaDBVersion)...)
+				out = append(out, mariadbDuckDBIssues("MariaDB node "+n.Label, n.MariaDBMajor, n.MariaDBVersion, n.OS, n.OSVersion, n.DuckDBRunInDuckDB)...)
 			}
 			if n.Type == "mysqlce" {
 				out = append(out, keyringFileIssues("MySQL node "+n.Label, n.Type, n.KeyringFile, false)...)
@@ -1983,7 +1991,7 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 		out = append(out, upstreamVersionIssues(f.Type, f.Label, f.OS, f.OSVersion, f.Arch,
 			f.MariaDBMajor, f.MariaDBVersion, f.MySQLCEMajor, f.MySQLCEVersion)...)
 		if (f.Type == "mariadbrepl" || f.Type == "mariadbgalera") && f.DuckDB {
-			out = append(out, mariadbDuckDBIssues(pretty+" "+f.Label, f.MariaDBMajor, f.MariaDBVersion)...)
+			out = append(out, mariadbDuckDBIssues(pretty+" "+f.Label, f.MariaDBMajor, f.MariaDBVersion, f.OS, f.OSVersion, f.DuckDBRunInDuckDB)...)
 		}
 	}
 	for key, c := range upstreamNames {

@@ -560,11 +560,16 @@ export const HELP = {
   mariadbDuckDB:
     'The DuckDB storage engine: tables created with ENGINE=DuckDB are stored in DuckDB\'s columnar format and their ' +
     'queries run in DuckDB, for fast scans and aggregations over large tables. It comes from mariadb.org\'s plugin ' +
-    'package (mariadb-plugin-duckdb, MariaDB-duckdb-engine), installed on every member at the server\'s exact version, ' +
-    'and loads at startup; check it with SHOW ENGINES. Gamma maturity. Needs 11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1 ' +
-    'or newer in those series, or any 13.2; on Oracle Linux, mariadb.org has the plugin for those first releases only, ' +
-    'so pick one of them as the version. A DuckDB table needs a primary key, which is recorded but not enforced, ' +
-    'and has no temporary, partitioned or generated-column form.',
+    'package (MariaDB-plugin-duckdb or MariaDB-duckdb-engine on Oracle Linux, mariadb-plugin-duckdb on Ubuntu), ' +
+    'installed on every member at the server\'s exact version; with no exact version picked, the deploy installs the ' +
+    'newest release that has the plugin. It loads at startup; check it with SHOW ENGINES. The stable plugin (2.0.1) is ' +
+    'built for 11.4.14, 11.8.10, 12.3.4, 13.1.2, 13.2.1 and later (not Oracle Linux 8); 11.4.13, 11.8.9, 12.3.3, ' +
+    '13.0.2 and 13.1.1 have an earlier gamma build. A DuckDB table needs a primary key, which is recorded but not ' +
+    'enforced, and has no temporary, partitioned or generated-column form.',
+  mariadbDuckDBRun:
+    'run_in_duckdb() runs SQL in DuckDB itself, with DuckDB\'s file and network access, for any account with SUPER. ' +
+    'The plugin package turns it on; DBCanvas turns it off unless this is ticked (duckdb_allow_run_in_duckdb). ' +
+    'Needs the stable plugin.',
   pgVector:
     'pgvector adds a `vector` column type, the distance operators <-> (L2), <=> (cosine) and <#> (negative inner ' +
     'product), and two approximate nearest-neighbour index methods, HNSW and IVFFlat — similarity search over ' +

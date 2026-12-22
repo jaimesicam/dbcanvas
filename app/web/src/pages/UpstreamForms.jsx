@@ -229,9 +229,11 @@ function ExportRow({ node: n, patchNode, deployed }) {
 
 // ---------------------------------------------------------------- MariaDB
 
-// DUCKDB_MIN is the first release of each MariaDB series with the DuckDB plugin ('' = any
-// release of it); a series not listed has none. The same table is app/mariadb_duckdb.go's.
-const DUCKDB_MIN = { '11.4': '11.4.13', '11.8': '11.8.9', '12.3': '12.3.3', '13.0': '13.0.2', '13.1': '13.1.1', '13.2': '' }
+// The DuckDB plugin's builds, as app/mariadb_duckdb.go has them: the gamma build exists for the
+// one release in DUCKDB_GAMMA, the stable plugin from the release in DUCKDB_STABLE on (built for
+// EL9, EL10, Debian and Ubuntu, not EL8). A series in neither has no plugin.
+const DUCKDB_GAMMA = { '11.4': '11.4.13', '11.8': '11.8.9', '12.3': '12.3.3', '13.0': '13.0.2', '13.1': '13.1.1' }
+const DUCKDB_STABLE = { '11.4': '11.4.14', '11.8': '11.8.10', '12.3': '12.3.4', '13.1': '13.1.2', '13.2': '13.2.1' }
 
 // olderThan compares two dotted release numbers field by field.
 function olderThan(a, b) {
@@ -242,26 +244,52 @@ function olderThan(a, b) {
   return false
 }
 
-// duckDBBlocked says why the picked MariaDB series or version has no DuckDB plugin, or ''.
-export function duckDBBlocked(major, version) {
-  if (!(major in DUCKDB_MIN)) return `MariaDB ${major} has no DuckDB plugin: pick 11.4 or newer.`
-  const min = DUCKDB_MIN[major]
-  if (min && version && olderThan(version, min)) return `Needs ${min} or newer in the ${major} series.`
-  return ''
+const isEL8 = (obj) => !['ubuntu', 'debian'].includes(obj.os) && String(obj.osVersion) === '8'
+
+// duckDBBuild says which DuckDB plugin a MariaDB node or cluster gets: { build: 'stable' |
+// 'gamma' } or { why } when it gets none. No exact version is the newest release with a plugin,
+// which is what the deploy installs.
+export function duckDBBuild(obj) {
+  const major = obj.mariadbMajor; const version = obj.mariadbVersion
+  const gamma = DUCKDB_GAMMA[major]
+  const stable = isEL8(obj) ? undefined : DUCKDB_STABLE[major]
+  if (!gamma && !stable) {
+    if (DUCKDB_STABLE[major]) return { why: `The DuckDB plugin for ${major} is built for EL9 and EL10, not EL8.` }
+    return { why: `MariaDB ${major} has no DuckDB plugin: pick 11.4 or newer.` }
+  }
+  if (!version) return { build: stable ? 'stable' : 'gamma' }
+  if (stable && !olderThan(version, stable)) return { build: 'stable' }
+  if (gamma && version === gamma) return { build: 'gamma' }
+  const have = [gamma, stable && `${stable} or newer`].filter(Boolean).join(' or ')
+  return { why: `The DuckDB plugin for ${major}${isEL8(obj) ? ' on EL8' : ''} exists for ${have} only.` }
 }
 
 // DuckDBOption installs the DuckDB storage engine plugin on a MariaDB node or on every member
-// of a MariaDB cluster. It stays ticked when the version moves out of range, so the reason
-// shows and validation refuses the deploy, rather than the choice vanishing unseen.
+// of a MariaDB cluster, and offers run_in_duckdb() (off unless ticked) where the stable plugin
+// is installed. Both stay ticked when the version moves out of range, so the reason shows and
+// validation refuses the deploy, rather than the choice vanishing unseen.
 function DuckDBOption({ obj, patch, deployed, galera }) {
-  const why = duckDBBlocked(obj.mariadbMajor, obj.mariadbVersion)
+  const { build, why } = duckDBBuild(obj)
+  const runWhy = build === 'stable' ? '' : 'Needs the stable DuckDB plugin (11.4.14, 11.8.10, 12.3.4, 13.1.2, 13.2.1 or newer, not on EL8).'
   return (
     <div>
-      <Check disabled={deployed || (!!why && !obj.duckdb)} checked={!!obj.duckdb} onChange={(v) => patch({ duckdb: v })}
+      <Check disabled={deployed || (!!why && !obj.duckdb)} checked={!!obj.duckdb}
+        onChange={(v) => patch(v ? { duckdb: true } : { duckdb: false, duckdbRunInDuckdb: false })}
         label="DuckDB storage engine (columnar analytics)" help={HELP.mariadbDuckDB} />
       {why && <p className={`ml-6 text-xs ${obj.duckdb ? 'text-danger' : 'text-muted'}`}>{why}</p>}
+      {!why && obj.duckdb && build === 'gamma' && (
+        <p className="ml-6 text-xs text-warning">This version gets the gamma build of the plugin; the stable plugin starts at 11.4.14, 11.8.10, 12.3.4, 13.1.2 and 13.2.1.</p>
+      )}
       {!why && obj.duckdb && galera && (
-        <p className="ml-6 text-xs text-warning">Galera replicates InnoDB tables only: a DuckDB table's rows stay on the member that wrote them.</p>
+        <p className="ml-6 text-xs text-warning">Galera replicates InnoDB tables only: a DuckDB table's rows stay on the member that wrote it.</p>
+      )}
+      {obj.duckdb && (
+        <div className="ml-6">
+          <Check disabled={deployed || (!!runWhy && !obj.duckdbRunInDuckdb)} checked={!!obj.duckdbRunInDuckdb}
+            onChange={(v) => patch({ duckdbRunInDuckdb: v })}
+            label="Allow run_in_duckdb()" help={HELP.mariadbDuckDBRun} />
+          {runWhy && <p className={`ml-6 text-xs ${obj.duckdbRunInDuckdb ? 'text-danger' : 'text-muted'}`}>{runWhy}</p>}
+        </div>
       )}
     </div>
   )

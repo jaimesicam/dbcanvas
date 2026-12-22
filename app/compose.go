@@ -144,6 +144,8 @@ type composeNodeSpec struct {
 	PGBench     int      `json:"pgbench"`     // pg/patroni/pg-stream: pgbench -i -s N into database pgbench at deploy
 	Replicas    int      `json:"replicas"`    // valkey-cluster: replicas per shard, 0–2
 	TDEWal      bool     `json:"tdeWal"`      // pg/patroni with vault: pg_tde WAL encryption too
+	// mariadb/mariadb-repl/mariadb-galera with duckdb: allow run_in_duckdb() (off by default).
+	DuckDBRun bool `json:"duckdbRunInDuckdb"`
 	// pg-stream: standbys that must confirm each commit (synchronous_standby_names = ANY N);
 	// 0 is asynchronous.
 	SyncStandbys int `json:"syncStandbys"`
@@ -582,9 +584,9 @@ var composeKinds = []composeKind{
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) {
 			n.MariaDBMajor, n.MariaDBVersion = major, minor
 		}, CanExport: true, CanCert: true, CanGTID: true,
-		Scalars: []string{"duckdb"},
+		Scalars: []string{"duckdb", "duckdbRunInDuckdb"},
 		Links:   []string{"monitor"},
-		About:   "MariaDB Server, standalone. duckdb=true installs the DuckDB storage engine (11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1 or newer in those series, or 13.2)."},
+		About:   "MariaDB Server, standalone. duckdb=true installs the DuckDB storage engine (11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1, or 11.4.14, 11.8.10, 12.3.4, 13.1.2, 13.2.1 and newer for the stable plugin); duckdbRunInDuckdb=true also allows run_in_duckdb() (stable plugin only)."},
 	{Kind: "mysql", Type: "mysqlce", CanShape: true, Catalog: "mysql_community",
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) {
 			n.MySQLCEMajor, n.MySQLCEVersion = major, minor
@@ -685,10 +687,10 @@ var composeKinds = []composeKind{
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) {
 			f.MariaDBMajor, f.MariaDBVersion = major, minor
 		}, CanCert: true,
-		Scalars: []string{"duckdb"},
+		Scalars: []string{"duckdb", "duckdbRunInDuckdb"},
 		Links:   []string{"monitor"},
-		About:   "MariaDB Galera Cluster. duckdb=true installs the DuckDB storage engine on every member; Galera replicates InnoDB tables only, so a DuckDB table stays on the member that wrote it."},
-	{Kind: "mariadb-repl", Type: "mariadbrepl", CanShape: true, Scalars: []string{"replMode", "duckdb"}, Frame: true, Members: 3, MinMembers: 2, MaxMembers: 9,
+		About:   "MariaDB Galera Cluster. duckdb=true installs the DuckDB storage engine on every member; Galera replicates InnoDB tables only, so a DuckDB table stays on the member that wrote it; duckdbRunInDuckdb=true also allows run_in_duckdb()."},
+	{Kind: "mariadb-repl", Type: "mariadbrepl", CanShape: true, Scalars: []string{"replMode", "duckdb", "duckdbRunInDuckdb"}, Frame: true, Members: 3, MinMembers: 2, MaxMembers: 9,
 		Catalog: "mariadb",
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) {
 			f.MariaDBMajor, f.MariaDBVersion = major, minor

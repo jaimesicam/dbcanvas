@@ -44,7 +44,8 @@ func parseComposeNode(arg string) (map[string]any, error) {
 		"export": "export", "cert": "cert", "proxy": "proxy", "gtid": "gtid",
 		"mysqlrouter": "mysqlRouter", "tls": "tls",
 		"netalltraffic": "netAllTraffic", "pgvector": "pgvector", "duckdb": "duckdb",
-		"pgaudit": "pgaudit", "setuser": "setUser", "tdewal": "tdeWal",
+		"duckdbruninduckdb": "duckdbRunInDuckdb",
+		"pgaudit":           "pgaudit", "setuser": "setUser", "tdewal": "tdeWal",
 		"mca": "mca", "viewonly": "viewOnly",
 	}
 	strOpts := map[string]string{

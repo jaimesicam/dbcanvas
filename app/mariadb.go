@@ -259,7 +259,7 @@ func (a *App) provisionMariaDB(st Stack, n designNode, doc designDoc) {
 	frame := designFrame{
 		Type: "mariadbrepl", Label: n.Label,
 		OS: n.OS, OSVersion: n.OSVersion, Arch: n.Arch,
-		MariaDBMajor: n.MariaDBMajor, MariaDBVersion: n.MariaDBVersion, GTID: n.GTID, DuckDB: n.DuckDB,
+		MariaDBMajor: n.MariaDBMajor, MariaDBVersion: n.MariaDBVersion, GTID: n.GTID, DuckDB: n.DuckDB, DuckDBRunInDuckDB: n.DuckDBRunInDuckDB,
 		UseProxy: n.UseProxy, GenerateCert: n.GenerateCert,
 		CertTTLValue: n.CertTTLValue, CertTTLUnit: n.CertTTLUnit, PMMNodeID: n.PMMNodeID,
 		mysqlTuning: n.mysqlTuning,
@@ -780,6 +780,9 @@ func (a *App) mariadbPrepareNode(ctx context.Context, st Stack, frame designFram
 		instScript = mariadbInstallDebian
 	}
 	env := []string{"MAJOR=" + major, "PKGS=" + pkgs, "VER=" + frame.MariaDBVersion}
+	if frame.DuckDB {
+		env = append(env, "DUCKDB=1")
+	}
 	if galera {
 		env = append(env, "GALERA_OPT="+map[bool]string{true: "mariadb-server-galera", false: "MariaDB-server-galera"}[isDebianOS(frame.OS)])
 	}
@@ -809,7 +812,7 @@ func (a *App) mariadbPrepareNode(ctx context.Context, st Stack, frame designFram
 	a.ensureRsyslog(ctx, id, frame.OS, pr.logln)
 
 	if frame.DuckDB {
-		cnf += mariadbDuckDBCnf(n.MemoryGB)
+		cnf += mariadbDuckDBCnf(n.MemoryGB, frame.DuckDBRunInDuckDB)
 	}
 	dir, base := mariadbCnfDir(frame.OS)
 	if err := a.engCtx(ctx).CopyFile(ctx, id, dir, base, 0o644, []byte(cnf)); err != nil {
@@ -952,7 +955,7 @@ gpgkey=https://mirror.mariadb.org/yum/RPM-GPG-KEY-MariaDB
 gpgcheck=1
 module_hotfixes=1
 EOF
-pin_install $PKGS
+` + mariadbDuckDBPickRHEL + `pin_install $PKGS
 # Galera's SST scripts and the unit's galera_new_cluster wiring moved out of MariaDB-server into
 # MariaDB-server-galera in newer series; a joiner without it fails with "wsrep_sst_mariabackup:
 # command not found". Same version as the server, and only where the series has it.
@@ -972,7 +975,7 @@ CODE=$(. /etc/os-release; echo "$VERSION_CODENAME")
 echo "deb [signed-by=/etc/apt/keyrings/dbcanvas-mariadb.pgp] https://mirror.mariadb.org/repo/$MAJOR/ubuntu $CODE main" \
   >/etc/apt/sources.list.d/dbcanvas-mariadb.list
 apt-get update -qq >/dev/null
-pin_install $PKGS
+` + mariadbDuckDBPickDebian + `pin_install $PKGS
 if [ -n "$GALERA_OPT" ]; then
   for p in $GALERA_OPT; do
     dpkg -s "$p" >/dev/null 2>&1 || apt-get install -y -qq "$p" >/dev/null 2>&1 && echo "$p installed" || true
