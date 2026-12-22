@@ -212,6 +212,9 @@ the reading. **scratchboard** sends those lines to the Scratchboard's Log filter
 Member UUIDs are replaced with node names wherever any log in the bundle names them, with
 the UUID kept alongside.
 
+**Open in Explorer** beside a statement opens it in a [Database Explorer](DATABASE_EXPLORER.md) tab on
+the server it came from, without running it.
+
 ### What happened most
 
 The most common event types, worst first. Click one to filter the event list to it.

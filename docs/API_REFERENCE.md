@@ -938,26 +938,38 @@ user or password.
 | Run SQL, a MongoDB query or a Valkey command | `POST /api/dbexplorer/query` |
 | Cancel your running query | `POST /api/dbexplorer/cancel` |
 | Hold one server connection: list · open · read · keep open · start over · close | `GET`/`POST /api/dbexplorer/sessions` · `GET …/sessions/{ses}` · `POST …/sessions/{ses}/keep` · `POST …/sessions/{ses}/reset` · `DELETE …/sessions/{ses}` |
+| A MongoDB session's transaction: begin, commit, roll back | `POST …/sessions/{ses}/tx` |
+| Record a session's traffic: where · start · end and find its statement | `POST …/sessions/{ses}/capture/plan` · `POST …/sessions/{ses}/capture` · `POST …/sessions/{ses}/capture/end` |
+| The stack node behind a connection · a statement in PMM Query Analytics | `GET …/connections/{cid}/node` · `POST /api/dbexplorer/pmm` |
 | What a session's running statement waits for · what its open transaction holds | `GET …/sessions/{ses}/wait` · `GET …/sessions/{ses}/holding` |
 | What the server knows about an error · end a statement or a session | `POST /api/dbexplorer/errorhelp` · `POST /api/dbexplorer/kill` |
-| What the server is doing now · the plan of a running statement | `GET …/connections/{cid}/activity` · `POST …/connections/{cid}/activity/explain` |
-| The next page of a result · a full export: prepare, read, download, drop | `POST /api/dbexplorer/page` · `POST /api/dbexplorer/exports` · `GET …/exports/{xid}` · `GET …/exports/{xid}/file` · `DELETE …/exports/{xid}` |
-| Several row edits in one transaction, or their statements · rows that reference a row | `POST /api/dbexplorer/stage` · `POST /api/dbexplorer/references` |
+| What the server is doing now · the plan of a running statement (`server` as the activity answer named it, needed behind a proxy) | `GET …/connections/{cid}/activity` · `POST …/connections/{cid}/activity/explain` `{"session", "statement", "database", "server"}` |
+| The next rows of a result · how many there are · a full export: prepare, read, download, drop | `POST /api/dbexplorer/more` · `POST /api/dbexplorer/count` · `POST /api/dbexplorer/exports` · `GET …/exports/{xid}` · `GET …/exports/{xid}/file` · `DELETE …/exports/{xid}` |
+| Several edits to rows, documents or keys together, or their statements (`left` numbers the changes that were not written, where some were) · one document whole (`sessionId` to read it in that session's open transaction) · rows that reference a row | `POST /api/dbexplorer/stage` · `POST /api/dbexplorer/document` · `POST /api/dbexplorer/references` |
 | Repeat a statement and time it · run a read once for a watch | `POST /api/dbexplorer/repeat` · `POST /api/dbexplorer/sample` |
 | Rows a write would touch · run it and see its rows before and after | `POST /api/dbexplorer/touch` · `POST /api/dbexplorer/try` |
-| Measure a plan · what the optimizer knew · suggest an index · try one | `POST /api/dbexplorer/plan/measure` · `POST …/plan/knew` · `POST …/index/suggest` · `POST …/index/try` |
-| Names to complete · a MongoDB aggregation stage by stage | `GET …/connections/{cid}/suggest` · `POST …/connections/{cid}/pipeline` |
-| A cluster's members and state · settings · accounts · tables · row counts · rows · keys | `GET …/connections/{cid}/members` · `…/members/settings` · `…/users` · `…/schema` · `…/counts` · `…/data` · `…/keys` |
-| One statement on every member | `POST /api/dbexplorer/members/run` |
-| Tables and references · find a name · schema notes · compare two schemas | `GET …/connections/{cid}/catalog` · `GET …/find` · `GET …/schemanotes` · `POST /api/dbexplorer/compare` |
-| Accounts · one account's grants · who can do what on an object | `GET …/connections/{cid}/access` · `…/access/grants` · `…/access/object` |
+| Measure a plan · what the optimizer knew · the rewritten statement, trace or plan cache · with and without a hint | `POST /api/dbexplorer/plan/measure` · `POST …/plan/knew` · `POST …/plan/behind` · `POST …/plan/hint` |
+| Suggest an index · try one · keep it · drop it | `POST /api/dbexplorer/index/suggest` · `POST …/index/try` · `POST …/index/keep` · `POST …/index/drop` |
+| Names to complete · values parameters had before · a MongoDB aggregation stage by stage | `GET …/connections/{cid}/suggest` · `GET /api/dbexplorer/params` · `POST …/connections/{cid}/pipeline` |
+| A cluster's members and state · activity · settings · accounts · a proxy's users · tables · row counts · rows · keys · one key | `GET …/connections/{cid}/members` · `…/members/activity` · `…/settings` · `…/users` · `…/proxyusers` · `…/schema` · `…/counts` · `…/data` · `…/keys` · `…/key` |
+| One statement, or one check, on every member | `POST /api/dbexplorer/members/run` · `POST /api/dbexplorer/members/check` |
+| Tables and references · find a name · schema notes · compare two schemas · saved schemas | `GET …/connections/{cid}/catalog` · `GET …/find` · `GET …/schemanotes` · `POST /api/dbexplorer/compare` · `GET`/`POST /api/dbexplorer/snapshots` · `POST`/`DELETE …/snapshots/{snap}` |
+| Accounts a tab can run as · all accounts · one account's grants · who can do what on an object | `GET …/connections/{cid}/accounts` · `GET …/access` · `…/access/grants` · `…/access/object` |
 | Checks · run one · save or delete your own | `GET`/`POST /api/dbexplorer/checks` · `POST …/checks/run` · `DELETE …/checks/{check}` |
 | Notebooks · one · add cells · run elsewhere · export | `GET`/`POST /api/dbexplorer/notebooks` · `GET`/`PUT`/`DELETE …/notebooks/{nb}` · `POST …/notebooks/{nb}/cells` · `POST …/notebooks/targets` · `POST …/notebooks/export` |
+| The health-check notebooks · copy one · start a notebook's Query Runner cell · read it | `GET`/`POST /api/dbexplorer/notebooks/builtin` · `POST …/notebooks/runs` · `GET …/notebooks/runs/{run}` |
+| Accounts a Query Runner card can use on a server | `GET /api/queryrun/accounts` |
 | The query tabs kept for you | `GET`/`PUT /api/dbexplorer/tabs` |
 | Insert, edit or delete one row, or preview the statement | `POST /api/dbexplorer/mutate` |
 | Query history, filtered · grouped by statement · pin · delete one · clear | `GET /api/dbexplorer/history` · `GET …/history/groups` · `POST …/history/{hid}/pin` · `DELETE …/history/{hid}` · `DELETE …/history` |
 | Saved queries | `GET`/`POST /api/dbexplorer/saved` · `DELETE …/saved/{sid}` |
 | Give a Kubernetes database an address the load tools can reach · remove it | `POST /api/dbexplorer/expose` · `POST /api/dbexplorer/unexpose` |
+
+`…/members/schema` takes `database`, and `name` (with `schema` on PostgreSQL) for one table. A row's `name`
+is a table or a view, or a kind and a name such as `function public.f(integer)`, and `sub` is the part of it.
+Rows that are the same everywhere are left out and counted in `same`. `note` names what is not compared,
+and what a member could not read reads `could not be read`, which is not a difference. In `…/users` such a
+cell reads `not read`.
 
 ```sh
 CID=$(curl -s -H "$AUTH" $API/dbexplorer/connections |
@@ -979,6 +991,86 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' \
   operator's own and never changes what the operator owns.
 - PMM's databases are read-only unless **Writes to internal databases** is on in
   **Settings**; the database itself also refuses writes.
+
+### Session, wait and cost readings
+
+What a held session is, what its statement waits for and what a run cost are plain JSON, for
+scripts as much as for the page. A field without a value is left out unless it is marked with *.
+Times that end in `Ms` are milliseconds and those that end in `S` are seconds.
+
+**A session**: `session` in the answer of `POST /api/dbexplorer/sessions`, of `GET …/sessions/{ses}`
+and of a query run on it.
+
+```json
+{"id": "3bd6a72908d0b774", "connectionId": "7~n~ps-1", "engine": "mysql",
+ "serverId": "4575", "server": "ps-1:3306", "user": "root",
+ "tx": {"state": "open", "since": "2026-12-23T03:58:13Z", "statements": 1, "ageMs": 2100},
+ "isolation": "REPEATABLE READ", "autocommit": "on",
+ "changes": [{"kind": "set", "name": "sort_buffer_size", "setup": "SET SESSION sort_buffer_size = 524288"}],
+ "runs": 3, "running": false, "created": "2026-12-23T03:58:11Z", "idleMs": 2100, "closesInMs": 117900}
+```
+
+| Field | What it is |
+| --- | --- |
+| `id`* · `connectionId`* · `engine`* · `database` | The session, its connection, and on PostgreSQL the database it is in |
+| `serverId` · `server` | Its id on the server (`CONNECTION_ID()`, `pg_backend_pid()`, `CLIENT ID`) and which server that is |
+| `user` · `runAs` · `unlocked` | The account, the one that was asked for instead of the usual, and whether writes were armed |
+| `standing` · `standingNote` | `replica`, `secondary` or `read only`, with what that means; left out on a server that takes writes |
+| `tx`* | `state` is `none`, `open`, `failed` or `multi` (Valkey); with `since`, `ageMs`, `statements`, and `limitS`, after which MongoDB ends it |
+| `txEnd` | How the last transaction ended: `commit` or `rollback` |
+| `isolation` · `autocommit` | As the server has them; `autocommit` is `on` or `off` |
+| `changes`* | What the session was left with. `kind` is `set`, `temp`, `use`, `prepare`, `var`, `listen`, `cursor`, `lock` or `doc`; `name` says which; `setup` is the statement that makes it again, empty when there is none; `count` is for locks and documents |
+| `runs`* · `running`* · `runningMs` · `statement` | How often it ran something, and what it runs now |
+| `created`* · `idleMs`* · `closesInMs`* · `warn` | When it was opened, how long it has been idle, when it is closed for that, and whether that is soon |
+| `pooled` · `note` | It goes through a pooler, so it is not one session of the server; anything else to know |
+| `closed` | Why it has ended |
+
+**A wait**: `GET …/sessions/{ses}/wait` while the statement runs. The server is looked at once a
+second, so `view` is missing in the first moments.
+
+```json
+{"running": true, "elapsedMs": 3501, "server": "ps-1:3306", "serverId": "4576",
+ "view": {"kind": "row", "sentence": "Waiting for a row another session has locked.",
+  "state": "updating", "serverId": "4576", "elapsedMs": 2706, "waitMs": 2706, "lockMs": 2706,
+  "thing": {"text": "a row in shop.orders", "index": "PRIMARY", "data": "1", "mode": "X,REC_NOT_GAP", "held": "X,REC_NOT_GAP"},
+  "holder": {"id": "4575", "user": "app", "host": "10.0.0.7:42496", "idle": true, "idleS": 2, "trxAgeS": 2, "rowsModified": 1,
+   "statement": "UPDATE shop.orders SET status = 'paid' WHERE id = 1", "owner": {"tool": "explorer", "session": "3bd6a72908d0b774"}, "killable": true},
+  "timeout": {"name": "innodb_lock_wait_timeout", "seconds": 50, "leftMs": 47294},
+  "queries": ["SELECT * FROM sys.innodb_lock_waits"]}}
+```
+
+| Field of `view` | What it is |
+| --- | --- |
+| `kind`* | `run` (it waits for nobody), `row`, `table`, `metadata`, `lock`, `cluster` (Galera or replicas), `key` (a blocking Valkey command), `busy` (the server answers nobody) or `unknown` |
+| `sentence`* | The same in words |
+| `state` · `serverId` | The server's own word for what the session does, and its id there |
+| `elapsedMs`* · `waitMs` · `lockMs` | Since the statement began; this wait; all of its lock waits so far |
+| `thing` | What it waits for: `text`*, and for a lock its `index`, `data` (the row's key), `mode` asked for and `held` |
+| `holder` · `others` | The session that has it, and how many more do. A holder has `id`*, `idle`*, `killable`*, `user`, `host`, `db`, `state`, `idleS`, `trxAgeS`, `rowsModified`, `statement` (its last one when it is idle), `history`, `waitsFor` (it waits itself) and `owner` (`tool` is `explorer` or `queryrun`) |
+| `maybe` | Sessions that could have it, where the server does not say which |
+| `rowsExamined` · `phase` · `done` · `total` | How far the statement is, where the server counts it |
+| `timeout` | The limit that ends the wait: `name`*, `seconds`*, `leftMs`*, and `explorer` when it is the Explorer's own |
+| `behind` | On a cluster, the member that is behind: `label`*, `queue`*, `paused` |
+| `facts` · `notes` · `queries` | More figures as `label` and `value`, what is not known and why, and the statements to ask the same by hand |
+
+`error` beside `view` says why the server could not be looked at. Once the statement has ended, its result has
+`extra.wait` when it waited: `totalMs`*, `lockMs`*, `sentence`*, `last`* (the last such `view`) and `server`.
+
+**A cost**: `extra.cost` in the result of a query sent with `"measure": true`, and of a measured plan.
+
+```json
+{"headline": "Read 2 rows to return 2.",
+ "groups": [{"title": "Statement", "items": [{"label": "rows examined", "value": 2, "name": "ROWS_EXAMINED"},
+   {"label": "waiting for table locks", "value": 2, "unit": "us", "name": "LOCK_TIME"}]},
+  {"title": "Rows read", "items": [{"label": "by scanning", "value": 3, "name": "Handler_read_rnd_next"}]}],
+ "notes": ["The server recorded that no index was used for at least one table."]}
+```
+
+| Field | What it is |
+| --- | --- |
+| `headline`* | What was read against what was returned, in one line |
+| `groups`* | Each has a `title`* and `items`*. An item has `label`*, `value`*, `unit` (`pages`, `bytes`, `us`, or none for a count), `name` (the server's own counter) and `hot` when it is worth a look |
+| `notes` · `queries` | What limits the figures, such as counters of the whole server, and what was asked for them |
 
 ## Benchmark
 

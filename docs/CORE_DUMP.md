@@ -48,6 +48,9 @@ Opening a core shows its tabs:
 
 A reader that needs debug symbols and has none says so and stays off; the others still run.
 
+**Open in Explorer** beside a statement opens it in a [Database Explorer](DATABASE_EXPLORER.md) tab on
+the server it came from, without running it.
+
 ## Taking a core
 
 **Take a core** offers every running node of your stacks that runs MySQL, PXC, PostgreSQL, MongoDB

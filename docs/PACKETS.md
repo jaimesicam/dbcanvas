@@ -216,6 +216,9 @@ Clicking a chain opens its panel:
 Over TLS the payload cannot be read, so exchanges are inferred from timing and the
 connection's end, and each says so.
 
+**Open in Explorer** beside a statement opens it in a [Database Explorer](DATABASE_EXPLORER.md) tab on
+the server it came from, without running it.
+
 ## Recipes
 
 A recipe is a path, an action and the **expectations** a healthy run meets. Pick one on the

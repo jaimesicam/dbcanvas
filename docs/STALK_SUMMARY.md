@@ -77,6 +77,9 @@ captures**. Kept captures remain after the node or stack is deleted. Each one ha
   open transactions, InnoDB transactions per session, sockets with a sustained backlog,
   notable error-log lines, and the latest detected deadlock.
 
+**Open in Explorer** beside a statement opens it in a [Database Explorer](DATABASE_EXPLORER.md) tab on
+the server it came from, without running it.
+
 ## Compare captures
 
 - **Head to head.** In **Kept pt-stalk captures**, tick two or more captures and click

@@ -38,6 +38,12 @@ Other fields:
 | Keep results | Rows affected and the first 50 rows of each statement, for the first N iterations. |
 | Leave a cut statement running | See [Cuts](#cuts-and-stop). |
 
+### Account
+
+A card connects with the server's usual account. **Account** picks another that DBCanvas made there,
+such as the application's. A scenario file has the name only (`account: app`); the password is
+looked up when the run starts. The run's own readings and kills keep the usual account.
+
 ### Scripts
 
 - Statements are split on `;`, respecting quotes and comments. The split is done by DBCanvas, so
@@ -168,7 +174,9 @@ The Database Explorer's **Loop it in Query Runner** adds cards to the draft: a s
 session's setup, transaction and parameters, two sessions in the order they were run by hand, or the
 two sides of a lock wait. Nothing starts on arrival. In the other direction, **Open in Database
 Explorer** on a card, and **Open in Explorer** on a statement of a run, open it in a tab there without
-running it.
+running it. **Plan and cost** opens a statement ready for its plan; one that failed opens with its
+error explained. **Watch in Explorer** follows a run in Activity or Across members, where its
+sessions carry their card's name, and **Add this run to a notebook** keeps a finished one.
 
 ## Expectations
 
