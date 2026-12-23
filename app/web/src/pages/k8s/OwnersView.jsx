@@ -59,14 +59,14 @@ function Band({ band: b, ctx, per, rel, expanded, expand }) {
   return (
     <div className="border-b last:border-b-0">
       {!single && (
-        <div className={`${COLS} py-2.5 ${b.root && tone === 'bad' ? 'bg-danger/8' : b.root && tone === 'warn' ? 'bg-warning/8' : 'bg-surface2/40'}`}>
-          {b.root ? <Head obj={b.root} {...per(b.root)} big changed={isHighlighted(b.root, 'State', ctx.now)} /> : (
+        <div className={`${COLS} py-2.5 ${b.root && !b.faint && tone === 'bad' ? 'bg-danger/8' : b.root && !b.faint && tone === 'warn' ? 'bg-warning/8' : 'bg-surface2/40'}`}>
+          {b.root ? <Head obj={b.root} {...per(b.root)} big faint={b.faint} changed={isHighlighted(b.root, 'State', ctx.now)} /> : (
             <div className="min-w-0"><div className="text-[11px] text-muted">Pods with no owner</div><div className="truncate text-[13px] font-semibold">{b.title}</div></div>
           )}
           <div className="min-w-0 self-center text-xs text-muted">
             {facts.length > 0 && <div>{facts.map((f, i) => <span key={f.text}>{i > 0 && ' · '}<span className={f.tone ? `font-medium ${TONE_TEXT[f.tone]}` : ''}>{f.text}</span></span>)}</div>}
             {b.inner.length > 0 && <div className="mt-1 flex flex-wrap gap-x-3">{b.inner.map((o) => <ObjectLine key={o.key} obj={o} text={`${o.kind} ${o.name}: ${o.gone ? 'deleted' : o.summary}`} {...rel(o)} {...ctx.lineHandlers} selected={ctx.sel?.key === o.key} />)}</div>}
-            {b.root && ctx.density === 'comfortable' && <NoteChips obj={b.root} notes={ctx.model.notes[b.root.key]} onOpen={ctx.cardHandlers.onNote} className="mt-1" />}
+            {b.root && !b.faint && ctx.density === 'comfortable' && <NoteChips obj={b.root} notes={ctx.model.notes[b.root.key]} onOpen={ctx.cardHandlers.onNote} className="mt-1" />}
           </div>
           <div className="min-w-0 self-center text-xs text-muted">
             {counts && <div>{b.root ? `owns ${counts}` : counts}</div>}
@@ -116,7 +116,7 @@ function Lane({ lane: l, ctx, per, rel, expanded, expand, single }) {
           <StackCard key={it.key} item={it} name={l.obj?.name || l.title} density={ctx.density} onExpand={expand} role={ctx.model.roles[it.pod.key]}
             watchers={it.pods.flatMap((p) => ctx.watching.get(p.key) || [])} usage={worstUse(it.pods, ctx.model.usage)} dim={!!ctx.related && !it.pods.some((p) => ctx.related.has(p.key))} lit={it.pods.some((p) => ctx.hoverRelated?.has(p.key))} />
         ) : <PodCard key={it.key} obj={it.pod} {...per(it.pod)} mark={marks[it.pod.key]} />))}
-        {items.length === 0 && <span className="self-center text-xs text-muted">{l.obj?.tone === 'done' ? 'No pods left' : 'No pods'}</span>}
+        {items.length === 0 && <span className="self-center text-xs text-muted">{l.away ? `${plural(l.away, 'pod')} not asked for` : l.obj?.tone === 'done' ? 'No pods left' : 'No pods'}</span>}
       </div>
       <Side list={l.side} ctx={ctx} rel={rel} />
     </div>
@@ -134,7 +134,7 @@ function Side({ list, ctx, rel }) {
   const [all, setAll] = useState(false)
   if (!list.length) return null
   let quiet = 0
-  const shown = all ? list : list.filter((o) => alarmed(o) || ++quiet <= 5)
+  const shown = all || ctx.byKind ? list : list.filter((o) => alarmed(o) || ++quiet <= 5)
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       {shown.map((o) => <ObjectLine key={o.key} obj={o} text={sideText(o, ctx.model)} {...rel(o)} {...ctx.lineHandlers} selected={ctx.sel?.key === o.key} />)}

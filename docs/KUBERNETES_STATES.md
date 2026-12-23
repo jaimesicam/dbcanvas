@@ -205,12 +205,13 @@ values.
 | `restarts>3` `age>1d` `changed<10m` | numbers and times, in `s` `m` `h` `d` `w` |
 
 A comma means "or", `*` stands for anything, a minus leaves out (`-kind:service`), and quotes keep words
-together. A term that cannot be read is named under the line, and the rest still applies. The state chips
-and the namespace picker write the same line. The star saves a query for this cluster in your browser.
+together. A term that cannot be read is named under the line, and the rest still applies. The state chips,
+the kind chips and the namespace picker write the same line, so they filter every view. The star saves a query for this cluster in your browser.
 
 Kinds that are seldom the question (RBAC, ConfigMaps, Secrets, ReplicaSets, EndpointSlices, Leases,
-certificates and the like) start **folded**. The kind chips fold and unfold a kind. A kind named in the
-query is shown either way.
+certificates and the like) start **folded**. Press a kind chip to see only that kind, press another to add it,
+and press it again or **All kinds** to let go. A folded kind is shown when it is asked for. Shift-click a
+chip to fold its kind away or keep it on the board without asking for it.
 
 ## Inspect an object
 

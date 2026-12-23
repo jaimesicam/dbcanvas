@@ -462,9 +462,9 @@ function trimBand(b, shown) {
     const pods = l.pods.filter(shown)
     const side = l.side.filter(shown)
     const self = l.obj ? shown(l.obj) || l.jobs.some(shown) : false
-    return self || pods.length || side.length ? { ...l, pods, side, faint: l.obj ? !self : false } : null
+    return self || pods.length || side.length ? { ...l, pods, side, faint: l.obj ? !self : false, away: l.pods.length - pods.length } : null
   }).filter(Boolean)
-  return { ...b, lanes, side: b.side.filter(shown), inner: b.inner.filter(shown) }
+  return { ...b, lanes, side: b.side.filter(shown), inner: b.inner.filter(shown), faint: !!b.root && !shown(b.root) }
 }
 
 // foldFinished keeps the newest finished backups and Jobs of an owner and folds the rest.
@@ -687,6 +687,13 @@ export function termOf(query, field) {
 export function toggleTone(q, tone) {
   const on = termOf(parseQuery(q), 'tone')
   return setTerm(q, 'tone', on.includes(tone) ? on.filter((t) => t !== tone) : [...on, tone])
+}
+
+// toggleKind is what a kind chip does.
+export function toggleKind(q, kind) {
+  const on = termOf(parseQuery(q), 'kind')
+  const k = kind.toLowerCase()
+  return setTerm(q, 'kind', on.includes(k) ? on.filter((x) => x !== k) : [...on, k])
 }
 
 // ---------------------------------------------------------------- the Table view

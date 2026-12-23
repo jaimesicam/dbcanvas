@@ -211,6 +211,13 @@ export function k8sBoardChecks(check) {
     has(html, 'Broken 15', 'is not a field', 'aria-invalid="true"')
     if (!/aria-pressed="true"[^>]*>.{0,240}Changing/.test(html)) throw new Error('the chip of a tone in the query is not pressed')
     has(renderToString(<KindChips ctx={ctxOf({ hidden: new Set(['Lease', 'EndpointSlice']) })} />), 'Pod 30', '2 folded')
+    is(B.toggleKind('tone:bad', 'StatefulSet'), 'tone:bad kind:statefulset', 'a kind chip')
+    is(B.toggleKind('kind:sts', 'Pod'), 'kind:statefulset,pod', 'and another')
+    is(B.toggleKind('kind:sts,pod', 'StatefulSet'), 'kind:pod', 'off again')
+    const picked = renderToString(<KindChips ctx={ctxOf({ query: 'kind:lease', hidden: new Set(['Lease', 'EndpointSlice']) })} />)
+    has(picked, 'All kinds', '1 folded')
+    has(renderToString(<OwnersView ctx={ctxOf({ query: 'kind:service' })} />), 'not asked for')
+    if (!/aria-pressed="true"[^>]*>Lease /.test(picked)) throw new Error('the chip of a kind in the query is not pressed')
     return html
   })
 

@@ -3,8 +3,8 @@ import { Icon } from '../../components/Icons.jsx'
 import { Help } from '../../components/Tooltip.jsx'
 import { HELP } from '../../lib/help.js'
 import { inputCls } from '../../components/ui.jsx'
-import { TONE_LABEL, countTones } from '../../lib/k8sStates.js'
-import { matcher, parseQuery, setTerm, termOf, toggleTone } from '../../lib/k8sBoard.js'
+import { TONE_LABEL, countKinds, countTones } from '../../lib/k8sStates.js'
+import { matcher, parseQuery, setTerm, termOf, toggleKind, toggleTone } from '../../lib/k8sBoard.js'
 import { ToneDot } from './Card.jsx'
 import { Menu, MenuRule, menuItem } from './Menu.jsx'
 
@@ -97,11 +97,17 @@ const Star = ({ on }) => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z" /></svg>
 )
 
-// KindChips folds and unfolds the kinds. The kinds on the board come first; the folded ones are
-// counted and listed on request, so forty kinds of a capture do not take four rows.
+// KindChips filters by kind, the way the state chips do by state: they write the query line, so they
+// work in every view. The kinds on the board come first; the folded ones are counted and listed on
+// request, so forty kinds of a capture do not take four rows.
 export function KindChips({ ctx }) {
   const [all, setAll] = useState(false)
   const kinds = ctx.board?.kinds || []
+  const { query, setQuery, model, now } = ctx
+  const parsed = useMemo(() => parseQuery(query), [query])
+  const picked = useMemo(() => new Set(termOf(parsed, 'kind')), [parsed])
+  // Each chip counts what it would show: the rest of the line applies, the kinds do not.
+  const counts = useMemo(() => { const f = matcher(parsed, model, now, 'kind'); return countKinds(model.objects.filter(f)) }, [parsed, model, now])
   const line = useRef(null)
   const [more, setMore] = useState(false) // chips past the right end of the line
   useEffect(() => {
@@ -115,19 +121,22 @@ export function KindChips({ ctx }) {
     return () => { ro.disconnect(); el.removeEventListener('scroll', look) }
   }, [all, kinds, ctx.hidden])
   if (!kinds.length) return null
-  const on = kinds.filter((k) => !ctx.hidden.has(k))
-  const off = kinds.filter((k) => ctx.hidden.has(k))
+  const isOn = (k) => picked.has(k.toLowerCase())
+  const on = kinds.filter((k) => !ctx.hidden.has(k) || isOn(k))
+  const off = kinds.filter((k) => ctx.hidden.has(k) && !isOn(k))
   const btn = (k, hid) => (
-    <button key={k} type="button" aria-pressed={!hid} onClick={() => ctx.toggleKind(k)} title={hid ? `Show ${k}` : `Fold ${k}`}
-      className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] ${hid ? 'border-dashed text-muted hover:bg-surface2' : 'border-border bg-surface text-fg hover:bg-surface2'}`}>{`${k} ${ctx.kindCounts.get(k) ?? 0}`}</button>
+    <button key={k} type="button" aria-pressed={isOn(k)} title={`${isOn(k) ? 'Do not ask for' : 'Show only'} ${k} objects. Several can be on. Shift-click ${hid ? 'keeps this kind on the board' : 'folds this kind away'}.`}
+      onClick={(e) => (e.shiftKey ? ctx.toggleKind(k) : setQuery(toggleKind(query, k)))}
+      className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] ${isOn(k) ? 'border-primary bg-primary/15 font-medium text-primary' : hid ? 'border-dashed text-muted hover:bg-surface2' : `border-border bg-surface hover:bg-surface2 ${counts.get(k) ? 'text-fg' : 'text-muted'}`}`}>{`${k} ${counts.get(k) ?? 0}`}</button>
   )
   return (
     <div role="group" aria-label="Kinds" className={`flex min-w-0 items-center gap-1 ${all ? 'flex-wrap' : ''}`}>
+      {picked.size > 0 && <button type="button" onClick={() => setQuery(setTerm(query, 'kind', []))} className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] text-primary hover:underline">All kinds</button>}
       {/* One line: the board needs the height more. What does not fit scrolls. */}
       {all ? on.map((k) => btn(k, false)) : <div ref={line} className={`flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${more ? '[mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)]' : ''}`}>{on.map((k) => btn(k, false))}</div>}
       {all && off.map((k) => btn(k, true))}
-      {(off.length > 0 || more || all) && <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] text-primary hover:underline">{all ? 'One line' : off.length > 0 ? `${off.length} folded` : 'All kinds'}</button>}
-      {all && off.length > 0 && <button type="button" onClick={ctx.showAllKinds} className="whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] text-primary hover:underline">Show all</button>}
+      {(off.length > 0 || more || all) && <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] text-primary hover:underline">{all ? 'One line' : off.length > 0 ? `${off.length} folded` : 'All of them'}</button>}
+      {all && off.length > 0 && <button type="button" onClick={ctx.showAllKinds} className="whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] text-primary hover:underline">Unfold them all</button>}
       {ctx.moreKinds}
     </div>
   )

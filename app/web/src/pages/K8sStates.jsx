@@ -84,6 +84,7 @@ export default function K8sStates() {
   const [hidden, setHidden] = useState(NONE)
   const [seenKinds, setSeenKinds] = useState(NONE)
   const [openFolds, setOpenFolds] = useState(NONE)
+  const [shutFolds, setShutFolds] = useState(NONE) // the ones closed while a kind is asked for
   const [hover, setHover] = useState('')
   const [menu, setMenu] = useState(null)   // { type: 'object' | 'more' | 'view', uid, x, y }
   const [dialog, setDialog] = useState('') // compare | recordings | cluster
@@ -186,7 +187,11 @@ export default function K8sStates() {
   const isHidden = useCallback((o) => hidden.has(o.kind) && !named.has(o.kind.toLowerCase()), [hidden, named])
   const shown = useMemo(() => model.objects.filter((o) => match(o) && !isHidden(o)), [model, match, isHidden])
   const inFolded = useMemo(() => (parsed.terms.length ? model.objects.filter((o) => match(o) && isHidden(o)).length : 0), [model, match, isHidden, parsed])
-  const owners = useMemo(() => ownerBands(model, { shown: match, open: openFolds }), [model, match, openFolds])
+  // Asked for a kind, the folds stand open: what was asked for is what is shown. Pressing one still closes it.
+  const folds = useMemo(() => (named.size ? { has: (id) => !shutFolds.has(id) } : openFolds), [named, openFolds, shutFolds])
+  const byKind = named.size > 0
+  useEffect(() => { setShutFolds(NONE) }, [named])
+  const owners = useMemo(() => ownerBands(model, { shown: match, open: folds }), [model, match, folds])
   const anyOwners = useMemo(() => owners.bands.length > 0 || (parsed.terms.length > 0 && ownerBands(model).bands.length > 0), [owners, model, parsed])
   const view = picked || (board && !anyOwners ? 'kinds' : 'owners')
   const kindCounts = useMemo(() => countKinds(model.objects), [model])
@@ -252,7 +257,7 @@ export default function K8sStates() {
   useEffect(() => { send({ cmd: 'look', uid: sel?.key || '', view }) }, [send, sel?.key, view, feed.you])
 
   const toggleKind = useCallback((k) => setHidden((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n }), [])
-  const toggleFold = useCallback((id) => setOpenFolds((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n }), [])
+  const toggleFold = useCallback((id) => (byKind ? setShutFolds : setOpenFolds)((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n }), [byKind])
   const showBoard = useCallback((s, label = '') => setOther(s ? { state: s, label } : null), [])
 
   const ctx = {
@@ -260,7 +265,7 @@ export default function K8sStates() {
     goTo, goLive, api, entries, recording: feed.recording, notify, replay: feed.replay, status: feed.status, updatedAt: feed.updatedAt, send, viewers: feed.viewers, you: feed.you,
     others: feed.others, extra: feed.extra, feed, logsAt, setLogsAt: openLogs, openLogs, showBoard, comparing: !!other, leaveFull: () => setFull(false),
     shown, owners, related, hoverRelated, annotations, watching, pinned, cardHandlers, lineHandlers, hidden, isHidden, toggleKind, showAllKinds: () => setHidden(new Set()), kindCounts,
-    openFolds, toggleFold, stack: prefs.stack, minimap: prefs.minimap, dismiss, dismissAll, surface, addNote: (uid) => setNoteOn(uid),
+    openFolds: folds, toggleFold, byKind, stack: prefs.stack, minimap: prefs.minimap, dismiss, dismissAll, surface, addNote: (uid) => setNoteOn(uid),
   }
   ctx.moreKinds = <MoreKinds ctx={ctx} />
 
@@ -496,7 +501,7 @@ export default function K8sStates() {
                       ) : <div className="min-h-0 flex-1" style={{ marginRight: covered }}>{view === 'logs' ? <LogsView ctx={ctx} /> : <JournalView ctx={ctx} />}</div>}
                     </div>
                   )}
-            {mapped && !covered && <Minimap gutter box={scrollRef} content={contentRef} version={[view, model, shown, sel?.key, prefs.density, openFolds, covered]} onGo={(x, y) => { const b = scrollRef.current; b.scrollTo(x - b.clientWidth / 2, y - b.clientHeight / 2) }} />}
+            {mapped && !covered && <Minimap gutter box={scrollRef} content={contentRef} version={[view, model, shown, sel?.key, prefs.density, folds, covered]} onGo={(x, y) => { const b = scrollRef.current; b.scrollTo(x - b.clientWidth / 2, y - b.clientHeight / 2) }} />}
             {drawer && (
               <Drawer width={drawerW} open={drawerOpen} count={inDrawer.length + (showFiles ? 1 : 0)} onOpen={setDrawerOpen} onWidth={(w) => setPrefs({ drawer: w })}>
                 {showFiles && <CaptureFiles source={source} onClose={() => setFilesOpen(false)} />}
