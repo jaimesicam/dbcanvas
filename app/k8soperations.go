@@ -27,6 +27,7 @@ const (
 	k8sOpUpdate   = "update"
 	k8sOpVersion  = "version"
 	k8sOpScale    = "scale"
+	k8sOpStart    = "start"
 	k8sOpBackup   = "backup"
 	k8sOpRestore  = "restore"
 	k8sOpFailover = "failover"
@@ -803,6 +804,7 @@ type k8sWorkloadSpec struct {
 }
 
 type k8sWorkloadStatus struct {
+	ReadyReplicas          int `json:"readyReplicas"`
 	Replicas               int
 	UpdateRevision         string
 	DesiredNumberScheduled int
@@ -841,6 +843,9 @@ func (o *k8sOps) updates() {
 	groups := map[string]*k8sUpdateSet{}
 	var sets []*k8sUpdateSet
 	for _, it := range o.m.ofKind("StatefulSet") {
+		if o.starting(it) {
+			continue
+		}
 		s, st := k8sOpWorkload(it)
 		uid := k8sUID(it)
 		kind, _, owner := k8sOwnerOf(it)
@@ -1583,6 +1588,69 @@ func k8sUpdateReason(burst []k8sSeen) string {
 
 var k8sInstancesRe = regexp.MustCompile(`^spec\.instances(?:\[.+\]\.replicas)?$`)
 
+// k8sProxySet are the components that stand in front of a database and never take the writes.
+var k8sProxySet = map[string]bool{"haproxy": true, "proxysql": true, "router": true, "orchestrator": true, "pgbouncer": true}
+
+// firstFull is when a workload first had every pod ready, whatever their revision; 0 when it was not seen.
+func (o *k8sOps) firstFull(uid string) int64 {
+	for _, e := range o.by[uid] {
+		if c := e.change("Ready"); e.Op == jMod && c != nil {
+			var ready, want int
+			if n, _ := fmt.Sscanf(c.To, "%d/%d", &ready, &want); n == 2 && want > 0 && ready >= want {
+				return e.T
+			}
+		}
+	}
+	return 0
+}
+
+// firstStart is the time from a StatefulSet's creation until it first had all its pods (0: not
+// yet), when the recording saw it created.
+func (o *k8sOps) firstStart(it *k3dRawItem) (from, to int64, ok bool) {
+	if it.Kind != "StatefulSet" {
+		return 0, 0, false
+	}
+	uid := k8sUID(it)
+	to = o.firstFull(uid)
+	from = k8sMs(it.Metadata.CreationTimestamp)
+	if to == 0 {
+		return from, 0, o.starting(it)
+	}
+	for _, e := range o.by[uid] {
+		if e.Op == jAdd {
+			return from, to + 20_000, true
+		}
+	}
+	// It was already coming up when the recording began.
+	return from, to + 20_000, to-from < 15*60_000
+}
+
+// starting says whether a StatefulSet never had all its pods yet. An operator still settling a new
+// one changes its template and its number, which is neither an update nor growth.
+func (o *k8sOps) starting(it *k3dRawItem) bool {
+	// One instance of a PostgreSQL cluster is a set of its own; those are told as one.
+	if it.Kind != "StatefulSet" || it.Metadata.Labels[pgoLabel+"instance-set"] != "" {
+		return false
+	}
+	s, st := k8sOpWorkload(it)
+	want := 1
+	if s.Replicas != nil {
+		want = *s.Replicas
+	}
+	if want == 0 || st.ReadyReplicas >= want {
+		return false
+	}
+	uid := k8sUID(it)
+	if o.firstFull(uid) > 0 {
+		return false
+	}
+	known := false // the recording saw it from its first moment
+	for _, e := range o.by[uid] {
+		known = known || e.Op == jAdd
+	}
+	return known || o.m.At.Sub(time.UnixMilli(k8sMs(it.Metadata.CreationTimestamp))) < 15*time.Minute
+}
+
 func (o *k8sOps) scales() {
 	for _, kind := range []string{"StatefulSet", "Deployment"} {
 		for _, it := range o.m.ofKind(kind) {
@@ -1598,6 +1666,15 @@ func (o *k8sOps) scales() {
 				}
 			}
 			was, since, seen := -1, int64(0), false
+			if from, to, ok := o.firstStart(it); ok && !k8sProxySet[it.Metadata.Labels["app.kubernetes.io/component"]] {
+				// The writer that comes and goes while a new cluster settles is no failover.
+				key := it.Metadata.Namespace + "/" + o.clusterName(it)
+				o.planned[key] = append(o.planned[key], k8sPlanned{from, to, -1})
+			}
+			if o.starting(it) {
+				o.scale(it, 0, want, k8sMs(it.Metadata.CreationTimestamp), true, pods, true)
+				continue
+			}
 			if ch := o.changes(uid, k8sKeyIs("spec.replicas")); len(ch) > 0 {
 				key := it.Metadata.Namespace + "/" + o.clusterName(it)
 				for i, c := range ch[:len(ch)-1] {
@@ -1678,7 +1755,11 @@ func (o *k8sOps) scale(it *k3dRawItem, was, want int, since int64, seenIt bool, 
 	} else if was == 0 {
 		o.planned[cluster] = append(o.planned[cluster], k8sPlanned{0, since, -1})
 	}
-	op.ID = fmt.Sprintf("scale/%s/%d", uid, op.Since)
+	first := o.starting(it)
+	if first {
+		op.Kind = k8sOpStart
+	}
+	op.ID = fmt.Sprintf("%s/%s/%d", op.Kind, uid, op.Since)
 	op.From, op.To = strconv.Itoa(was), strconv.Itoa(want)
 
 	sort.Slice(pods, func(i, j int) bool {
@@ -1703,6 +1784,9 @@ func (o *k8sOps) scale(it *k3dRawItem, was, want int, since int64, seenIt bool, 
 	}
 	if want > was {
 		op.Title = fmt.Sprintf("%s grows from %d to %d", it.Metadata.Name, was, want)
+		if first {
+			op.Title = it.Metadata.Name + " starts for the first time"
+		}
 		done, wait := 0, ""
 		full, _ := o.fullAt(uid, op.Since, false)
 		seen := map[int]bool{}

@@ -58,6 +58,8 @@ restore [+180, +189] kpgo was restored (r1) | done |  kpgo-instance1-lmxj-0 take
 +333 kps Writer: kps-mysql-1 > kps-mysql-0
 +532 kps Writer: kps-mysql-0 > none
 +598 kps Writer: none > kps-mysql-0
+start [before, goes on] kps-mysql starts for the first time | 2 of 3 new pods ready | Waiting: kps-mysql-2 runs, and its container mysql is not ready yet.
+start [+53, goes on] kps-haproxy starts for the first time | 2 of 3 new pods ready | Waiting: kps-haproxy-2 runs, and its container haproxy is not ready yet.
 backup [+136, +148] Backup lab-backup1 finished | done |
 failover [+157, +159] The writer of kps moved from kps-mysql-0 to kps-mysql-1 | done | Writes had nowhere to go for 2 s.
 update [+212, +378] kps-mysql was restarted pod by pod | 3 pods done |  To use a new configuration. The writes moved from kps-mysql-1 to kps-mysql-0.

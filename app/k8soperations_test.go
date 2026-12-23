@@ -689,3 +689,28 @@ func BenchmarkK8sOperations(b *testing.B) {
 		k8sOperationsOf(m)
 	}
 }
+
+// Seen live: an operator settling a new cluster read as growth and as a rolling restart.
+func TestK8sOperationNewSet(t *testing.T) {
+	s := k8sTell(t, "pxc-coming-up")
+	op := s.op(k8sOpStart, "kpxc-pxc")
+	k8sWant(t, "title", op.Title, "kpxc-pxc starts for the first time")
+	if op.Wait == "" || len(op.Steps) != 3 {
+		t.Errorf("%+v", op)
+	}
+	s.none(k8sOpScale, "")
+	s.none(k8sOpUpdate, "")
+}
+
+// Seen live: a new PXC cluster's first member was replaced before the third was up, and its writer
+// went and came back. That is the start, not two failovers.
+func TestK8sOperationNewClusterWriter(t *testing.T) {
+	s := k8sTell(t, "pxc-coming-up")
+	cr := s.m.find("PerconaXtraDBCluster", "default", "kpxc")
+	for i, c := range [][2]string{{"none", "kpxc-pxc-0"}, {"kpxc-pxc-0", "kpxc-pxc-1"}, {"kpxc-pxc-1", "kpxc-pxc-0"}} {
+		s.wait(time.Duration(i+1) * 10 * time.Second)
+		s.m.Recent = append(s.m.Recent, k8sEntry{Seq: int64(1000 + i), T: s.m.At.UnixMilli(), Op: jMod, UID: k8sUID(cr), Kind: cr.Kind, Namespace: "default", Name: "kpxc",
+			Changes: []k8sChange{{Key: "Writer", From: c[0], To: c[1]}}})
+	}
+	s.none(k8sOpFailover, "")
+}

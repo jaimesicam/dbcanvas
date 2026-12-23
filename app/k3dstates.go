@@ -544,7 +544,8 @@ func k3dPodState(o *k3dStateObj, it k3dRawItem) {
 	// is the answer to a question people otherwise spend ten minutes on.
 	for _, c := range st.Conditions {
 		if c.Type == "PodScheduled" && c.Status != "True" {
-			o.add("Unschedulable", strings.TrimSpace(c.Reason+" "+c.Message), toneBad)
+			// The row's name already says the usual reason.
+			o.add("Unschedulable", strings.TrimSpace(strings.TrimPrefix(c.Reason, "Unschedulable")+" "+c.Message), toneBad)
 		}
 	}
 }

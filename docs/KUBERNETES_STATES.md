@@ -312,6 +312,7 @@ change was.
 | --- | --- | --- |
 | Node drain | a node is cordoned, then pods are evicted from it | evicted, replaced, not placed, left, and the budget that holds up the rest |
 | Rolling update, version change | a workload's pods are replaced for a new template or image | pods done, in progress and to do, in the controller's order; what the current one waits for; the reason (a new certificate, a configuration, new CPU or memory settings, an image from and to); whether the writes moved, and for how long they had nowhere to go |
+| First start | a StatefulSet that never had all its pods | its pods, and what the current one waits for. What the operator settles meanwhile is not an update, and a writer that comes and goes is not a failover |
 | Scale | the number of wanted pods changes | pods made or removed, claims bound |
 | Backup, restore | a backup or restore resource, or a backup Job | its steps, what it waits for, how long earlier runs took |
 | Failover | the pod that takes the writes changes, and no update, restore or stop is the cause | the old and the new one, and how long writes had nowhere to go |

@@ -113,7 +113,8 @@ func k8sBurstsOf(j *k8sJournal, list []k8sEntry, from int64) []k8sStretch {
 	}
 	lastAsk := map[string]int64{} // backup, restore → when one last started: its Job is the same one
 	restarts := map[string]int{}  // pod → its burst
-	rolling := map[string]int{}   // workload → its burst
+	hadWriter := map[string]bool{}
+	rolling := map[string]int{} // workload → its burst
 	for i := start; i < len(list); i++ {
 		e := &list[i]
 		if e.Quiet || !k8sIsChange(e) {
@@ -220,8 +221,13 @@ func k8sBurstsOf(j *k8sJournal, list []k8sEntry, from int64) []k8sStretch {
 			}
 		case e.Op == jMod && k8sWriterChange(e) != nil:
 			c := k8sWriterChange(e)
+			if c.From != "none" && c.From != "" {
+				hadWriter[e.UID+c.Key] = true
+			}
 			if c.To == "none" {
 				one(e, "failover", e.Name+": no member takes writes", toneBad)
+			} else if (c.From == "none" || c.From == "") && !hadWriter[e.UID+c.Key] {
+				one(e, "failover", fmt.Sprintf("%s: writes go to %s", e.Name, c.To), "")
 			} else {
 				one(e, "failover", fmt.Sprintf("%s: writes moved to %s", e.Name, c.To), toneWarn)
 			}
