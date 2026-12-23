@@ -594,3 +594,19 @@ In progress:
 		t.Errorf("%s", out.String())
 	}
 }
+
+// Seen live: one restart long ago kept --until ready from ever ending.
+func TestK8sCLIReadyAfterRestart(t *testing.T) {
+	pod := func(phase string) k3dStateObj {
+		return k3dStateObj{UID: "a", Kind: "Pod", Name: "p", Tone: toneWarn, Summary: "1/1 Running",
+			Props: []k3dProp{{Key: "Phase", Value: "Running", Tone: phase}, {Key: "Restarts", Value: "2", Tone: toneWarn}}}
+	}
+	w := &k8sCLIWatch{until: "ready", have: true, objs: map[string]k3dStateObj{"a": pod(toneOK)}}
+	if !w.isReady() {
+		t.Error("a ready pod that restarted is not ready")
+	}
+	w.objs["a"] = pod(toneWarn)
+	if w.isReady() {
+		t.Error("a pod that is not ready passes")
+	}
+}

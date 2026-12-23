@@ -298,7 +298,7 @@ watched is a line of its own, `not watched until 13:41:10`, followed by what had
 | `--events` | Kubernetes events too. |
 | `--all` | Also the retries and counters that are left out otherwise. |
 | `-n NAMESPACE` | Only this namespace (so not the nodes, which are in none). |
-| `--until ready` | End with exit status 0 once nothing is broken or changing, and has stayed so for 5 seconds. With `-n`, in that namespace. `--until KIND/NAME` waits for one object to be healthy or finished. |
+| `--until ready` | End with exit status 0 once nothing is broken or changing, and has stayed so for 5 seconds. A pod that restarted and is ready again counts as ready. With `-n`, in that namespace. `--until KIND/NAME` waits for one object to be healthy or finished. |
 | `--timeout 10m` | How long `--until` waits. Then it lists what is still not ready and exits with 3. Without it, there is no limit. |
 | `--json` | Each change as one line of JSON, an entry of `GET /api/k8sstates/entries`. |
 

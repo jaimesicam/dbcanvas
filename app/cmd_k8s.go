@@ -909,11 +909,25 @@ func (w *k8sCLIWatch) notReady() (wrong []string, ok bool) {
 	}
 	sortK3DStates(objs)
 	for _, o := range objs {
-		if k8sCLIWrong(o.Tone) {
+		if k8sCLIWrong(o.Tone) && !k8sCLIOnlyRestarted(o) {
 			wrong = append(wrong, fmt.Sprintf("%s is %s: %s", k8sCLIRef(o.Kind, o.Namespace, o.Name), k8sCLITone(o.Tone), k8sCLIText(o.Summary, 120)))
 		}
 	}
 	return wrong, true
+}
+
+// k8sCLIOnlyRestarted is a pod whose card is amber for a restart it is over: it is ready now, and
+// the count never goes down again.
+func k8sCLIOnlyRestarted(o k3dStateObj) bool {
+	if o.Kind != "Pod" || o.Tone != toneWarn {
+		return false
+	}
+	for _, p := range o.Props {
+		if p.Key != "Restarts" && k8sCLIWrong(p.Tone) {
+			return false
+		}
+	}
+	return true
 }
 
 func (w *k8sCLIWatch) isReady() bool {
