@@ -429,7 +429,7 @@ func TestK3DDebugWatchdogScript(t *testing.T) {
 	// never see a connection from this.
 	// It must act on the condition, not on having witnessed the session: a session that starts
 	// and ends between two ticks is invisible, and an operator frozen by one would stay frozen.
-	for _, want := range []string{`"$st" = "t"`, "/proc/[0-9]*", "halted || continue", "attached && continue"} {
+	for _, want := range []string{`== "t"`, `"$d"/task/*/stat`, "/proc/[0-9]*", "halted || continue", "attached && continue"} {
 		if !strings.Contains(sh, want) {
 			t.Errorf("the watchdog does not test halted-and-unattached directly (missing %q)", want)
 		}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -869,7 +870,7 @@ func (t *opdPassTracer) place(h opdHit, s *opdTG, c *opdCall) {
 	}
 }
 
-func opdTraceNum(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+func opdTraceNum(f float64) string { return strconv.FormatFloat(math.Round(f*100)/100, 'f', -1, 64) }
 
 func opdTraceAnd(s []string) string {
 	switch len(s) {

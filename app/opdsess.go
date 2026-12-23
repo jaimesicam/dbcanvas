@@ -144,7 +144,9 @@ type opdSession struct {
 	tripped    string
 	floor      opdFloor // of the loop alone
 	trippedOff []string
-	trippedIn  []string // the groups of those
+	trippedIn  []string  // the groups of those
+	tellLate   bool      // the count of hits is told in a moment
+	backAt     time.Time // when they are switched on again
 	pausedUS   int64
 	setupUS    int64
 	told       time.Time     // when the cost was last sent
@@ -472,7 +474,7 @@ func (s *opdSession) state() opdState {
 		st.Trace.Off = slices.Clone(s.trippedIn)
 	}
 	if s.budget != nil {
-		st.Trace.SharePct, st.Trace.BudgetPct = s.budget.Share(time.Now())*100, s.budget.Limit()*100
+		st.Trace.SharePct, st.Trace.BudgetPct = s.budget.Share(time.Now())*100, math.Round(s.budget.Limit()*1000)/10
 	}
 	for _, m := range s.markers {
 		if m.Group == "" || strings.HasPrefix(m.Group, "recipe:") {
@@ -590,6 +592,12 @@ func (s *opdSession) watch(src *k8sSource) error {
 
 // opdHeldMost is longer than anything that is done at one halt takes.
 var opdHeldMost = 2 * time.Minute
+
+// opdHealthEvery is how often the debugger is asked whether it is there while the operator runs, and
+// how long it may take to say so.
+var opdHealthEvery = 10 * time.Second
+
+const opdNoAnswer = "the debugger stopped answering, so its connection was given up. The operator is let go, or started again, within about two minutes. Attach again then"
 
 // opdRest is how long a session goes on that nobody looks at: a script may be between two requests.
 var opdRest = 2 * time.Minute
@@ -927,13 +935,8 @@ func (s *opdSession) setLevel(ctx context.Context, level, by string) error {
 	was, attached := s.level, s.cli != nil
 	s.level = level
 	if s.tripped != "" { // asked to go on after the budget stopped it
-		s.tripped, was = "", ""
-		for _, m := range s.markers {
-			if slices.Contains(s.trippedOff, m.ID) {
-				m.Off = false
-			}
-		}
-		s.trippedOff, s.trippedIn = nil, nil
+		was = ""
+		s.untripLocked()
 		s.budget.Reset()
 	}
 	s.mu.Unlock()
@@ -1045,6 +1048,11 @@ func (s *opdSession) loop(c *dlvClient, ops chan opdOp) {
 				oc()
 				guard.Stop()
 				owed = append(owed, answer{op, err})
+				if errors.Is(err, context.DeadlineExceeded) && !c.answers(ctx) {
+					settle()
+					s.lost(c, opdNoAnswer)
+					return
+				}
 				if err == nil && next != nil {
 					run = next
 					s.resumed(run)
@@ -1078,6 +1086,8 @@ func (s *opdSession) loop(c *dlvClient, ops chan opdOp) {
 		var r result
 		var asked []opdOp
 		again := time.NewTicker(time.Second)
+		health := time.NewTicker(opdHealthEvery)
+		alive, unwell := make(chan bool, 1), 0
 	wait:
 		for {
 			select {
@@ -1087,6 +1097,23 @@ func (s *opdSession) loop(c *dlvClient, ops chan opdOp) {
 				if len(asked) > 0 { // a halt that came too early to be seen
 					halt()
 				}
+			case <-health.C: // a debugger that hangs looks like an operator that runs
+				go func() { alive <- c.answers(ctx) }()
+				health.Stop()
+			case ok := <-alive:
+				if unwell++; ok {
+					unwell = 0
+				}
+				if unwell < 2 {
+					health.Reset(opdHealthEvery)
+					continue
+				}
+				again.Stop()
+				for _, op := range asked {
+					op.done <- errOpdDetached
+				}
+				s.lost(c, opdNoAnswer)
+				return
 			case op := <-ops:
 				if op.stop {
 					op.done <- errOpdRunning
@@ -1098,6 +1125,7 @@ func (s *opdSession) loop(c *dlvClient, ops chan opdOp) {
 				}
 			case <-c.Done():
 				again.Stop()
+				health.Stop()
 				for _, op := range asked {
 					op.done <- errOpdDetached
 				}
@@ -1106,6 +1134,7 @@ func (s *opdSession) loop(c *dlvClient, ops chan opdOp) {
 			}
 		}
 		again.Stop()
+		health.Stop()
 		var changed *opdStop
 		missed := false
 		if r.err != nil {
@@ -1430,7 +1459,7 @@ func (s *opdSession) stopped(ctx context.Context, c *dlvClient, st *dlvState, st
 	s.mu.Lock()
 	s.book = nil
 	s.mu.Unlock()
-	stop.Frames = s.frames(frames)
+	stop.Frames = opdRealFrames(s.frames(frames))
 	if stop.Reason == "panic" && stop.Marker != "" {
 		stop.Detail = opdPanicOf(stop.Frames)
 	}
@@ -1592,9 +1621,22 @@ func (s *opdSession) addPaused(d time.Duration, hit bool) {
 	if tell {
 		s.told = time.Now()
 	}
+	late := hit && !tell && !s.tellLate
+	if late {
+		s.tellLate = true
+	}
 	s.mu.Unlock()
 	if tell {
 		go s.publish()
+	}
+	if late { // hits come in bursts: what the last of them came to is told as well
+		time.AfterFunc(2*time.Second, func() {
+			s.mu.Lock()
+			s.tellLate = false
+			s.told = time.Now()
+			s.mu.Unlock()
+			s.publish()
+		})
 	}
 	if b == nil || !hit {
 		return
@@ -1607,6 +1649,10 @@ func (s *opdSession) addPaused(d time.Duration, hit bool) {
 		return
 	}
 	s.mu.Lock()
+	back := b.Back()
+	at := time.Now().Add(back)
+	s.backAt = at
+	says += " " + opdBackSays(back)
 	s.tripped, s.trippedOff = says, append(s.trippedOff, off...)
 	for _, b := range s.armed {
 		if slices.Contains(off, b.m.ID) && b.m.Group != "" && !slices.Contains(s.trippedIn, b.m.Group) {
@@ -1621,6 +1667,7 @@ func (s *opdSession) addPaused(d time.Duration, hit bool) {
 	s.mu.Unlock()
 	s.logf("warn", "", "%s", says)
 	s.notice("warn", "%s", says)
+	time.AfterFunc(back, func() { s.markersBack(at) })
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -2328,8 +2375,40 @@ func (s *opdSession) objectIn(ctx context.Context, c *dlvClient, g int64, fr []d
 			}
 		}
 	}
+	// After a panic the frames above the one that caused it can be wrong on arm64; the pass itself knows.
+	if frame >= 0 {
+		args, _ := c.args(ctx, dlvScope{GoroutineID: g, Frame: frame}, dlvLoadConfig{FollowPointers: true, MaxVariableRecurse: 2, MaxStringLen: 300, MaxArrayValues: 1, MaxStructFields: -1})
+		for _, v := range args {
+			if strings.HasSuffix(v.Type, "reconcile.Request") || strings.HasSuffix(v.Type, "types.NamespacedName") {
+				if o := opdRequestText(v); o != "" {
+					return o, frame
+				}
+			}
+		}
+	}
 	return "", frame
 }
+
+// opdRealFrames leaves out what a stack read wrong adds. A panic by a bad address starts in the middle
+// of a function, and on arm64 the frames above that one can come several times, or as no function.
+func opdRealFrames(fs []opdFrame) []opdFrame {
+	at := slices.IndexFunc(fs, func(f opdFrame) bool { return f.Name == "runtime.sigpanic" })
+	if at < 0 {
+		return fs
+	}
+	out := slices.Clone(fs[:at+1])
+	for _, f := range fs[at+1:] {
+		last := out[len(out)-1]
+		if f.Name == "" || f.Line <= 0 || f.Name == last.Name && f.File == last.File && f.Line == last.Line {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// opdObjectName is a name Kubernetes accepts, or a namespace: not what is read from the wrong place.
+var opdObjectName = regexp.MustCompile(`^[a-zA-Z0-9]([-a-zA-Z0-9_.:]{0,251}[a-zA-Z0-9])?$`)
 
 // opdRequestText reads ns/name out of a reconcile.Request or a types.NamespacedName.
 func opdRequestText(v dlvVariable) string {
@@ -2348,13 +2427,48 @@ func opdRequestText(v dlvVariable) string {
 		}
 	}
 	walk(v, 0)
-	if name == "" {
+	if !opdObjectName.MatchString(name) || ns != "" && !opdObjectName.MatchString(ns) {
 		return ""
 	}
 	if ns == "" {
 		return name
 	}
 	return ns + "/" + name
+}
+
+// markersBack switches on what cost too much, unless somebody did, or more was switched off since.
+func (s *opdSession) markersBack(at time.Time) {
+	s.mu.Lock()
+	if s.tripped == "" || !s.backAt.Equal(at) || s.cli == nil {
+		s.mu.Unlock()
+		return
+	}
+	s.untripLocked()
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.rearm(ctx); err != nil {
+		s.logf("warn", "", "the trace markers could not be switched on again: %v", err)
+		return
+	}
+	s.logf("info", "", "the trace markers that cost too much are on again")
+}
+
+func (s *opdSession) untripLocked() {
+	for _, m := range s.markers {
+		if slices.Contains(s.trippedOff, m.ID) {
+			m.Off = false
+		}
+	}
+	s.tripped, s.trippedOff, s.trippedIn = "", nil, nil
+}
+
+func opdBackSays(d time.Duration) string {
+	n := int(math.Ceil(d.Minutes()))
+	if n <= 1 {
+		return "They come back by themselves in a minute."
+	}
+	return fmt.Sprintf("They come back by themselves in %d minutes.", n)
 }
 
 func (s *opdSession) setGroups(ctx context.Context, g map[string]bool) error {

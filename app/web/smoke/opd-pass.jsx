@@ -201,5 +201,10 @@ export default async function checks(check) {
     return 'ok'
   })
   check('opd effects: in Watch it says why it is empty', () => has(draw(<EffectsBody ctx={ctxOf({ passes: [watched], level: 'watch' })} />), 'Watch does not see what the operator sends', 'Start tracing'))
+  check('opd effects: a pass that still runs is read again', () => {
+    const p = [{ id: 'a', how: 'traced', durMs: -1 }, { id: 'b', how: 'traced', durMs: 5 }, { id: 'c', how: 'log', durMs: -1 }]
+    if (P.opdRunning(p).map((x) => x.id).join() !== 'a' || P.opdUnread(p, new Map()).map((x) => x.id).join() !== 'b') throw new Error('the wrong passes')
+    return 'ok'
+  })
   check('opd effects: reads are off until asked for', () => has(draw(<EffectsBody ctx={ctxOf()} start={{ group: 'reads' }} />), 'Reads are not recorded.', 'Record reads'))
 }

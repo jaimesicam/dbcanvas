@@ -497,6 +497,9 @@ export function opdEffects(passes, full) {
 // opdUnread are the traced passes whose calls are not here yet, newest first.
 export const opdUnread = (passes, full) => (passes || []).filter((p) => opdTraced(p) && p.durMs >= 0 && !p.calls?.length && !full?.has(p.id) && p.class !== 'quiet')
 
+// opdRunning are the traced passes that have not returned: their calls are read again while they come.
+export const opdRunning = (passes) => (passes || []).filter((p) => opdTraced(p) && p.durMs < 0).slice(0, 4)
+
 export function opdFilterEffects(rows, { group = 'writes', kind = '', verb = '', q = '', since = 0, noop = true } = {}) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   return rows.filter(({ call: c, pass, at }) => {

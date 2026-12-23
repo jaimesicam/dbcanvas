@@ -145,7 +145,7 @@ export default async function checks(check) {
     is(P.cycleMark([two.args.set[0]], s), { cmd: 'unmark', args: { ids: [`fn:${s.func}`] }, next: 'none' }, 'third')
     const markers = [{ ...one.args.set[0], verified: true, hits: 4 }, { id: 'x', kind: 'stop', func: D.controllers[0].steps[1].func, verified: false, message: 'could not find function' }]
     const h = html(<MapPanel ctx={ctxOf({ state: { status: 'running', level: 'trace', markers, groups: { api: true }, trace: { hits: 124, pausedUs: 3100, sharePct: 0.3, budgetPct: 2 } } })} stats={P.stepStats(D.traced)} />)
-    has(h, '◇', 'Reached 4 times', 'Not armed: could not find function', 'border-dashed', '1.21 s', '52 % of a pass', 'Paused the operator for 3.1 ms in all, over 124 hits: 0.3 % of the last minute', 'they pass 2 %')
+    has(h, '◇', 'Reached 4 times', 'Not armed: could not find function', 'border-dashed', '1.21 s', '52 % of a pass', 'Paused the operator for 3.1 ms in all, over 124 hits: 0.3 % of the last five minutes', 'they pass 2 %')
     return h
   })
 

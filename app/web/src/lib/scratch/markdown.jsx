@@ -5,32 +5,36 @@
 // rendered only for http(s) and mailto URLs, and open in a new tab without an opener.
 //
 // Supported: # headings, paragraphs, **bold**, *italic*, `code`, ``` fenced blocks ```, - and 1.
-// lists, > quotes, --- rules, [links](url).
+// lists, > quotes, --- rules, [links](url), and a backslash before a sign that is meant as itself.
 
 const SAFE_URL = /^(https?:\/\/|mailto:)/i
 
+const ESCAPED = /\\([\\`*_[\](){}<>#+.!|~-])|&(lt|gt|amp);/g
+const plain = (t) => t.replace(ESCAPED, (_, sign, name) => sign || { lt: '<', gt: '>', amp: '&' }[name])
+
 function inline(text, keyBase) {
   const out = []
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\([^)\s]+\))/g
+  const re = /(`[^`]+`)|(\*\*(?:\\.|[^*\\])+\*\*)|(\*(?:\\.|[^*\s\\])(?:\\.|[^*\\])*\*)|(\[(?:\\.|[^\]\\])+\]\([^)\s]+\))|\\./g
   let last = 0
   let m
   let i = 0
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index))
+    if (!m[1] && !m[2] && !m[3] && !m[4]) continue // an escaped sign opens nothing
+    if (m.index > last) out.push(plain(text.slice(last, m.index)))
     const k = `${keyBase}-${i++}`
     const t = m[0]
     if (m[1]) out.push(<code key={k} className="rounded bg-surface2 px-1 font-mono text-[0.9em]">{t.slice(1, -1)}</code>)
-    else if (m[2]) out.push(<strong key={k}>{t.slice(2, -2)}</strong>)
-    else if (m[3]) out.push(<em key={k}>{t.slice(1, -1)}</em>)
+    else if (m[2]) out.push(<strong key={k}>{plain(t.slice(2, -2))}</strong>)
+    else if (m[3]) out.push(<em key={k}>{plain(t.slice(1, -1))}</em>)
     else {
-      const lm = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(t)
+      const lm = /^\[(.+)\]\(([^)\s]+)\)$/.exec(t)
       out.push(SAFE_URL.test(lm[2])
-        ? <a key={k} href={lm[2]} target="_blank" rel="noopener noreferrer" className="text-primary underline">{lm[1]}</a>
-        : `${lm[1]} (${lm[2]})`)
+        ? <a key={k} href={lm[2]} target="_blank" rel="noopener noreferrer" className="text-primary underline">{plain(lm[1])}</a>
+        : `${plain(lm[1])} (${lm[2]})`)
     }
     last = m.index + t.length
   }
-  if (last < text.length) out.push(text.slice(last))
+  if (last < text.length) out.push(plain(text.slice(last)))
   return out
 }
 

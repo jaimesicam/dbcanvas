@@ -12,18 +12,22 @@ import (
 
 // opdtracebudget.go: what tracing may cost. A marker stops every thread of the operator for a
 // moment, so a marker on a hot line slows it without anybody noticing. The budget counts the pauses
-// of the last minute and says which markers to switch off when they add up to too much. A minute,
-// because a pass is a burst: tracing one of PostgreSQL's, with its forty writes, stands still for
-// half a second in two, and then nothing happens for a while. A marker on a hot line uses a
-// minute's worth up in a second or two, and the rate is looked at over the last ten seconds.
+// of the last five minutes and says which markers to switch off when they add up to too much. Five,
+// because the work comes in bursts: a PostgreSQL cluster that gets a setting and a pod runs forty
+// passes with forty writes each in half a minute, which stands still for 17 s, and then nothing
+// happens for a while. What is switched off comes back by itself once the time it took is made up
+// for. A marker on a hot line is told by its rate, over the last ten seconds.
 
 const (
-	opdBudgetWindow = time.Minute
+	opdBudgetWindow = 5 * time.Minute
 	opdBudgetShort  = 10 * time.Second // for the hit rate
 	opdBudgetRate   = 500              // hits a second
 	opdFloorMost    = 10 * time.Millisecond
 	opdBudgetShare  = 0.1 // of the operator's time, where Delve is near
 )
+
+// opdBudgetBack is how long a marker that cost too much stays off at least; twice as long each time.
+var opdBudgetBack = time.Minute
 
 // opdFloor is what a marker costs beside the reading of it: Delve halts every thread, tells us, hears
 // that it may go on, steps over the marker and lets the threads run. None of that can be timed from
@@ -69,6 +73,8 @@ type opdBudget struct {
 	hits  []opdBudgetHit
 	sum   time.Duration
 	from  int             // index of the first hit of the last ten seconds
+	trips int             // since somebody asked for all of them
+	back  time.Duration   // how long the ones named last stay off
 	seen  []opdBudgetSeen // the counts per marker, sampled, so that the last seconds can be told apart
 }
 
@@ -103,6 +109,24 @@ func (b *opdBudget) Reset() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.resetLocked()
+	b.trips = 0
+}
+
+// Back is how long the markers that were named last stay off.
+func (b *opdBudget) Back() time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.back
+}
+
+// backLocked is the time until what was spent is, over the whole time since, no more than the limit.
+func (b *opdBudget) backLocked(now time.Time) time.Duration {
+	d := opdBudgetBack << min(b.trips, 3)
+	b.trips++
+	if b.Max > 0 && len(b.hits) > 0 {
+		d = max(d, b.hits[0].at.Add(time.Duration(float64(b.sum)/b.Max)).Sub(now))
+	}
+	return d.Round(time.Second)
 }
 
 func (b *opdBudget) resetLocked() {
@@ -129,10 +153,10 @@ func (b *opdBudget) spanLocked(now time.Time) time.Duration {
 	if b.since.IsZero() {
 		return 0
 	}
-	return opdBudgetWindow // from the start on: what a minute may cost can be spent at once
+	return opdBudgetWindow // from the start on: what five minutes may cost can be spent at once
 }
 
-// Share is the part of the last minute' wall time that went into markers, 0 to 1.
+// Share is the part of the wall time of the last five minutes that went into markers, 0 to 1.
 func (b *opdBudget) Share(now time.Time) float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -169,7 +193,7 @@ func (b *opdBudget) Hit(now time.Time, d time.Duration, counts func() map[string
 	need, why := 0.0, ""
 	if b.Max > 0 && share > b.Max {
 		need = 1 - b.Max/2/share
-		why = fmt.Sprintf("stopped the operator for %s in the last minute, and the limit is %s %% of its time", opdTraceMs(b.sum.Microseconds()), opdTraceNum(b.Max*100))
+		why = fmt.Sprintf("stopped the operator for %s in the last five minutes, and the limit is %s %% of its time", opdTraceMs(b.sum.Microseconds()), opdTraceNum(b.Max*100))
 	}
 	if b.Rate > 0 && rate > b.Rate {
 		need = max(need, 1-b.Rate/2/rate)
@@ -243,6 +267,7 @@ func (b *opdBudget) Hit(now time.Time, d time.Duration, counts func() map[string
 	}
 	what := opdTraceAnd(names)
 	says = fmt.Sprintf("The trace markers %s. %s, reached most often, %s switched off; the others stay.", why, opdUpper1(what), one)
+	b.back = b.backLocked(now)
 	b.resetLocked()
 	return off, says
 }

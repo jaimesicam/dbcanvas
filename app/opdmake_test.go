@@ -459,3 +459,12 @@ func TestOpdBudgetAndStateLocks(t *testing.T) {
 		}
 	}
 }
+
+// Delve's newest release can want a newer Go than an older operator is built with, and the golang image
+// does not fetch one unless it is told to. Only for Delve: the operator keeps its own.
+func TestOpdBuildDelveToolchain(t *testing.T) {
+	op, auto, dlv := strings.Index(opdBuildScript, `-o "$OUT/$BIN"`), strings.Index(opdBuildScript, "GOTOOLCHAIN=auto"), strings.Index(opdBuildScript, "go mod init dbcanvas-dlv")
+	if op < 0 || auto < op || dlv < auto {
+		t.Errorf("the operator is built at %d, the toolchain is freed at %d and Delve begins at %d", op, auto, dlv)
+	}
+}

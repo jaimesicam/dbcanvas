@@ -456,8 +456,10 @@ func opdBuildSays(out string) (says string, deps int) {
 // worth relying on: `go build -o` puts the binary exactly where it is told, whatever GOARCH says.
 // For the same reason the version reported at the end comes from the module graph and not from
 // running the binary: on an arm64 daemon building for an amd64 cluster it would not run here.
-// It is pinned to the same toolchain as the operator, which is what keeps Delve's Go-version check
-// happy, and --check-go-version=false at run time covers the case where it still is not.
+// It is built with the operator's toolchain, unless the Delve release wants a newer Go than the operator
+// was made for: then Go fetches that one, for Delve alone (the golang image switches this off by
+// default). Delve reads programs of older Go releases, and --check-go-version=false at run time covers
+// the ones it no longer lists.
 //
 // The dependencies' files are the ones the build used, by `go list -deps` with the build's own
 // GOARCH and cgo setting: no tests, no other platforms, no unused packages. Assembly comes along
@@ -479,6 +481,7 @@ CGO_ENABLED=$CGO go build -gcflags="all=-N -l" -o "$OUT/$BIN" "$PKG"
 ` + opdDepScript + `
 mkdir -p /tmp/dlvbuild
 cd /tmp/dlvbuild
+export GOTOOLCHAIN=auto
 go mod init dbcanvas-dlv >/dev/null
 go get github.com/go-delve/delve/cmd/dlv@$DLV
 CGO_ENABLED=0 go build -o "$OUT/dlv" github.com/go-delve/delve/cmd/dlv

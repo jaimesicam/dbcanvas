@@ -104,11 +104,19 @@ Choose **Trace** and passes are read from the inside as they happen. Groups of m
 | **Exec** | commands run in pods | on |
 | **API reads** | gets and lists. An operator makes many, so this costs the most. | off |
 
-**The budget.** When markers hold the operator for more than 10 % of a minute, or are reached more than 500
-times a second, the busiest are taken off and you are told. A marker costs three to five milliseconds, most of it Delve halting the operator and letting it go. It also waits for an answer on its way through the
-network, so where that takes longer than on the same machine (through the relay of macOS a millisecond or
-more) the limit starts higher: 12 % at 1.2 ms, 16 % at 3 ms, never more than 20 %. The session log says which limit it took and why. Passes after that are not complete. You can change the
-share in the session menu.
+**The budget.** When markers hold the operator for more than 10 % of five minutes, or are reached more than 500
+times a second, the busiest are taken off and you are told. They come back by themselves once that time is
+made up for, usually within five minutes; the passes until then are not complete. Five minutes, because an
+operator works in bursts: a change that rolls through a cluster is traced whole.
+
+A marker costs three to five milliseconds, most of it Delve halting the operator and letting it go. It also
+waits for an answer on its way through the network, so where that takes longer than on the same machine
+(through the relay of macOS a millisecond or more) the limit starts higher: 12 % at 1.2 ms, 16 % at 3 ms, never
+more than 20 %. The session log says which limit it took and why. You can change the share in the session menu.
+
+**When the debugger hangs.** DBCanvas asks Delve every ten seconds whether it is there. If it stops answering,
+the connection is given up, and the watchdog in the operator's pod ends Delve, so that the pod starts both
+again. The operator runs again within about two minutes.
 
 Times in Trace leave out what the markers cost. They are still those of a debug build, which is slower than
 the release: compare steps with each other, not with production.

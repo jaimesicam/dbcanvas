@@ -194,6 +194,8 @@ export default async function checks(check) {
     same(D.mdParts(md).map((p) => (p.head ? ['t', p.head, p.rows] : 'text')), ['text', ['t', ['Step', 'Took'], [['`Users`', '310 ms'], ['a | b', '2 ms']]], 'text'])
     const s = html(<ReportView text={md} onCopy={noop} onSave={noop} />)
     has(s, '<th scope="col"', '310 ms', '| not | a table |', 'Copy', 'Download'); has(html(<ReportView text={md} plain />), '| --- | ---: |')
+    const signs = html(<ReportView text={'# In ps.(\\*R).Reconcile\n\n- **Of \\*x:** a\\_b &lt;none&gt; and *so*, `\\*`\n'} />)
+    has(signs, 'In ps.(*R).Reconcile', '>Of *x:</strong>', 'a_b &lt;none> and <em>so</em>', '>\\*</code>'); if (signs.includes('(\\*')) throw new Error('a backslash is shown')
     has(html(<ReportView err="gone" />), 'role="alert"'); has(html(<ReportView />), 'Writing the report')
     same(subjectsOf({ pass: { id: 'p1' }, stop: { n: 3 } }).map((x) => x.kind), ['pass', 'stop', 'session'])
     has(html(<ReportItems subjects={subjectsOf({ snapshot: { id: 's' } })} act={{}} onAdd={noop} />), 'Of this snapshot', 'Copy as Markdown', 'Add to an investigation')

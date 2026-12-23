@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icons.jsx'
 import { nudgeHandoff } from '../../lib/handoff.js'
 import { statesAddress } from '../../lib/k8sHandoff.js'
 import { fmtTime, timeHover, useTimeZone } from '../../lib/time.js'
-import { opdCallName, opdCallNote, opdColor, opdEffectChoices, opdEffects, opdFilterEffects, opdSinceStop, opdTraced, opdUnread, opdUs, OPD_GROUPS } from '../../lib/opdPass.js'
+import { opdCallName, opdCallNote, opdColor, opdEffectChoices, opdEffects, opdFilterEffects, opdRunning, opdSinceStop, opdTraced, opdUnread, opdUs, OPD_GROUPS } from '../../lib/opdPass.js'
 import { LazyCall } from './CallDetail.jsx'
 import { box } from './passParts.jsx'
 
@@ -31,7 +31,34 @@ export default function EffectsTab({ ctx }) {
       .catch(() => { if (!over) setBad((b) => new Set(b).add(next)) })
     return () => { over = true }
   }, [ctx.api, next])
-  return <EffectsBody ctx={ctx} full={full} onFull={add} unread={budget > 0 ? 0 : waiting.length} reading={!!next} onMore={() => setBudget(READ_AT_ONCE)} />
+  const live = useRunning(ctx)
+  const known = useMemo(() => new Map([...live, ...full]), [live, full])
+  return <EffectsBody ctx={ctx} full={known} onFull={add} unread={budget > 0 ? 0 : waiting.length} reading={!!next} onMore={() => setBudget(READ_AT_ONCE)} />
+}
+
+// useRunning reads the passes that still run once a second, so that a long one shows its calls as they
+// come. What was read last stays until the pass is read whole.
+function useRunning(ctx) {
+  const [got, setGot] = useState(() => new Map())
+  const api = ctx.api
+  const ids = opdRunning(ctx.passes).map((p) => p.id).join(' ')
+  useEffect(() => { setGot(new Map()) }, [ctx.src])
+  useEffect(() => {
+    if (!ids) return undefined
+    let over = false
+    let timer = null
+    const read = async () => {
+      if (!document.hidden) {
+        const l = (await Promise.all(ids.split(' ').map((id) => api.pass(id).catch(() => null)))).map((p) => p?.pass || p).filter(Boolean)
+        if (over) return
+        setGot((m) => new Map([...m, ...l.map((p) => [p.id, p])].slice(-READ_AT_ONCE)))
+      }
+      timer = setTimeout(read, 1000)
+    }
+    read()
+    return () => { over = true; clearTimeout(timer) }
+  }, [api, ids])
+  return got
 }
 
 const GROUPS = [['writes', 'Wrote'], ['reads', 'Read'], ['db', 'Database'], ['exec', 'Commands in pods'], ['all', 'All']]

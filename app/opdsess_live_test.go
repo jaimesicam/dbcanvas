@@ -19,6 +19,8 @@ import (
 // It needs dlv: DLV=/path/to/dlv, or dlv on the PATH; without one it is skipped.
 
 // opdToyRun starts the toy under Delve and gives its address and its source.
+var opdToyDlv *os.Process // the debugger of the toy started last
+
 func opdToyRun(t *testing.T) (addr, src string) {
 	t.Helper()
 	dlv := os.Getenv("DLV")
@@ -47,6 +49,7 @@ func opdToyRun(t *testing.T) (addr, src string) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	opdToyDlv = cmd.Process
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait(); exec.Command("pkill", "-f", bin).Run() })
 	for i := 0; ; i++ {
 		c, err := net.Dial("tcp", addr)
@@ -403,6 +406,19 @@ func TestOpdPanicLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := opdUntil(t, s, "the panic", isStopped)
+	if st.Stop.Pass == nil || !strings.HasPrefix(st.Stop.Pass.Object, "default/") {
+		t.Errorf("the pass that panicked: %+v", st.Stop.Pass)
+	}
+	// As on arm64, where nothing above the function that panicked can be read.
+	bare := []dlvStackframe{}
+	for _, f := range st.Stop.Frames {
+		bare = append(bare, dlvStackframe{dlvLocation: dlvLocation{Function: &dlvFunction{Name: f.Name}}})
+	}
+	mute, far := net.Pipe()
+	far.Close()
+	if card := s.passCard(ctx, &dlvClient{conn: mute, wait: map[uint64]chan dlvReply{}, done: make(chan struct{})}, st.Stop, bare); card == nil || card.Object != st.Stop.Pass.Object {
+		t.Errorf("with no stack to read it is %+v", card)
+	}
 	if st.Stop.Reason != "panic" || !strings.Contains(st.Stop.Detail, "a nil pointer or a bad address in ctl.broken") {
 		t.Errorf("it says %q %q", st.Stop.Reason, st.Stop.Detail)
 	}
@@ -672,5 +688,107 @@ func TestOpdPanicOf(t *testing.T) {
 	}
 	if got := opdPanicOf([]opdFrame{{Name: "runtime.gopanic"}, {Name: "k8s.io/api/x.Do"}, own}); got != "a call of panic in x.Do" && got != "a call of panic in ctl.(*R).users" {
 		t.Error(got)
+	}
+}
+
+// A debugger that hangs answers nothing. While the operator runs that looks like nothing happens, and
+// at a stop like a slow answer: both are noticed, and the connection is given up.
+func TestOpdHangLive(t *testing.T) {
+	was := opdHealthEvery
+	defer func() { opdHealthEvery = was }()
+	opdHealthEvery = 300 * time.Millisecond
+	s := opdToy(t)
+	ctx := context.Background()
+	gone := func(x opdState) bool { return x.Status == opdDetached }
+	if err := s.setLevel(ctx, "step", "me"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Second) // asked several times, it answers
+	if st := s.state(); st.Status != opdRunning {
+		t.Fatalf("a debugger that answers was given up: %s %s", st.Status, st.Detail)
+	}
+	opdToyDlv.Signal(syscall.SIGSTOP)
+	st := opdUntil(t, s, "the hanging debugger", gone)
+	opdToyDlv.Signal(syscall.SIGCONT)
+	if st.Detail != opdNoAnswer {
+		t.Errorf("it says %q", st.Detail)
+	}
+
+	if err := s.setLevel(ctx, "step", "me"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.setMarkers(ctx, "me", []opdMarker{{Kind: "stop", Func: "ctl.(*R).deploy"}}); err != nil {
+		t.Fatal(err)
+	}
+	opdUntil(t, s, "a stop", isStopped)
+	opdToyDlv.Signal(syscall.SIGSTOP)
+	short, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	err := s.atStop(short, func(_ context.Context, c *dlvClient) error {
+		_, err := c.eval(short, dlvScope{GoroutineID: -1}, "cr", opdLoadFrame)
+		return err
+	})
+	if err == nil {
+		t.Error("a hanging debugger answered")
+	}
+	opdUntil(t, s, "the hanging debugger at a stop", gone)
+	opdToyDlv.Signal(syscall.SIGCONT)
+}
+
+// What the budget switched off comes back by itself, and the next pass is whole again.
+func TestOpdMarkersBackLive(t *testing.T) {
+	was := opdBudgetBack
+	defer func() { opdBudgetBack = was }()
+	opdBudgetBack = time.Second
+	s := opdToy(t)
+	ctx := context.Background()
+	if err := s.setLevel(ctx, "trace", "me"); err != nil {
+		t.Fatal(err)
+	}
+	s.budget.SetMax(1e-6) // anything is too much
+	st := opdUntil(t, s, "the limit", func(x opdState) bool { return x.Trace.Tripped != "" })
+	if !strings.Contains(st.Trace.Tripped, "They come back by themselves in ") {
+		t.Error(st.Trace.Tripped)
+	}
+	n := st.Trace.Markers
+	s.budget.SetMax(0.9)
+	s.mu.Lock()
+	at := s.backAt
+	s.mu.Unlock()
+	s.markersBack(at.Add(-time.Second)) // the timer of an earlier time does nothing
+	if s.state().Trace.Tripped == "" {
+		t.Fatal("back by the wrong timer")
+	}
+	s.markersBack(at)
+	st = opdUntil(t, s, "all of them back", func(x opdState) bool { return x.Trace.Tripped == "" && x.Trace.Markers > 0 })
+	if st.Trace.Markers < n || st.Status != opdRunning {
+		t.Errorf("%d markers, %d before, %s", st.Trace.Markers, n, st.Status)
+	}
+	hits := st.Trace.Hits
+	opdUntil(t, s, "hits again", func(x opdState) bool { return x.Trace.Hits > hits+5 })
+}
+
+func TestOpdRealFrames(t *testing.T) {
+	f := func(i int, n string, l int) opdFrame { return opdFrame{I: i, Name: n, File: "a.go", Line: l} }
+	in := []opdFrame{f(0, "runtime.gopanic", 1), f(1, "runtime.sigpanic", 2), f(2, "ctl.Reconcile", 355), f(3, "c.reconcileHandler", 478), f(4, "c.reconcileHandler", 478), f(5, "?", -1), f(6, "runtime.goexit", 9), f(7, "", 0)}
+	var got []int
+	for _, x := range opdRealFrames(in) {
+		got = append(got, x.I)
+	}
+	if fmt.Sprint(got) != "[0 1 2 3 6]" {
+		t.Error(got)
+	}
+	in[1].Name = "runtime.other"
+	if len(opdRealFrames(in)) != len(in) {
+		t.Error("a stack with no bad address is left as it is")
+	}
+	at := func(ns, n string) string {
+		return opdRequestText(dlvVariable{Children: []dlvVariable{{Name: "Namespace", Kind: 24, Value: ns}, {Name: "Name", Kind: 24, Value: n}}})
+	}
+	if at("default", "odpg") != "default/odpg" || at("\x00\ufffd", "odpg") != "" || at("", "\ufffdJK") != "" {
+		t.Error("the object of a pass")
+	}
+	if opdTraceNum(0.14*100) != "14" {
+		t.Error(opdTraceNum(0.14 * 100))
 	}
 }

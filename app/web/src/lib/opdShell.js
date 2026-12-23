@@ -92,7 +92,7 @@ export function bannerOf(state, target, now, { level = state?.level || 'watch' }
     const t = state.trace || {}
     if (t.tripped) return { tone: 'bad', title: 'Markers were taken out: they cost too much.', text: typeof t.tripped === 'string' ? t.tripped : `They held the operator for ${pctText(t.sharePct)} of the time, over the budget of ${pctText(t.budgetPct)}.`, acts: ['retrace', 'budget'] }
     const n = armed.filter((m) => m.kind === 'trace').length
-    return { tone: 'info', title: `Paused ${costText(t.pausedUs)} in total by ${plural(t.markers ?? n, 'marker')}.`, text: `${plural(t.hits || 0, 'hit')}, ${pctText(t.sharePct)} of the last minute; the budget is ${pctText(t.budgetPct || 2)}. After each it runs on by itself.${t.setupUs > 1e5 ? ` Placing the markers paused it for ${costText(t.setupUs)} more.` : ''} Times are of this debug build, which is slower than the release.`, acts: [] }
+    return { tone: 'info', title: `Paused ${costText(t.pausedUs)} in total by ${plural(t.markers ?? n, 'marker')}.`, text: `${plural(t.hits || 0, 'hit')}, ${pctText(t.sharePct)} of the last five minutes; the budget is ${pctText(t.budgetPct || 10)}. After each it runs on by itself.${t.setupUs > 1e5 ? ` Placing the markers paused it for ${costText(t.setupUs)} more.` : ''} Times are of this debug build, which is slower than the release.`, acts: [] }
   }
   const stops = armed.filter((m) => m.kind !== 'trace')
   const bad = stops.filter((m) => !m.verified).length

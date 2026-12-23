@@ -483,7 +483,9 @@ func (a *App) k3dDebugPatch(ctx context.Context, serverID string, op opdOperator
 //
 // It also looks after an operator that ended by itself (a panic, a lost lease). Delve stays behind
 // without a process, so the container looks healthy and nothing restarts it: the watchdog ends
-// Delve, and the kubelet starts both again.
+// Delve, and the kubelet starts both again. The same goes for a Delve that hangs: it cannot be asked to
+// let the operator go, and the operator cannot run without it. Every thread is looked at: Delve that hung
+// before it saw a breakpoint leaves only the one that hit it standing, and its pass with it.
 const k3dDebugWatchdogScript = `BIN=%s
 DLV=%s/dlv
 attached() {
@@ -496,8 +498,7 @@ halted() {
       "$BIN "*) ;;
       *) continue ;;
     esac
-    st=$(awk '{ s = $0; sub(/^.*\) /, "", s); split(s, a, " "); print a[1] }' "$d/stat" 2>/dev/null)
-    [ "$st" = "t" ] && return 0
+    awk '{ s = $0; sub(/^.*\) /, "", s); if (substr(s, 1, 1) == "t") f = 1 } END { exit(f?0:1) }' "$d"/task/*/stat 2>/dev/null && return 0
   done
   return 1
 }
@@ -520,7 +521,12 @@ while :; do
     continue
   fi
   halted || continue
-  printf 'clearall\nexit -c\nn\n' | $DLV connect 127.0.0.1:%d >/dev/null 2>&1
+  printf 'clearall\nexit -c\nn\n' | timeout -k 5 45 $DLV connect 127.0.0.1:%d >/dev/null 2>&1
+  if [ $? -ge 124 ]; then
+    echo "the operator was halted and its debugger does not answer: ending the debugger, so that the pod starts both again"
+    for p in $(pids "$DLV exec"); do kill -9 "$p" 2>/dev/null; done
+    continue
+  fi
   echo "the operator was halted at a breakpoint with no debugger attached: cleared the leftover breakpoints and resumed it"
 done
 `

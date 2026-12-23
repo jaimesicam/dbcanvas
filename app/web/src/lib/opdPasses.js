@@ -425,7 +425,7 @@ export function budgetText(trace) {
   const hits = trace.hits || 0
   const limit = trace.budgetPct ? ` They are taken off if they pass ${pct(trace.budgetPct)} of the time.` : ''
   if (!hits) return `No marker was reached yet.${limit}`
-  return `Paused the operator for ${durText((trace.pausedUs || 0) / 1000)} in all, over ${plural(hits, 'hit')}${trace.sharePct >= 0 ? `: ${pct(trace.sharePct)} of the last minute` : ''}.${limit}`
+  return `Paused the operator for ${durText((trace.pausedUs || 0) / 1000)} in all, over ${plural(hits, 'hit')}${trace.sharePct >= 0 ? `: ${pct(trace.sharePct)} of the last five minutes` : ''}.${limit}`
 }
 
 export const canStep = (target) => (target?.level || 'step') !== 'watch'

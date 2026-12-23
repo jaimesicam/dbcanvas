@@ -20,7 +20,7 @@ func TestOpdTraceBudget(t *testing.T) {
 	}
 	now := time.Unix(1000, 0)
 	// Twenty 0.5 ms hits a second are 1 %: under the limit for as long as it lasts.
-	for i := 0; i < 20*90; i++ {
+	for i := 0; i < 20*400; i++ {
 		now = now.Add(50 * time.Millisecond)
 		n["fn:a.Reconcile"]++
 		if off, _ := b.Hit(now, 500*time.Microsecond, counts); off != nil {
@@ -34,8 +34,8 @@ func TestOpdTraceBudget(t *testing.T) {
 	var off []string
 	var says string
 	n["fn:sigs.k8s.io/controller-runtime/pkg/client.(*client).Get"] = 1
-	for i := 0; i < 6000 && off == nil; i++ {
-		now = now.Add(2 * time.Millisecond)
+	for i := 0; i < 20000 && off == nil; i++ {
+		now = now.Add(3 * time.Millisecond)
 		id := "fn:sigs.k8s.io/controller-runtime/pkg/client.(*client).Get@return"
 		if i%10 == 0 {
 			id = "fn:a.Reconcile"
@@ -51,6 +51,10 @@ func TestOpdTraceBudget(t *testing.T) {
 	}
 	if s := b.Share(now); s != 0 {
 		t.Errorf("share after a trip %v: it must start again, or it trips on every hit", s)
+	}
+	// Over the five minutes it was no more than the limit: it comes back after the shortest time.
+	if d := b.Back(); d != time.Minute {
+		t.Errorf("it comes back after %v", d)
 	}
 	// The rate alone trips too.
 	b.SetMax(1)
@@ -76,6 +80,32 @@ func TestOpdTraceBudget(t *testing.T) {
 		if off, says := b.Hit(now, d, counts); off != nil {
 			t.Fatalf("tripped on one pass, after %d hits: %s", i, says)
 		}
+	}
+}
+
+// A change that rolls through a PostgreSQL cluster of three, measured through the relay of macOS with
+// its limit of 14 %: 3500 hits of 4.9 ms in 40 seconds. Twice in five minutes it may.
+func TestOpdTraceBudgetBurst(t *testing.T) {
+	b := newOpdBudget()
+	b.SetMax(0.14)
+	now := time.Unix(1000, 0)
+	n := map[string]uint64{}
+	burst := func() (off []string) {
+		for i := 0; i < 3500 && off == nil; i++ {
+			now = now.Add(11 * time.Millisecond)
+			n["x"]++
+			off, _ = b.Hit(now, 4900*time.Microsecond, func() map[string]uint64 { return map[string]uint64{"x": n["x"]} })
+		}
+		return off
+	}
+	if off := append(burst(), burst()...); off != nil {
+		t.Fatal("switched off during a change")
+	}
+	if burst() == nil {
+		t.Fatal("three in two minutes are too much")
+	}
+	if d := b.Back(); d < 2*time.Minute || d > 5*time.Minute {
+		t.Errorf("it comes back after %v", d)
 	}
 }
 

@@ -96,7 +96,7 @@ const checks = [
     const b = (s, t = pxc) => { const x = bannerOf({ ...base, ...s }, t, NOW); return `${x.title} ${x.text}` }
     has(b({}), 'Watch touches nothing.', 'Only Step stops it'); has(b({}, pg), 'no source of it to build'); same(bannerOf(base, { ...pg, canMake: true }, NOW).acts, ['make'])
     const marks = [{ kind: 'trace', verified: true }, { kind: 'trace', verified: true }, { kind: 'stop', verified: false }]
-    has(b({ level: 'trace', markers: marks, trace: { on: true, pausedUs: 3100, hits: 214, sharePct: 0.31, budgetPct: 2 } }), 'Paused 3.1 ms in total by 2 markers.', '214 hits, 0.31 % of the last minute', 'debug build')
+    has(b({ level: 'trace', markers: marks, trace: { on: true, pausedUs: 3100, hits: 214, sharePct: 0.31, budgetPct: 2 } }), 'Paused 3.1 ms in total by 2 markers.', '214 hits, 0.31 % of the last five minutes', 'debug build')
     has(b({ level: 'trace', trace: { tripped: 'markers on Get held it 2.4 % of the time', sharePct: 2.4, budgetPct: 2 } }), 'Markers were taken out', 'markers on Get held it')
     has(b({ status: 'detached', detail: 'connection refused' }), 'The debugger is not attached: connection refused. The passes'); has(b({ saved: 3 }), '3 markers saved, armed at Trace or Step')
     has(b({ level: 'step', markers: marks }), 'It stops at the marker', '1 could not be placed'); has(b({ level: 'step', status: 'detached', saved: 3 }), '3 markers saved, armed when it is attached')

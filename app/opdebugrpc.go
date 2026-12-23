@@ -306,6 +306,13 @@ func (c *dlvClient) state(ctx context.Context) (dlvState, error) {
 	return out.State, err
 }
 
+// answers says whether Delve is there at all: this it answers in a moment, whatever the operator does.
+func (c *dlvClient) answers(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, opdHealthEvery)
+	defer cancel()
+	return c.call(ctx, "State", map[string]any{"NonBlocking": true}, nil) == nil
+}
+
 // command runs one execution command and returns when the operator stops again: for continue that is
 // the next marker. halt answers at once.
 func (c *dlvClient) command(ctx context.Context, name string, args map[string]any) (dlvState, error) {

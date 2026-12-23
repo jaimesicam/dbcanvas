@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // opdsessval.go: reading and changing values at a stop, moving through the code, and snapshots.
@@ -461,6 +462,9 @@ func (s *opdSession) set(ctx context.Context, by string, ref, frame int, name, v
 		if hide {
 			return "••••"
 		}
+		if t = strings.Join(strings.Fields(t), " "); utf8.RuneCountInString(t) > 160 {
+			t = string([]rune(t)[:160]) + "…" // a whole object: the value has it
+		}
 		return t
 	}
 	if err != nil {
@@ -872,6 +876,9 @@ func (s *opdSession) passCard(ctx context.Context, c *dlvClient, stop *opdStop, 
 			card.ID, card.Why, card.Start, card.Steps = p.ID, p.Why, p.Start, p.Steps
 			card.Kind = orDefault(card.Kind, p.Kind)
 			card.N, _ = strconv.Atoi(p.ID[strings.LastIndexByte(p.ID, '-')+1:]) // the tracer counts them
+			if obj == "" && p.DurMs < 0 {                                       // read when the pass began, and not from the stack of a panic
+				obj, card.Object = p.Object, p.Object
+			}
 		}
 	}
 	if card.Start == 0 && w != nil {
