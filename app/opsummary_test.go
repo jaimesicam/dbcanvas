@@ -1071,3 +1071,35 @@ func TestOpSummaryReadsPerContainerLogs(t *testing.T) {
 		t.Errorf("older layout = %+v, want one pod-wide log", l)
 	}
 }
+
+// pt-mysql-summary prints wsrep counters as rates per day; they were shown as the values.
+func TestOpSummaryGaleraSizeIsNotARate(t *testing.T) {
+	data, err := os.ReadFile("testdata/cluster-dump-pxc.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := readOpArchive(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m opModel
+	parseOpPodSummaries(&m, f)
+	if len(m.PodSummaries) != 3 {
+		t.Fatalf("%d summaries", len(m.PodSummaries))
+	}
+	for _, s := range m.PodSummaries {
+		for k, v := range s.Facts {
+			if strings.HasPrefix(k, "wsrep_") {
+				t.Errorf("%s: %s = %s is a rate", s.Pod, k, v)
+			}
+		}
+		if !strings.HasPrefix(s.Facts["Galera view"], "4 members") {
+			t.Errorf("%s: view %q", s.Pod, s.Facts["Galera view"])
+		}
+	}
+	var real opModel
+	parseOpPodSummaries(&real, opFiles{"db/c-0/summary.txt": []byte("Variable  Per day  Per second\nwsrep_cluster_size  200\n# Galera\nwsrep_cluster_size  3\n")})
+	if len(real.PodSummaries) != 1 || real.PodSummaries[0].Facts["wsrep_cluster_size"] != "3" {
+		t.Errorf("a value outside the rates is lost: %+v", real.PodSummaries)
+	}
+}

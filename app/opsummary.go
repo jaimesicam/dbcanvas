@@ -2138,6 +2138,17 @@ var opSummaryFields = []string{
 	"SSL", "Uptime", "Storage Engines",
 }
 
+// opGaleraView counts the members listed in a gvwstate.dat.
+func opGaleraView(data []byte) int {
+	n := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "member:") {
+			n++
+		}
+	}
+	return n
+}
+
 // parseOpPodSummaries reads the per-pod database summary the collector produces by
 // port-forwarding into each database pod. It is the only view of the *database*
 // in the whole archive — everything else is Kubernetes' opinion of it.
@@ -2165,15 +2176,28 @@ func parseOpPodSummaries(m *opModel, f opFiles) {
 		}
 		// wsrep_cluster_size and friends are the PXC-specific half, written as a
 		// bare two-column table rather than the pipe-separated block above.
+		// pt-mysql-summary's own "Status Counters" lists the same names as rounded rates
+		// per day: a cluster of 3 reads 200 there, so that section says nothing here.
+		rates := false
 		for _, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(line, "# ") {
+				rates = false
+			}
+			if strings.HasPrefix(line, "Variable") && strings.Contains(line, "Per day") {
+				rates = true
+			}
 			fields := strings.Fields(line)
-			if len(fields) >= 2 && strings.HasPrefix(fields[0], "wsrep_") {
+			if !rates && len(fields) >= 2 && strings.HasPrefix(fields[0], "wsrep_") {
 				switch fields[0] {
 				case "wsrep_cluster_size", "wsrep_cluster_status", "wsrep_local_state_comment",
 					"wsrep_last_committed", "wsrep_last_applied", "wsrep_protocol_version":
 					s.Facts[fields[0]] = fields[1]
 				}
 			}
+		}
+		// The member's own list of the cluster, as Galera last wrote it. garbd counts as a member.
+		if n := opGaleraView(f[path.Dir(name)+"/var/lib/mysql/gvwstate.dat"]); n > 0 && s.Facts["wsrep_cluster_size"] == "" {
+			s.Facts["Galera view"] = fmt.Sprintf("%d %s when it last changed, arbitrators included", n, plural(n, "member", "members"))
 		}
 		if len(s.Facts) > 0 {
 			m.PodSummaries = append(m.PodSummaries, s)

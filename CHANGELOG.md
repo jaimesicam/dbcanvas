@@ -12,7 +12,7 @@ Kubernetes States now **follows** a cluster through its API server instead of sa
 
 A drain, a rolling update, a backup, a failover or a restart loop is shown as one **operation** with its steps and what it waits for, and **Tell me when** sends a notification when something you name happens. Database pods show their **role** and which one takes the writes. **Logs and events** puts the logs of any pods, all events and the changes in one stream, with search, levels, JSON as text and the operator's code behind a line. **Compare** takes two moments, captures or clusters. Any cluster can be added **by its kubeconfig**, Kubeadm clusters show their custom resources, and uploaded cluster-dumps are kept. New commands: `dbcanvas k8s ls`, `watch`, `why` and `record`.
 
-Fixed: a cluster with the Percona Operator for MySQL based on Percona Server 1.3.0 deploys. That version refuses a cluster without a CPU and memory request, so DBCanvas now gives MySQL one that fits the frame.
+Fixed: a cluster with the Percona Operator for MySQL based on Percona Server 1.3.0 deploys. That version refuses a cluster without a CPU and memory request, so DBCanvas now gives MySQL one that fits the frame. Operator Summary showed rates per day as a PXC member's cluster size and commit numbers; it now shows how many members the member itself last listed.
 
 The colour of a card still comes from the object's own status only, the page still only reads, and Secret values are never recorded. See [Kubernetes States](docs/KUBERNETES_STATES.md).
 </details>
