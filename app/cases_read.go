@@ -171,6 +171,8 @@ func caseRead(c *caseRecord) *caseReadingOut {
 				out.caps = append(out.caps, cp)
 				out.Readings = append(out.Readings, caseEventReadings(cp)...)
 			}
+		case it.Medium == medK8sStates:
+			out.Readings = append(out.Readings, caseReadK8sStates(c, it)...)
 		case caseMediumInfo[it.Medium].Reader == "log-summary":
 			logItems = append(logItems, it)
 		default:
@@ -970,7 +972,11 @@ func caseReportMarkdown(c *caseRecord, out *caseReadingOut) string {
 			if i >= 4 {
 				break
 			}
-			fmt.Fprintf(&b, " %s on %s from %s.", in.Title, names(in.Nodes), ts(in.From))
+			where := ""
+			if n := names(in.Nodes); n != "" {
+				where = " on " + n
+			}
+			fmt.Fprintf(&b, " %s%s from %s.", in.Title, where, ts(in.From))
 		}
 		b.WriteString("\n\n")
 	}

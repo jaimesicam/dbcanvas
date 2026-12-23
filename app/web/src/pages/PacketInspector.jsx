@@ -64,6 +64,19 @@ const emptyRange = () => ({
   stream: -1, proto: '', dir: '', issue: '', q: '',
 })
 
+const podTapKey = (t) => `${t.stackId}:${t.nodeId}`
+
+// PodNote says what the form is filled in for, when Kubernetes States sent a pod.
+export function PodNote({ pod }) {
+  const two = pod.taps.length > 1
+  return (
+    <div role="status" className="mb-3 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs">
+      Ready to record <span className="font-mono font-medium text-fg">{pod.title}</span>.
+      <span className="text-muted">{two ? ' One tap on the node of each, on the interface that leads to the pod.' : ' It listens on the pod\u2019s node, on the interface that leads to the pod.'} All ports, and only what the filter lets through.</span>
+    </div>
+  )
+}
+
 export default function PacketInspector() {
   const [targets, setTargets] = useState(null)
   const [target, setTarget] = useState('')
@@ -212,7 +225,7 @@ export default function PacketInspector() {
       const c = await pktApi.start({
         stackId: Number(stackId), nodeId,
         seconds: Number(opts.seconds), packets: Number(opts.packets),
-        snaplen: Number(opts.snaplen), filter: opts.filter, allPorts: opts.allPorts,
+        snaplen: Number(opts.snaplen), filter: opts.filter, allPorts: opts.allPorts, ...(podTap ? { toward: podTap.toward } : {}),
         ...(pktRecorderBody(recNode) || {}),
       })
       setRange(emptyRange())
@@ -304,6 +317,26 @@ export default function PacketInspector() {
     setCapId(id)
     try { setCap(await pktApi.get(id)) } catch (e) { setErr(e.message) }
   }
+  // A pod of a Kubernetes cluster to record (pages/k8s/HandOffs.jsx): one tap on its node, or one
+  // on the node of each of two pods, listening on the interface that leads to the pod. The form is
+  // filled in, and starting it is the person's.
+  const [podOf, setPodOf] = useState(null) // { title, taps }
+  useHandoff('pkt.pod', (raw) => {
+    let h
+    try { h = JSON.parse(raw) } catch { return }
+    const taps = h?.taps || []
+    if (!taps.length) return
+    setPodOf(h); setErr(''); setPathFailed('')
+    if (taps.length === 1) {
+      setMode('node'); setTarget(podTapKey(taps[0])); setOpts((o) => ({ ...o, filter: taps[0].filter, allPorts: true }))
+    } else {
+      setMode('path'); setPathRecipe(''); setPathPlan(null); setActionDraft({ kind: 'none' })
+      setPathSel(taps.map((t) => ({ key: podTapKey(t), filter: t.filter, allPorts: true, toward: t.toward })))
+    }
+    cardRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  })
+  // The one-node form is still about the pod while its node and the pod's filter stand.
+  const podTap = podOf?.taps.length === 1 && podTapKey(podOf.taps[0]) === target && opts.filter.includes(podOf.taps[0].toward) ? podOf.taps[0] : null
   // Another capture on screen closes the chain panel: its chain ids are the other one's.
   useEffect(() => {
     const at = openAt.current
@@ -544,6 +577,7 @@ export default function PacketInspector() {
         </div>
 
         <div role="tabpanel" id={`pkt-mode-panel-${mode}`} aria-labelledby={`pkt-mode-${mode}`}>
+        {(podTap || (mode === 'path' && podOf?.taps.length > 1 && pathSel.some((x) => x.toward))) && <PodNote pod={podOf} />}
         {mode === 'path' ? (
           <div className="space-y-3">
             <RecipePanel taps={targets} recipe={pathRecipe} setRecipe={(r) => { setPathRecipe(r); setPathPlan(null); setPathRecipeDetail(null) }}

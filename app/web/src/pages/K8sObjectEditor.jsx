@@ -34,6 +34,8 @@ const KINDS = [
   { id: 'configmap', label: 'ConfigMaps' },
 ]
 
+const kindOf = (want) => (String(want?.kind || '').toLowerCase() === 'configmap' ? 'configmap' : 'secret')
+
 // A value worth a textarea rather than an input: a config file, a PEM chain, anything with a
 // newline in it. The threshold is deliberately low — 60 characters of a one-line value is
 // already unreadable in a panel-width input.
@@ -113,10 +115,12 @@ function ValueBox({ entry, kind, value, changed, onChange }) {
   )
 }
 
-export function K8sObjectEditor({ stackId, frame, isServer }) {
+// want is an object another page asks for ({ kind, ns, name, n }): it is opened, its values masked as
+// ever.
+export function K8sObjectEditor({ stackId, frame, isServer, want = null }) {
   const api = useMemo(() => (frame ? k3dApi(stackId, frame.id) : null), [stackId, frame])
-  const [kind, setKind] = useState('secret')
-  const [ns, setNs] = useState('')
+  const [kind, setKind] = useState(() => kindOf(want))
+  const [ns, setNs] = useState(want?.ns || '')
   const [list, setList] = useState(null)
   const [sel, setSel] = useState('')
   const [obj, setObj] = useState(null)
@@ -152,12 +156,12 @@ export function K8sObjectEditor({ stackId, frame, isServer }) {
   }, [api])
   useEffect(() => { if (isServer) loadList(kind, ns) }, [isServer, kind]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadObject = useCallback(async (name) => {
+  const loadObject = useCallback(async (name, k = kind, n = ns) => {
     if (!api || !name) return
     setBusy('read')
     setResult(null)
     try {
-      const o = await api.object(kind, ns, name)
+      const o = await api.object(k, n, name)
       setObj(o)
       setDraft(Object.fromEntries((o.entries || []).filter((e) => !e.binary).map((e) => [e.key, e.value ?? ''])))
       setRemoved([])
@@ -168,6 +172,15 @@ export function K8sObjectEditor({ stackId, frame, isServer }) {
       setBusy('')
     }
   }, [api, kind, ns])
+
+  // Applied once for each time it is asked for, so a namespace picked afterwards stands.
+  useEffect(() => {
+    if (!want?.name || !isServer) return
+    const k = kindOf(want)
+    setKind(k); setNs(want.ns); setSel(want.name); setObj(null); setResult(null)
+    loadList(k, want.ns)
+    loadObject(want.name, k, want.ns)
+  }, [want?.n]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const patch = useMemo(() => objectPatchOf(obj, draft, removed), [obj, draft, removed])
   const pending = patchCount(patch)

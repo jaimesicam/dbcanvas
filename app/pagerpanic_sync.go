@@ -484,7 +484,7 @@ func (a *App) pagerPanicSetup(ctx context.Context, st Stack, nodeID string, bank
 	}
 	// The game names the instance, so it can tell DBCanvas which tickets it still owns
 	// before this answer reaches it.
-	inst.ID = act.ID
+	inst.ID, inst.At = act.ID, time.Now().UnixMilli()
 	// Recorded before anything runs, so even a setup that fails halfway is cleaned up.
 	a.pagerPanicUpdateConfig(st.ID, nodeID, func(c *pagerPanicConfig) {
 		c.Active = append(c.Active, pagerPanicActive{Bank: bank.Bank, Instance: inst})

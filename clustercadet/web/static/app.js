@@ -770,6 +770,15 @@ function guidedView (v, s, level, L, st) {
   return html + '</div>';
 }
 
+// stepSeen says whether Kubernetes States in DBCanvas saw what the step expects. It knows only
+// while that page has the cluster open.
+function stepSeen (l, st) {
+  if (!st.expect) return '';
+  const seen = (l.seen || {})[st.expect];
+  const text = seen === true ? '✓ Kubernetes States saw it happen' : seen === false ? 'Kubernetes States has not seen it yet' : 'Kubernetes States in DBCanvas shows it as it happens';
+  return `<p class="tiny muted">${text}: ${h(st.expect)}</p>`;
+}
+
 // labSteps shows a lab's task as its sub-steps, each with the checks that test it and its
 // own Check button; checks in no step follow under "Also checked".
 function labSteps (l, v2) {
@@ -786,7 +795,7 @@ function labSteps (l, v2) {
     const asked = l.step === si + 1;
     html += `<li class="lstep ${done ? 'ok' : tried ? 'bad' : ''}"><div class="row spread"><strong>${done ? '✓ ' : ''}${md(st.title)}</strong>
       <button class="tiny ${done ? 'ghost' : ''}" data-act="lab-check" data-step="${si + 1}" ${l.checking ? 'disabled' : ''}>${l.checking && asked ? '<span class="spinner"></span> Checking…' : 'Check this step'}</button></div>
-      <ul class="checks">${cs.map((n) => checkStep(checks[n - 1], why(n - 1), guided && !!checks[n - 1].detail)).join('')}</ul></li>`;
+      <ul class="checks">${cs.map((n) => checkStep(checks[n - 1], why(n - 1), guided && !!checks[n - 1].detail)).join('')}</ul>${stepSeen(l, st)}</li>`;
   });
   html += '</ol>';
   const rest = checks.map((c, i) => [c, i]).filter(([, i]) => !inStep.has(i + 1));

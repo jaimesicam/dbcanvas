@@ -94,13 +94,14 @@ export function pageAddress(id, section = '') {
 // stack that was open is still open, rather than the page's first screen. Two things are not
 // brought back: the node an address named (?target=, or a stack's selected node), because
 // naming it again would pick it again over whatever was picked since. '' when the address is
-// not this page's.
+// not this page's. Kubernetes States keeps its query: it is the page's own view of itself.
 export function returnAddress(id, hash) {
   if (!hash || hashPage(hash) !== id) return ''
   if (id === 'stack-designer') {
     const { stackId } = parseStackSection(hashSection(hash))
     return pageAddress(id, stackSection(stackId))
   }
+  if (id === 'k8s-states' && isCanonicalHash(id, hash) && !hashTarget(hash)) return hash
   return `#${pathOf(hash)}`
 }
 

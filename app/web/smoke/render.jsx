@@ -134,16 +134,35 @@ import K8sObjectEditor, {
   objectPatchOf, patchCount, reviewText, isMultiline, sizeLabel,
 } from '../src/pages/K8sObjectEditor.jsx'
 import { K8sBackupManager, sizeLabel as bkSizeLabel, whenLabel, crumbsOf } from '../src/pages/K8sBackupManager.jsx'
-import K8sStates, {
-  StateCard, StatePane, StateBody, LogBody, YamlBody, ToneLegend, PropRow, CaptureFiles,
-  visibleProps, shortName, toneOf, viewsFor, sizeLabel as stSizeLabel,
-} from '../src/pages/K8sStates.jsx'
+import NodesView, { nodeBar, podBar, headline, metricsLine } from '../src/pages/k8s/NodesView.jsx'
+import FitTable from '../src/pages/k8s/FitTable.jsx'
+import KsSparkline, { UsageLines, segments } from '../src/pages/k8s/Sparkline.jsx'
+import { UsageBars, memText, cpuText, ofText, usageRows } from '../src/pages/k8s/Bars.jsx'
+import K8sStates from '../src/pages/K8sStates.jsx'
+import { StateCard, PropRow, visibleProps, CardName, toneOf } from '../src/pages/k8s/Card.jsx'
+import { StatePane, StateBody, YamlBody, viewsFor } from '../src/pages/k8s/Pane.jsx'
+import { CaptureFiles, sizeLabel as stSizeLabel } from '../src/pages/k8s/CaptureFiles.jsx'
+import { k8sBoardChecks } from './k8s-board.jsx'
+import { k8sSourceChecks } from './k8s-sources.jsx'
+import { checks as k8sHandoffChecks } from './k8s-handoffs.jsx'
+import { k8sOpsChecks } from './k8s-ops.jsx'
 import {
   mergeStates, emptyModel, dismissGone, dismissAllGone, filterStates, groupByKind,
   countTones, isHighlighted, changeNote, isFresh, targetKey, parseTargetKey, HIGHLIGHT_MS,
   paneId, samePane, movePaneView, sortContainers, defaultContainer, defaultLogTarget,
   sourceId, parseSourceId, isLive, SOURCE_LIVE, hiddenByDefault, countKinds, SECONDARY_KINDS,
 } from '../src/lib/k8sStates.js'
+// ---- logs and events (Kubernetes States)
+import K8sLogsView from '../src/pages/k8s/LogsView.jsx'
+import K8sLogPane from '../src/pages/k8s/LogPane.jsx'
+import K8sEventsTable from '../src/pages/k8s/EventsTable.jsx'
+import K8sLogRows from '../src/pages/k8s/LogRows.jsx'
+import K8sLogDetail from '../src/pages/k8s/LogDetail.jsx'
+import K8sSourcesPanel, { withPrevious as ksWithPrevious } from '../src/pages/k8s/SourcesPanel.jsx'
+import * as ksl from '../src/lib/k8sLogs.js'
+import { k8sLogsApi } from '../src/lib/k8sApi.js'
+import WhyTab, { WhyReading, whySign } from '../src/pages/k8s/WhyTab.jsx'
+import { k8sWhy, k8sLogTail } from '../src/lib/k8sApi.js'
 import PacketInspector, {
   Timeline as PktTimeline, RangeControls as PktRangeControls, Filters as PktFilters,
   PacketList as PktList, PacketDetails as PktDetails, SummaryStrip as PktSummary,
@@ -306,6 +325,8 @@ import { ComparePicker as CoreComparePicker, CompareView as CoreCompareView, cmp
 import { TakenBy as CoreTakenBy } from '../src/components/coredump/Overview.jsx'
 import { SendToCase as CoreSendToCase, coreCaseChoices, RevealText as CoreRevealText, RevealGone as CoreRevealGone, revealFailure as coreRevealFailure } from '../src/components/coredump/SendToCase.jsx'
 import { splitMasked as coreSplitMasked, stripRefs as coreStripRefs, hasMaskNoRef as coreHasMaskNoRef, NOT_KEPT_TEXT as CORE_NOT_KEPT } from '../src/lib/coreSecrets.js'
+
+import { k8sTimeChecks } from './k8s-time.jsx'
 
 const noop = () => {}
 let failures = 0
@@ -3870,7 +3891,7 @@ check('k8s states: a card shows the bad rows first and counts the rest', () => {
     throw new Error(`the coloured rows must lead: ${shown.map((p) => p.key).join(',')}`)
   }
   const html = renderToString(<StateCard obj={obj} now={1000} selected={false} pinned={false}
-    onSelect={noop} onPin={noop} onDismiss={noop} />)
+    onOpen={noop} onPin={noop} onDismiss={noop} />)
   if (!html.includes('CrashLoopBackOff')) throw new Error('the reason is missing from the card')
   if (!html.includes('+1 more')) throw new Error('the hidden rows are not counted')
   return html
@@ -3879,11 +3900,11 @@ check('k8s states: a card shows the bad rows first and counts the rest', () => {
 check('k8s states: a card renders in every tone, tombstone included', () => {
   for (const tone of ['ok', 'warn', 'bad', 'done']) {
     const obj = mergeStates(emptyModel(), ksSample([ksPod(`p-${tone}`, tone, [{ key: 'Phase', value: tone, tone }])]), 1000).objects[0]
-    renderToString(<StateCard obj={obj} now={1000} selected onSelect={noop} onPin={noop} onDismiss={noop} />)
+    renderToString(<StateCard obj={obj} now={1000} selected onOpen={noop} onPin={noop} onDismiss={noop} />)
   }
   const first = mergeStates(emptyModel(), ksSample([ksPod('p-gone', 'ok', [])]), 1000)
   const dead = mergeStates(first, ksSample([]), 2000).objects[0]
-  const html = renderToString(<StateCard obj={dead} now={2000} pinned onSelect={noop} onPin={noop} onDismiss={noop} />)
+  const html = renderToString(<StateCard obj={dead} now={2000} pinned onOpen={noop} onPin={noop} onDismiss={noop} />)
   if (!html.includes('deleted')) throw new Error('a tombstone should say so')
   return html
 })
@@ -3898,9 +3919,10 @@ check('k8s states: the pane shows every row and its warnings', () => {
   for (const want of ['StatefulSet/db', 'BackOff', 'Back-off restarting failed container', '×9']) {
     if (!html.includes(want)) throw new Error(`pane is missing ${want}`)
   }
-  // A pod offers three views; everything else offers two, because only a pod has logs.
-  if (viewsFor(obj).map((v) => v.id).join(',') !== 'state,logs,yaml') throw new Error('pod views')
-  if (viewsFor({ kind: 'Service' }).map((v) => v.id).join(',') !== 'state,yaml') throw new Error('non-pod views')
+  // Only a pod has logs, and only a recording has history.
+  if (viewsFor(obj, { time: false }).some((v) => v.id === 'history')) throw new Error('a capture offered a history')
+  if (viewsFor(obj).map((v) => v.id).join(',') !== 'why,state,logs,yaml,history,related') throw new Error('pod views')
+  if (viewsFor({ kind: 'Service' }).map((v) => v.id).join(',') !== 'why,state,yaml,history,related') throw new Error('non-pod views')
   return html
 })
 
@@ -3943,7 +3965,7 @@ check('k8s states: log and YAML panes render before their first read', () => {
   const steady = mergeStates(emptyModel(), ksSample([ksPod('db-2', 'ok', [], {
     containers: [{ name: 'database', tone: 'ok' }],
   })]), 1000).objects[0]
-  if (renderToString(<LogBody obj={steady} api={null} tick={0} />).includes('previous')) {
+  if (renderToString(<K8sLogPane obj={steady} api={null} tick={0} />).includes('previous')) {
     throw new Error('--previous offered on a container that never restarted')
   }
   renderToString(<YamlBody obj={steady} api={null} tick={0} />)
@@ -3963,11 +3985,11 @@ check('k8s states: a log pane on a capture asks for a file, not a container', ()
   if (defaultLogTarget(obj, true) !== '') throw new Error('a capture was asked for a container name')
   // And the controls that only mean something against a running container are gone with it.
   const archive = { archive: true, stateLogs: async () => ({}) }
-  const html = renderToString(<LogBody obj={obj} api={archive} tick={0} />)
+  const html = renderToString(<K8sLogPane obj={obj} api={archive} tick={0} />)
   for (const gone of ['previous', 'follow', '200 lines']) {
     if (html.includes(gone)) throw new Error(`a capture offered ${gone}, which only a running container has`)
   }
-  if (!renderToString(<LogBody obj={obj} api={null} tick={0} />).includes('previous')) {
+  if (!renderToString(<K8sLogPane obj={obj} api={null} tick={0} />).includes('previous')) {
     throw new Error('the live pane lost --previous')
   }
   return html
@@ -3992,13 +4014,13 @@ check('k8s states: pins are panes, not objects', () => {
 })
 
 check('k8s states: legend and helpers', () => {
-  if (shortName('a'.repeat(50)).length !== 34) throw new Error('shortName')
-  if (shortName('short') !== 'short') throw new Error('a short name must not be touched')
   if (targetKey({ stackId: 8, frameId: 'f1' }) !== '8/f1') throw new Error('targetKey')
   if (parseTargetKey('8/f1').stackId !== 8) throw new Error('parseTargetKey')
   if (parseTargetKey('nonsense') !== null) throw new Error('a malformed key must not resolve')
   renderToString(<PropRow obj={{ changed: {} }} prop={{ key: 'Ready', value: '3/3', tone: 'warn' }} now={0} wide />)
-  return renderToString(<ToneLegend counts={countTones([])} />)
+  // The end of a name tells its pods apart, so a card cuts before it.
+  if (!renderToString(<CardName name="cluster1-haproxy-7c9d8f6b5-x2k9q" />).includes('>-x2k9q<')) throw new Error('the end of a long name can be cut')
+  return 'ok'
 })
 
 check('k8s states: the noisy kinds start folded, and stay where you put them', () => {
@@ -4056,7 +4078,347 @@ check('k8s states: a log pane from a capture offers files, not containers', () =
   return html
 })
 
+// ---- time: the recorder, the changes, replay, history, comparing (smoke/k8s-time.jsx)
+k8sTimeChecks(check)
+
 check('K8sStates page (before the first sample)', () => renderToString(<K8sStates />))
+
+// ---- Kubernetes States: quantities and nodes (NodesView, FitTable, Bars, Sparkline)
+const ksGi = 1024 ** 3
+const ksNodesBoard = {
+  metricsAt: '2026-12-22T23:27:50Z',
+  objects: [
+    { uid: 'n-a', kind: 'Node', name: 'k3d-lab-cluster-agent-0', tone: 'warn' }, { uid: 'n-b', kind: 'Node', name: 'k3d-lab-cluster-agent-1', tone: 'ok' },
+    ksPod('pxc-0', 'ok', []), ksPod('pxc-1', 'warn', []), ksPod('coredns', 'ok', []),
+    { uid: 'c-1', kind: 'PersistentVolumeClaim', namespace: 'pg', name: 'datadir-pxc-1', tone: 'ok' },
+  ],
+  roles: { 'u-pxc-0': { role: 'primary', writer: true, text: 'writes' } },
+  nodes: [
+    { uid: 'n-a', name: 'k3d-lab-cluster-agent-0', short: 'agent-0', state: 'Cordoned', ready: true, cordoned: true, since: '2026-12-22T23:26:40Z', machine: true,
+      allocatable: { cpu: 4000, mem: 8 * ksGi, pods: 110 }, requested: { cpu: 100, mem: ksGi, vol: 5 * ksGi }, used: { cpu: 200, mem: 2 * ksGi, volUsed: 60 * ksGi, volCap: 100 * ksGi }, pods: [], holds: ['c-1'] },
+    { uid: 'n-b', name: 'k3d-lab-cluster-agent-1', short: 'agent-1', state: 'Ready', ready: true, machine: true, roles: ['control-plane'],
+      allocatable: { cpu: 4000, mem: 8 * ksGi, pods: 110 }, requested: { cpu: 700, mem: 2 * ksGi }, used: { cpu: 900, mem: 7.5 * ksGi },
+      pods: [{ uid: 'u-pxc-0', usage: { mem: 1.8 * ksGi, memReq: ksGi, memLimit: 2 * ksGi, cpu: 600 } }, { uid: 'u-coredns', system: true, usage: { mem: 2 ** 24 } }] },
+    { uid: 'unplaced', name: 'Not placed', unplaced: true, state: '1 pod', since: '2026-12-22T23:27:10Z', requested: { mem: 2 * ksGi }, pods: [{ uid: 'u-pxc-1', why: 'volume on agent-0', usage: { memReq: 2 * ksGi, memLimit: 2 * ksGi } }] },
+  ],
+  risks: [{ kind: 'writes', text: 'Losing k3d-lab-cluster-agent-1 now stops writes to pxc', detail: '2 of 3 members are ready.', uids: ['u-pxc-0'] }],
+  volumes: [
+    { uid: 'c-1', name: 'datadir-pxc-1', namespace: 'pg', node: 'k3d-lab-cluster-agent-0', tied: true, class: 'local-path', size: 5 * ksGi, note: 'not mounted' },
+    { uid: 'c-0', name: 'datadir-pxc-0', namespace: 'pg', node: 'k3d-lab-cluster-agent-1', tied: true, class: 'local-path', size: 5 * ksGi, used: 60 * ksGi, cap: 100 * ksGi, shared: true },
+  ],
+}
+const ksFit = {
+  uid: 'u-pxc-1', pod: 'pxc-1', namespace: 'pg', lead: 'No node passes every test.',
+  nodes: [['agent-0', false, 'cordoned', true, 'yes'], ['agent-1', true, 'yes', false, 'volume is on agent-0']].map(([short, ok, text, vol, vtext]) => ({
+    uid: short, node: `k3d-lab-cluster-${short}`, short, fits: false, tests: [
+      { key: 'schedulable', label: 'Takes pods', ok, text }, { key: 'memory', label: 'Memory', ok: true, text: 'asks 2 Gi, 6 Gi free' },
+      { key: 'volume', label: 'Volume is here', ok: vol, text: vtext }, { key: 'taints', label: 'Taints', ok: true, text: 'none in the way' }],
+  })),
+  fixes: ['k3d-lab-cluster-agent-0 is uncordoned'],
+  scheduler: { message: '0/2 nodes are available: 2 Insufficient cpu.', at: '2026-12-22T23:27:10Z', agrees: false, text: "The scheduler's last message says something else." },
+}
+
+check('k8s states: figures are printed as a manifest writes them', () => {
+  const got = [memText(0), memText(20 * 2 ** 20), memText(1.7 * ksGi), memText(900 * ksGi), cpuText(50), cpuText(4), cpuText(600), cpuText(9000), ofText(ksGi, 2 * ksGi, memText), ofText(2 ** 20, ksGi, memText)]
+  const want = ['0 B', '20 Mi', '1.7 Gi', '900 Gi', '0.05 CPU', '0.004 CPU', '0.6 CPU', '9 CPU', '1 of 2 Gi', '1 Mi of 1 Gi']
+  if (got.join('|') !== want.join('|')) throw new Error(got.join('|'))
+  return 'ok'
+})
+
+check('k8s states: a bar is amber at 85 % of a limit and absent without a measurement', () => {
+  if (renderToString(<UsageBars usage={undefined} />) !== '' || renderToString(<UsageBars usage={{ memReq: 5, memLimit: 9 }} compact />) !== '') throw new Error('nothing measured must draw nothing')
+  const near = renderToString(<UsageBars usage={{ mem: 86, memLimit: 100 }} compact />)
+  const fine = renderToString(<UsageBars usage={{ mem: 84, memLimit: 100 }} compact />)
+  if (!near.includes('bg-warning') || fine.includes('bg-warning')) throw new Error('the 85 % line')
+  // One container without a limit leaves the pod without one; the limited container still can be killed.
+  const rows = usageRows({ mem: 200, cont: 'pxc', contMem: 95, contMemLimit: 100 })
+  if (rows[0].cont !== 'pxc' || !rows[0].near || !rows[0].note.includes('Container pxc is at 95 %')) throw new Error(JSON.stringify(rows))
+  if (!renderToString(<UsageBars usage={{ mem: 200, cpu: 5 }} />).includes('no limit')) throw new Error('no limit must be said')
+  if (!renderToString(<UsageBars usage={{ volUsed: 60, volCap: 100, volShared: true }} />).includes('Disk')) throw new Error('a shared disk is not a volume')
+  return near
+})
+
+check('k8s states: the nodes view shows columns, what waits, risks and volumes', () => {
+  const html = renderToString(<NodesView ctx={{ board: ksNodesBoard, sel: null, live: true, select: noop }} />)
+  for (const want of ['agent-0', 'Cordoned', 'Not placed', 'volume on agent-0', '1 system pod', '1 pod has no node.', 'agent-0 is cordoned and takes no new pods.', 'share one machine',
+    'What this layout risks', 'stops writes to pxc', 'datadir-pxc-1', 'not mounted', 'how full that disk is', 'writes', 'Trying it on every node']) {
+    if (!html.replace(/<!-- -->/g, '').includes(want)) throw new Error(`missing: ${want}`)
+  }
+  if (html.includes('>coredns<')) throw new Error('system pods are folded')
+  const filtered = renderToString(<NodesView ctx={{ board: ksNodesBoard, query: 'pxc-1', shown: [{ uid: 'u-pxc-1' }], select: noop }} />)
+  if (!filtered.includes('2 pods do not match the filter.')) throw new Error('the filter')
+  return html
+})
+
+check('k8s states: the nodes view stands without anything', () => {
+  for (const ctx of [undefined, {}, { board: null }, { board: { nodes: null } }, { board: { nodes: [{ uid: 'x', name: 'x' }] } }]) renderToString(<NodesView ctx={ctx} />)
+  if (!metricsLine({}, false).includes('No use was measured')) throw new Error('a capture says it has no measurements')
+  if (metricsLine({ metricsNote: 'N.' }, true) !== 'N.') throw new Error('the reason is said once')
+  if (headline([{ uid: 'a', name: 'a', ready: true }]).lead !== 'Every pod has a node.') throw new Error('headline')
+  return 'ok'
+})
+
+check('k8s states: node and pod bars follow the measure', () => {
+  const [a, b, un] = ksNodesBoard.nodes
+  if (nodeBar(b, 'mem', 'used').figure !== '7.5 of 8 Gi' || !nodeBar(b, 'mem', 'used').near) throw new Error('memory in use')
+  if (nodeBar(b, 'mem', 'asked').figure !== '2 of 8 Gi') throw new Error('memory asked for')
+  if (nodeBar(b, 'cpu', 'used').figure !== '0.9 of 4 CPU') throw new Error('CPU')
+  if (nodeBar(a, 'vol', 'used').figure !== '60 of 100 Gi') throw new Error('disk')
+  if (nodeBar(un, 'mem', 'used').legend !== 'asking for 2 Gi in all') throw new Error('not placed')
+  if (podBar(un.pods[0].usage, 'mem', 'used', null).figure !== 'asks 2 Gi') throw new Error('a waiting pod asks')
+  if (podBar(b.pods[0].usage, 'mem', 'used', b).figure !== '1.8 of 2 Gi') throw new Error('a pod against its limit')
+  if (podBar(b.pods[0].usage, 'cpu', 'used', b).full !== 4000) throw new Error('no limit: out of the node')
+  return 'ok'
+})
+
+check('k8s states: the fit table says which test fails, the way out and the disagreement', () => {
+  const html = renderToString(<FitTable fit={ksFit} />).replace(/<!-- -->/g, '')
+  for (const want of ['Could pxc-1 run here?', 'cordoned', 'volume is on agent-0', 'It would start if', 'agent-0 is uncordoned.', 'says something else', 'Insufficient cpu', 'Every node also passes: taints.']) {
+    if (!html.includes(want)) throw new Error(`missing: ${want}`)
+  }
+  renderToString(<FitTable ctx={{}} uid="x" />)
+  renderToString(<FitTable fit={{ pod: 'p', nodes: null }} />)
+  return html
+})
+
+check('k8s states: a sparkline leaves out what was not watched', () => {
+  const pts = [0, 15, 30, 600, 615].map((s) => ({ t: s * 1000, mem: 60 + s / 20, cpu: 5 }))
+  if (segments(pts).map((s) => s.length).join() !== '3,2') throw new Error('the gap was drawn over')
+  const html = renderToString(<UsageLines data={{ points: pts, now: { memLimit: 100 } }} />)
+  if ((html.match(/<polyline/g) || []).length !== 4 || !html.includes('stroke-warning')) throw new Error(html)
+  if (renderToString(<UsageLines data={{ points: [] }} />) !== '' || renderToString(<KsSparkline ctx={undefined} uid="x" />) !== '') throw new Error('nothing to draw')
+  if (!renderToString(<KsSparkline ctx={{ board: { usage: { x: { mem: 5, memLimit: 10 } } } }} uid="x" />).includes('Memory')) throw new Error('one reading shows bars')
+  return html
+})
+// ---- end of quantities and nodes
+k8sBoardChecks(check)
+k8sSourceChecks(check)
+// ---- logs and events (Kubernetes States)
+{
+  const same = (got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: ${JSON.stringify(got)}, want ${JSON.stringify(want)}`) }
+  const line = (id, t, src, text, more = {}) => ({ id, t, src, kind: 'log', level: 'info', text, ...more })
+  const zap = line('z', 5, 'pxc/op-1/operator', 'INFO waiting {"controller":"pxc","name":"my cluster","n":3}', { json: { message: 'waiting', fields: [{ k: 'controller', v: 'pxc' }, { k: 'name', v: 'my cluster' }, { k: 'n', v: '3' }] } })
+
+  check('k8s logs: a structured line reads message first, fields after, and raw when asked', () => {
+    same(ksl.textOf(zap), 'waiting  controller=pxc  name="my cluster"  n=3', 'as text')
+    same(ksl.textOf(zap, false), zap.text, 'raw')
+    same(ksl.textOf({ text: 'x', json: { message: '', fields: [] } }), 'x', 'nothing in it')
+    same(ksl.textOf({ json: { message: 'm' } }), 'm', 'no fields')
+    same([ksl.textOf(null), ksl.textOf({})], ['', ''], 'nothing')
+    return 'ok'
+  })
+
+  check('k8s logs: rows merge in time order, once each, and keep the order of one instant', () => {
+    const a = [line('1', 1, 'a', ''), line('2', 2, 'a', ''), line('3', 2, 'b', '')]
+    same(ksl.mergeRows(a, [line('4', 2, 'c', ''), line('2', 2, 'a', ''), line('0', 1.5, 'c', '')]).map((r) => r.id), ['1', '0', '2', '3', '4'], 'between')
+    same(ksl.mergeRows(a, [line('9', 9, 'a', '')]).map((r) => r.id), ['1', '2', '3', '9'], 'after')
+    same(ksl.mergeRows(a, [line('0', 0, 'a', '')]).map((r) => r.id), ['0', '1', '2', '3'], 'before')
+    if (ksl.mergeRows(a, [a[1]]) !== a || ksl.mergeRows(a, null) !== a) throw new Error('nothing new must leave the list as it is')
+    same(ksl.capRows(a, 'new', 2).map((r) => r.id), ['2', '3'], 'the newest kept')
+    same(ksl.capRows(a, 'old', 2).map((r) => r.id), ['1', '2'], 'the oldest kept')
+    return 'ok'
+  })
+
+  check('k8s logs: search lights plain words in any case and /expressions/', () => {
+    same(ksl.cutMatches('Node [x] node', ksl.finder('node')).map((p) => (p.hit ? `<${p.text}>` : p.text)).join(''), '<Node> [x] <node>', 'words')
+    same(ksl.cutMatches('a [x] b', ksl.finder('[x]')).filter((p) => p.hit).length, 1, 'plain words are not an expression')
+    same(ksl.cutMatches('pxc-0 pxc-12', ksl.finder('/pxc-\\d+/')).filter((p) => p.hit).map((p) => p.text), ['pxc-0', 'pxc-12'], 'an expression')
+    same(ksl.cutMatches('abc', ksl.finder('/x*/')), [{ text: 'abc', hit: false }], 'an expression that finds nothing long')
+    if (!ksl.finder('/(/').bad || ksl.finder('  ') !== null) throw new Error('bad or empty')
+    const rows = [zap, line('1', 6, 'a', 'my cluster'), line('2', 7, 'a', 'other')]
+    same(ksl.matchRows(rows, ksl.finder('my cluster')), [0, 1], 'rows')
+    same(ksl.matchRows(rows, ksl.finder('"controller":')), [0], 'the line as it was written counts too')
+    same(ksl.matchRows(rows, ksl.finder('/(/')), [], 'a bad expression')
+    same([ksl.stepMatch([2, 5], 2, 1), ksl.stepMatch([2, 5], 5, 1), ksl.stepMatch([2, 5], 5, -1), ksl.stepMatch([], 0, 1)], [5, -1, 2, -1], 'steps')
+    return 'ok'
+  })
+
+  check('k8s logs: levels, windows and moments', () => {
+    same(['error', 'warn', 'info', 'debug'].map((l) => [ksl.passesLevel(l, 'all'), ksl.passesLevel(l, 'warn'), ksl.passesLevel(l, 'error')].map(Number).join('')), ['111', '110', '100', '100'], 'levels')
+    const h = Float64Array.from({ length: 50000 }, (_, i) => (i % 3 ? 23 : 41))
+    const top = ksl.tops(h)
+    const t0 = performance.now()
+    for (let i = 0; i < 2000; i++) ksl.visibleRange(top, (i * 700) % top[50000], 800)
+    if (performance.now() - t0 > 200) throw new Error('finding the rows in view is slow')
+    const [a, b] = ksl.visibleRange(top, 600000, 800, 0)
+    if (top[a] > 600000 || top[a + 1] <= 600000 || top[b] < 600800 || b - a > 40) throw new Error(`range ${a}..${b}`)
+    same(ksl.visibleRange(ksl.tops([]), 0, 800), [0, 0], 'no rows')
+    same([ksl.estimate('x'.repeat(201), 100, true), ksl.estimate('x\ny', 100, true), ksl.estimate('x'.repeat(201), 100, false)], [59, 41, 23], 'estimate')
+    const rows = [{ t: 1 }, { t: 5 }, { t: 5 }, { t: 9 }]
+    same([0, 5, 6, 99].map((t) => ksl.nearestRow(rows, t)), [0, 1, 3, 3], 'nearest')
+    same(ksl.nearestRow([], 1), -1, 'nearest of none')
+    return 'ok'
+  })
+
+  const src = (ns, pod, c, more) => ({ src: `${ns}/${pod}/${c}`, pod, container: c, ns, uid: `u-${pod}`, label: `${pod} / ${c}`, main: true, restarts: 0, previous: false, ready: true, ...more })
+  const info = { title: 'Pod c1-pxc-0', live: true, capture: false, events: true, changes: true, preselected: ['pxc/c1-pxc-0/pxc'], groups: [
+    { id: 'g1', label: 'c1-pxc', ns: 'pxc', kind: 'StatefulSet', related: true, sources: [src('pxc', 'c1-pxc-0', 'pxc', { previous: true, restarts: 2 }), src('pxc', 'c1-pxc-0', 'logs', { main: false }), src('pxc', 'c1-pxc-1', 'pxc')] },
+    { id: 'op', label: 'operator', ns: 'pxc', operator: true, sources: [src('pxc', 'op-1', 'operator')] },
+    { id: 'g2', label: 'coredns', ns: 'kube-system', sources: [src('kube-system', 'coredns-1', 'coredns')] },
+  ] }
+
+  check('k8s logs: sources: keys, names, colours and what is offered', () => {
+    same(ksl.splitSource('pxc/c1-pxc-0/var/lib/mysql/mysqld-error.log'), { ns: 'pxc', pod: 'c1-pxc-0', container: 'var/lib/mysql/mysqld-error.log', previous: false }, 'a file has slashes')
+    same(ksl.splitSource('a/b/c:previous'), { ns: 'a', pod: 'b', container: 'c', previous: true }, 'previous')
+    const known = ksl.knownSources(info)
+    same(ksl.sourceNames(['pxc/c1-pxc-0/pxc', 'pxc/c1-pxc-0/pxc:previous'], known)['pxc/c1-pxc-0/pxc:previous'], 'c1-pxc-0 / pxc (previous run)', 'name')
+    same(ksl.sourceNames(['a/p/c', 'b/p/c'])['a/p/c'], 'a / p / c', 'two namespaces')
+    const col = ksl.sourceColours(['n/a/1', 'n/a/2', 'n/b/1', 'n/c/1', 'n/d/1', 'n/e/1', 'n/f/1'])
+    if (col['n/a/1'] !== col['n/a/2'] || col['n/a/1'] === col['n/b/1'] || col['n/f/1'] !== 'var(--muted)') throw new Error(JSON.stringify(col))
+    same(ksl.offers(info, ['pxc/c1-pxc-0/pxc']).map((g) => g.id), ['g1', 'op'], 'offers')
+    same(ksl.offers(info, ['pxc/c1-pxc-0/pxc', 'pxc/c1-pxc-1/pxc', 'pxc/op-1/operator']), [], 'nothing left to offer')
+    same(ksl.offers(null, []), [], 'offers of nothing')
+    same(ksWithPrevious(['pxc/c1-pxc-0/pxc', 'pxc/c1-pxc-1/pxc'], known, true), ['pxc/c1-pxc-0/pxc:previous', 'pxc/c1-pxc-0/pxc', 'pxc/c1-pxc-1/pxc'], 'previous on')
+    same(ksWithPrevious(['a/b/c:previous', 'a/b/c'], known, false), ['a/b/c'], 'previous off')
+    return 'ok'
+  })
+
+  check('k8s logs: by hand is one kubectl line when labels pick the pods', () => {
+    const pod = (name, comp) => ({ kind: 'Pod', namespace: 'pxc', name, labels: { 'app.kubernetes.io/instance': 'c1', 'app.kubernetes.io/component': comp } })
+    const objects = [pod('c1-pxc-0', 'pxc'), pod('c1-pxc-1', 'pxc'), pod('c1-haproxy-0', 'haproxy')]
+    const from = Date.UTC(2026, 11, 22, 5, 2, 5, 204)
+    same(ksl.kubectlLines({ sources: ['pxc/c1-pxc-0/pxc', 'pxc/c1-pxc-1/pxc'], objects, from }), ['kubectl -n pxc logs -l app.kubernetes.io/component=pxc -c pxc --timestamps --since-time=2026-12-22T05:02:05Z --prefix --tail=-1'], 'labels')
+    same(ksl.kubectlLines({ sources: ['pxc/c1-pxc-0/pxc:previous'], objects, events: true }), ['kubectl -n pxc logs c1-pxc-0 -c pxc --previous --timestamps', 'kubectl -n pxc get events --sort-by=.lastTimestamp'], 'one pod')
+    same(ksl.kubectlLines({ sources: ['pxc/c1-pxc-0/a', 'pxc/c1-haproxy-0/a'], objects: objects.concat(pod('c1-x', 'x')) }).length, 2, 'no labels pick them')
+    same(ksl.kubectlLines(), [], 'nothing')
+    return 'ok'
+  })
+
+  const T = Date.UTC(2026, 11, 22, 5, 2, 0)
+  const group = (name, reason, more = {}) => ({ key: `${name}-${reason}-${more.type || ''}`, type: 'Warning', reason, uid: `u-${name}`, kind: 'Pod', ns: 'pxc', name, count: 2, first: T, last: T + 9000, message: `Stopping ${name}`, buckets: [1, 0, 1], ...more })
+  const grouped = { from: T, to: T + 60000, bucketMs: 1500, max: 34, warnings: 38, normals: 9, startup: 9, startupNote: '9 probe failures while c1 was being created are not counted.', groups: [
+    group('c1-pxc-0', 'Killing'), group('c1-pxc-1', 'Killing'), group('c1-pxc-2', 'FailedScheduling', { count: 34, messages: [{ text: 'one', count: 30, last: T }, { text: 'two', count: 4, last: T }] }),
+    group('c1-pxc-0', 'Unhealthy', { startup: true, count: 9 }), group('c1-pxc-0', 'Pulled', { type: 'Normal', count: 9 }),
+  ] }
+
+  check('k8s events: alike ones are one row, normal and starting ones fold', () => {
+    const f = ksl.foldEvents(grouped.groups)
+    same(f.warnings.map((r) => [ksl.whoOf(r), r.count, r.buckets]), [['2 pods', 4, [2, 0, 2]], ['c1-pxc-2', 34, [1, 0, 1]]], 'warnings')
+    same([f.starting.length, f.normal.length, ksl.countOf(f.normal)], [1, 1, 9], 'folded')
+    same(grouped.groups[0].count, 2, 'the answer itself is left alone')
+    same(ksl.foldEvents(null), { warnings: [], starting: [], normal: [] }, 'nothing')
+    const html = renderToString(<K8sEventsTable data={grouped} onSelect={noop} onAt={noop} />).replace(/<!-- -->/g, '')
+    for (const w of ['2 pods', '×34', '9 probe failures while starting, not counted as warnings', '9 normal events (Pulled)']) if (!html.includes(w)) throw new Error(`missing ${w}`)
+    if (html.includes('Unhealthy')) throw new Error('start-up probe failures are not folded')
+    renderToString(<K8sEventsTable data={{}} />)
+    if (!renderToString(<K8sEventsTable data={null} />).includes('Reading')) throw new Error('before the answer')
+    return html
+  })
+
+  check('k8s logs: every part renders with nothing, and with everything', () => {
+    renderToString(<K8sLogsView />)
+    renderToString(<K8sLogsView ctx={{}} />)
+    const page = renderToString(<K8sLogsView ctx={{ src: 'live:1/f', logsAt: { t: T, uid: 'u' }, sel: { key: 'u' }, board: { usage: undefined }, goTo: noop, select: noop }} />)
+    for (const w of ['Open in Log Summary', 'read JSON lines as text', 'Add a source', 'Events, grouped']) if (!page.includes(w)) throw new Error(`the page has no ${w}`)
+    renderToString(<K8sLogPane />)
+    renderToString(<K8sLogPane ctx={{ src: 'live:1/f' }} obj={{}} />)
+    renderToString(<K8sLogPane ctx={{ src: 'dump:1', live: false }} obj={{ key: 'u', name: 'p', namespace: 'n' }} />)
+    const pane = renderToString(<K8sLogPane ctx={{ src: 'live:1/f', live: true, openLogs: noop }} obj={{ key: 'u', name: 'p', namespace: 'n', containers: [{ name: 'logs', tone: 'ok' }, { name: 'pxc', tone: 'bad', restarts: 3 }] }} />)
+    for (const w of ['value="n/p/pxc" selected', 'previous run', 'Open in the stream', 'JSON as text', 'Search']) if (!pane.includes(w)) throw new Error(`the pane has no ${w}`)
+    if (renderToString(<K8sLogPane ctx={{ src: 'live:1/f', live: true }} obj={{ key: 'u', name: 'p', containers: [{ name: 'a' }] }} />).includes('previous run')) throw new Error('a container that never restarted has no previous run')
+    const rows = [zap, line('e', 6, 'events', 'Killing', { kind: 'event', level: 'warn', approx: true }), line('c', 7, 'changes', 'Ready 3/3 → 2/3', { kind: 'change', level: 'error' })]
+    const list = renderToString(<K8sLogRows rows={rows} names={{ events: 'Events' }} find={ksl.finder('ready')} currentId="c" />)
+    for (const w of ['<mark', 'Warning', 'Error', 'controller=pxc']) if (!list.includes(w)) throw new Error(`the rows have no ${w}`)
+    renderToString(<K8sLogRows rows={[]} />)
+    renderToString(<K8sSourcesPanel info={null} keys={[]} off={new Set()} names={{}} colours={{}} />)
+    const panel = renderToString(<K8sSourcesPanel info={info} keys={['pxc/c1-pxc-0/pxc']} off={new Set()} names={{ 'pxc/c1-pxc-0/pxc': 'c1' }} colours={{}} states={{ 'pxc/c1-pxc-0/pxc': { state: 'gone' } }} events changes />)
+    for (const w of ['every pod of c1-pxc', 'the operator', 'gone']) if (!panel.replace(/<!-- -->/g, '').includes(w)) throw new Error(`the sources have no ${w}`)
+    renderToString(<K8sLogDetail row={null} />)
+    for (const r of rows) renderToString(<K8sLogDetail row={{ ...r, uid: 'u', objKind: 'Pod', name: 'p', read: { label: 'x' } }} name="n" canGo code onSelect={noop} />)
+    return page
+  })
+
+  check('k8s logs: the addresses carry the choice and nothing empty', () => {
+    const u = k8sLogsApi.downloadURL('live:1/f', { sources: ['a/b/c', 'a/b/d'], events: true, changes: false, level: 'all', q: 'x y', scope: 'ns', uids: [] }, { from: 5 })
+    same(u, '/api/k8sstates/stream/download?src=live%3A1%2Ff&sources=a%2Fb%2Fc%2Ca%2Fb%2Fd&events=1&scope=ns&q=x%20y&from=5', 'download')
+    // The server reads whole milliseconds; a cursor is passed as it came.
+    same(k8sLogsApi.downloadURL('d', {}, { around: 1700000000000.4, after: '1700000000000400001' }), '/api/k8sstates/stream/download?src=d&around=1700000000000&after=1700000000000400001', 'times')
+    return u
+  })
+}
+// ---- end of logs and events
+// ---- Kubernetes States: the Why tab
+const ksWhy = {
+  uid: 'u1', lead: 'Container c starts and then fails with exit code 3.', body: 'A body line.',
+  facts: [
+    { text: 'Exit code 3', tone: 'bad', detail: 'An error code of the program itself', source: 'container status, 9 s ago' },
+    { text: 'node-c is cordoned', tone: 'warn', source: 'node spec.unschedulable, 74 s ago', to: 'n1' },
+    { text: 'About itself', source: 'pod spec', to: 'u1' },
+  ],
+  fixLead: 'It would become ready if', fixes: ['the program stops failing', 'the pod names another command'],
+  raw: ['Back-off restarting failed container c in pod x'],
+  log: { namespace: 'broken', pod: 'crasher', container: 'c', previous: true, uid: 'u1' },
+}
+check('k8s why: a reading shows its sentence, facts, fixes, log and raw text', () => {
+  const html = renderToString(<WhyReading why={ksWhy} self="u1" onOpen={noop} tail={{ lines: ['starting', 'FATAL: could not open /data/config'], note: '' }} />)
+  for (const s of [ksWhy.lead, 'A body line.', 'container status, 9 s ago', 'It would become ready if', 'the program stops failing, or', 'the pod names another command.', 'The last 2 lines of c&#x27;s log, previous run', 'FATAL: could not open', 'Open the log', 'The message this was read from']) {
+    if (!html.includes(s)) throw new Error(`missing: ${s}`)
+  }
+  if (!/<details(?![^>]*open)/.test(html)) throw new Error('the raw text is not folded')
+  if ((html.match(/title="Open it"/g) || []).length !== 1) throw new Error('only a fact about another object is a link')
+  return html
+})
+check('k8s why: a calm reading, one without a log line, and one with nothing in it', () => {
+  const calm = renderToString(<WhyReading why={{ uid: 'u', lead: 'Running and ready.', healthy: true, facts: [] }} self="u" />)
+  if (!calm.includes('Running and ready.') || calm.includes('would') || calm.includes('<details')) throw new Error('a healthy object is explained')
+  const none = renderToString(<WhyReading why={ksWhy} self="u1" tail={{ lines: [], note: 'No earlier run is held.' }} />)
+  if (!none.includes('No earlier run is held.')) throw new Error('the note of an empty log is lost')
+  if (!renderToString(<WhyReading why={ksWhy} self="u1" />).includes('Reading the log')) throw new Error('a log on its way says nothing')
+  return renderToString(<WhyReading why={{ lead: 'x' }} />)
+})
+check('k8s why: the tab before its answer, for a deleted object, and with nothing at all', () => {
+  if (!renderToString(<WhyTab ctx={{ src: 'live:1/f', live: true }} obj={ksPod('a', 'bad', [])} />).includes('Reading…')) throw new Error('not said to be reading')
+  if (!renderToString(<WhyTab ctx={{ src: 'live:1/f' }} obj={{ ...ksPod('a', 'bad', []), gone: 1 }} />).includes('no longer in the cluster')) throw new Error('a deleted object')
+  return renderToString(<WhyTab />)
+})
+check('k8s why: "Open the log" lands on the run and the container it names', () => {
+  const obj = { ...ksPod('crasher', 'bad', []), key: 'u-crasher', containers: [{ name: 'side', tone: 'bad', restarts: 0 }, { name: 'c', tone: 'warn', restarts: 3 }] }
+  const pane = (log) => renderToString(<StatePane ctx={{ src: 'live:1/f', live: true }} obj={obj} view="logs" log={log} now={1000} onView={noop} onPin={noop} onDismiss={noop} />)
+  const html = pane({ container: 'c', previous: true, n: 1 })
+  if (!/<option value="[^"]*\/c" selected/.test(html)) throw new Error('another container is open')
+  if (!/type="checkbox"[^>]*checked=""[^>]*\/> previous run/.test(html)) throw new Error('not the previous run')
+  if (/type="checkbox"[^>]*checked=""[^>]*\/> previous run/.test(pane())) throw new Error('the previous run opens by itself')
+  return html
+})
+check('k8s why: it is asked for again when the object changes', () => {
+  const a = ksPod('a', 'bad', [{ key: 'Restarts', value: '3' }])
+  if (whySign(a) !== whySign({ ...a, firstSeen: 5 })) throw new Error('the board\'s own marks count as a change')
+  if (whySign(a) === whySign({ ...a, props: [{ key: 'Restarts', value: '4' }] })) throw new Error('a restart is not a change')
+  if (whySign(null) !== '') throw new Error('no object')
+  return 'ok'
+})
+{ // check() does not wait, and this one asks the server
+  const name = 'k8s why: which log is read, from which source'
+  const was = globalThis.fetch
+  const asked = []
+  let reply = {}
+  globalThis.fetch = async (u) => { asked.push(u); return { ok: true, status: 200, text: async () => JSON.stringify(reply) } }
+  try {
+    await k8sWhy('live:4/f1', 'u 1')
+    reply = { text: 'a\nb\nc\n' }
+    const live = await k8sLogTail('live:4/f1', ksWhy.log, 2)
+    reply = { rows: [], sources: [{ note: 'gone' }] }
+    const kept = await k8sLogTail('rec:9', ksWhy.log, 2, 77)
+    if (asked[0] !== '/api/k8sstates/why?src=live%3A4%2Ff1&uid=u%201') throw new Error(asked[0])
+    if (!asked[1].startsWith('/api/stacks/4/frames/f1/k3d/states/logs?') || !asked[1].endsWith('&previous=1')) throw new Error(asked[1])
+    if (live.lines.join() !== 'b,c') throw new Error(live.lines.join())
+    if (!asked[2].includes('sources=broken%2Fcrasher%2Fc%3Aprevious') || !asked[2].includes('around=77')) throw new Error(asked[2])
+    if (kept.note !== 'gone') throw new Error('the note is lost')
+    console.log(`  ok    ${name}`)
+  } catch (err) {
+    failures++
+    console.log(`  FAIL  ${name}\n        ${err.message}`)
+  } finally { globalThis.fetch = was }
+}
+// ---- end of the Why tab
+
+// ---- Kubernetes States: hand-offs (k8s-handoffs.jsx)
+for (const [name, fn] of k8sHandoffChecks) check(`k8s hand-offs: ${name}`, () => { fn(); return 'ok' })
+// ---- end of hand-offs
+
+// ---- Kubernetes States: operations, tell me when, roles (k8s-ops.jsx)
+for (const [name, fn] of k8sOpsChecks) check(`k8s operations: ${name}`, () => { fn(); return 'ok' })
+// ---- end of operations
 
 check('OperatorDebugger page (before the socket opens)', () => renderToString(<OperatorDebugger />))
 check('operator debugger: header', () =>

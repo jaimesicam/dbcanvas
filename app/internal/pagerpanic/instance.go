@@ -53,6 +53,7 @@ type Instance struct {
 	Seed   int64             `json:"seed"`
 	Worker string            `json:"worker"`
 	Vars   map[string]string `json:"vars"`
+	At     int64             `json:"at,omitempty"` // when it was set up (ms)
 }
 
 var tmplRe = regexp.MustCompile(`\{\{\s*([a-z_][a-z0-9_]*)((?:\s+[^\s}]+)*)\s*\}\}`)

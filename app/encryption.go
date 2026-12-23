@@ -20,6 +20,7 @@ import (
 //	deployments.secrets_json   what provisioning generated: root, admin, VNC passwords
 //	share_guests.name, email   what a guest typed at the join page
 //	share_messages.author, body  the session transcript
+//	k8s_clusters.config        the kubeconfigs of clusters added to Kubernetes States
 //
 // Not sealed, and why: stack_templates.design_json is sanitised of secrets on the way
 // in (sanitizeTemplateDesign); deployments.config_json is by convention the
@@ -53,6 +54,7 @@ var sealedColumns = []sealedColumn{
 	{"scratchboards", "data", `'scratchboards.data:' || board_id`},
 	{"dex_state", "data", `'dex_state.data:' || key`}, // dbexplorer_history.go
 	{"node_passwords", "value", `'node_passwords.value:' || name`},
+	{"k8s_clusters", "config", `'k8s_clusters.config:' || id`},                                // k8skubeconfig.go
 	{"core_secrets", "value", `'core_secrets.value:' || core || ':' || reader || ':' || ref`}, // corereaders_secrets.go
 }
 

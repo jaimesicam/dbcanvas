@@ -443,6 +443,7 @@ export function pktTapsBody(sel) {
     const tap = { stackId: Number(stackId), nodeId: rest.join(':'), iface: t.iface || '', filter: t.filter || '', allPorts: !!t.allPorts }
     if (t.pathFilter) tap.pathFilter = t.pathFilter
     if (t.role) tap.role = t.role
+    if (t.toward) tap.toward = t.toward
     return tap
   })
 }

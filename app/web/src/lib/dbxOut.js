@@ -68,7 +68,7 @@ export function captureReason(conn) {
   if (!conn) return 'Pick a connection first.'
   if (conn.policy === 'pmm-internal') return 'PMM\u2019s own databases are reached inside their container: nothing crosses the network.'
   if (conn.engine === 'clickhouse' || conn.transport === 'exec') return 'This database is reached inside its container: nothing crosses the network.'
-  if (String(conn.id).split('~')[1] === 'k8s') return 'This database is a pod in Kubernetes. Packets are recorded on a stack\u2019s own nodes.'
+  if (String(conn.id).split('~')[1] === 'k8s') return 'This database is a pod in Kubernetes. Record it from its pod in Kubernetes States: Packets, record this pod.'
   return ''
 }
 

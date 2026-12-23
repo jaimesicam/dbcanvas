@@ -56,7 +56,10 @@ type ccResult struct {
 	Error  string                     `json:"error,omitempty"`
 	Lab    *clustercadet.View         `json:"lab,omitempty"`
 	Checks []clustercadet.CheckResult `json:"checks,omitempty"`
-	Health *ccHealth                  `json:"health,omitempty"`
+	// Seen is, per operation a step expects, whether Kubernetes States saw it. One it cannot
+	// tell, because nobody has the cluster open there, is left out.
+	Seen   map[string]bool `json:"seen,omitempty"`
+	Health *ccHealth       `json:"health,omitempty"`
 	// Evidence is what a story site's evidence scripts read, by evidence ID, when its checks
 	// pass; Actor is an actor sequence's requests; Lines are audit lines.
 	Evidence map[string]string `json:"evidence,omitempty"`
@@ -515,6 +518,7 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 				break
 			}
 		}
+		inst.At = time.Now().UnixMilli()
 		view, err := clustercadet.ViewOf(l, inst)
 		if err != nil {
 			res.Error = err.Error()
@@ -584,6 +588,10 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 			break
 		}
 		res.Checks = checks
+		dep, _ := a.store.GetDeployment(st.ID, nodeID)
+		var cfg clusterCadetConfig
+		json.Unmarshal(dep.Config, &cfg)
+		res.Seen = k8sLabSeen(fmt.Sprintf("live:%d/%s", st.ID, cfg.Frame), clustercadet.Expected(l, inst), inst.At)
 		res.OK = true
 		for _, c := range checks {
 			if !c.OK {

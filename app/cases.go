@@ -72,6 +72,7 @@ const (
 	medSlowLog     = "slow-log"
 	medFTDC        = "ftdc"
 	medClusterDump = "cluster-dump"
+	medK8sStates   = "k8s-states"
 	medPackets     = "packets"
 	medCore        = "core-dump"
 	medPaste       = "paste"
@@ -92,11 +93,15 @@ var caseMediumInfo = map[string]struct{ Label, Reader, Sees, Blind string }{
 	medSlowLog:     {"Slow log", "", "statements over the threshold, rows examined, lock time", "statements under it"},
 	medFTDC:        {"MongoDB diagnostic.data", "ftdc-summary", "lag, cache, tickets, host metrics, per second", "statements; why"},
 	medClusterDump: {"Cluster dump", "operator-summary", "pods, workloads, custom resources, events, operator decisions", "history beyond the logs it carries"},
+	medK8sStates:   {"Kubernetes recording", "kubernetes-states", "every change of the cluster's objects, who made it, drains, backups, failovers", "inside the containers; what was not watched"},
 	medPackets:     {"Packet capture", "packet-inspector", "statements and responses on the wire, retransmits, resets", "TLS payloads; the server's inside"},
 	medCore:        {"Core dump", "core-dump", "every thread's stack at the crash", "anything before"},
 	medPaste:       {"Pasted output", "", "exactly what was asked", "everything else"},
 	medUnknown:     {"No reader yet", "", "", "stored and listed; no page reads it yet"},
 }
+
+// caseWholeCluster says whether a medium is about a cluster and not one node of it.
+func caseWholeCluster(medium string) bool { return medium == medClusterDump || medium == medK8sStates }
 
 // ---- the model ----
 
@@ -276,6 +281,12 @@ func (s *Store) CaseGet(owner, id int64) (caseRecord, error) {
 		return caseRecord{}, err
 	}
 	c.ID = id
+	if c.Nodes == nil {
+		c.Nodes = []caseNode{}
+	}
+	if c.Frames == nil {
+		c.Frames = []caseFrame{}
+	}
 	return c, nil
 }
 
@@ -362,9 +373,11 @@ type caseUpload struct {
 	Link   *caseLink
 }
 
-// caseLink is the way back from an item to the page it came from: a core's view.
+// caseLink is the way back from an item to the page it came from: a core's view, a moment in
+// Kubernetes States.
 type caseLink struct {
-	Kind   string `json:"kind"`             // core
+	Kind   string `json:"kind"`             // core | k8s
+	Href   string `json:"href,omitempty"`   // k8s: the page's address, "#diagnose/k8s?c=rec:5&at=…"
 	Core   string `json:"core"`             // the core's id, <stackId>~<nodeId>~<core file>
 	View   string `json:"view,omitempty"`   // overview | waits | sessions | … (the page's tabs)
 	Reader string `json:"reader,omitempty"` // the reader a section came from
@@ -832,8 +845,7 @@ func caseKeyText(k string) string {
 // same evidence always gives the same board.
 func caseRebuild(c *caseRecord) {
 	// Keep the nodes and frames the person made; proposals are rebuilt.
-	var nodes []caseNode
-	var frames []caseFrame
+	nodes, frames := []caseNode{}, []caseFrame{} // never null: evidence that names no node leaves both empty
 	for _, n := range c.Nodes {
 		if n.Manual {
 			nodes = append(nodes, n)
@@ -886,7 +898,7 @@ func caseRebuild(c *caseRecord) {
 		it.Conflict = ""
 		keys := append([]string{}, it.Facts.Keys...)
 		weak := false
-		if len(keys) == 0 && it.Facts.Name != "" && it.Medium != medClusterDump {
+		if len(keys) == 0 && it.Facts.Name != "" && !caseWholeCluster(it.Medium) {
 			keys = []string{"host:" + caseNorm(it.Facts.Name)}
 			weak = true
 		}
@@ -894,7 +906,7 @@ func caseRebuild(c *caseRecord) {
 			continue // placed below, once every proposed node exists
 		}
 		it.NodeID, it.Why = "", ""
-		if it.Medium == medClusterDump || len(keys) == 0 {
+		if caseWholeCluster(it.Medium) || len(keys) == 0 {
 			continue // belongs to a frame or nowhere: the tray asks
 		}
 		n, k := findNode(keys)
@@ -1091,7 +1103,7 @@ func caseRebuild(c *caseRecord) {
 	})
 	c.Nodes, c.Frames = nodes, keptFrames
 	for i := range c.Items {
-		if n := byID(c.Items[i].NodeID); n != nil && c.Items[i].Medium != medClusterDump {
+		if n := byID(c.Items[i].NodeID); n != nil && !caseWholeCluster(c.Items[i].Medium) {
 			c.Items[i].FrameID = n.FrameID
 		}
 	}

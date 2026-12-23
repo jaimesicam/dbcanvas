@@ -4,8 +4,10 @@ import { Icon } from '../components/Icons.jsx'
 import { opSummaryApi } from '../lib/opSummaryApi.js'
 import { useHandoff, sendHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
+import { useDialog } from '../components/Dialog.jsx'
 import { usePolling } from '../lib/usePolling.jsx'
 import { Time, fmtDateTime } from '../lib/time.js'
+import { ShowInStates, StatesSource } from '../components/ShowInStates.jsx'
 
 // Operator Summary — read a pt-k8s-debug-collector cluster-dump and say what is
 // wrong with the cluster.
@@ -65,6 +67,7 @@ export function Findings({ findings }) {
             {f.detail && <div className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted">{f.detail}</div>}
           </div>
           {f.where && <span className="shrink-0 font-mono text-[11px] text-muted">{f.where}</span>}
+          {f.kind && <ShowInStates kind={f.kind} ns={f.where.includes('/') ? f.where.split('/')[0] : ''} name={f.where.split('/').at(-1)} tab="why" className="shrink-0" />}
         </div>
       ))}
     </div>
@@ -77,7 +80,7 @@ export function Workloads({ workloads }) {
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs">
         <thead className="text-muted">
-          <tr><th className="py-1 pr-3">Kind</th><th className="py-1 pr-3">Namespace</th><th className="py-1 pr-3">Name</th><th className="py-1 pr-3">Ready</th></tr>
+          <tr><th className="py-1 pr-3">Kind</th><th className="py-1 pr-3">Namespace</th><th className="py-1 pr-3">Name</th><th className="py-1 pr-3">Ready</th><th /></tr>
         </thead>
         <tbody>
           {workloads.map((w, i) => {
@@ -88,6 +91,7 @@ export function Workloads({ workloads }) {
                 <td className="py-1 pr-3 font-mono">{w.namespace}</td>
                 <td className="py-1 pr-3 font-mono">{w.name}</td>
                 <td className={`py-1 pr-3 font-mono ${short ? 'text-danger' : 'text-success'}`}>{w.ready}/{w.desired}</td>
+                <td className="py-1"><ShowInStates kind={w.kind} ns={w.namespace} name={w.name} tab={short ? 'why' : ''} /></td>
               </tr>
             )
           })}
@@ -109,6 +113,7 @@ export function Pods({ pods }) {
             {p.restarts > 0 && <span className="text-[11px] text-muted">{p.restarts} restart{p.restarts === 1 ? '' : 's'}</span>}
             {p.age && <span className="text-[11px] text-muted">age {p.age}</span>}
             {p.node && <span className="ml-auto font-mono text-[11px] text-muted">{p.node}</span>}
+            <ShowInStates kind="Pod" ns={p.namespace} name={p.name} tab="why" className={p.node ? '' : 'ml-auto'} />
           </div>
           {p.message && <div className="mt-1 whitespace-pre-wrap break-words text-xs text-muted">{p.message}</div>}
           {p.containers?.length > 0 && (
@@ -148,6 +153,7 @@ export function CRs({ crs }) {
               {cr.state && <Badge tone={ready ? 'success' : 'danger'}>{cr.state}</Badge>}
               {cr.version && <span className="text-[11px] text-muted">crVersion {cr.version}</span>}
               {cr.host && <span className="ml-auto font-mono text-[11px] text-muted">{cr.host}</span>}
+              <ShowInStates kind={cr.kind} ns={cr.namespace} name={cr.name} tab={ready ? '' : 'why'} className={cr.host ? '' : 'ml-auto'} />
             </div>
             {cr.components?.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -181,6 +187,7 @@ export function Operators({ operators }) {
             <span className="font-mono text-sm">{op.namespace}/{op.pod}</span>
             <Badge tone={op.errors > 0 ? 'danger' : 'success'}>{op.kind}</Badge>
             <span className="text-[11px] text-muted">{op.lines} lines · {op.errors} error lines</span>
+            <ShowInStates kind="Pod" ns={op.namespace} name={op.pod} className="ml-auto" />
           </div>
           {op.groups?.length > 0 && (
             <div className="mt-1.5 space-y-1">
@@ -282,6 +289,7 @@ export function Backups({ backups }) {
               {b.state && <span className={`text-xs ${failed ? 'text-danger' : running ? 'text-warning' : 'text-success'}`}>{b.state}</span>}
               {b.cluster && <span className="text-[11px] text-muted">cluster {b.cluster}</span>}
               {b.storage && <span className="ml-auto text-[11px] text-muted">{b.storage}{b.storageType ? ` · ${b.storageType}` : ''}</span>}
+              <ShowInStates kind={b.kind} ns={b.namespace} name={b.name} tab={failed ? 'why' : ''} className={b.storage ? '' : 'ml-auto'} />
             </div>
             {b.destination && <div className="mt-1 truncate font-mono text-[11px] text-muted">{b.destination}</div>}
             {b.image && <div className="mt-0.5 truncate font-mono text-[11px] text-muted">{b.image}</div>}
@@ -322,7 +330,7 @@ export function Storage({ storage }) {
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs">
         <thead className="text-muted">
-          <tr><th className="py-1 pr-3">Claim</th><th className="py-1 pr-3">Status</th><th className="py-1 pr-3">Capacity</th><th className="py-1 pr-3">Class</th></tr>
+          <tr><th className="py-1 pr-3">Claim</th><th className="py-1 pr-3">Status</th><th className="py-1 pr-3">Capacity</th><th className="py-1 pr-3">Class</th><th /></tr>
         </thead>
         <tbody>
           {storage.map((v, i) => (
@@ -331,6 +339,7 @@ export function Storage({ storage }) {
               <td className={`py-1 pr-3 ${v.status === 'Bound' ? 'text-success' : 'text-danger'}`}>{v.status}</td>
               <td className="py-1 pr-3 font-mono">{v.capacity || v.requested}</td>
               <td className="py-1 pr-3 font-mono text-muted">{v.storageClass}</td>
+              <td className="py-1"><ShowInStates kind="PersistentVolumeClaim" ns={v.namespace} name={v.name} tab={v.status === 'Bound' ? '' : 'why'} /></td>
             </tr>
           ))}
         </tbody>
@@ -404,7 +413,7 @@ export function Galera({ galera }) {
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="text-muted">
-            <tr><th className="py-1 pr-3">Member</th><th className="py-1 pr-3">seqno</th><th className="py-1 pr-3">safe_to_bootstrap</th><th className="py-1 pr-3">holds a view</th></tr>
+            <tr><th className="py-1 pr-3">Member</th><th className="py-1 pr-3">seqno</th><th className="py-1 pr-3">safe_to_bootstrap</th><th className="py-1 pr-3">holds a view</th><th /></tr>
           </thead>
           <tbody>
             {galera.map((g, i) => (
@@ -413,6 +422,7 @@ export function Galera({ galera }) {
                 <td className="py-1 pr-3 font-mono">{g.seqno}</td>
                 <td className={`py-1 pr-3 font-mono ${g.safeToBootstrap ? 'text-success' : 'text-muted'}`}>{String(g.safeToBootstrap)}</td>
                 <td className="py-1 pr-3 font-mono text-muted">{String(g.hasView)}</td>
+                <td className="py-1"><ShowInStates kind="Pod" ns={g.namespace} name={g.pod} /></td>
               </tr>
             ))}
           </tbody>
@@ -430,7 +440,7 @@ export function PodSummaries({ summaries }) {
     <div className="space-y-2">
       {summaries.map((s, i) => (
         <div key={i} className="rounded-lg border px-2.5 py-2">
-          <div className="font-mono text-sm">{s.namespace}/{s.pod}</div>
+          <div className="flex items-center gap-2"><span className="font-mono text-sm">{s.namespace}/{s.pod}</span><ShowInStates kind="Pod" ns={s.namespace} name={s.pod} className="ml-auto" /></div>
           <dl className="mt-1 grid gap-x-6 gap-y-0.5 text-xs sm:grid-cols-2">
             {Object.entries(s.facts || {}).map(([k, v]) => (
               <div key={k} className="flex items-baseline justify-between gap-3">
@@ -457,6 +467,7 @@ export function BackupLogs({ logs }) {
             <span className="text-[11px] text-muted">{l.file}</span>
             {l.completedOk && <Badge tone="success">completed OK</Badge>}
             {l.errors?.length > 0 && <Badge tone="danger">{l.errors.length} error line{l.errors.length === 1 ? '' : 's'}</Badge>}
+            <ShowInStates kind="Pod" ns={l.namespace} name={l.pod} className="ml-auto" />
           </div>
           {l.errors?.length > 0 && (
             <pre className="mt-1 max-h-40 overflow-auto rounded bg-danger/10 p-2 text-[11px] leading-snug text-danger">{l.errors.join('\n')}</pre>
@@ -518,7 +529,7 @@ export default function OperatorSummary() {
         opSummaryApi.dumps().then((d) => {
           setDumps(d || [])
           const mine = (d || []).find((x) => Number(x.stackId) === Number(c.stackId) && x.frameId === c.frameId)
-          if (mine) run(() => opSummaryApi.fromDump(mine.id))
+          if (mine) openDump(mine.id)
         }).catch(() => {})
       } else if (c.capture === 'error') setError(`The capture of ${c.cluster} failed: ${c.message || 'no message'}`)
     }
@@ -544,15 +555,33 @@ export default function OperatorSummary() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // A K3D node's Diagnostics tab hands a kept capture over here.
-  useHandoff('op.dump', (id) => run(() => opSummaryApi.fromDump(id)))
+  // Where Kubernetes States finds what is on this page: the kept capture itself, which
+  // an archive read here becomes.
+  const [states, setStates] = useState(null)
+  const openDump = (id) => { setStates({ src: `dump:${id}` }); run(() => opSummaryApi.fromDump(id)) }
+  // A K3D node's Diagnostics tab, and Kubernetes States, hand a kept capture over here.
+  useHandoff('op.dump', openDump)
 
   async function run(fn) {
     setError(null); setLoading(true); setModel(null)
     try { setModel(await fn()) } catch (e) { setError(e.message) } finally { setLoading(false) }
   }
 
-  const onFile = (file) => { if (file) run(() => opSummaryApi.upload(file)) }
+  const onFile = (file) => {
+    if (!file) return
+    setStates(null)
+    run(async () => {
+      const m = await opSummaryApi.upload(file)
+      if (m?.dumpId) setStates({ src: `dump:${m.dumpId}` })
+      reloadDumps()
+      return m
+    })
+  }
+  const [dialog, ask] = useDialog()
+  const nameDump = async (d) => {
+    const note = await ask.prompt({ title: 'Name this capture', label: 'What it shows', placeholder: 'Before the failover', defaultValue: d.note, maxLength: 200 })
+    if (note) opSummaryApi.note(d.id, note).then(reloadDumps).catch((e) => setError(e.message))
+  }
 
   return (
     <div className="space-y-4">
@@ -569,7 +598,7 @@ export default function OperatorSummary() {
           >
             <p className="text-sm">Drop a <span className="font-mono">cluster-dump.tar.gz</span> here</p>
             <p className="mt-1 text-xs text-muted">
-              From this installation, or from any cluster —
+              From this installation, or from any cluster, kept with the captures below. The
               <span className="font-mono"> pt-k8s-debug-collector</span> output is the same shape wherever it was taken.
             </p>
             <input ref={fileRef} type="file" accept=".gz,.tgz,.tar.gz" className="hidden"
@@ -607,15 +636,21 @@ export default function OperatorSummary() {
               <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Captures kept here</div>
               {dumps.map((d) => (
                 <div key={d.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs">
+                  {d.note && <span className="font-medium">{d.note}</span>}
                   <span className="font-mono">{d.cluster}</span>
                   {d.operator && <Badge tone="primary">{d.operator}</Badge>}
+                  {d.uploadedAt && <Badge>uploaded</Badge>}
                   <Time at={d.capturedAt} className="text-muted" />
+                  {d.uploadedAt && d.fileName !== d.cluster && <span className="text-muted">· {d.fileName}</span>}
                   {d.stackName && <span className="text-muted">· {d.stackName}</span>}
                   <div className="ml-auto flex gap-2">
-                    <button onClick={() => run(() => opSummaryApi.fromDump(d.id))}
+                    <ShowInStates src={`dump:${d.id}`} className="self-center" />
+                    <button onClick={() => openDump(d.id)}
                       className="rounded-md border px-2 py-1 font-medium hover:bg-surface2">Analyse</button>
                     <a href={opSummaryApi.downloadURL(d.id)} download
                       className="rounded-md border px-2 py-1 font-medium hover:bg-surface2">Download</a>
+                    <button onClick={() => nameDump(d)}
+                      className="rounded-md border px-2 py-1 font-medium hover:bg-surface2">{d.note ? 'Rename' : 'Name it'}</button>
                     <button onClick={() => opSummaryApi.remove(d.id).then(reloadDumps).catch((e) => setError(e.message))}
                       className="rounded-md border px-2 py-1 font-medium text-danger hover:bg-danger/10">Delete</button>
                   </div>
@@ -625,12 +660,14 @@ export default function OperatorSummary() {
           )}
 
           {loading && <div className="text-xs text-muted">Reading the archive…</div>}
+          {model?.notKept && <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">{`This archive was read but not kept: ${model.notKept}.`}</div>}
+          {dialog}
           {error && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-xs text-danger">{error}</div>}
         </div>
       </Card>
 
       {model && (
-        <>
+        <StatesSource value={states}>
           <Card title="Verdict" subtitle={`${String(model.source || '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, (t) => fmtDateTime(t))}${model.kubernetes ? ` · Kubernetes ${model.kubernetes}` : ''}`}>
             <Verdicts verdicts={model.verdicts} />
           </Card>
@@ -704,7 +741,7 @@ export default function OperatorSummary() {
               <pre className="max-h-48 overflow-auto rounded bg-surface2 p-2 text-[11px] leading-snug">{model.collectorErrors.join('\n')}</pre>
             </Card>
           )}
-        </>
+        </StatesSource>
       )}
     </div>
   )

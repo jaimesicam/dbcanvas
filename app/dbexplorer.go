@@ -104,6 +104,9 @@ type dexConnection struct {
 	// has. Together they are what the tree's "Expose for tools" control reads.
 	Exposable bool   `json:"exposable,omitempty"`
 	ExposedBy string `json:"exposedBy,omitempty"`
+	// InCluster is a Kubernetes endpoint's Service as "namespace/name": where Kubernetes States
+	// shows it.
+	InCluster string `json:"inCluster,omitempty"`
 	// Transport says how DBCanvas reaches this database: "network" (a driver over
 	// the stack's Docker network) or "exec" (a client run inside the container,
 	// because the server listens on loopback only — which is PMM's case).

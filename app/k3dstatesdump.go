@@ -1,19 +1,15 @@
 package main
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"sigs.k8s.io/yaml"
 )
@@ -41,9 +37,8 @@ import (
 //     `var/lib/mysql/mysqld-error.log`, its `summary.txt` — and those are offered beside it,
 //     which is more than the live board can do.
 //
-// Two sources, one path: a capture kept by Diagnostics (k8sdiag.go) is addressed by its id,
-// and an archive uploaded from a host is held in memory for the session that uploaded it —
-// see k3dStateUploads for why it is not written to disk.
+// One store: a capture kept by Diagnostics (k8sdiag.go) and an archive uploaded from a host
+// (k8suploads.go) are both rows of k8s_dumps, addressed by id.
 
 // k3dArchiveLayout is what one cluster-dump contains, worked out by reading the collector
 // (percona-toolkit/src/go/pt-k8s-debug-collector) rather than by guessing from one example.
@@ -213,12 +208,44 @@ func k3dResourceKind(file string) string {
 	if i := strings.Index(base, "."); i > 0 {
 		base = base[:i]
 	}
+	for plural, kind := range k8sPluralKinds {
+		if base == plural {
+			return kind
+		}
+	}
 	base = strings.TrimSuffix(base, "s")
 	if base == "" {
 		return ""
 	}
 	return strings.ToUpper(base[:1]) + base[1:]
 }
+
+// k8sPluralKinds are the kinds whose file name does not turn into them by dropping an s, or whose
+// capitals matter to a rule or a relation.
+var k8sPluralKinds = func() map[string]string {
+	out := map[string]string{"serviceaccounts": "ServiceAccount", "clusterroles": "ClusterRole", "clusterrolebindings": "ClusterRoleBinding",
+		"rolebindings": "RoleBinding", "ingressclasses": "IngressClass", "priorityclasses": "PriorityClass", "runtimeclasses": "RuntimeClass",
+		"customresourcedefinitions": "CustomResourceDefinition", "controllerrevisions": "ControllerRevision",
+		"certificaterequests": "CertificateRequest", "clusterissuers": "ClusterIssuer", "endpoints": "Endpoints",
+		"volumesnapshots": "VolumeSnapshot", "volumesnapshotcontents": "VolumeSnapshotContent", "volumesnapshotclasses": "VolumeSnapshotClass"}
+	for _, r := range k8sWatched {
+		out[r.Plural] = r.Kind
+	}
+	return out
+}()
+
+// k8sResourceGroup is the API group a resource file is named after: "certificates.cert-manager.io.yaml".
+func k8sResourceGroup(file string) string {
+	_, g, _ := strings.Cut(strings.TrimSuffix(path.Base(file), ".yaml"), ".")
+	return g
+}
+
+// k8sClusterScoped are the kinds without a namespace that a capture can hold. Older collectors
+// wrote them again into every namespace's folder.
+var k8sClusterScoped = map[string]bool{"Node": true, "Namespace": true, "PersistentVolume": true, "StorageClass": true, "ClusterRole": true,
+	"ClusterRoleBinding": true, "CustomResourceDefinition": true, "PriorityClass": true, "RuntimeClass": true, "IngressClass": true,
+	"ClusterIssuer": true, "VolumeSnapshotContent": true, "VolumeSnapshotClass": true, "CSIDriver": true, "CSINode": true, "VolumeAttachment": true,
+	"APIService": true, "MutatingWebhookConfiguration": true, "ValidatingWebhookConfiguration": true, "ComponentStatus": true}
 
 // k3dStatesFromArchive builds one sample out of a cluster-dump: the same objects, the same
 // tones, the same properties the live board shows.
@@ -229,6 +256,7 @@ func k3dStatesFromArchive(f opFiles) (objs []k3dStateObj, namespaces, kinds, war
 		events[e] = true
 	}
 
+	whole := map[string]bool{} // cluster-scoped objects already taken
 	for _, file := range l.Resources {
 		if events[file] {
 			continue // events are what a card says about itself, not a card
@@ -241,6 +269,16 @@ func k3dStatesFromArchive(f opFiles) (objs []k3dStateObj, namespaces, kinds, war
 			}
 			if it.Kind == "" {
 				it.Kind = fallback
+			}
+			if k8sClusterScoped[it.Kind] {
+				it.Metadata.Namespace = ""
+				key := it.Kind + "/" + it.Metadata.Name
+				if whole[key] {
+					continue
+				}
+				whole[key] = true
+				objs = append(objs, k3dStateOf(it))
+				continue
 			}
 			// A capture strips creationTimestamp, uid and resourceVersion from every object
 			// (see the collector's exportResource), so the namespace has to come from where
@@ -498,117 +536,30 @@ func k3dArchiveFile(f opFiles, namespace, pod, file string) (string, bool) {
 	return string(data), true
 }
 
-// ---------------------------------------------------------------- uploaded archives
-
-// k3dStateUpload is an archive somebody dropped on the page, held for as long as they are
-// likely to be reading it.
-//
-// In memory, not on disk, and deliberately: a kept capture belongs to a stack, which is what
-// decides who may read it (k8sdiag.go). An uploaded archive belongs to
-// nobody — it may be a customer's cluster that this installation has never seen — so there is
-// no stack to hang permission from, and writing it to the dumps directory would make it look
-// like a capture of something here. Holding it against the uploader's own user id for an hour
-// is the honest lifetime: long enough to click through the board, short enough that a support
-// engineer's archive is not still on the server tomorrow.
-type k3dStateUpload struct {
-	Name string
-	Data []byte
-	At   time.Time
-}
-
-const (
-	k3dStateUploadTTL   = time.Hour
-	k3dStateUploadsHeld = 3
-	k3dStateUploadMax   = 512 << 20 // one upload, uncompressed guard is opArchiveLimit
-)
-
-// k3dStateUploads: token → *k3dStateUpload.
-var k3dStateUploads sync.Map
-
-// k3dStateUploadKeep stores an archive and returns its token, evicting what has expired and
-// the oldest when too many are held. A page that is left open past the hour asks for a
-// log and is told the archive is gone; that is a better failure than an installation that
-// slowly fills its disk with other people's clusters.
-func k3dStateUploadKeep(name string, data []byte) string {
-	now := time.Now()
-	var mine []struct {
-		tok string
-		at  time.Time
-	}
-	k3dStateUploads.Range(func(k, v any) bool {
-		u := v.(*k3dStateUpload)
-		if now.Sub(u.At) > k3dStateUploadTTL {
-			k3dStateUploads.Delete(k)
-			return true
-		}
-		mine = append(mine, struct {
-			tok string
-			at  time.Time
-		}{k.(string), u.At})
-		return true
-	})
-	sort.Slice(mine, func(i, j int) bool { return mine[i].at.Before(mine[j].at) })
-	for len(mine) >= k3dStateUploadsHeld {
-		k3dStateUploads.Delete(mine[0].tok)
-		mine = mine[1:]
-	}
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		// Without a token nothing can address the archive, so the honest answer is "not
-		// held" rather than a guessable id.
-		return ""
-	}
-	tok := hex.EncodeToString(raw)
-	k3dStateUploads.Store(tok, &k3dStateUpload{Name: name, Data: data, At: now})
-	return tok
-}
-
-// k3dStateUploadGet returns an archive if it has not expired.
-func k3dStateUploadGet(tok string) ([]byte, string, bool) {
-	v, ok := k3dStateUploads.Load(tok)
-	if !ok {
-		return nil, "", false
-	}
-	u := v.(*k3dStateUpload)
-	if time.Since(u.At) > k3dStateUploadTTL {
-		return nil, "", false
-	}
-	return u.Data, u.Name, true
-}
-
 // ---------------------------------------------------------------- handlers
 
 // k3dStateArchiveOf resolves the archive a request is about: `?dump=<id>` for a capture kept
-// by Diagnostics, `?upload=<token>` for one held from an upload. Writes the error itself.
+// by Diagnostics or uploaded; `?upload=<id>` is the same thing. Writes the error itself.
 func (a *App) k3dStateArchiveOf(w http.ResponseWriter, r *http.Request) (opFiles, string, bool) {
 	_, ok := a.currentUser(r)
 	if !ok {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return nil, "", false
 	}
-	var data []byte
-	label := ""
-	switch {
-	case strings.TrimSpace(r.URL.Query().Get("upload")) != "":
-		var got bool
-		data, label, got = k3dStateUploadGet(strings.TrimSpace(r.URL.Query().Get("upload")))
-		if !got {
-			writeErr(w, http.StatusGone, "that uploaded archive is no longer held — upload it again")
-			return nil, "", false
-		}
-	default:
-		d, raw, got := a.loadOwnedDumpID(w, r, strings.TrimSpace(r.URL.Query().Get("dump")))
-		if !got {
-			return nil, "", false
-		}
-		data, label = raw, d.Cluster+" · "+d.CapturedAt
+	id := strings.TrimSpace(r.URL.Query().Get("dump"))
+	if id == "" {
+		id = strings.TrimSpace(r.URL.Query().Get("upload"))
+	}
+	d, data, ok := a.loadOwnedDumpID(w, r, id)
+	if !ok {
+		return nil, "", false
 	}
 	files, err := readOpArchive(data)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return nil, "", false
 	}
-	return files, label, true
+	return files, d.label(), true
 }
 
 // loadOwnedDumpID is loadOwnedDump (k8sdiag.go) addressed by a query parameter rather than a
@@ -666,19 +617,8 @@ func (a *App) handleK3DStatesUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	if err := r.ParseMultipartForm(96 << 20); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid upload")
-		return
-	}
-	file, hdr, err := r.FormFile("file")
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "no file provided")
-		return
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, k3dStateUploadMax))
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "read upload: "+err.Error())
+	data, name, ok := k8sUploadedFile(w, r)
+	if !ok {
 		return
 	}
 	files, err := readOpArchive(data)
@@ -686,18 +626,24 @@ func (a *App) handleK3DStatesUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	name := "uploaded archive"
-	if hdr != nil && hdr.Filename != "" {
-		name = hdr.Filename
-	}
-	// Held only after it has parsed: an upload that is not a cluster-dump never occupies
+	// Kept only after it has parsed: an upload that is not a cluster-dump never occupies
 	// anything.
-	tok := k3dStateUploadKeep(name, data)
+	d, err := a.keepK8sUpload(name, data)
+	if err != nil {
+		code := http.StatusInternalServerError
+		var refused k8sUploadRefused
+		if errors.As(err, &refused) {
+			code = http.StatusBadRequest
+		}
+		writeErr(w, code, err.Error())
+		return
+	}
 	objs, nss, kinds, warnings := k3dStatesFromArchive(files)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"objects": objs, "namespaces": nss, "kinds": kinds,
-		"capturedAt": "", "warnings": warnings,
-		"source": "archive", "label": name, "upload": tok,
+		"capturedAt": d.CapturedAt, "warnings": warnings,
+		"source": "archive", "label": d.label(), "upload": strconv.FormatInt(d.ID, 10),
+		"src": fmt.Sprintf("dump:%d", d.ID), "dump": d,
 	})
 }
 
@@ -718,7 +664,7 @@ func (a *App) handleK3DStateArchiveManifest(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "namespace": ns, "name": name, "yaml": out})
+	writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "namespace": ns, "name": name, "yaml": k8sMaskYAML(out, kind)})
 }
 
 // handleK3DStateArchiveFiles is the capture's own file tree: every file in the archive, what
@@ -735,6 +681,7 @@ func (a *App) handleK3DStateArchiveFiles(w http.ResponseWriter, r *http.Request)
 			writeErr(w, http.StatusNotFound, "no such file in this capture")
 			return
 		}
+		text = k8sMaskArchiveFile(want, text)
 		truncated := false
 		if len(text) > k3dStateLogCap {
 			text = text[len(text)-k3dStateLogCap:]
@@ -808,6 +755,6 @@ func (a *App) handleK3DStateArchiveLogs(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"namespace": ns, "name": pod, "file": file, "files": available,
-		"text": text, "truncated": truncated, "note": note,
+		"text": k8sMaskLog(text), "truncated": truncated, "note": note,
 	})
 }

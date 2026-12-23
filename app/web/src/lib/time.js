@@ -72,6 +72,16 @@ export function fmtShort(v, { seconds = false, z = mode } = {}) {
   return `${p.d} ${MONTHS[p.mo]} ${pad(p.h)}:${pad(p.mi)}${seconds ? `:${pad(p.s)}` : ''}${suffix(z)}`
 }
 
+// inZone is a sentence from the server with its UTC times ("14:05 UTC", "2026-12-23T14:05:00Z") in the
+// zone the page shows.
+export function inZone(text, now = Date.now()) {
+  if (mode === 'utc' || !text) return text
+  return String(text).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, (t) => fmtDateTime(t)).replace(/(\d{4}-\d\d-\d\d )?(\d\d:\d\d)(:\d\d)? UTC/g, (all, day, hm, s) => {
+    const d = new Date(`${day ? day.trim() : new Date(now).toISOString().slice(0, 10)}T${hm}${s || ':00'}Z`)
+    return Number.isNaN(d.getTime()) ? all : (day ? fmtDateTime : fmtTime)(d, { seconds: !!s })
+  })
+}
+
 // timeHover is what a time says on hover: the other zone, in full.
 export function timeHover(v) {
   const d = toDate(v)

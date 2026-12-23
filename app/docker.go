@@ -787,6 +787,9 @@ func (d *Docker) ContainerCreate(ctx context.Context, spec ContainerSpec) (strin
 	}
 	if spec.Network != "" {
 		host["NetworkMode"] = spec.Network
+	}
+	// "container:<id>" is that container's network, which has no endpoint of its own.
+	if spec.Network != "" && !strings.HasPrefix(spec.Network, "container:") {
 		endpoint := map[string]any{"Aliases": spec.Aliases}
 		if spec.IPv4Address != "" {
 			endpoint["IPAMConfig"] = map[string]any{"IPv4Address": spec.IPv4Address}

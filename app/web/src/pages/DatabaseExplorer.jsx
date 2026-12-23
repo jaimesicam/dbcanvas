@@ -47,6 +47,8 @@ import { CaptureButton, CaptureDialog } from '../components/dbx/CaptureDialog.js
 import { SplitView } from '../components/dbx/SplitView.jsx'
 import { connForRunner, loopReason, readTab, stepEnd, stepStart, tabFrom } from '../lib/dbxLoop.js'
 import { useHandoff } from '../lib/handoff.js'
+import { liveSource } from '../lib/k8sHandoff.js'
+import { ShowInStates } from '../components/ShowInStates.jsx'
 import { tabSession } from '../lib/dbxSession.js'
 import { useKeptTabs } from '../lib/dbxTabs.js'
 import { ResultActions } from '../components/dbx/ResultActions.jsx'
@@ -836,6 +838,16 @@ function ExposeControl({ conn, onDone }) {
   )
 }
 
+// ServiceInStates leads from a database an operator runs to its Service in Kubernetes States: the pods
+// behind it, and why one of them is not serving.
+export function ServiceInStates({ conn }) {
+  const [ns, name] = String(conn.inCluster || '').split('/')
+  return (
+    <ShowInStates src={liveSource(conn.stackId, conn.nodeId)} kind="Service" ns={ns} name={name} tab="related"
+      className="rounded border px-1.5 py-0.5 text-[10px] font-normal text-fg hover:bg-surface2 hover:no-underline" />
+  )
+}
+
 function ConnectionNode({ conn, label, live, depth, open, toggle, onPick, onOpenObject, onNewQuery, onUseHere, active, pmmWarning, onRefresh }) {
   const role = roleText(conn, live)
   const entry = isEntry(conn)
@@ -893,6 +905,7 @@ function ConnectionNode({ conn, label, live, depth, open, toggle, onPick, onOpen
                 </button>
               )}
               {(conn.exposable || conn.exposedBy) && <ExposeControl conn={conn} onDone={onRefresh} />}
+              {conn.inCluster && <ServiceInStates conn={conn} />}
             </div>
           </div>
           {err && <div className="px-2 py-1 text-[11px] text-danger" style={{ paddingLeft: 6 + (depth + 1) * 12 }}>{err}</div>}

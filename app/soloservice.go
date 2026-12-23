@@ -22,7 +22,7 @@ import (
 // `ls`, …) starts it when it is not running, detached from the terminal, and returns the
 // prompt as soon as it answers. It stops by itself once nothing needs it: no stack has a
 // container, no deploy is running, nothing is connected (a browser, a shared session's
-// guests, a command waiting on a deploy), and that has lasted soloIdleGrace. So it lives
+// guests, a command waiting on a deploy), no Kubernetes recording was asked to go on, and that has lasted soloIdleGrace. So it lives
 // as long as the longest-lived stack. After a reboot it is not running until the next
 // command; it then catches up, removing what expired while it was down.
 //
@@ -78,10 +78,13 @@ type soloKeepAlive struct {
 	VMs         int    `json:"vms"`         // of those, the ones that run as VMs (Lima ids start dbc-)
 	Deploying   int    `json:"deploying"`   // deploys in progress
 	Connections int64  `json:"connections"` // requests in flight: browsers, guests, waiting commands
+	Watching    int    `json:"watching"`    // Kubernetes clusters recorded, or waited on, with nobody looking
 	IdleSince   string `json:"idleSince,omitempty"`
 }
 
-func (k soloKeepAlive) busy() bool { return k.Containers > 0 || k.Deploying > 0 || k.Connections > 0 }
+func (k soloKeepAlive) busy() bool {
+	return k.Containers > 0 || k.Deploying > 0 || k.Connections > 0 || k.Watching > 0
+}
 
 func (a *App) soloKeepAlive() soloKeepAlive {
 	var k soloKeepAlive
@@ -89,6 +92,7 @@ func (a *App) soloKeepAlive() soloKeepAlive {
 		WHERE COALESCE(container_id, '') <> '' OR state IN ('pending', 'provisioning')`).Scan(&k.Containers)
 	a.store.db.QueryRow(`SELECT COUNT(*) FROM deployments WHERE container_id LIKE ?`, limaPrefix+"%").Scan(&k.VMs)
 	a.deploys.Range(func(_, _ any) bool { k.Deploying++; return true })
+	k.Watching = a.k8sWatchedUnseen()
 	if a.activity != nil {
 		k.Connections = a.activity.active.Load()
 		if last := a.activity.last.Load(); last != 0 {

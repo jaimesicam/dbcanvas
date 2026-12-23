@@ -109,6 +109,8 @@ func runCLI(args []string) int {
 		err = cliNotebook(rest)
 	case "packets":
 		err = cliPackets(rest)
+	case "k8s":
+		err = cliK8s(rest)
 	case "kinds":
 		err = cliKinds(rest)
 	case "commands":
@@ -315,6 +317,9 @@ func cliStatus(args []string) error {
 	}
 	if st.Keep.Connections > 0 {
 		why = append(why, fmt.Sprintf("%d open connection(s): a browser, a guest or a waiting command", st.Keep.Connections))
+	}
+	if st.Keep.Watching > 0 {
+		why = append(why, fmt.Sprintf("%d Kubernetes %s recorded or waited on", st.Keep.Watching, plural(st.Keep.Watching, "cluster", "clusters")))
 	}
 	if len(why) > 0 {
 		fmt.Println("Kept up by:", strings.Join(why, "; "))

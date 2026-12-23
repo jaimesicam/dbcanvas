@@ -508,6 +508,7 @@ type pktStartBody struct {
 	Filter   string `json:"filter"`
 	Iface    string `json:"iface"`
 	AllPorts bool   `json:"allPorts"`
+	Toward   string `json:"toward,omitempty"` // a pod's address: see pktTapSpec
 	// Taps asks for a capture on several nodes at once (pkttaps.go). Empty is the capture
 	// of one node above. Duration, packets and snaplen apply to every tap.
 	Taps []pktTapSpec `json:"taps"`
@@ -548,7 +549,7 @@ func (a *App) pktStart(rctx context.Context, body pktStartBody) (*pktCapture, in
 	specs := body.Taps
 	single := len(specs) == 0
 	if single {
-		specs = []pktTapSpec{{StackID: body.StackID, NodeID: body.NodeID, Iface: body.Iface, Filter: body.Filter, AllPorts: body.AllPorts}}
+		specs = []pktTapSpec{{StackID: body.StackID, NodeID: body.NodeID, Iface: body.Iface, Filter: body.Filter, AllPorts: body.AllPorts, Toward: body.Toward}}
 	}
 	if len(specs) > pktMaxTaps {
 		return nil, http.StatusBadRequest, fmt.Errorf("a capture has at most %d taps", pktMaxTaps)
@@ -585,7 +586,7 @@ func (a *App) pktStart(rctx context.Context, body pktStartBody) (*pktCapture, in
 		if err != nil {
 			return nil, http.StatusBadRequest, err
 		}
-		t.ID, t.Role = fmt.Sprintf("t%d", i+1), sp.Role
+		t.ID, t.Role, t.toward = fmt.Sprintf("t%d", i+1), sp.Role, strings.TrimSpace(sp.Toward)
 		// "All ports" keeps the user's own filter but drops the port term, for chasing
 		// something that is not on the database port at all (a health check, DNS). A
 		// path's filter replaces the port term the same way (pktTapFilter).
@@ -644,6 +645,7 @@ func (a *App) pktStart(rctx context.Context, body pktStartBody) (*pktCapture, in
 				a.pktFetchCapture(context.Background(), t.containerID, c.ID+"-"+t.ID) // removes the file
 			}
 		}
+		a.pktDropHelpers(context.Background(), c)
 		cancel()
 		if single {
 			return nil, http.StatusBadGateway, fmt.Errorf("%s", first.Error)

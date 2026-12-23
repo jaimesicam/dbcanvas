@@ -828,6 +828,7 @@ tasks:
       - run: rm -f {{file}} {{file}}.part
 
   - id: drain-for-maintenance
+    expect: "drain {{worker}}"
     title: "Drain a worker for maintenance"
     kind: request
     category: cluster

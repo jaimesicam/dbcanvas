@@ -702,6 +702,7 @@ func dexK8sTarget(st Stack, e k8sEndpoint) (dexTarget, bool) {
 			// whose endpoints the operator manages cannot (see k8sexpose.go).
 			Exposable: !e.Reachable() && len(e.Selector) > 0,
 			ExposedBy: e.ExposedBy,
+			InCluster: e.Namespace + "/" + e.Service,
 		},
 	}
 	if transport == "exec" {

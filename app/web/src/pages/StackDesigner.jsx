@@ -30,7 +30,8 @@ import {
   LiveStrip, ProblemBadge, ClusterTable, LBList, problemCount, healthRing, healthDot, Track,
   LIVE_MEMBER_EXTRA, LIVE_NODE_EXTRA, TABLE_GAP, tableHeight, tableWidth, lbHeight, LB_MIN_W, footprints, countOverlaps, fixLayout, sizeSignature,
 } from '../components/LiveCard.jsx'
-import { sendHandoff, useHandoff } from '../lib/handoff.js'
+import { sendHandoff, useHandoff, useHandoffWaiting } from '../lib/handoff.js'
+import { liveSource, statesAddress } from '../lib/k8sHandoff.js'
 import { newReproBoard } from '../lib/kanbanLinks.js'
 import { investigate } from '../lib/sharedTarget.js'
 import { toolsFor, toolAddress } from '../lib/nodeTools.js'
@@ -3676,6 +3677,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     if (String(raw).startsWith('{')) { try { ask = JSON.parse(raw) } catch { return } }
     if (NODE_TYPES[typeof ask === 'string' ? ask : ask?.type]) setAskedAdd(ask)
   })
+  // Kubernetes States sends an object to an editor of the server's manager (K3DManager.jsx takes it):
+  // that manager is on the panel's first tab, and the panel opens on another.
+  useHandoffWaiting(`dbcanvas.k3dPanel.${stackId}/${selected?.kind === 'node' ? selected.id : ''}`, () => setPanelTab('node'))
   const lastSaved = useRef('')
   // The live issues for the design as it was opened (quietValidate above).
   useEffect(() => { if (stack?.id) quietValidate() }, [stack?.id, quietValidate])
@@ -7081,7 +7085,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   {podCount(f) > 0 && (
                     <div className="absolute left-0" style={{ top: podsTop(f) }}>
                       <PodStrip pods={k8sPodsBy[f.id]} frame={f} namespace={f.k3dNamespace || 'default'}
-                        onOpen={() => { sendHandoff('dbcanvas.statesTarget', `${stack.id}/${f.id}`); location.hash = 'k8s-states' }} />
+                        onOpen={(pod) => { location.hash = statesAddress({ src: liveSource(stack.id, f.id), ...(pod ? { kind: 'Pod', ns: pod.namespace || f.k3dNamespace || 'default', name: pod.name } : {}) }) }} />
                     </div>
                   )}
                   {lbCount(f) > 0 && (
@@ -12352,7 +12356,7 @@ function volumeScalingOf(op, ver) {
   return ''
 }
 
-function K3DFrameForm({ frame: f, nodes, frames = [], frameNodes, patchFrame, deleteFrame, deployed, replRole = '', replSource = null, replSslReplicas = [] }) {
+function K3DFrameForm({ stackId, watchable = false, frame: f, nodes, frames = [], frameNodes, patchFrame, deleteFrame, deployed, replRole = '', replSource = null, replSslReplicas = [] }) {
   const lock = deployed ? 'opacity-70' : ''
   const count = frameNodes.length
   const pmmNodes = nodes.filter((x) => x.type === 'pmm')
@@ -12466,6 +12470,7 @@ function K3DFrameForm({ frame: f, nodes, frames = [], frameNodes, patchFrame, de
           Intranet DNS, PMM and SeaweedFS like any other node. MetalLB provides LoadBalancer addresses from the
           stack subnet. Use the frame +/- to resize (1–3 nodes; the first is the server).
         </p>
+        {watchable && <WatchStates stackId={stackId} frameId={f.id} />}
 
         <Field label="Cluster name" help={HELP.clusterName} hint="Frame label; becomes the k3d cluster name.">
           <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
@@ -13435,9 +13440,19 @@ function ValkeyClusterFrameForm({ frame: f, nodes, frameNodes, patchFrame, delet
   )
 }
 
+// WatchStates is a running Kubernetes frame's way to its board.
+export function WatchStates({ stackId, frameId }) {
+  return (
+    <Button variant="outline" size="sm" className="w-full" title={HELP.k8sStatesWatch}
+      onClick={() => { location.hash = statesAddress({ src: liveSource(stackId, frameId) }) }}>
+      <Icon.Kubernetes size={16} /> Watch Kubernetes states
+    </Button>
+  )
+}
+
 // KubeadmFrameForm edits a Kubeadm cluster frame (app/kubeadm.go): the Kubernetes release, how far
 // the deploy goes, and the pod network. The members are sized one by one, on their own forms.
-export function KubeadmFrameForm({ frame: f, frameNodes, patchFrame, deleteFrame, deployed }) {
+export function KubeadmFrameForm({ frame: f, frameNodes, patchFrame, deleteFrame, deployed, watchable = false, stackId }) {
   const lock = deployed ? 'opacity-70' : ''
   const [cat, setCat] = useState(null)
   useEffect(() => {
@@ -13462,6 +13477,7 @@ export function KubeadmFrameForm({ frame: f, frameNodes, patchFrame, deleteFrame
         {count > 1 ? ` The other ${count - 1} ${count - 1 === 1 ? 'node is a worker' : 'nodes are workers'}.` : ' With no workers, pods run on the control plane.'}
         {' '}Use the frame +/- to resize (1–4).
       </p>
+      {watchable && <WatchStates stackId={stackId} frameId={f.id} />}
 
       <Field label="Cluster name" help={HELP.clusterName} hint="Frame label; must be unique.">
         <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
@@ -13557,8 +13573,7 @@ export function KubeadmMemberForm({ stackId, node: n, frame: f, frameNodes, patc
         // server's (app/k3dstates.go). A prepared cluster appears there once kubeadm init has run.
         <Button variant="outline" size="sm" className="w-full" title={HELP.k8sStatesWatch}
           onClick={() => {
-            sendHandoff('dbcanvas.statesTarget', `${stackId}/${f.id}`)
-            location.hash = 'k8s-states'
+            location.hash = statesAddress({ src: liveSource(stackId, f.id) })
           }}>
           <Icon.Kubernetes size={16} /> Watch Kubernetes states
         </Button>
@@ -17461,10 +17476,10 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
       return <ValkeyClusterFrameForm frame={f} nodes={nodes} frameNodes={frameNodes} patchFrame={patchFrame} deleteFrame={deleteFrame} deployed={deployed} resizeTo={(n) => resizeFrameMembers?.(f.id, n)} />
     }
     if (f.type === 'kubeadm') {
-      return <KubeadmFrameForm frame={f} frameNodes={frameNodes} patchFrame={patchFrame} deleteFrame={deleteFrame} deployed={deployed} />
+      return <KubeadmFrameForm stackId={stackId} watchable={running} frame={f} frameNodes={frameNodes} patchFrame={patchFrame} deleteFrame={deleteFrame} deployed={deployed} />
     }
     if (f.type === 'k3d') {
-      return <K3DFrameForm frame={f} nodes={nodes} frames={frames} frameNodes={frameNodes} patchFrame={patchFrame} deleteFrame={deleteFrame} deployed={deployed}
+      return <K3DFrameForm stackId={stackId} watchable={running} frame={f} nodes={nodes} frames={frames} frameNodes={frameNodes} patchFrame={patchFrame} deleteFrame={deleteFrame} deployed={deployed}
         replRole={k8sReplRoleOf(f.id, edges, frames)} replSource={k8sReplSourceOf(f.id, edges, frames)}
         replSslReplicas={k8sReplSslReplicasOf(f.id, edges, frames)} />
     }

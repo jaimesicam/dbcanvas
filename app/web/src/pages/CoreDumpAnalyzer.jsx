@@ -136,6 +136,12 @@ export default function CoreDumpAnalyzer() {
     setPicked({ id, name: rest.join('~') }); setShowHome(false); setView('overview')
   }
   useHandoff('dbcanvas.openCore', openCoreById)
+  // A database in a Kubernetes pod to take a core of (pages/k8s/HandOffs.jsx).
+  const [podCore, setPodCore] = useState(null)
+  useHandoff('dbcanvas.corePod', (raw) => {
+    try { setPodCore(JSON.parse(raw)) } catch { return }
+    setShowHome(true)
+  })
   // An investigation's item sent from this page: its core, at the view it came from, and the
   // reader, section or wait root it holds (coreFocus → CoreWorkspace). An old link names the
   // view alone and opens just that.
@@ -557,7 +563,7 @@ export default function CoreDumpAnalyzer() {
               <Button size="sm" variant="primary" className="ml-auto" onClick={() => setShowHome(false)}>Back to the core</Button>
             </div>
           )}
-          <CoresHome data={home} error={homeErr} api={capi} openId={openCore?.id}
+          <CoresHome pod={podCore} onPodDone={() => setPodCore(null)} data={home} error={homeErr} api={capi} openId={openCore?.id}
             onOpen={(c) => {
               // The Stack tab is the gdb session on the core's own analysis client.
               if (c.stackId != null && c.nodeId && `${c.stackId}/${c.nodeId}` !== key) setKey(`${c.stackId}/${c.nodeId}`)

@@ -85,7 +85,9 @@ type Result struct {
 	Error  string        `json:"error,omitempty"`
 	Lab    *LabView      `json:"lab,omitempty"`
 	Checks []CheckResult `json:"checks,omitempty"`
-	Health *Health       `json:"health,omitempty"`
+	// Seen is, per operation a step expects, whether Kubernetes States saw it.
+	Seen   map[string]bool `json:"seen,omitempty"`
+	Health *Health         `json:"health,omitempty"`
 	// Evidence is a passed story site's evidence, by ID; Actor an actor sequence's requests;
 	// Lines audit lines.
 	Evidence map[string]string `json:"evidence,omitempty"`
@@ -126,6 +128,8 @@ type LabView struct {
 type LabStep struct {
 	Title  string `json:"title"`
 	Checks []int  `json:"checks"`
+	// Expect is what Kubernetes States in DBCanvas should see happen: "drain node-2".
+	Expect string `json:"expect,omitempty"`
 }
 
 // Solution is a lab's reference answer, shown in the debrief.

@@ -43,6 +43,11 @@ export const casesApi = {
     if (!res.ok) throw new Error(`Request failed (${res.status})`)
     return res.text()
   },
+  blob: async (id, iid) => {
+    const res = await fetch(`/api/cases/${id}/items/${iid}/raw`, { credentials: 'same-origin' })
+    if (!res.ok) throw new Error(`Request failed (${res.status})`)
+    return res.blob()
+  },
   rawUrl: (id, iid) => `/api/cases/${id}/items/${iid}/raw`,
   exportUrl: (id) => `/api/cases/${id}/export`,
   importCase: async (file) => {

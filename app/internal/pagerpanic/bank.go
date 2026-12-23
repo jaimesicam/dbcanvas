@@ -88,6 +88,9 @@ type Task struct {
 	// Needs names the ones it depends on. A task that needs what an open one blocks waits.
 	Blocks []string `json:"blocks"`
 	Needs  []string `json:"needs"`
+	// Expect names what Kubernetes States should see happen while the task is done:
+	// "drain {{worker}}", "update checkout".
+	Expect string `json:"expect"`
 	// Vars are this task's random values. A value can use {{rand N}}, {{pick a b c}},
 	// {{int lo hi}} and other vars; {{worker}} and {{control_plane}} are always there.
 	Vars     map[string]string `json:"vars"`
@@ -124,6 +127,9 @@ type Monitor struct {
 	// On is the node it is fetched from; the control plane by default.
 	On string `json:"node"`
 }
+
+// expectRe is an operation as Kubernetes States knows it, and the object it happens to.
+var expectRe = regexp.MustCompile(`^(drain|update|scale|backup|restore|failover|restarts|resize|certificate)( .+)?$`)
 
 // Step is one script on one or more nodes.
 type Step struct {
@@ -355,6 +361,9 @@ func (b *Bank) Validate() []string {
 					bad("%s: check %q: regex: %v", where, c.Name, err)
 				}
 			}
+		}
+		if t.Expect != "" && !expectRe.MatchString(t.Expect) {
+			bad("%s: expect %q is not an operation and an object, like \"drain {{worker}}\"", where, t.Expect)
 		}
 		steps := map[string][]Step{"setup": t.Setup, "solve": t.Solve, "cleanup": t.Cleanup}
 		for name, ss := range steps {

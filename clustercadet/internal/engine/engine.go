@@ -87,23 +87,24 @@ type Repair struct {
 }
 
 type labRun struct {
-	ID       string        `json:"id"`
-	Lab      string        `json:"lab"`
-	Skill    string        `json:"skill"`
-	Level    string        `json:"level"`
-	Kind     string        `json:"kind"`  // guided | gate | review
-	State    string        `json:"state"` // preflight | setup | ready | passed | failed | blocked | error
-	View     *LabView      `json:"view,omitempty"`
-	Checks   []CheckResult `json:"checks,omitempty"`
-	Checking bool          `json:"checking"`
-	Health   *Health       `json:"health,omitempty"`
-	Error    string        `json:"error,omitempty"`
-	Hints    int           `json:"hints"`
-	Started  time.Time     `json:"started"`
-	Secs     int           `json:"secs"`
-	Best     int           `json:"best,omitempty"`
-	Verdict  string        `json:"verdict,omitempty"`
-	Resetted bool          `json:"resetted"`
+	ID       string          `json:"id"`
+	Lab      string          `json:"lab"`
+	Skill    string          `json:"skill"`
+	Level    string          `json:"level"`
+	Kind     string          `json:"kind"`  // guided | gate | review
+	State    string          `json:"state"` // preflight | setup | ready | passed | failed | blocked | error
+	View     *LabView        `json:"view,omitempty"`
+	Checks   []CheckResult   `json:"checks,omitempty"`
+	Checking bool            `json:"checking"`
+	Seen     map[string]bool `json:"seen,omitempty"` // Result.Seen of the last check
+	Health   *Health         `json:"health,omitempty"`
+	Error    string          `json:"error,omitempty"`
+	Hints    int             `json:"hints"`
+	Started  time.Time       `json:"started"`
+	Secs     int             `json:"secs"`
+	Best     int             `json:"best,omitempty"`
+	Verdict  string          `json:"verdict,omitempty"`
+	Resetted bool            `json:"resetted"`
 	// Shown says the solution of an exercise was shown.
 	Shown bool `json:"shown,omitempty"`
 	// Story and Site make the run a story site (or a finale step); Finding is what it wrote,
@@ -460,6 +461,9 @@ func (e *Engine) result(r Result) {
 			}
 		} else if len(r.Checks) > 0 {
 			l.Checks = r.Checks
+		}
+		if r.Seen != nil {
+			l.Seen = r.Seen
 		}
 		if r.Error != "" && len(r.Checks) == 0 {
 			l.Error = r.Error

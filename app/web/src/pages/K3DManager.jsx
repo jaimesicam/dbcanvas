@@ -6,7 +6,8 @@ import { Icon } from '../components/Icons.jsx'
 import { DEPLOY_TONE, k3dApi } from '../lib/stackApi.js'
 import { SecretInline } from '../components/Secret.jsx'
 import { K8sCollectorCard } from '../components/Diagnostics.jsx'
-import { sendHandoff } from '../lib/handoff.js'
+import { sendHandoff, useHandoff } from '../lib/handoff.js'
+import { liveSource, statesAddress } from '../lib/k8sHandoff.js'
 import { useTerminals } from '../terminal/TerminalProvider.jsx'
 import { Help } from '../components/Tooltip.jsx'
 import { HELP, TOOL_HELP, DEP_HELP } from '../lib/help.js'
@@ -474,6 +475,11 @@ export default function K3DManager({ stackId, nodeId, frame, dep }) {
   const cfg = dep.config || {}
   const sec = dep.secrets || {}
   const isServer = cfg.role === 'server'
+  // Kubernetes States opens an editor of this cluster on an object: { tab, kind, ns, name }.
+  const [sent, setSent] = useState(null)
+  useHandoff(`dbcanvas.k3dPanel.${stackId}/${nodeId}`, (raw) => {
+    try { const h = JSON.parse(raw); setSent({ ...h, n: Date.now() }); if (h.tab) setTab(h.tab) } catch { /* not ours */ }
+  })
   const [kubeconfig, setKubeconfig] = useState(null)
   const [kubeconfigErr, setKubeconfigErr] = useState(null)
   useEffect(() => {
@@ -678,8 +684,7 @@ export default function K3DManager({ stackId, nodeId, frame, dep }) {
           {isServer && frame && (
             <Button variant="outline" size="sm" className="mt-2 w-full" title={HELP.k8sStatesWatch}
               onClick={() => {
-                sendHandoff('dbcanvas.statesTarget', `${stackId}/${frame.id}`)
-                location.hash = 'k8s-states'
+                location.hash = statesAddress({ src: liveSource(stackId, frame.id) })
               }}>
               <Icon.Kubernetes size={16} /> Watch Kubernetes states
             </Button>
@@ -731,7 +736,7 @@ kubectl get svc -n ${ns}`} />
       {tab === 'replication' && <ReplicationTab stackId={stackId} frame={frame} isServer={isServer} />}
       {tab === 'certs' && <CertsTab stackId={stackId} frame={frame} />}
       {tab === 'cr' && <CRFormEditor stackId={stackId} frame={frame} isServer={isServer} />}
-      {tab === 'data' && <K8sObjectEditor stackId={stackId} frame={frame} isServer={isServer} />}
+      {tab === 'data' && <K8sObjectEditor stackId={stackId} frame={frame} isServer={isServer} want={sent?.tab === 'data' ? sent : null} />}
       {tab === 'sync' && isServer && PSMDB_CLUSTERSYNC(cfg) && frame && <K3DClusterSync stackId={stackId} frame={frame} cfg={cfg} />}
       {tab === 'backup' && <K8sBackupManager stackId={stackId} frame={frame} isServer={isServer} />}
       {tab === 'logicalreplicas' && <K8sLogicalReplicas stackId={stackId} frame={frame} isServer={isServer} />}

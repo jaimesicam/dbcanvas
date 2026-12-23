@@ -255,6 +255,51 @@ var cliCommands = []cliCommand{
 			{Name: "user", Kind: "string", Value: "USER", Help: "the user prepared (default pkt-user01)"},
 			jsonFlag,
 		}},
+	{Name: "k8s ls", Args: "STACK|CLUSTER [FRAME]", Stack: 1, Service: true,
+		Summary: "every object of a Kubernetes cluster (a stack's, or one added by kubeconfig: its name or kc:ID) with its state, as the Kubernetes States board shows it, and what is in progress",
+		Flags: []cliFlag{
+			{Name: "problems", Kind: "bool", Help: "only what is broken or changing"},
+			{Name: "n", Kind: "string", Value: "NAMESPACE", Help: "only this namespace"},
+			jsonFlag,
+		}},
+	{Name: "k8s watch", Args: "STACK|CLUSTER [FRAME]", Stack: 1, Service: true,
+		Summary: "print every change in the cluster as it happens, one line each: when, which object, what changed and what it was, changed by whom; it runs until Ctrl-C",
+		Flags: []cliFlag{
+			{Name: "since", Kind: "duration", Value: "10m", Help: "begin with what the recording holds of this last while"},
+			{Name: "no-follow", Kind: "bool", Help: "print what is recorded (all of it, or --since) and end"},
+			{Name: "events", Kind: "bool", Help: "Kubernetes events too"},
+			{Name: "all", Kind: "bool", Help: "retries and counters too, which are left out otherwise"},
+			{Name: "n", Kind: "string", Value: "NAMESPACE", Help: "only this namespace"},
+			{Name: "until", Kind: "string", Value: "ready|KIND/NAME", Help: "end with exit status 0 once nothing is broken or changing, or once this object is healthy or finished"},
+			{Name: "timeout", Kind: "duration", Value: "10m", Help: "how long --until waits before it gives up with exit status 3"},
+			{Name: "json", Kind: "bool", Help: "print each change as one line of JSON"},
+		}},
+	{Name: "k8s why", Args: "STACK|CLUSTER [FRAME] KIND/NAME", Stack: 1, Service: true,
+		Summary: "why an object is not healthy, what that rests on and what would change it, e.g. pod/cluster1-pxc-2",
+		Flags: []cliFlag{
+			{Name: "n", Kind: "string", Value: "NAMESPACE", Help: "its namespace, when the name is in more than one"},
+			jsonFlag,
+		}},
+	{Name: "k8s record start", Args: "STACK|CLUSTER [FRAME]", Stack: 1, Service: true,
+		Summary: "keep recording the cluster's changes with nobody watching",
+		Flags: []cliFlag{
+			{Name: "for", Kind: "duration", Value: "8h", Default: "2h", Help: "how long, from 1m to 48h"},
+			jsonFlag,
+		}},
+	{Name: "k8s record stop", Args: "STACK|CLUSTER [FRAME]", Stack: 1, Service: true,
+		Summary: "stop that; what is recorded stays until it is too old or the stack is removed",
+		Flags:   []cliFlag{jsonFlag}},
+	{Name: "k8s record status", Args: "STACK|CLUSTER [FRAME]", Stack: 1, Service: true,
+		Summary: "whether the cluster is recorded, until when, what the recording holds, and the recordings kept of it",
+		Flags:   []cliFlag{jsonFlag}},
+	{Name: "k8s record export", Args: "STACK|CLUSTER [FRAME]", Stack: 1, Service: true,
+		Summary: "write the recording to a file that Kubernetes States opens on any DBCanvas",
+		Flags: []cliFlag{
+			{Name: "o", Kind: "string", Value: "FILE", Help: "write to FILE (- for standard output; default: the recording's name)"},
+			{Name: "since", Kind: "duration", Value: "30m", Help: "only this last while"},
+			{Name: "name", Kind: "string", Value: "NAME", Help: "the recording's name (default: the cluster and its time)"},
+			{Name: "keep", Kind: "bool", Help: "also keep it here, among the recordings of Kubernetes States"},
+		}},
 	{Name: "token create", Args: "NAME", Service: true,
 		Summary: "an API token for a script or another user of this computer",
 		Flags: []cliFlag{
@@ -453,7 +498,8 @@ func usageText() string {
 	b.WriteString(`
 Any command that needs the service starts it, in the background, and returns at once.
 It stops by itself when no stack has containers and nothing has used it for 10 minutes.
-STACK is a stack's name or id; NODE is a node's label (ps-01) or id.
+STACK is a stack's name or id; NODE is a node's label (ps-01) or id; FRAME is a Kubernetes
+cluster's label or id, needed only when the stack has several.
 Exit status: 0 on success, 1 on an error, 2 for a usage error, 3 when a deploy failed;
 exec exits with the command's own status.
 

@@ -156,10 +156,3 @@ func pktSSTFormat(b []byte) string {
 	}
 	return "binary stream"
 }
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}

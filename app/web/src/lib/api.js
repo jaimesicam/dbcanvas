@@ -2,7 +2,7 @@
 // with a `.status` property on non-2xx responses, using the server's `error`
 // field as the message when present.
 
-async function request(method, path, body) {
+export async function request(method, path, body) {
   const opts = {
     method,
     headers: { 'Content-Type': 'application/json' },

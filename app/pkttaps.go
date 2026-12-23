@@ -74,6 +74,8 @@ type pktTap struct {
 	Role          string    `json:"role,omitempty"` // its part in a path: client, server, directory… (pktpath.go)
 
 	containerID string
+	toward      string // listen on the interface that leads to this address (pktpod.go)
+	helper      string // the container tcpdump runs in, when the node cannot run it
 	req         pktCapRequest
 	raw         []byte
 	decoded     *pktDecoded
@@ -93,6 +95,8 @@ type pktTapSpec struct {
 	// and Filter is ANDed onto it. Role is the tap's part in the path (client, server…).
 	PathFilter string `json:"pathFilter,omitempty"`
 	Role       string `json:"role,omitempty"`
+	// Toward is a pod's address: the tap listens on the interface that leads to it (pktpod.go).
+	Toward string `json:"toward,omitempty"`
 }
 
 // pktKnownPortRoles is every port whose protocol the decoder reads, with that protocol.
@@ -268,6 +272,12 @@ func (a *App) pktStartTaps(ctx context.Context, c *pktCapture) {
 		wg.Add(1)
 		go func(t *pktTap) {
 			defer wg.Done()
+			if err := a.pktPrepareTap(ctx, t); err != nil {
+				c.mu.Lock()
+				t.State, t.Error = "error", err.Error()
+				c.mu.Unlock()
+				return
+			}
 			if err := a.pktEnsureTcpdump(ctx, t.containerID); err != nil {
 				c.mu.Lock()
 				t.State, t.Error = "error", "tcpdump: "+err.Error()
@@ -303,6 +313,7 @@ func (a *App) pktStartTaps(ctx context.Context, c *pktCapture) {
 // back, decodes each, and merges them.
 func (a *App) pktRunTaps(ctx context.Context, cancel context.CancelFunc, c *pktCapture) {
 	defer cancel()
+	defer a.pktDropHelpers(ctx, c)
 	// Every tap is listening: the action's traffic is in the capture (pktaction.go).
 	go a.pktRunAction(ctx, c)
 	seconds := 0

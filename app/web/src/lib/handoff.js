@@ -55,3 +55,15 @@ export function useHandoff(key, onReceive) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, visible, nudge])
 }
+
+// useHandoffWaiting calls onWaiting when something is left under key, and leaves it there: for a
+// page that has to bring the part that takes it on screen first.
+export function useHandoffWaiting(key, onWaiting) {
+  useEffect(() => {
+    const look = () => { try { if (sessionStorage.getItem(key)) onWaiting() } catch { /* storage off */ } }
+    look()
+    addEventListener('dbcanvas:handoff', look)
+    return () => removeEventListener('dbcanvas:handoff', look)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+}

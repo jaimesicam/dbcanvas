@@ -41,6 +41,9 @@ export const opSummaryApi = {
     toJSON(await fetch(`/api/stacks/${stackId}/frames/${frameId}/k3d/collect`, { method: 'POST', credentials: 'same-origin' })),
 
   downloadURL: (id) => `/api/k8sdumps/${id}/download`,
+  // A capture's own name, kept with it.
+  note: async (id, note) =>
+    toJSON(await fetch(`/api/k8sdumps/${id}/note`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note }) })),
   remove: async (id) =>
     toJSON(await fetch(`/api/k8sdumps/${id}`, { method: 'DELETE', credentials: 'same-origin' })),
 }

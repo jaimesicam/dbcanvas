@@ -234,7 +234,7 @@ func guestNeed(rt apiRoute) string {
 	if rt.Auth == authPublic {
 		return ScopeRead
 	}
-	if rt.Media == mediaWebSocket && rt.Group != gShare {
+	if rt.Media == mediaWebSocket && rt.Group != gShare && !rt.Follows {
 		return ScopeWrite
 	}
 	return routeScope(rt)

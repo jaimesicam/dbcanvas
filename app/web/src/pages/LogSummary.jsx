@@ -660,7 +660,7 @@ export function SourcesCard({ bundle, id }) {
                   {/* A log that stops is a server that carried on and had nothing to say,
                       which on a database is the good news. Saying so is what keeps a
                       healthy silent member from reading as a log that ran out. */}
-                  {src.readAt > src.lastTs + 60 && (
+                  {src.lastTs > 0 && src.readAt > src.lastTs + 60 && (
                     <span className="ml-1 opacity-70" title={`Read at ${logStamp(src.readAt, 0)}. Nothing was written between the last record and then.`}>
                       · silent for {logDur(src.readAt - src.lastTs)}
                     </span>

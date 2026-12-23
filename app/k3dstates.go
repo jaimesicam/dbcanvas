@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -147,6 +148,14 @@ type k3dStateObj struct {
 	Props      []k3dProp           `json:"props"`
 	Events     []k3dStateEvent     `json:"events,omitempty"`
 	Containers []k3dStateContainer `json:"containers,omitempty"`
+	// What the views group, sort and filter by.
+	Labels   map[string]string `json:"labels,omitempty"`
+	Node     string            `json:"node,omitempty"`     // a pod's node
+	OwnerUID string            `json:"ownerUid,omitempty"` // the controller, when the object names one
+	Restarts int               `json:"restarts,omitempty"`
+	Revision string            `json:"revision,omitempty"` // a pod's controller revision; a StatefulSet's newest
+	EventsN  int               `json:"eventsN,omitempty"`  // warnings against it in all; Events holds the newest
+	StartupN int               `json:"startupN,omitempty"` // probe failures of its start, in neither (k8sevents.go)
 }
 
 // add appends a property and lifts the object's tone to match it. Empty values are
@@ -167,17 +176,24 @@ func (o *k3dStateObj) add(key, value, tone string) {
 // raw and are decoded per kind, which keeps one narrow struct per rule instead of one
 // enormous one that is 90% irrelevant to whichever kind is in front of it.
 type k3dRawItem struct {
-	Kind     string `json:"kind"`
-	Metadata struct {
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Metadata   struct {
 		Name              string            `json:"name"`
 		Namespace         string            `json:"namespace"`
 		UID               string            `json:"uid"`
 		CreationTimestamp string            `json:"creationTimestamp"`
 		DeletionTimestamp string            `json:"deletionTimestamp"`
+		Generation        int64             `json:"generation"`
+		ResourceVersion   string            `json:"resourceVersion"`
 		Labels            map[string]string `json:"labels"`
+		Annotations       map[string]string `json:"annotations"`
+		Finalizers        []string          `json:"finalizers"`
 		OwnerReferences   []struct {
-			Kind string `json:"kind"`
-			Name string `json:"name"`
+			Kind       string `json:"kind"`
+			Name       string `json:"name"`
+			UID        string `json:"uid"`
+			Controller bool   `json:"controller"`
 		} `json:"ownerReferences"`
 	} `json:"metadata"`
 	Spec   json.RawMessage `json:"spec"`
@@ -186,6 +202,8 @@ type k3dRawItem struct {
 	// carry what matters at the top level — a ConfigMap's `data`, a Secret's `type` — and a
 	// rule that needs those should not have to be handed the bytes a second time.
 	Raw json.RawMessage `json:"-"`
+
+	memo *k8sMemo // what was read out of it already (k8smemo.go); shared by its copies
 }
 
 // UnmarshalJSON keeps the bytes it decoded from, so Raw is filled on every path that decodes
@@ -198,6 +216,13 @@ func (it *k3dRawItem) UnmarshalJSON(b []byte) error {
 	}
 	*it = k3dRawItem(a)
 	it.Raw = append(json.RawMessage(nil), b...)
+	// Spec and Status are parts of Raw: point into it instead of holding each byte twice.
+	for _, part := range []*json.RawMessage{&it.Spec, &it.Status} {
+		if i := bytes.Index(it.Raw, *part); len(*part) > 0 && i >= 0 {
+			*part = it.Raw[i : i+len(*part) : i+len(*part)]
+		}
+	}
+	it.memo = &k8sMemo{}
 	return nil
 }
 
@@ -235,22 +260,28 @@ func parseK3DStates(docs ...[]byte) []k3dStateObj {
 	return out
 }
 
-// sortK3DStates orders the canvas: by kind in k3dStateKinds order (custom resources last,
-// alphabetically), then namespace, then name. Stable across samples on purpose — a card
+// sortK3DStates orders the canvas: by kind in k3dStateKinds order, then custom resources
+// alphabetically, then the kinds that start folded; then namespace, then name. Stable across samples on purpose — a card
 // that moves because a list came back in a different order is a card you cannot watch.
 func sortK3DStates(objs []k3dStateObj) {
 	rank := map[string]int{}
 	for i, k := range k3dStateKinds {
 		rank[k3dKindSingular(k)] = i
 	}
+	rank["daemonset"] = rank["deployment"] // beside each other, told apart by name below
+	of := func(kind string) int {
+		k := strings.ToLower(kind)
+		if r, ok := rank[k]; ok {
+			return r
+		}
+		if r, ok := k8sLateKinds[k]; ok {
+			return 1000 + r // folded by default: after the custom resources
+		}
+		return 500
+	}
 	sort.SliceStable(objs, func(i, j int) bool {
 		a, b := objs[i], objs[j]
-		ra, oka := rank[strings.ToLower(a.Kind)]
-		rb, okb := rank[strings.ToLower(b.Kind)]
-		if oka != okb {
-			return oka // a known built-in kind sorts before a custom resource
-		}
-		if oka && ra != rb {
+		if ra, rb := of(a.Kind), of(b.Kind); ra != rb {
 			return ra < rb
 		}
 		if a.Kind != b.Kind {
@@ -272,7 +303,17 @@ func k3dKindSingular(resource string) string {
 // k3dStateOf applies the rule for one object's kind. Everything unknown — a custom
 // resource, a kind added later — goes through the generic reader, which is why a cluster
 // running an operator this file has never heard of still shows something useful.
+//
+// An object that has not changed is not read again: see k8smemo.go. Its Props are shared.
 func k3dStateOf(it k3dRawItem) k3dStateObj {
+	return k8sRemember(&it, "state", func() k3dStateObj {
+		o := k3dStateRead(it)
+		o.Props = o.Props[:len(o.Props):len(o.Props)]
+		return o
+	})
+}
+
+func k3dStateRead(it k3dRawItem) k3dStateObj {
 	o := k3dStateObj{
 		UID: it.Metadata.UID, Kind: it.Kind, Namespace: it.Metadata.Namespace,
 		Name: it.Metadata.Name, CreatedAt: it.Metadata.CreationTimestamp,
@@ -283,14 +324,24 @@ func k3dStateOf(it k3dRawItem) k3dStateObj {
 	if o.UID == "" { // a fixture, or an object from an API server that omitted it
 		o.UID = strings.ToLower(o.Kind) + "/" + o.Namespace + "/" + o.Name
 	}
-	for _, ref := range it.Metadata.OwnerReferences {
-		o.Owner = ref.Kind + "/" + ref.Name
-		break
+	for i, ref := range it.Metadata.OwnerReferences {
+		if i == 0 || ref.Controller {
+			o.Owner, o.OwnerUID = ref.Kind+"/"+ref.Name, ref.UID
+		}
 	}
-	switch strings.ToLower(it.Kind) {
+	o.Labels = it.Metadata.Labels
+	kind, rule := strings.ToLower(it.Kind), k8sKindRule(&it) // k8skinds.go
+	if rule != nil {
+		kind = "rule"
+	} else if !k8sBuiltinGroup(k8sGroupOf(&it)) {
+		kind = "" // another API's kind may share a built-in's name
+	}
+	switch kind {
+	case "rule":
+		rule(&o, it)
 	case "pod":
 		k3dPodState(&o, it)
-	case "statefulset", "deployment", "replicaset":
+	case "statefulset", "deployment", "replicaset", "daemonset":
 		k3dWorkloadState(&o, it)
 	case "job":
 		k3dJobState(&o, it)
@@ -449,6 +500,11 @@ func k3dPodState(o *k3dStateObj, it k3dRawItem) {
 		// still is. The number changing is what the canvas highlights.
 		o.add("Restarts", strconv.Itoa(restarts), toneWarn)
 	}
+	o.Node, o.Restarts = spec.NodeName, restarts
+	o.Revision = it.Metadata.Labels["controller-revision-hash"]
+	if o.Revision == "" {
+		o.Revision = it.Metadata.Labels["pod-template-hash"]
+	}
 	o.add("Node", spec.NodeName, "")
 	o.add("Pod IP", st.PodIP, "")
 
@@ -501,13 +557,24 @@ func k3dWorkloadState(o *k3dStateObj, it k3dRawItem) {
 	}
 	json.Unmarshal(it.Spec, &spec)
 	var st struct {
-		Replicas          int `json:"replicas"`
-		ReadyReplicas     int `json:"readyReplicas"`
-		AvailableReplicas int `json:"availableReplicas"`
-		UpdatedReplicas   int `json:"updatedReplicas"`
-		CurrentReplicas   int `json:"currentReplicas"`
+		Replicas          int    `json:"replicas"`
+		ReadyReplicas     int    `json:"readyReplicas"`
+		AvailableReplicas int    `json:"availableReplicas"`
+		UpdatedReplicas   int    `json:"updatedReplicas"`
+		CurrentReplicas   int    `json:"currentReplicas"`
+		UpdateRevision    string `json:"updateRevision"`
+		// A DaemonSet counts nodes, under names of its own.
+		Desired  int `json:"desiredNumberScheduled"`
+		NReady   int `json:"numberReady"`
+		NAvail   int `json:"numberAvailable"`
+		NUpdated int `json:"updatedNumberScheduled"`
 	}
 	json.Unmarshal(it.Status, &st)
+	if strings.EqualFold(it.Kind, "DaemonSet") {
+		st.Replicas, st.ReadyReplicas, st.AvailableReplicas, st.UpdatedReplicas = st.Desired, st.NReady, st.NAvail, st.NUpdated
+	}
+
+	o.Revision = st.UpdateRevision
 
 	want := st.Replicas
 	if spec.Replicas != nil {
@@ -854,14 +921,46 @@ var k3dStateWords = map[string]string{
 	"applied": toneOK, "complete": toneDone, "completed": toneDone, "succeeded_": toneDone,
 	"initializing": toneWarn, "starting": toneWarn, "pending": toneWarn, "creating": toneWarn,
 	"paused": toneWarn, "stopping": toneWarn, "restoring": toneWarn, "backup": toneWarn,
-	"unknown": toneWarn, "waiting": toneWarn, "requested": toneWarn,
+	"unknown": toneWarn, "waiting": toneWarn, "requested": toneWarn, "new": toneWarn, "started": toneWarn,
+	"finalizing": toneWarn, "suspended": toneWarn, "recovering": toneWarn, "resizing": toneWarn, "upgrading": toneWarn, "deleting": toneWarn,
 	"error": toneBad, "failed": toneBad, "failing": toneBad, "crashed": toneBad, "degraded": toneBad,
+	"rejected": toneBad, "walarchivingfailing": toneBad, "invalid": toneBad,
+}
+
+// k3dRunsOnce says whether a custom resource is one piece of work, a backup or a restore. "Running"
+// is then a stage of it, where on a cluster it is the state wanted.
+func k3dRunsOnce(kind string) bool {
+	k := strings.ToLower(kind)
+	return (strings.HasSuffix(k, "backup") || strings.HasSuffix(k, "restore")) && !strings.HasPrefix(k, "scheduled")
 }
 
 // k3dWordTone tones a status word, case-insensitively. "" when the word means nothing to
 // us — the row is still shown, just uncoloured.
 func k3dWordTone(s string) string {
-	return k3dStateWords[strings.ToLower(strings.TrimSpace(s))]
+	w := strings.ToLower(strings.TrimSpace(s))
+	if t, ok := k3dStateWords[w]; ok {
+		return t
+	}
+	if !strings.Contains(w, " ") {
+		return ""
+	}
+	// CloudNativePG says its phase in a sentence, and the restores of the others theirs.
+	for _, p := range k3dStatePhrases {
+		if strings.Contains(w, p.part) {
+			return p.tone
+		}
+	}
+	return ""
+}
+
+// k3dStatePhrases tones a state said in words, first match first.
+var k3dStatePhrases = []struct{ part, tone string }{
+	{"healthy state", toneOK},
+	{"unable to", toneBad}, {"cannot", toneBad}, {"failed", toneBad}, {"unrecoverable", toneBad}, {"error", toneBad},
+	{"not enough disk", toneBad}, {"unknown plugin", toneBad}, {"invalid", toneBad},
+	{"setting up", toneWarn}, {"creating", toneWarn}, {"waiting", toneWarn}, {"failing over", toneWarn}, {"switchover", toneWarn},
+	{"upgrad", toneWarn}, {"restart", toneWarn}, {"promoting", toneWarn}, {"applying", toneWarn}, {"in progress", toneWarn},
+	{"stopping", toneWarn}, {"starting", toneWarn}, {"preparing", toneWarn}, {"recovering", toneWarn}, {"online update", toneWarn},
 }
 
 // k3dIsStateKey reports whether a status field's NAME says its value is a state, which is
@@ -900,7 +999,8 @@ func k3dGenericState(o *k3dStateObj, it k3dRawItem) {
 		// StorageClass, a ServiceAccount — all of which a cluster-dump contains), it is
 		// normal, and a board of amber cards saying "no status" about objects that never
 		// have one would be noise that teaches people to ignore amber.
-		if k3dStatelessKinds[strings.ToLower(it.Kind)] {
+		// The same goes for the kinds nobody here knows: only an operator's own is expected to have one.
+		if k3dStatelessKinds[strings.ToLower(it.Kind)] || !k8sKnownGroup(k8sGroupOf(&it)) {
 			o.Summary = "—"
 			return
 		}
@@ -919,13 +1019,16 @@ func k3dGenericState(o *k3dStateObj, it k3dRawItem) {
 		if tone == "" {
 			tone = toneOK
 		}
+		if strings.EqualFold(s, "running") && k3dRunsOnce(it.Kind) {
+			tone = toneWarn
+		}
 		o.add(strings.ToUpper(key[:1])+key[1:], s, tone)
 		break
 	}
 	// The scalars beside it, in a stable order. Nested objects are flattened one level —
 	// a Percona cluster's status is `{postgres: {ready: 3, size: 3}, pgbouncer: {…}}`, and
 	// "postgres.ready 3" is exactly the row somebody watches during a failover.
-	for _, k := range sortedAnyKeys(st) {
+	for _, k := range k3dStatusKeys(st) {
 		switch k {
 		case "state", "status", "phase", "conditions", "observedGeneration", "managedFields":
 			continue
@@ -940,10 +1043,18 @@ func k3dGenericState(o *k3dStateObj, it k3dRawItem) {
 		case string, float64, bool:
 			o.add(k, k3dScalarString(v), tone(k, k3dScalarString(v)))
 		case map[string]any:
-			for _, k2 := range sortedAnyKeys(v) {
+			for _, k2 := range k3dStatusKeys(v) {
 				switch v2 := v[k2].(type) {
 				case string, float64, bool:
 					o.add(k+"."+k2, k3dScalarString(v2), tone(k2, k3dScalarString(v2)))
+				case map[string]any:
+					// One level deeper only for how many are ready: a MongoDB cluster keeps its
+					// replica sets there.
+					for _, k3 := range []string{"status", "ready", "size"} {
+						if s := k3dScalarString(v2[k3]); s != "" {
+							o.add(k+"."+k2+"."+k3, s, tone(k3, s))
+						}
+					}
 				}
 			}
 		}
@@ -973,6 +1084,12 @@ func k3dGenericState(o *k3dStateObj, it k3dRawItem) {
 			tone := k3dWordTone(status)
 			if status == "False" {
 				tone = toneWarn
+				// Off is not unhappy: MongoDB's `sharding: False` carries no reason, and
+				// `Progressing: False` is a thing that has finished.
+				msg, _ := m["message"].(string)
+				if (reason == "" && msg == "") || k3dGoodWhenFalse(typ) {
+					tone = ""
+				}
 				// A ready-ish condition that is False is the object saying it is not working.
 				if lt := strings.ToLower(typ); strings.Contains(lt, "ready") || strings.Contains(lt, "available") || strings.Contains(lt, "healthy") {
 					tone = toneBad
@@ -984,6 +1101,37 @@ func k3dGenericState(o *k3dStateObj, it k3dRawItem) {
 	if o.Summary == "" {
 		o.Summary = fmt.Sprintf("%d fields", len(o.Props))
 	}
+}
+
+// k3dGoodWhenFalse names the conditions that are about trouble or work under way.
+func k3dGoodWhenFalse(typ string) bool {
+	t := strings.ToLower(typ)
+	for _, p := range []string{"progress", "degraded", "pressure", "failed", "failure", "error", "dangling", "stalled", "resizing", "paused", "hibernation", "reconciling", "deleting"} {
+		if strings.Contains(t, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// k3dStatusKeys orders a status for reading: the states, then how many are ready of how many, then
+// the rest by name. Hashes and selectors are the operator's bookkeeping and are left out.
+func k3dStatusKeys(m map[string]any) []string {
+	var out []string
+	first := []string{"state", "status", "phase", "ready", "size", "instances", "readyInstances", "currentPrimary", "message"}
+	for _, k := range first {
+		if _, ok := m[k]; ok {
+			out = append(out, k)
+		}
+	}
+	for _, k := range sortedAnyKeys(m) {
+		lk := strings.ToLower(k)
+		if containsStr(first, k) || strings.HasSuffix(lk, "hash") || strings.HasSuffix(lk, "selectorpath") || lk == "selector" || strings.HasSuffix(lk, "resourceversion") {
+			continue
+		}
+		out = append(out, k)
+	}
+	return out
 }
 
 func k3dScalarString(v any) string {
@@ -1065,6 +1213,7 @@ func k3dAttachEvents(objs []k3dStateObj, doc []byte, max int) {
 	for i := range objs {
 		o := &objs[i]
 		if evs := byUID[o.UID]; len(evs) > 0 {
+			o.EventsN = len(evs)
 			o.Events = newest(evs)
 			continue
 		}
@@ -1072,6 +1221,7 @@ func k3dAttachEvents(objs []k3dStateObj, doc []byte, max int) {
 		// object's address, which is what `kubectl describe` matches on anyway.
 		key := strings.ToLower(o.Kind) + "/" + o.Namespace + "/" + o.Name
 		if evs := byName[key]; len(evs) > 0 {
+			o.EventsN = len(evs)
 			o.Events = newest(evs)
 		}
 	}
@@ -1107,7 +1257,17 @@ func (a *App) handleK3DStates(w http.ResponseWriter, r *http.Request) {
 	docs := [][]byte{[]byte(core)}
 	var warnings []string
 
-	if crs := k3dStateCRs[cfg.Operator]; len(crs) > 0 {
+	crs := k3dStateCRs[cfg.Operator]
+	if cfg.Operator == "" { // Kubeadm: whatever was installed on it
+		ops, ns := a.k8sFindOperators(ctx, "", dep.ContainerID)
+		for i, op := range ops {
+			if i == 0 {
+				cfg.Operator, cfg.Namespace = op, ns
+			}
+			crs = append(crs, k3dStateCRs[op]...)
+		}
+	}
+	if len(crs) > 0 {
 		out, err := a.kubectl(ctx, dep.ContainerID, "get", strings.Join(crs, ","), "-A", "-o", "json")
 		if err != nil {
 			warnings = append(warnings, "custom resources: "+lastLines(err.Error(), 120))
@@ -1182,6 +1342,11 @@ type k3dStateTarget struct {
 	Namespace string `json:"namespace,omitempty"`
 	// Kind is the frame type: "k3d" or "kubeadm".
 	Kind string `json:"kind"`
+	Src  string `json:"src"` // live:<stack>/<frame>
+	// Operators is every database operator found on a Kubeadm cluster, whose frame names none.
+	Operators []string `json:"operators,omitempty"`
+	// The recording of it, while it is being watched.
+	Recording *k8sRecording `json:"recording,omitempty"`
 }
 
 // handleK3DStateTargets lists every running Kubernetes cluster the caller can see — K3D, and
@@ -1197,6 +1362,11 @@ func (a *App) handleK3DStateTargets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"targets": a.k8sTargets(r.Context())})
+}
+
+// k8sTargets lists the running clusters of every stack.
+func (a *App) k8sTargets(rctx context.Context) []k3dStateTarget {
 	out := []k3dStateTarget{}
 	stacks, _ := a.store.ListStacks()
 	for _, s := range stacks {
@@ -1216,21 +1386,25 @@ func (a *App) handleK3DStateTargets(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				continue // not running: nothing to watch
 			}
+			t := k3dStateTarget{StackID: st.ID, StackName: st.Name, FrameID: f.ID, Label: orDefault(f.Label, f.ID),
+				Kind: f.Type, Src: fmt.Sprintf("live:%d/%s", st.ID, f.ID)}
+			t.Recording = k8sRunningRecording(t.Src)
 			if f.Type == "kubeadm" {
 				// A prepared cluster nobody has run kubeadm init on has no API server yet.
-				if !a.kubeadmInitialized(withEngine(r.Context(), a.depEngine(st, dep.NodeID)), dep.ContainerID) {
+				ctx := withEngine(rctx, a.depEngine(st, dep.NodeID))
+				if !a.kubeadmInitialized(ctx, dep.ContainerID) {
 					continue
 				}
-				out = append(out, k3dStateTarget{StackID: st.ID, StackName: st.Name, FrameID: f.ID,
-					Label: orDefault(f.Label, f.ID), Kind: f.Type})
-				continue
+				t.Operators, t.Namespace = a.k8sFindOperators(ctx, t.Src, dep.ContainerID)
+				if len(t.Operators) > 0 {
+					t.Operator = t.Operators[0]
+				}
+			} else {
+				var cfg k3dConfig
+				json.Unmarshal(dep.Config, &cfg)
+				t.Operator, t.Namespace = cfg.Operator, cfg.Namespace
 			}
-			var cfg k3dConfig
-			json.Unmarshal(dep.Config, &cfg)
-			out = append(out, k3dStateTarget{
-				StackID: st.ID, StackName: st.Name, FrameID: f.ID,
-				Label: orDefault(f.Label, f.ID), Operator: cfg.Operator, Namespace: cfg.Namespace, Kind: f.Type,
-			})
+			out = append(out, t)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -1239,7 +1413,7 @@ func (a *App) handleK3DStateTargets(w http.ResponseWriter, r *http.Request) {
 		}
 		return out[i].Label < out[j].Label
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"targets": out})
+	return out
 }
 
 // ---------------------------------------------------------------- logs and YAML
@@ -1359,7 +1533,7 @@ func (a *App) handleK3DStateLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"namespace": ns, "name": pod, "container": container,
-			"text": "", "error": lastLines(msg, 300),
+			"text": "", "error": k8sMaskLog(lastLines(msg, 300)),
 		})
 		return
 	}
@@ -1374,8 +1548,8 @@ func (a *App) handleK3DStateLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"namespace": ns, "name": pod, "container": container,
-		"text": out, "truncated": truncated, "tail": nLines,
-		"note":     lastLines(strings.TrimSpace(note), 300),
+		"text": k8sMaskLog(out), "truncated": truncated, "tail": nLines,
+		"note":     k8sMaskLog(lastLines(strings.TrimSpace(note), 300)),
 		"previous": q.Get("previous") == "1",
 		"readAt":   time.Now().UTC().Format(time.RFC3339),
 	})
@@ -1421,7 +1595,7 @@ func (a *App) handleK3DStateManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"kind": kind, "namespace": ns, "name": name, "yaml": out,
+		"kind": kind, "namespace": ns, "name": name, "yaml": k8sMaskYAML(out, kind),
 		"readAt": time.Now().UTC().Format(time.RFC3339),
 	})
 }

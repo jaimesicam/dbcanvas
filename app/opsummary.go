@@ -56,6 +56,8 @@ const opArchiveLimit = 4 << 30
 type opModel struct {
 	Source     string `json:"source"`
 	CapturedAt string `json:"capturedAt,omitempty"`
+	DumpID     int64  `json:"dumpId,omitempty"`  // an upload: the capture it was kept as
+	NotKept    string `json:"notKept,omitempty"` // an upload: why it was not
 	Kubernetes string `json:"kubernetes,omitempty"`
 	Collector  string `json:"collector,omitempty"`
 
@@ -417,6 +419,7 @@ type opFinding struct {
 	Title    string `json:"title"`
 	Detail   string `json:"detail,omitempty"`
 	Where    string `json:"where,omitempty"`
+	Kind     string `json:"kind,omitempty"` // the Kubernetes kind Where names, when it names an object
 }
 
 type opVerdict struct {
@@ -1216,19 +1219,19 @@ func parseOpOperatorLogs(m *opModel, f opFiles) {
 // pod that is crash-looping are both critical, a restart count is a warning, and a
 // collector that failed to read something is a note.
 func computeOpFindings(m *opModel) {
-	add := func(sev, title, detail, where string) {
-		m.Findings = append(m.Findings, opFinding{Severity: sev, Title: title, Detail: detail, Where: where})
+	add := func(sev, title, detail, where string, kind ...string) {
+		m.Findings = append(m.Findings, opFinding{Severity: sev, Title: title, Detail: detail, Where: where, Kind: strings.Join(kind, "")})
 	}
 
 	for _, n := range m.Nodes {
 		if !n.Ready {
-			add("critical", "Node not Ready", "The kubelet is not reporting Ready; every pod on it is at risk.", n.Name)
+			add("critical", "Node not Ready", "The kubelet is not reporting Ready; every pod on it is at risk.", n.Name, "Node")
 		}
 		if n.Unschedulable {
-			add("warning", "Node cordoned", "Marked unschedulable, so nothing new will land here.", n.Name)
+			add("warning", "Node cordoned", "Marked unschedulable, so nothing new will land here.", n.Name, "Node")
 		}
 		for _, p := range n.Pressure {
-			add("warning", "Node under "+p, "The kubelet is reporting "+p+", which evicts or blocks pods.", n.Name)
+			add("warning", "Node under "+p, "The kubelet is reporting "+p+", which evicts or blocks pods.", n.Name, "Node")
 		}
 	}
 
@@ -1239,7 +1242,7 @@ func computeOpFindings(m *opModel) {
 		add("critical",
 			fmt.Sprintf("%s %s has %d of %d replicas ready", w.Kind, w.Name, w.Ready, w.Desired),
 			"The controller has not reached its desired replica count.",
-			w.Namespace+"/"+w.Name)
+			w.Namespace+"/"+w.Name, w.Kind)
 	}
 
 	for _, p := range m.Pods {
@@ -1253,7 +1256,7 @@ func computeOpFindings(m *opModel) {
 		if detail == "" && p.Restarts > 0 {
 			detail = fmt.Sprintf("%d %s across its containers.", p.Restarts, plural(p.Restarts, "restart", "restarts"))
 		}
-		add(sev, fmt.Sprintf("Pod %s is %s", p.Name, p.Reason), detail, p.Namespace+"/"+p.Name)
+		add(sev, fmt.Sprintf("Pod %s is %s", p.Name, p.Reason), detail, p.Namespace+"/"+p.Name, "Pod")
 	}
 
 	for _, cr := range m.CRs {
@@ -1261,12 +1264,12 @@ func computeOpFindings(m *opModel) {
 		if state != "" && state != "ready" {
 			add("critical", fmt.Sprintf("%s %s is %s", cr.Kind, cr.Name, cr.State),
 				firstNonEmpty(cr.Message, "The operator has not brought this resource to ready."),
-				cr.Namespace+"/"+cr.Name)
+				cr.Namespace+"/"+cr.Name, cr.Kind)
 		}
 		for _, c := range cr.Conditions {
 			if c.Status == "True" && (c.Type == "Error" || strings.EqualFold(c.Reason, "ErrorReconcile")) {
 				add("critical", fmt.Sprintf("%s %s reports %s", cr.Kind, cr.Name, firstNonEmpty(c.Reason, c.Type)),
-					c.Message, cr.Namespace+"/"+cr.Name)
+					c.Message, cr.Namespace+"/"+cr.Name, cr.Kind)
 			}
 		}
 		for _, comp := range cr.Components {
@@ -1274,7 +1277,7 @@ func computeOpFindings(m *opModel) {
 				add("warning",
 					fmt.Sprintf("%s %s: %s is %d/%d", cr.Kind, cr.Name, comp.Name, comp.Ready, comp.Size),
 					"The operator's own status says this component is short.",
-					cr.Namespace+"/"+cr.Name)
+					cr.Namespace+"/"+cr.Name, cr.Kind)
 			}
 		}
 	}
@@ -1287,7 +1290,7 @@ func computeOpFindings(m *opModel) {
 			add("critical",
 				fmt.Sprintf("Operator error x%d", g.Count),
 				g.Message,
-				op.Namespace+"/"+op.Pod)
+				op.Namespace+"/"+op.Pod, "Pod")
 			break // the top group is the headline; the rest are in the panel
 		}
 	}
@@ -1303,11 +1306,11 @@ func computeOpFindings(m *opModel) {
 		case backupFailed(b.State):
 			add("critical", fmt.Sprintf("%s %s failed", what, b.Name),
 				firstNonEmpty(b.Error, "The operator reported state "+b.State+"."),
-				b.Namespace+"/"+b.Name)
+				b.Namespace+"/"+b.Name, b.Kind)
 		case backupRunning(b.State):
 			add("note", fmt.Sprintf("%s %s is %s", what, b.Name, b.State),
 				strings.TrimSpace(b.Destination+" "+b.Storage),
-				b.Namespace+"/"+b.Name)
+				b.Namespace+"/"+b.Name, b.Kind)
 		}
 	}
 
@@ -1335,7 +1338,7 @@ func computeOpFindings(m *opModel) {
 				fmt.Sprintf("Backup %s says %s, but %d of its pods have failed", b.Name, b.State, len(failing)),
 				"The operator retries the job, so the resource stays in a running state while every attempt fails. Pods: "+
 					strings.Join(failing, ", "),
-				b.Namespace+"/"+b.Name)
+				b.Namespace+"/"+b.Name, b.Kind)
 		}
 	}
 
@@ -1359,7 +1362,7 @@ func computeOpFindings(m *opModel) {
 		if v.Status != "" && v.Status != "Bound" {
 			add("critical", fmt.Sprintf("PersistentVolumeClaim %s is %s", v.Name, v.Status),
 				"Requested "+v.Requested+" from storage class "+firstNonEmpty(v.StorageClass, "(default)")+".",
-				v.Namespace+"/"+v.Name)
+				v.Namespace+"/"+v.Name, "PersistentVolumeClaim")
 		}
 	}
 
@@ -1380,7 +1383,7 @@ func computeOpFindings(m *opModel) {
 			if g.Seqno == "-1" && !g.SafeToBootstrap {
 				add("note", fmt.Sprintf("%s has no recorded seqno", g.Pod),
 					"grastate.dat shows seqno: -1, which means the member did not shut down cleanly or is currently running. Its position is only recoverable with mysqld --wsrep-recover.",
-					g.Namespace+"/"+g.Pod)
+					g.Namespace+"/"+g.Pod, "Pod")
 			}
 		}
 	}
@@ -1391,14 +1394,14 @@ func computeOpFindings(m *opModel) {
 			continue
 		}
 		add("critical", fmt.Sprintf("%s on %s reports errors", l.File, l.Pod),
-			strings.Join(l.Errors, "\n"), l.Namespace+"/"+l.Pod)
+			strings.Join(l.Errors, "\n"), l.Namespace+"/"+l.Pod, "Pod")
 	}
 
 	// A suspended schedule is a backup that will never run, and says nothing.
 	for _, sc := range m.Schedules {
 		if sc.Suspended {
 			add("warning", fmt.Sprintf("Scheduled job %s is suspended", sc.Name),
-				"Schedule "+sc.Schedule+" will not fire while it is suspended.", sc.Namespace+"/"+sc.Name)
+				"Schedule "+sc.Schedule+" will not fire while it is suspended.", sc.Namespace+"/"+sc.Name, "CronJob")
 		}
 	}
 
@@ -1407,7 +1410,7 @@ func computeOpFindings(m *opModel) {
 		if b.Disruptions == 0 && b.Healthy < b.Desired {
 			add("warning", fmt.Sprintf("PodDisruptionBudget %s allows no disruptions", b.Name),
 				fmt.Sprintf("%d healthy of %d desired. A node drain or rolling upgrade will block on this.", b.Healthy, b.Desired),
-				b.Namespace+"/"+b.Name)
+				b.Namespace+"/"+b.Name, "PodDisruptionBudget")
 		}
 	}
 
@@ -1416,7 +1419,7 @@ func computeOpFindings(m *opModel) {
 		if r.Stuck > 0 {
 			add("warning", fmt.Sprintf("%s has %d stale revision(s) still holding pods", r.Owner, r.Stuck),
 				"A scaled-to-zero ReplicaSet with running pods is a rollout that did not complete.",
-				r.Namespace+"/"+r.Owner)
+				r.Namespace+"/"+r.Owner, "Deployment")
 		}
 	}
 
@@ -2557,7 +2560,7 @@ func noteMissingServerLogs(m *opModel, f opFiles) {
 				Title:    fmt.Sprintf("No %s server log for %s in this capture", engine, p.Metadata.Name),
 				Detail: "pt-k8s-debug-collector copies the MySQL family's server logs off the pod filesystem but takes only one container's stdout for other engines — and not predictably the first. This pod runs " +
 					strings.Join(names, ", ") + ", so whatever its logs.txt holds, it is not the " + engine + " log.",
-				Where: ns + "/" + p.Metadata.Name,
+				Where: ns + "/" + p.Metadata.Name, Kind: "Pod",
 			})
 		}
 	}

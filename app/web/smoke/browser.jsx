@@ -34,6 +34,7 @@ import { ExpectReport as PktExpectReport } from '../src/components/packets/Expec
 import { TryIt as PktTryIt } from '../src/components/packets/TryIt.jsx'
 import { Compare as PktCompare } from '../src/components/packets/Compare.jsx'
 import K8sStates from '../src/pages/K8sStates.jsx'
+import statesBoard from './k8s-board.json'
 import { openInExplorer } from '../src/components/dbx/OpenInExplorer.jsx'
 import { evidenceTab } from '../src/lib/dbxOpen.js'
 import DatabaseExplorer from '../src/pages/DatabaseExplorer.jsx'
@@ -77,17 +78,6 @@ const gdbTarget = {
   coreDir: '/srv/coredumps/db7/cores', libDir: '/srv/coredumps/db7/libs', status: 'ready',
 }
 const statesTarget = { stackId: 8, frameId: 'f1', stackName: 'lab', label: 'k3d-00', operator: 'pg', namespace: 'pg' }
-const statesSample = {
-  capturedAt: '2026-09-12T10:00:00Z', namespaces: ['pg'], kinds: ['Pod', 'PerconaPGCluster'], warnings: [],
-  objects: [
-    { uid: 'u1', kind: 'Pod', namespace: 'pg', name: 'k3d-00-instance1-b6hr-0', tone: 'bad', summary: '5/6 Running',
-      props: [{ key: 'Phase', value: 'Running', tone: 'warn' }, { key: 'database', value: 'CrashLoopBackOff', tone: 'bad' }],
-      containers: [{ name: 'database', tone: 'bad', restarts: 7 }, { name: 'logs', tone: 'ok' }],
-      events: [{ reason: 'BackOff', message: 'Back-off restarting failed container', count: 4 }] },
-    { uid: 'u2', kind: 'PerconaPGCluster', namespace: 'pg', name: 'k3d-00', tone: 'ok', summary: 'ready',
-      props: [{ key: 'State', value: 'ready', tone: 'ok' }, { key: 'postgres.ready', value: '3' }] },
-  ],
-}
 
 // Sample Client Code mounts with a node, an endpoint and a generated project already in hand —
 // which is the state where its effects actually do something (the dependent selects snap,
@@ -203,11 +193,12 @@ const payloadFor = (url) => {
   }
   if (url.includes('/samplecode/generate')) return sampleGenerated
   if (url.includes('/k3d/states/targets')) return { targets: [statesTarget] }
+  if (/\/k8sstates\/sources/.test(url)) return { live: [{ ...statesTarget, src: `live:${statesTarget.stackId}/${statesTarget.frameId}` }], clusters: [], captures: [], uploads: [] }
   // The states board also offers kept captures as a source, so the mount fetches them.
   if (url.includes('/opsummary/dumps')) return { dumps: [{ id: 2, cluster: 'k3d-00-s9', capturedAt: '2026-09-12T15:39:39Z' }] }
   if (url.includes('/k3d/states/logs')) return { text: '2026-09-12T10:00:00Z starting\n', container: 'pxc', readAt: '2026-09-12T10:00:00Z' }
   if (url.includes('/k3d/states/manifest')) return { yaml: 'apiVersion: v1\nkind: Pod\n', readAt: '2026-09-12T10:00:00Z' }
-  if (url.includes('/k3d/states')) return statesSample
+  if (url.includes('/k8sstates/board')) return statesBoard
   if (url.includes('/k3d/debug/targets')) return { targets: [dbgTarget] }
   if (url.includes('/gdb/targets')) return { targets: [gdbTarget] }
   if (url.includes('/cores')) return { cores: [] }
@@ -258,7 +249,14 @@ window.fetch = (input) => {
 }
 // Nothing may open a socket: a page that reconnects on close would spin forever.
 class DeadSocket {
-  constructor() { this.readyState = 3 }
+  constructor(url) {
+    this.readyState = 3
+    // The states board is followed over its socket: it gets its first two messages, and nothing after.
+    if (String(url).includes('/k8sstates/ws')) {
+      setTimeout(() => [{ type: 'hello', src: 'live:8/f1', you: 1, state: 'watching', viewers: [] }, { type: 'board', board: statesBoard }]
+        .forEach((m) => this.onmessage?.({ data: JSON.stringify(m) })), 0)
+    }
+  }
   send() {} close() {} addEventListener() {} removeEventListener() {}
 }
 window.WebSocket = DeadSocket
@@ -529,9 +527,19 @@ async function driveBoardFill() {
   }
   // The board is the scrolling surface the cards sit on; it must take what is left over
   // after the toolbar rather than only as much as its content needs.
-  const board = host.querySelector('.overflow-hidden')
+  for (let i = 0; i < 40 && !host.querySelector('[data-k8s-card]'); i++) await new Promise((r) => setTimeout(r, 100))
+  const card = host.querySelector('[data-k8s-card]')
+  if (!card) throw new Error('no card was drawn')
+  const board = card.closest('.overflow-auto')
   const h = board ? board.getBoundingClientRect().height : 0
   if (h < 300) throw new Error(`the board is ${Math.round(h)}px tall inside a 700px page`)
+  // A card opened stands over the board's edge: the board under it keeps its width.
+  const w = board.getBoundingClientRect().width
+  const pod = host.querySelector('[data-k8s-card][data-tone="warn"]')
+  pod.click()
+  await new Promise((r) => setTimeout(r, 300))
+  if (!host.querySelector('[data-pane$="::why"]')) throw new Error('an amber card did not open on Why')
+  if (Math.abs(board.getBoundingClientRect().width - w) > 1) throw new Error('the pane squeezed the board')
   fillDone = true
 }
 driveBoardFill().catch((err) => record('states board fill', err))

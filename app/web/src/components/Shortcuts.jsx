@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Icon } from './Icons.jsx'
 import { explorerKeys } from '../lib/dbxKeys.js'
+import { k8sShortcuts } from '../lib/k8sKeys.js'
 
 // Shortcuts.jsx — the keyboard shortcut sheet, opened with "?" anywhere outside a text field.
 // It lists the shortcuts the app actually has; a shortcut added in a page belongs here too,
@@ -23,6 +24,7 @@ export const SHORTCUTS = [
     [['Esc'], 'Clear the selection, or close Find'],
   ] },
   ...explorerKeys(),
+  ...k8sShortcuts(),
   { area: 'Scratchboard', keys: [
     [[MOD, 'Z'], 'Bring back a closed card, cleared board or removed arrow'],
     [['Delete'], 'Close the card in front'],

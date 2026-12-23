@@ -12,6 +12,9 @@ import {
 } from '../lib/debugApi.js'
 import { useHandoff, sendHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
+import { ShowInStates } from '../components/ShowInStates.jsx'
+import { CLUSTER_KIND, debugPlan, liveSource } from '../lib/k8sHandoff.js'
+import { fmtDateTime } from '../lib/time.js'
 
 // Operator Debugger — step through a Kubernetes operator from inside DBCanvas.
 //
@@ -99,7 +102,16 @@ export default function OperatorDebugger() {
   // is loaded, whenever either of them changes.
   const [want, setWant] = useState('')
   const appliedWant = useRef(null)
-  useHandoff('dbcanvas.debugTarget', setWant)
+  // It is "<stack>/<frame>", or from Kubernetes States { target, object: { kind, ns, name }, at, by }:
+  // the object somebody asks about, and the change of it the operator wrote.
+  const [about, setAbout] = useState(null)
+  useHandoff('dbcanvas.debugTarget', (raw) => {
+    let h = { target: raw }
+    if (String(raw).startsWith('{')) { try { h = JSON.parse(raw) } catch { return } }
+    appliedWant.current = null
+    if (targets?.some((t) => targetKey(t) === h.target)) setKey(h.target)
+    setWant(h.target); setAbout(h.object ? h : null)
+  })
   useEffect(() => {
     // targets is null until the fetch above lands, so this must not assume an array.
     // An effect that throws is caught by nothing: React unmounts the root and the
@@ -183,6 +195,15 @@ export default function OperatorDebugger() {
       .catch((e) => { if (live) setErr(`Could not read ${file}: ${e.message}`) })
     return () => { live = false }
   }, [api, file])
+
+  // What handles the object somebody came for, once the operator's files are known.
+  const plan = useMemo(() => (about && about.target === key ? debugPlan(about.object, { presets: target?.presets, files, startFile: target?.startFile }) : null),
+    [about, key, target, files])
+  useEffect(() => { if (plan?.file && files.length) setFile(plan.file) }, [plan?.file, files.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const stopThere = async () => {
+    if ((state?.status || 'detached') === 'detached') { const r = await call({ cmd: 'attach' }); if (r === undefined) return }
+    send({ cmd: 'fnbreakpoint', name: plan.preset.func, on: true })
+  }
 
   // ---- following the operator ------------------------------------------------
 
@@ -280,6 +301,7 @@ export default function OperatorDebugger() {
       {targets.length === 0 ? <NoTargets /> : (
         <>
           <SessionBanner state={state} target={target} />
+          {plan && <AboutObject about={about} plan={plan} state={state} target={target} busy={busy} onStop={stopThere} onReconcile={() => call({ cmd: 'reconcile' })} onClose={() => setAbout(null)} />}
           <PanelMaximize value={maxPanel} onChange={setMaxPanel}>
           <div className="relative grid h-[calc(100vh-15rem)] min-h-[560px] grid-cols-12 gap-3 overflow-hidden">
             <div className="col-span-3 flex min-h-0 flex-col gap-3 overflow-y-auto">
@@ -342,6 +364,7 @@ export default function OperatorDebugger() {
 export function Header({ targets, value, onChange, state, busy, onAttach, onDetach, onReconcile }) {
   const status = state?.status || 'detached'
   const attached = status !== 'detached'
+  const at = (targets || []).find((t) => targetKey(t) === value)
   return (
     <div className="flex flex-wrap items-center gap-3">
       <div>
@@ -371,6 +394,7 @@ export function Header({ targets, value, onChange, state, busy, onAttach, onDeta
         <Button variant="outline" size="sm" disabled={!attached || busy === 'reconcile'} onClick={onReconcile}>
           <Icon.Both size={14} /> Force a reconcile
         </Button>
+        {at && <ShowInStates src={liveSource(at.stackId, at.frameId)} kind={CLUSTER_KIND[at.operator]} ns={at.namespace} name={at.cr} label="Show the cluster in States" />}
       </div>}
     </div>
   )
@@ -405,6 +429,29 @@ export function NoTargets() {
         </div>
       </div>
     </Card>
+  )
+}
+
+// AboutObject is what Kubernetes States sent: an object, and perhaps a change of it that the operator
+// wrote. The debugger keeps no record of passes, so it cannot show the one that wrote it; it can stop
+// at the next pass over the object's controller.
+export function AboutObject({ about, plan, state, target, busy, onStop, onReconcile, onClose }) {
+  const o = about.object
+  const set = (state?.functions || []).some((f) => f.name === plan.preset?.func)
+  return (
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs" role="status">
+      <div className="min-w-0 flex-1 basis-80">
+        <p><span className="font-medium text-fg">{`${o.kind} ${o.ns ? `${o.ns}/` : ''}${o.name}`}</span>{about.at ? `: ${about.by || 'the operator'} changed it at ${fmtDateTime(about.at)}.` : ' is handled by the code below.'}</p>
+        <p className="mt-0.5 text-muted">
+          {about.at ? 'The debugger keeps no record of past passes, so it cannot show the one that did it. ' : ''}
+          {plan.preset ? <>The code is <span className="font-medium text-fg">{plan.preset.label}</span>: {plan.preset.hint}. {set ? 'It stops there at the next pass; force a reconcile to have one now.' : 'Stop there at the next pass to see what it reads and writes.'}</> : null}
+        </p>
+      </div>
+      {plan.preset && !set && <Button size="sm" disabled={!!busy} onClick={onStop} title="The operator stops there, and manages nothing until you continue."><Icon.Bug size={13} /> Stop there</Button>}
+      {set && <Button size="sm" variant="outline" disabled={!!busy} onClick={onReconcile}><Icon.Both size={13} /> Force a reconcile</Button>}
+      <ShowInStates src={liveSource(target.stackId, target.frameId)} kind={o.kind} ns={o.ns} name={o.name} tab={about.at ? 'history' : ''} at={about.at || 0} className="self-center" />
+      <button type="button" aria-label="Close" onClick={onClose} className="self-center text-muted hover:text-fg"><Icon.Close size={13} /></button>
+    </div>
   )
 }
 

@@ -158,6 +158,7 @@ func runServer(o serveOpts) error {
 	app.startPerfSimConditions()
 	app.startPagerPanicSync()
 	app.startClusterCadetSync()
+	go app.k8sAlarmsLoop(context.Background()) // clusters somebody waits on are watched again
 	// Turns deep performance_schema instrumentation off when its time is up (activitydeep.go).
 	app.startDeepReverter()
 	// Flushes buffered token last-used stamps and reaps long-dead tokens.
@@ -242,6 +243,7 @@ func runServer(o serveOpts) error {
 	csrv := &http.Server{Handler: app.ctlSocketHandler(handler), ReadHeaderTimeout: 10 * time.Second}
 	servers = append(servers, csrv)
 	go func() { errc <- csrv.Serve(cl) }()
+	go app.k8sResumeKept(o.ctx)
 	if o.ready != nil {
 		o.ready <- addr
 		close(o.ready)
@@ -253,6 +255,7 @@ func runServer(o serveOpts) error {
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	k8sStopWatchers("") // their recordings end on a whole line
 	for _, s := range servers {
 		s.Shutdown(sctx)
 	}

@@ -1,0 +1,107 @@
+## cnpg-backup-restore
+backup [+10, +10] FAILED Backup lab-nostore failed | failed | Cannot proceed with the backup as the cluster has no backup section.
+backup [+45, +46] Backup lab-backup1 finished | done |
+restore [+48, +55] FAILED The restore of kcnpg-restored from lab-backup1 failed | failed | Instance bootstrap failed for the following Pods: kcnpg-restored-1. Check the bootstrap-instance init container logs to investigate the cause of the failure.
+restarts [+52, goes on] FAILED kcnpg-restored-1 keeps restarting | 5 restarts | In the last run, bootstrap-instance ended with exit code 1.
+## cnpg-failover
++42 kcnpg Writer: kcnpg-1 > none
++44 kcnpg Writer: none > kcnpg-2
+failover [+42, +44] The writer of kcnpg moved from kcnpg-1 to kcnpg-2 | done | Writes had nowhere to go for 2 s.
+## cnpg-restore-ok
++52 kcnpg-restored Writer: none > kcnpg-restored-1
+backup [+10, +11] Backup lab-backup4 finished | done |
+restore [+28, +52] kcnpg-restored was restored from lab-backup4 | done |
+## cnpg-rolling
++232 kcnpg Writer: kcnpg-2 > none
++246 kcnpg Writer: none > kcnpg-2
+backup [+11, +11] Backup lab-backup3 finished | done |
+restore [+29, +37] FAILED The restore of kcnpg-restored from lab-backup3 failed | failed | Instance bootstrap failed for the following Pods: kcnpg-restored-1. Check the bootstrap-instance init container logs to investigate the cause of the failure.
+restarts [+35, goes on] FAILED kcnpg-restored-1 keeps restarting | 4 restarts | In the last run, bootstrap-instance ended with exit code 1.
+update [+207, +246] kcnpg was restarted pod by pod | 3 pods done |  For new CPU or memory settings. kcnpg-2 takes the writes again after 14 s.
+scale [+261, +289] kcnpg grew from 3 to 5 | 2 of 2 new pods ready |
+scale [+300, +302] kcnpg shrank from 5 to 3 | 2 of 2 pods removed |
+## events-mount-pull
+restarts [+16, goes on] FAILED no-command keeps restarting | 4 restarts | In the last run, c could not be started: its command does not run.
+restarts [+27, goes on] FAILED live-fails keeps restarting | 5 restarts | In the last run, c was killed because its startup probe failed.
+## kubeadm-drain-rollout
+drain [+24, +58] kube02 was drained and takes pods again | 8 evicted |
+scale [+28, +31] calico-typha shrank from 2 to 1 | 1 of 1 pods removed |
+scale [+68, +68] calico-typha grew from 1 to 2 | 1 of 1 new pods ready |
+version [+73, +77] web was updated from 3.10 to 3.9 | 4 pods done |
+version [+98, goes on] FAILED web is being updated from 3.9 to no-such | 0 of 4 new pods ready | It does not progress: ReplicaSet "web-7fb5b7b769" has timed out progressing. web-7fb5b7b769-hvw89 cannot start: its container pause is in ErrImagePull.
+## pg-ops
++41 kpg Writer: kpg-instance1-kv7n-0 > kpg-instance1-9mmb-0
++102 kpg Writer: kpg-instance1-9mmb-0 > none
++128 kpg Writer: none > kpg-instance1-9mmb-0
+backup [+9, +21] Backup lab-backup1 finished | done |  The earlier run took 2 min.
+failover [+41, +41] The writer of kpg moved from kpg-instance1-kv7n-0 to kpg-instance1-9mmb-0 | done | No moment without a writer was seen.
+restore [+100, +115] kpg was restored (lab-restore1) | done |  kpg-instance1-9mmb-0 takes the writes again after 26 s.
+## pg-rolling
++48 kpg Writer: kpg-instance1-9mmb-0 > kpg-instance1-gdt2-0
+update [+10, +65] kpg instance1 was restarted pod by pod | 3 pods done |  For new CPU or memory settings. The writes moved from kpg-instance1-9mmb-0 to kpg-instance1-gdt2-0.
+scale [+86, +110] kpg grew from 3 to 4 | 1 of 1 new pods ready |
+scale [+116, +120] kpg shrank from 4 to 2 | 2 of 2 pods removed |
+## pgo-ops
++54 kpgo Writer: kpgo-instance1-lmxj-0 > kpgo-instance1-fjjb-0
++112 kpgo Writer: kpgo-instance1-fjjb-0 > kpgo-instance1-lmxj-0
++179 kpgo Writer: kpgo-instance1-lmxj-0 > none
++193 kpgo Writer: none > kpgo-instance1-lmxj-0
+backup [before, +34] Backup job kpgo-backup-sv6t finished | done |
+backup [+35, +46] Backup job kpgo-backup-9jbw finished | done |
+failover [+54, +54] The writer of kpgo moved from kpgo-instance1-lmxj-0 to kpgo-instance1-fjjb-0 | done | No moment without a writer was seen.
+update [+103, +120] kpgo instance1 was restarted pod by pod | 2 pods done |  For new CPU or memory settings. The writes moved from kpgo-instance1-fjjb-0 to kpgo-instance1-lmxj-0.
+restore [+180, +189] kpgo was restored (r1) | done |  kpgo-instance1-lmxj-0 takes the writes again after 14 s.
+## ps-ops
++53 kps Writer: none > kps-mysql-0
++157 kps Writer: kps-mysql-0 > none
++159 kps Writer: none > kps-mysql-1
++333 kps Writer: kps-mysql-1 > kps-mysql-0
++532 kps Writer: kps-mysql-0 > none
++598 kps Writer: none > kps-mysql-0
+backup [+136, +148] Backup lab-backup1 finished | done |
+failover [+157, +159] The writer of kps moved from kps-mysql-0 to kps-mysql-1 | done | Writes had nowhere to go for 2 s.
+update [+212, +378] kps-mysql was restarted pod by pod | 3 pods done |  To use a new configuration. The writes moved from kps-mysql-1 to kps-mysql-0.
+scale [+403, +481] kps-mysql grew from 3 to 5 | 2 of 2 new pods ready |
+scale [+492, +509] kps-mysql shrank from 5 to 3 | 2 of 2 pods removed |
+restore [+513, +747] kps was restored (lab-restore1) | done |  kps-mysql-0 takes the writes again after 66 s.
+## psmdb-backup-restore
+backup [+34, +39] Backup lab-backup1 finished | done |
+restore [+45, +59] kpsmdb was restored (lab-restore1) | done |
+## psmdb-failover
++11 kpsmdb Writer: kpsmdb-rs0-0 > none
++12 kpsmdb Writer: none > kpsmdb-rs0-1
+failover [+11, +12] The writer of kpsmdb moved from kpsmdb-rs0-0 to kpsmdb-rs0-1 | done | Writes had nowhere to go for 1 s.
+## psmdb-rolling
++74 kpsmdb Writer: kpsmdb-rs0-1 > none
++106 kpsmdb Writer: none > kpsmdb-rs0-1
++107 kpsmdb Writer: kpsmdb-rs0-1 > kpsmdb-rs0-2
+update [+9, +106] kpsmdb-rs0 was restarted pod by pod | 3 pods done |  For new CPU or memory settings. The writes moved from kpsmdb-rs0-1 to kpsmdb-rs0-2, and had nowhere to go for 32 s.
+scale [+134, +175] kpsmdb-rs0 grew from 3 to 5 | 2 of 2 new pods ready |
+scale [+191, +209] kpsmdb-rs0 shrank from 5 to 3 | 2 of 2 pods removed |
+## pxc-backup-restore
++88 kpxc Writer: kpxc-pxc-0 > none
++298 kpxc Writer: none > kpxc-pxc-0
+restarts [before, goes on] FAILED crasher-5644d874bb-tvg2d keeps restarting | 12 restarts | In the last run, c ended with exit code 3. Kubernetes waits 5 min before the next try.
+backup [before, +21] Backup lab-backup1 finished | done |
+backup [+10, +47] Backup lab-backup2 finished | done |  The earlier run took 6 min.
+backup [+56, +56] FAILED Backup lab-backup-bad failed | failed | Storage nowhere doesn't exist. Earlier runs took 3 min.
+restore [+76, +453] kpxc was restored (lab-restore1) | done |  kpxc-pxc-0 takes the writes again after 4 min.
+## pxc-drain
+restarts [before, goes on] FAILED crasher-5644d874bb-tvg2d keeps restarting | 14 restarts | In the last run, c ended with exit code 3. Kubernetes waits 5 min before the next try.
+drain [+9, +220] k3d-kpxc-s130-jaime-agent-0 takes pods again, its drain did not finish | 5 evicted | kpxc-pxc-1 never left it.
+## pxc-failover
++34 kpxc Writer: kpxc-pxc-0 > kpxc-pxc-2
++89 kpxc Writer: kpxc-pxc-2 > kpxc-pxc-0
+restarts [before, goes on] FAILED crasher-5644d874bb-tvg2d keeps restarting | 9 restarts | In the last run, c ended with exit code 3.
+drain [before, +5] k3d-kpxc-s130-jaime-agent-0 takes pods again, its drain did not finish | 4 evicted | kpxc-pxc-1 never left it.
+failover [+34, +34] The writer of kpxc moved from kpxc-pxc-0 to kpxc-pxc-2 | done | No moment without a writer was seen.
+failover [+89, +89] The writer of kpxc moved back from kpxc-pxc-2 to kpxc-pxc-0 | done | No moment without a writer was seen.
+## pxc-notready
+restarts [before, goes on] FAILED crasher-5644d874bb-tvg2d keeps restarting | 15 restarts | In the last run, c ended with exit code 3. Kubernetes waits 5 min before the next try.
+## pxc-rolling
++132 kpxc Writer: kpxc-pxc-0 > kpxc-pxc-2
++186 kpxc Writer: kpxc-pxc-2 > kpxc-pxc-0
+restarts [before, goes on] FAILED crasher-5644d874bb-tvg2d keeps restarting | 13 restarts | In the last run, c ended with exit code 3. Kubernetes waits 5 min before the next try.
+update [+11, +186] kpxc-pxc was restarted pod by pod | 3 pods done |  To use a new configuration. kpxc-pxc-2 took the writes while kpxc-pxc-0 was away.
+scale [+213, +364] kpxc-pxc grew from 3 to 5 | 2 of 2 new pods ready |
+scale [+376, +406] kpxc-pxc shrank from 5 to 3 | 2 of 2 pods removed |

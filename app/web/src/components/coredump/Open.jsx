@@ -10,6 +10,7 @@ import { useDialog } from '../Dialog.jsx'
 import { formatBytes } from '../../lib/gdbApi.js'
 import { classLabel, CLASS_TONE, clock } from '../../lib/coreModel.js'
 import { UploadCore, NeedsClient } from './Upload.jsx'
+import { PodCore } from './PodCore.jsx'
 
 const HOWS = [
   { id: 'live', title: 'Live core, server keeps running', text: 'The process stops for a few seconds while memory is copied. DBCanvas uses its own core writer: gcore fails on arm64 containers and hangs on a frozen server.' },
@@ -357,7 +358,9 @@ export function WhatACoreTells() {
 }
 
 // CoresHome: the Open view, put together.
-export function CoresHome({ data, error, api, openId, onOpen, onRefresh, onByHand }) {
+// pod is a database in a Kubernetes pod to take a core of ({ namespace, name, container, engine,
+// process }), sent by Kubernetes States.
+export function CoresHome({ data, error, api, openId, onOpen, onRefresh, onByHand, pod = null, onPodDone }) {
   const preparing = useMemo(() => (data?.cores || []).filter((c) => c.state === 'preparing' && c.steps?.length), [data])
   const [uploading, setUploading] = useState(false)
   const [need, setNeed] = useState(null) // Analyse on an uploaded core that needs an analysis client
@@ -381,6 +384,7 @@ export function CoresHome({ data, error, api, openId, onOpen, onRefresh, onByHan
           <Button variant="outline" aria-expanded={uploading} onClick={() => setUploading((v) => !v)}>Upload a core</Button>
         </div>
       )}
+      {pod && <PodCore pod={pod} onUpload={api?.uploads ? () => setUploading(true) : undefined} onClose={onPodDone} />}
       {uploading && <UploadCore api={api} onDone={() => onRefresh?.()} onClose={() => setUploading(false)} />}
       {need && <NeedsClient need={need} onClose={() => setNeed(null)} />}
       {removeErr && <p role="alert" className="text-xs text-danger">{removeErr}</p>}

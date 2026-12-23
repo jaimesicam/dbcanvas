@@ -41,6 +41,8 @@ type Instance struct {
 	// Story and Site are set when the instance is a story site (or finale step).
 	Story string `json:"story,omitempty"`
 	Site  string `json:"site,omitempty"`
+	// At is when it was set up (ms).
+	At int64 `json:"at,omitempty"`
 }
 
 // Draw picks the lab's variables for a seed. Variable values may use the built-ins (for
@@ -575,7 +577,11 @@ func ViewOf(l *LabFile, inst Instance) (*View, error) {
 		if err != nil {
 			return nil, err
 		}
-		v.Steps = append(v.Steps, LabStep{Title: t, Checks: append([]int(nil), st.Checks...)})
+		x, err := inst.Render(st.Expect)
+		if err != nil {
+			return nil, err
+		}
+		v.Steps = append(v.Steps, LabStep{Title: t, Checks: append([]int(nil), st.Checks...), Expect: x})
 	}
 	return v, nil
 }
@@ -583,4 +589,19 @@ func ViewOf(l *LabFile, inst Instance) (*View, error) {
 // AddonScript runs an add-on's check or install script on the control plane.
 func AddonScript(body string) string {
 	return "export KUBECONFIG=" + Kubeconfig + "\n" + body + "\n"
+}
+
+// Expected lists what the lab says will happen on the cluster, its variables filled in.
+func Expected(l *LabFile, inst Instance) []string {
+	var out []string
+	add := func(s string) {
+		if s, err := inst.Render(s); err == nil && s != "" {
+			out = append(out, s)
+		}
+	}
+	add(l.Expect)
+	for _, st := range l.Steps {
+		add(st.Expect)
+	}
+	return out
 }

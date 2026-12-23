@@ -2,6 +2,8 @@ import { StatementsHere, StatementsOf } from '../components/dbx/OpenInExplorer.j
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Card, Button } from '../components/ui.jsx'
 import { casesApi } from '../lib/casesApi.js'
+import { k8sStateUpload } from '../lib/stackApi.js'
+import { ShowInStates, StatesSource } from '../components/ShowInStates.jsx'
 import { nudgeHandoff, sendHandoff, useHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { useDialog } from '../components/Dialog.jsx'
@@ -19,13 +21,13 @@ import { fmtDateTime } from '../lib/time.js'
 const MEDIUM_SHORT = {
   'pt-stalk': 'pt-stalk', 'mysql-log': 'MySQL log', 'postgres-log': 'PG log', 'mongod-log': 'mongod log',
   'valkey-log': 'Valkey log', 'tool-log': 'tool log', 'pooler-log': 'pooler log', 'k8s-events': 'k8s events',
-  'operator-log': 'operator log', 'slow-log': 'slow log', ftdc: 'FTDC', 'cluster-dump': 'cluster dump',
+  'operator-log': 'operator log', 'slow-log': 'slow log', ftdc: 'FTDC', 'cluster-dump': 'cluster dump', 'k8s-states': 'k8s recording',
   packets: 'packets', 'core-dump': 'core dump', paste: 'paste', unknown: 'no reader',
 }
 // The validated categorical palette (components/TimeChart.jsx), one colour per medium family.
 const MEDIUM_COLOR = {
   'pt-stalk': '#2a78d6', 'mysql-log': '#1baf7a', 'postgres-log': '#1baf7a', 'mongod-log': '#1baf7a', 'valkey-log': '#1baf7a',
-  'tool-log': '#eda100', 'pooler-log': '#eda100', 'k8s-events': '#4a3aa7', 'operator-log': '#4a3aa7', 'cluster-dump': '#4a3aa7',
+  'tool-log': '#eda100', 'pooler-log': '#eda100', 'k8s-events': '#4a3aa7', 'operator-log': '#4a3aa7', 'cluster-dump': '#4a3aa7', 'k8s-states': '#4a3aa7',
   ftdc: '#e87ba4', packets: '#eb6834', 'core-dump': '#e34948', 'slow-log': '#008300', paste: '#888', unknown: '#888',
 }
 
@@ -437,6 +439,11 @@ function Chip({ it, c, hover, setHover, onError }) {
 }
 
 async function openInReader(c, it, onError) {
+  if (it.link?.kind === 'k8s' && it.link.href) {
+    // sent from Kubernetes States: back to that recording, moment and object (k8sevidence.go)
+    location.hash = it.link.href.replace(/^#/, '')
+    return
+  }
   if (it.link?.kind === 'core' && it.link.core) {
     // sent from the Core dump page: back to that core's view, and to the reader, section or wait
     // root the item holds (coreinvestigation.go; CoreViews.jsx linkTarget)
@@ -559,6 +566,15 @@ function overlaps(items) {
   return out
 }
 
+// DumpLinks opens a cluster dump kept here in Kubernetes States, which reads it as an uploaded one.
+function DumpLinks({ c, it }) {
+  const find = async () => {
+    const r = await k8sStateUpload(new File([await casesApi.blob(c.id, it.id)], it.name))
+    return `upload:${r.upload}`
+  }
+  return <StatesSource value={{ find }}><ShowInStates label="Open in Kubernetes States" className="block text-left !text-[10px] font-normal" /></StatesSource>
+}
+
 function EvidenceTable({ c, nodeName, onTag, onRemove, win, ask, onError }) {
   const items = win ? c.items.filter((it) => !it.window?.from || (it.window.to >= win.from && it.window.from <= win.to)) : c.items
   return (
@@ -578,6 +594,12 @@ function EvidenceTable({ c, nodeName, onTag, onRemove, win, ask, onError }) {
                     Open the core: {it.link.label || it.link.core}
                   </button>
                 )}
+                {it.link?.kind === 'k8s' && it.link.href && (
+                  <button type="button" className="block text-left text-[10px] text-primary hover:underline" onClick={() => openInReader(c, it, onError)}>
+                    Open in Kubernetes States: {it.link.label}
+                  </button>
+                )}
+                {it.medium === 'cluster-dump' && <DumpLinks c={c} it={it} />}
                 {STATEMENT_MEDIA.has(it.medium) && <StatementsOf {...evidenceSource(c, it)} size={it.size} fetchText={() => casesApi.text(c.id, it.id)} />}
                 {it.facts?.summary && <div className="text-[10px] text-muted">{it.facts.summary}</div>}
                 {(it.facts?.notes || []).map((n, i) => <div key={i} className="text-[10px] text-muted">{n}</div>)}

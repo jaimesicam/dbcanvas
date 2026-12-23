@@ -777,20 +777,19 @@ export const HELP = {
   uiResetView: 'Fit the whole stack in the canvas (or double-click empty canvas), for when you have panned or zoomed somewhere you cannot find your way back from.',
   // --- Kubernetes States ---------------------------------------------------
   k8sStates:
-    'A live board of every object in a Kubernetes cluster, sampled on a timer. A card is red when the object itself ' +
-    'says it is broken — a Failed pod, a container in CrashLoopBackOff, a Lost claim, a custom resource in error — ' +
-    'and the property row that says so is red inside it. A value that changed since the last sample is lit for a few ' +
-    'seconds and shows what it changed from, which is how a failover or a rolling restart becomes something you can ' +
-    'watch rather than reconstruct. An object that disappears is kept, greyed out, until you dismiss it. ' +
-    'The same board can be drawn from a pt-k8s-debug-collector capture kept by Diagnostics, or from a cluster-dump ' +
-    'uploaded from your machine — a cluster this installation has never seen reads exactly the same, and two ' +
-    'captures can be compared against each other.',
-  k8sStatesPin:
-    'Keep this object\'s detail on screen while you click through the others. Pinned details keep updating and keep ' +
-    'highlighting their changes, so you can watch a custom resource and the pod it is restarting at the same time.',
+    'What a Kubernetes cluster is doing, kept open while something happens. A card is red when the object itself says it is ' +
+    'broken, amber when it is on its way or short of its target; nothing DBCanvas works out changes a colour. What it works out ' +
+    'stands beside the card: why it is not healthy, "because of" for what it waits on, "affects" for how many wait on it. ' +
+    'Press a card for Why, its logs, YAML and history. Owners shows each cluster or workload with its pods in the order they are ' +
+    'restarted, Nodes what runs where, Table every object as a row. Every change is recorded: drag back on the Recorder to see the ' +
+    'board as it was. The page only reads. Press ? for its keys.',
+  k8sQuery:
+    'What is on the board. Plain words match anywhere: names, kinds, values. Fields: namespace:pxc, kind:pod (or po, sts, pvc, svc), tone:warn ' +
+    '(bad, warn, ok, done, gone), node:, owner:cluster1, label:app=haproxy, name:, restarts>3, changed<10m, age>1d. A comma is "or", ' +
+    '* stands for anything, a minus leaves out (-kind:service), and quotes keep words together. The star saves a query for this cluster.',
   k8sStatesWatch:
-    'Open this cluster on the Kubernetes States canvas — every pod, workload, claim, service and custom resource on ' +
-    'one board, with what is broken in red and what just changed lit up.',
+    'Open this cluster in Kubernetes States: every pod, workload, claim, Service and custom resource on ' +
+    'one board, with what is broken in red and why, and every change recorded from then on.',
   uiSaveState: 'The canvas saves itself after every change.',
   uiTTL: 'When this stack is torn down automatically. Click to extend it or to end it sooner.',
   uiStackStatus: 'Whether this design is deployed and its containers are up.',

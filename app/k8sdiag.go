@@ -31,7 +31,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -91,6 +90,9 @@ type k8sDump struct {
 	Note       string `json:"note"`
 	Path       string `json:"-"`
 	StackName  string `json:"stackName,omitempty"`
+	// An uploaded capture (k8suploads.go) has no stack: when it arrived and its file's name.
+	UploadedAt string `json:"uploadedAt,omitempty"`
+	FileName   string `json:"fileName,omitempty"`
 }
 
 // k8sDumpDir sits beside the SQLite file, like the pt-stalk archives: one volume
@@ -133,8 +135,9 @@ func (s *Store) K8sDumps(stackID int64, frameID string) ([]k8sDump, error) {
 func (s *Store) AllK8sDumps() ([]k8sDump, error) {
 	rows, err := s.db.Query(
 		`SELECT d.id, d.stack_id, d.frame_id, d.cluster, d.operator, d.captured_at,
-		        d.size_bytes, d.note, d.path, COALESCE(st.name,'')
+		        d.size_bytes, d.note, d.path, COALESCE(st.name,''), COALESCE(u.uploaded_at,''), COALESCE(u.file_name,'')
 		   FROM k8s_dumps d LEFT JOIN stacks st ON st.id = d.stack_id
+		   LEFT JOIN k8s_dump_uploads u ON u.dump_id = d.id
 		  ORDER BY d.captured_at DESC, d.id DESC`)
 	if err != nil {
 		return nil, err
@@ -144,7 +147,7 @@ func (s *Store) AllK8sDumps() ([]k8sDump, error) {
 	for rows.Next() {
 		var d k8sDump
 		if err := rows.Scan(&d.ID, &d.StackID, &d.FrameID, &d.Cluster, &d.Operator,
-			&d.CapturedAt, &d.SizeBytes, &d.Note, &d.Path, &d.StackName); err != nil {
+			&d.CapturedAt, &d.SizeBytes, &d.Note, &d.Path, &d.StackName, &d.UploadedAt, &d.FileName); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -168,14 +171,18 @@ func scanK8sDumps(rows *sql.Rows) ([]k8sDump, error) {
 func (s *Store) K8sDump(id int64) (k8sDump, error) {
 	var d k8sDump
 	err := s.db.QueryRow(
-		`SELECT id, stack_id, frame_id, cluster, operator, captured_at, size_bytes, note, path
-		   FROM k8s_dumps WHERE id=?`, id).
+		`SELECT d.id, d.stack_id, d.frame_id, d.cluster, d.operator, d.captured_at, d.size_bytes, d.note, d.path,
+		        COALESCE(u.uploaded_at,''), COALESCE(u.file_name,'')
+		   FROM k8s_dumps d LEFT JOIN k8s_dump_uploads u ON u.dump_id = d.id WHERE d.id=?`, id).
 		Scan(&d.ID, &d.StackID, &d.FrameID, &d.Cluster, &d.Operator,
-			&d.CapturedAt, &d.SizeBytes, &d.Note, &d.Path)
+			&d.CapturedAt, &d.SizeBytes, &d.Note, &d.Path, &d.UploadedAt, &d.FileName)
 	return d, err
 }
 
 func (s *Store) DeleteK8sDump(id int64) error {
+	if _, err := s.db.Exec(`DELETE FROM k8s_dump_uploads WHERE dump_id=?`, id); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`DELETE FROM k8s_dumps WHERE id=?`, id)
 	return err
 }
@@ -273,6 +280,7 @@ func (a *App) keepK8sDump(st Stack, frame designFrame, server Deployment, data [
 		return k8sDump{}, err
 	}
 	d.ID = id
+	a.k8sMarkCapture(d)
 	return d, nil
 }
 
@@ -311,13 +319,19 @@ func (a *App) handleK8sCollectStart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "the cluster's server node is not running")
 		return
 	}
+	a.k8sStartCollect(r.Context(), st, frame, dep)
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
+}
+
+// k8sStartCollect starts a capture in the background, and says no when one
+// runs already. The bell says how it ended.
+func (a *App) k8sStartCollect(ctx context.Context, st Stack, frame designFrame, dep Deployment) bool {
 	key := k8sCollectKey(st.ID, frame.ID)
 	if v, loaded := a.captures.Load(key); loaded && v.(*captureState).Status == captureRunning {
-		writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
-		return
+		return false
 	}
 	a.captures.Store(key, &captureState{Status: captureRunning, Started: time.Now().UTC().Format(time.RFC3339)})
-	eng := a.engCtx(r.Context())
+	eng := a.engCtx(ctx)
 	go func() {
 		ctx, cancel := context.WithTimeout(withEngine(context.Background(), eng), k8sCollectTimeout)
 		defer cancel()
@@ -347,7 +361,7 @@ func (a *App) handleK8sCollectStart(w http.ResponseWriter, r *http.Request) {
 		a.notifyStack(st.ID, "capture.done", "success", "Cluster dump ready",
 			st.Name+": "+state.Message+". Open it in Diagnose, Operator Summary.", "")
 	}()
-	writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
+	return true
 }
 
 // handleK8sDumps lists the dumps kept for one cluster.
@@ -406,11 +420,12 @@ func (a *App) handleK8sDumpDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleK8sDumpDelete(w http.ResponseWriter, r *http.Request) {
-	d, _, ok := a.loadOwnedDump(w, r)
+	d, ok := a.k8sDumpOfPath(w, r)
 	if !ok {
 		return
 	}
 	os.Remove(d.Path)
+	k8sForgetArchive(d.Path)
 	if err := a.store.DeleteK8sDump(d.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
@@ -489,7 +504,11 @@ func (a *App) handleOpSummaryFromDump(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	m, err := a.opAnalyse(data, d.Cluster+" · "+d.CapturedAt, "node", d.StackID, d.Cluster)
+	origin := "node"
+	if d.UploadedAt != "" {
+		origin = "upload"
+	}
+	m, err := a.opAnalyse(data, d.label(), origin, d.StackID, d.Cluster)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -504,28 +523,9 @@ func (a *App) handleOpSummaryUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	if err := r.ParseMultipartForm(96 << 20); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid upload")
+	data, name, ok := k8sUploadedFile(w, r)
+	if !ok {
 		return
-	}
-	file, hdr, err := r.FormFile("file")
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "no file provided")
-		return
-	}
-	defer file.Close()
-	// Kept clear of opArchiveLimit: a gzipped cluster-dump is roughly a tenth of its
-	// uncompressed size, so the uncompressed check stays the one that fires — it is the
-	// one that reports the size honestly. LimitReader truncates silently, so a cap set
-	// too low here surfaces as a corrupt archive rather than as a size error.
-	data, err := io.ReadAll(io.LimitReader(file, 1<<30))
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "read upload: "+err.Error())
-		return
-	}
-	name := "uploaded archive"
-	if hdr != nil && hdr.Filename != "" {
-		name = hdr.Filename
 	}
 	// Registered as a Log Summary bundle like any capture: an archive from a
 	// cluster this installation has never seen gets the same timeline.
@@ -533,6 +533,12 @@ func (a *App) handleOpSummaryUpload(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// Kept like a capture taken here. One that cannot be is still read, and says so.
+	if d, err := a.keepK8sUpload(name, data); err != nil {
+		m.NotKept = err.Error()
+	} else {
+		m.CapturedAt, m.DumpID = d.CapturedAt, d.ID
 	}
 	writeJSON(w, http.StatusOK, m)
 }

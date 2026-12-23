@@ -361,7 +361,10 @@ type LabFile struct {
 	// its checks by their 1-based number in checks:, as the lab page numbers them; a check
 	// belongs to at most one step, and checks in no step are shown after the steps.
 	Steps []LabStep `yaml:"steps" json:"steps,omitempty"`
-	Reset string    `yaml:"reset" json:"reset"`
+	// Expect names what Kubernetes States should see happen while the lab is done:
+	// "drain {{node}}", "update web". A step may name its own.
+	Expect string `yaml:"expect" json:"expect,omitempty"`
+	Reset  string `yaml:"reset" json:"reset"`
 	// Solve is the reference solution as a script, run by the self-test (never shown).
 	Solve string `yaml:"solve" json:"solve"`
 }
@@ -375,7 +378,11 @@ const AreaNone = "none"
 type LabStep struct {
 	Title  string `yaml:"title" json:"title"`
 	Checks []int  `yaml:"checks" json:"checks"`
+	Expect string `yaml:"expect" json:"expect,omitempty"`
 }
+
+// expectRe is an operation as Kubernetes States knows it, and the object it happens to.
+var expectRe = regexp.MustCompile(`^(drain|update|scale|backup|restore|failover|restarts|resize|certificate)( \S+)?$`)
 
 // AddonFile is addons/<name>.yaml: something a skill needs on the cluster, installed by
 // DBCanvas the first time a lab of that skill starts.
@@ -1317,8 +1324,14 @@ func checkLab(p *Pack, id string, l *LabFile, skills map[string]*SkillFile, bad 
 	default:
 		bad("%s: kind is exercise or drill, or left out", where)
 	}
+	if l.Expect != "" && !expectRe.MatchString(l.Expect) {
+		bad("%s: expect %q is not an operation and an object, like \"drain {{node}}\"", where, l.Expect)
+	}
 	owner := map[int]int{}
 	for si, st := range l.Steps {
+		if st.Expect != "" && !expectRe.MatchString(st.Expect) {
+			bad("%s: step %d: expect %q is not an operation and an object", where, si+1, st.Expect)
+		}
 		if strings.TrimSpace(st.Title) == "" || len(st.Checks) == 0 {
 			bad("%s: step %d needs a title and at least one check", where, si+1)
 		}

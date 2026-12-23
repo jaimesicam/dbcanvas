@@ -45,7 +45,7 @@ func TestEveryRouteIsDocumented(t *testing.T) {
 func TestRoutePathsAreWellFormed(t *testing.T) {
 	for _, rt := range apiRoutes() {
 		switch rt.Method {
-		case "GET", "POST", "PUT", "DELETE":
+		case "GET", "POST", "PUT", "PATCH", "DELETE":
 		default:
 			t.Errorf("%s: unexpected method %q", rt.Pattern(), rt.Method)
 		}
@@ -102,6 +102,12 @@ func TestAdminRoutesUnchanged(t *testing.T) {
 		// that records each reveal: admin, deliberately (spec 12, corereaders_secrets.go).
 		"POST /api/gdb/cores/{core}/readers/{rid}/reveal": true,
 		"GET /api/system/audit":                           true,
+		// A kubeconfig is a credential for a cluster outside this installation (k8skubeconfig.go).
+		"POST /api/k8sstates/clusters":             true,
+		"POST /api/k8sstates/clusters/contexts":    true,
+		"PUT /api/k8sstates/clusters/{kid}":        true,
+		"POST /api/k8sstates/clusters/{kid}/check": true,
+		"DELETE /api/k8sstates/clusters/{kid}":     true,
 	}
 	got := map[string]bool{}
 	for _, rt := range apiRoutes() {
@@ -188,6 +194,8 @@ func TestRouteScopes(t *testing.T) {
 		{"POST /api/datagen/stacks/{id}/nodes/{nid}/generate", ScopeWrite},
 		{"PUT /api/system/settings", ScopeAdmin},
 		{"GET /api/system/settings", ScopeRead},
+		{"GET /api/k8sstates/ws", ScopeRead}, // Follows: shows what a GET would
+		{"GET /api/k8sstates/stream/ws", ScopeRead},
 	}
 	for _, c := range cases {
 		rt, ok := byPattern[c.pattern]
@@ -196,6 +204,16 @@ func TestRouteScopes(t *testing.T) {
 		}
 		if got := routeScope(rt); got != c.want {
 			t.Errorf("%s: scope %q, want %q", c.pattern, got, c.want)
+		}
+	}
+}
+
+// TestFollowsIsForTheStatesSockets: a socket that hands over a shell or a debugger must never be
+// marked as one that only shows.
+func TestFollowsIsForTheStatesSockets(t *testing.T) {
+	for _, rt := range apiRoutes() {
+		if rt.Follows && (rt.Media != mediaWebSocket || !strings.HasPrefix(rt.Path, "/api/k8sstates/")) {
+			t.Errorf("%s is marked as one that only follows", rt.Pattern())
 		}
 	}
 }

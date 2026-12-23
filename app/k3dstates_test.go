@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -783,36 +784,6 @@ func TestPodFilesOutOfACapture(t *testing.T) {
 	}
 }
 
-// An uploaded archive is held briefly, and only so many at once.
-func TestUploadedArchivesAreHeldBriefly(t *testing.T) {
-	k3dStateUploads.Range(func(k, _ any) bool { k3dStateUploads.Delete(k); return true })
-	tok := k3dStateUploadKeep("a.tar.gz", []byte("one"))
-	if tok == "" {
-		t.Fatal("no token")
-	}
-	if _, _, ok := k3dStateUploadGet(tok); !ok {
-		t.Error("the archive cannot be read back")
-	}
-	if _, _, ok := k3dStateUploadGet("nonsense"); ok {
-		t.Error("a made-up token resolved")
-	}
-	// Only so many at once: these are whole archives held in memory.
-	for i := 0; i < k3dStateUploadsHeld+1; i++ {
-		k3dStateUploadKeep("b.tar.gz", []byte("two"))
-	}
-	n := 0
-	k3dStateUploads.Range(func(_, _ any) bool {
-		n++
-		return true
-	})
-	if n > k3dStateUploadsHeld {
-		t.Errorf("%d archives held, cap is %d", n, k3dStateUploadsHeld)
-	}
-	if _, _, ok := k3dStateUploadGet(tok); ok {
-		t.Error("the oldest archive should have been evicted")
-	}
-}
-
 // An archive that is not a cluster-dump must fail as one, not produce an empty board.
 func TestARandomTarballIsNotACaptureForTheBoard(t *testing.T) {
 	if _, err := readOpArchive(tarGz(t, map[string]string{"notes.txt": "hello"})); err != nil {
@@ -964,9 +935,16 @@ func TestStatuslessKindsAreNeutral(t *testing.T) {
 		t.Errorf("a ClusterRole came out %q/%q", o.Tone, o.Summary)
 	}
 	// A custom resource with no status is the opposite: the operator has not touched it.
-	cr := mustOne(t, []byte(`{"items":[{"kind":"PerconaXtraDBCluster","metadata":{"name":"c","namespace":"pxc"}}]}`))
+	cr := mustOne(t, []byte(`{"items":[{"apiVersion":"pxc.percona.com/v1","kind":"PerconaXtraDBCluster","metadata":{"name":"c","namespace":"pxc"}}]}`))
 	if cr.Tone != toneWarn || cr.Summary != "no status" {
 		t.Errorf("an untouched custom resource came out %q/%q", cr.Tone, cr.Summary)
+	}
+	// Kubernetes' own configuration, and what nobody here knows, may have none for good.
+	for _, raw := range []string{`{"apiVersion":"k3s.cattle.io/v1","kind":"Addon","metadata":{"name":"coredns"}}`,
+		`{"apiVersion":"flowcontrol.apiserver.k8s.io/v1","kind":"FlowSchema","metadata":{"name":"probes"},"status":{"conditions":[{"type":"Dangling","status":"False","reason":"Found","message":"x"}]}}`} {
+		if o := mustOne(t, []byte(`{"items":[`+raw+`]}`)); o.Tone == toneWarn {
+			t.Errorf("%s came out %q/%q", o.Kind, o.Tone, o.Summary)
+		}
 	}
 }
 
@@ -1007,6 +985,7 @@ func TestVolumeCronJobAndBudgetRules(t *testing.T) {
 // k3dUploadFixture posts the fixture archive the way the page does and returns its token.
 func k3dUploadFixture(t *testing.T, app *App, cookie *http.Cookie) string {
 	t.Helper()
+	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "dbcanvas.db"))
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	w, err := mw.CreateFormFile("file", "cluster-dump.tar.gz")

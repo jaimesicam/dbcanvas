@@ -1,8 +1,8 @@
 // k8sStates.js — the model behind the Kubernetes States canvas.
 //
-// The server samples a cluster (app/k3dstates.go) and hands back a flat list of objects,
-// each with a tone, a summary and a few toned properties. That is a photograph. This file
-// is what turns a series of photographs into something worth watching:
+// The server hands back a cluster's objects (app/k3dstates.go), each with a tone, a summary and
+// a few toned properties. That is a photograph. This file is what turns a series of photographs
+// into something worth watching (lib/k8sBoard.js relates, groups and searches what is on it):
 //
 //   - what is NEW since the last sample (it should arrive with a flash, not appear as if
 //     it had always been there)
@@ -54,6 +54,46 @@ export function emptyModel() {
   return { objects: [], byKey: new Map(), capturedAt: '', samples: 0 }
 }
 
+// mergeObject is one object's card after a new reading of it, given the card it had (or none).
+export function mergeObject(was, o, now) {
+  const key = objKey(o)
+  if (!was || was.gone) {
+    return { ...o, key, firstSeen: now, updatedAt: now, changed: {}, gone: null, toneChangedAt: 0 }
+  }
+  const before = propsOf(was)
+  const after = propsOf(o)
+  // Carry the previous highlights forward: the next reading comes before they fade, and
+  // dropping them would make a change visible for exactly one frame.
+  const changed = { ...was.changed }
+  let touched = false
+  for (const [k, v] of after) {
+    if (before.has(k) && before.get(k) === v) continue
+    // A property that was not there before is a change, but with nothing to show as its
+    // previous value — `from` stays null and the row says "new" rather than "was …".
+    changed[k] = { at: now, from: before.has(k) ? before.get(k) : null }
+    touched = true
+  }
+  for (const [k] of before) {
+    // A row that disappeared — a container that stopped waiting, a condition that
+    // cleared. Worth marking the object as having moved, but there is no row left to
+    // light up, so it is not recorded as a property change.
+    if (!after.has(k)) touched = true
+  }
+  return {
+    ...o,
+    key,
+    firstSeen: was.firstSeen,
+    updatedAt: touched || was.tone !== o.tone ? now : was.updatedAt,
+    changed,
+    gone: null,
+    toneChangedAt: was.tone !== o.tone ? now : was.toneChangedAt || 0,
+    prevTone: was.tone !== o.tone ? was.tone : was.prevTone,
+  }
+}
+
+// tombstone is a card whose object is gone.
+export const tombstone = (was, now) => (was.gone ? was : { ...was, gone: now, tone: 'gone', updatedAt: now })
+
 // mergeStates folds one sample into the model.
 //
 // Tombstones are the interesting half. An object missing from a sample is NOT removed: it
@@ -70,47 +110,13 @@ export function mergeStates(prev, sample, now = Date.now()) {
   for (const o of sample?.objects ?? []) {
     const key = objKey(o)
     seen.add(key)
-    const was = previous.get(key)
-    if (!was || was.gone) {
-      objects.push({ ...o, key, firstSeen: now, updatedAt: now, changed: {}, gone: null, toneChangedAt: 0 })
-      continue
-    }
-    const before = propsOf(was)
-    const after = propsOf(o)
-    // Carry the previous highlights forward: a 5s poll with a 12s highlight means most
-    // changes are still lit when the next sample lands, and dropping them would make a
-    // change visible for exactly one frame.
-    const changed = { ...was.changed }
-    let touched = false
-    for (const [k, v] of after) {
-      if (before.has(k) && before.get(k) === v) continue
-      // A property that was not there before is a change, but with nothing to show as its
-      // previous value — `from` stays null and the row says "new" rather than "was …".
-      changed[k] = { at: now, from: before.has(k) ? before.get(k) : null }
-      touched = true
-    }
-    for (const [k] of before) {
-      // A row that disappeared — a container that stopped waiting, a condition that
-      // cleared. Worth marking the object as having moved, but there is no row left to
-      // light up, so it is not recorded as a property change.
-      if (!after.has(k)) touched = true
-    }
-    objects.push({
-      ...o,
-      key,
-      firstSeen: was.firstSeen,
-      updatedAt: touched || was.tone !== o.tone ? now : was.updatedAt,
-      changed,
-      gone: null,
-      toneChangedAt: was.tone !== o.tone ? now : was.toneChangedAt || 0,
-      prevTone: was.tone !== o.tone ? was.tone : was.prevTone,
-    })
+    objects.push(mergeObject(previous.get(key), o, now))
   }
 
   // Everything the model knew that this sample did not mention.
   for (const was of prev?.objects ?? []) {
     if (seen.has(was.key)) continue
-    objects.push(was.gone ? was : { ...was, gone: now, tone: 'gone', updatedAt: now })
+    objects.push(tombstone(was, now))
   }
 
   const byKey = new Map(objects.map((o) => [o.key, o]))
@@ -178,37 +184,7 @@ export function filterStates(objects, { namespace = '', hidden = null, query = '
   })
 }
 
-// SECONDARY_KINDS are on the board but not in front of you.
-//
-// A pt-k8s-debug-collector capture contains every resource the API server serves, and a live
-// cluster can be sampled for nearly as much — which is right, because the alternative is a
-// tool that quietly decides what you are allowed to look at. But a real cluster has 468
-// ClusterRoles and two StatefulSets, and a board that opens with the ClusterRoles is a board
-// nobody scrolls. So these kinds start hidden, with their chip showing the count, one click
-// from being there. Nothing is dropped; the default is just an opinion about what a database
-// person came to look at.
-export const SECONDARY_KINDS = new Set([
-  'ReplicaSet', 'ControllerRevision', 'Endpoints', 'EndpointSlice', 'Lease', 'Event',
-  'ConfigMap', 'Secret', 'ServiceAccount', 'StorageClass', 'Namespace', 'PodTemplate',
-  'Role', 'RoleBinding', 'ClusterRole', 'ClusterRoleBinding', 'NetworkPolicy',
-  'PriorityClass', 'RuntimeClass', 'IngressClass', 'LimitRange', 'ResourceQuota',
-  'CustomResourceDefinition', 'APIService', 'ComponentStatus', 'VolumeAttachment',
-  'CSIDriver', 'CSINode', 'MutatingWebhookConfiguration', 'ValidatingWebhookConfiguration',
-])
-
-// hiddenByDefault keeps whatever the reader has already decided and hides only kinds this
-// board has not seen before — so turning ClusterRoles on and then reloading does not turn
-// them off again, and a kind that appears mid-session still arrives hidden.
-export function hiddenByDefault(kinds, seen = null, hidden = null) {
-  const nextSeen = new Set(seen || [])
-  const nextHidden = new Set(hidden || [])
-  for (const k of kinds || []) {
-    if (nextSeen.has(k)) continue
-    nextSeen.add(k)
-    if (SECONDARY_KINDS.has(k)) nextHidden.add(k)
-  }
-  return { seen: nextSeen, hidden: nextHidden }
-}
+export { SECONDARY_KINDS, hiddenByDefault } from './k8sKinds.js'
 
 // countKinds is what each chip shows: how many of that kind are on the board, before the
 // kind filter itself is applied.
@@ -282,16 +258,19 @@ export function sortContainers(containers) {
     .map(({ c }) => c)
 }
 
-// defaultContainer is the one a log pane opens on: the worst, or the first real container.
+// The container a pod is there for, before its helpers: a PXC pod declares logs and logrotate first.
+const MAIN = ['pxc', 'mysql', 'mongod', 'mongos', 'database', 'postgres', 'haproxy', 'proxysql', 'router', 'pgbouncer', 'manager']
+const mainOf = (list) => list.find((c) => MAIN.includes(c.name)) || list[0]
+
+// defaultContainer is the one a log pane opens on: the worst, or the main one.
 // '' when the pod reports none, which means kubectl picks for us — the right answer for a
 // single-container pod.
 export function defaultContainer(containers) {
   const sorted = sortContainers(containers)
   if (sorted.length === 0) return ''
   const worst = sorted[0]
-  if (worst.tone === 'bad' || worst.tone === 'warn') return worst.name
-  const real = sorted.find((c) => !c.init)
-  return (real || sorted[0]).name
+  if (worst.tone === 'bad' || worst.tone === 'warn') return mainOf(sorted.filter((c) => c.tone === worst.tone)).name
+  return (mainOf(sorted.filter((c) => !c.init)) || worst).name
 }
 
 // defaultLogTarget is what a log pane asks for FIRST, and it depends on the source rather
@@ -308,7 +287,7 @@ export function defaultLogTarget(obj, archive) {
 //
 // The board reads from a live cluster, a kept capture, or an uploaded archive. One string
 // identifies any of them, because it has to survive a <select> — "live:8/frame-x",
-// "dump:12", "upload:<token>".
+// "dump:12", "rec:3", "kc:1". "upload:12" is an older spelling of "dump:12".
 
 export const SOURCE_LIVE = 'live'
 
@@ -325,21 +304,10 @@ export function parseSourceId(value) {
     const ids = parseTargetKey(id)
     return ids ? { kind, ...ids, id } : null
   }
-  if (kind === 'dump' || kind === 'upload') return { kind, id }
+  // A capture, an upload, a kept recording, a cluster reached by its kubeconfig.
+  if (kind === 'dump' || kind === 'upload' || kind === 'rec' || kind === 'kc') return { kind, id }
   return null
 }
 
-// isLive says whether the board should poll. A capture is one instant; polling it would ask
-// the same question of the same file every five seconds forever.
-export const isLive = (src) => src?.kind === SOURCE_LIVE
-
-// POLL_CHOICES are the sample rates the page offers. Each sample is three kubectl calls
-// inside the k3s node, so the fast end is for watching a failover and the slow end is for
-// leaving open beside something else.
-export const POLL_CHOICES = [
-  { value: 2000, label: '2s' },
-  { value: 5000, label: '5s' },
-  { value: 15000, label: '15s' },
-  { value: 60000, label: '1m' },
-  { value: 0, label: 'paused' },
-]
+// isLive says whether the board is watched. A capture is one instant and is read once.
+export const isLive = (src) => src?.kind === SOURCE_LIVE || src?.kind === 'kc'

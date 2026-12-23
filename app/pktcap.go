@@ -55,6 +55,9 @@ const (
 // pktSafeName is what may appear in a capture id used inside a shell command.
 var pktSafeName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
+// pktIfaceName is a network interface's name: a pod network's have dots (flannel.1).
+var pktIfaceName = regexp.MustCompile(`^[a-zA-Z0-9_.][a-zA-Z0-9_.-]{0,14}$`)
+
 // pktIfaceScript picks the interface to listen on: the one holding the address the
 // rest of the stack reaches this node by. `-i any` would also work but yields
 // Linux-cooked frames and duplicates loopback traffic, and a hard-coded eth0 is
@@ -303,7 +306,7 @@ func (a *App) pktStartCapture(ctx context.Context, containerID, id string, req p
 			return "", "", err
 		}
 		iface = pktToolIface(iface, containerID)
-	} else if !pktSafeName.MatchString(iface) {
+	} else if !pktIfaceName.MatchString(iface) {
 		return "", "", fmt.Errorf("invalid interface name")
 	}
 

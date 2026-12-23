@@ -262,6 +262,8 @@ body, .stk-ambient {
 
 @keyframes fade-in { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:translateY(0) } }
 .animate-fade-in { animation: fade-in .25s ease both; }
+/* A new card on the Kubernetes board. Only where motion is wanted: its ring says it anyway. */
+@keyframes k8s-arrive { from { outline: 8px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0 } to { outline: 1px solid transparent; outline-offset: 2px } }
 @keyframes pulse-ring {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); }
   70% { box-shadow: 0 0 0 10px transparent; }
