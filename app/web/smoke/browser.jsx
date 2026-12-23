@@ -17,6 +17,7 @@ import { StrictMode, Component, useState } from 'react'
 import { PageVisibleProvider } from '../src/lib/usePolling.jsx'
 import { TerminalProvider } from '../src/terminal/TerminalProvider.jsx'
 import OperatorDebugger from '../src/pages/OperatorDebugger.jsx'
+import { OpdSocket, driveOpDebugger, opdPayload } from './opd-browser.jsx'
 import CoreDumpAnalyzer from '../src/pages/CoreDumpAnalyzer.jsx'
 import { CoresHome } from '../src/components/coredump/Open.jsx'
 import { FIX_CORES, FIXTURE_API } from '../src/lib/coreFixtures.js'
@@ -63,13 +64,6 @@ addEventListener('unhandledrejection', (e) => record('unhandled rejection', e.re
 
 // The API, stubbed. Shapes come from the same fixtures the SSR check uses, so a
 // page gets a target list it will actually try to render rather than an empty one.
-const dbgTarget = {
-  stackId: 1, frameId: 'f1', stackName: 'delve-verify', label: 'k3d-01',
-  operator: 'pxc', operatorVer: '1.20.0', cr: 'k3d-01', namespace: 'pxc',
-  buildDir: '/go/src/github.com/percona/percona-xtradb-cluster-operator',
-  hostPort: 40000, nodePort: 30400, debugStatus: 'listening',
-  startFile: 'pkg/controller/pxc/controller.go', presets: [],
-}
 const gdbTarget = {
   stackId: 1, stackName: 'crash lab', nodeId: 'lc1', label: 'linuxclient1',
   hostname: 'linuxclient1', os: 'oraclelinux', osVersion: '8',
@@ -157,6 +151,8 @@ const pktViewPayload = (url) => {
 const payloadFor = (url) => {
   const pv = url.includes('/pktinspect/') ? pktViewPayload(url) : null
   if (pv) return pv
+  const od = opdPayload(url)
+  if (od) return od
   if (url.includes('/dbexplorer/connections') && url.includes('/databases')) {
     return { nodes: [{ id: 'shop', name: 'shop', kind: 'database', hasChildren: true, bytes: 40960 }] }
   }
@@ -199,7 +195,6 @@ const payloadFor = (url) => {
   if (url.includes('/k3d/states/logs')) return { text: '2026-09-12T10:00:00Z starting\n', container: 'pxc', readAt: '2026-09-12T10:00:00Z' }
   if (url.includes('/k3d/states/manifest')) return { yaml: 'apiVersion: v1\nkind: Pod\n', readAt: '2026-09-12T10:00:00Z' }
   if (url.includes('/k8sstates/board')) return statesBoard
-  if (url.includes('/k3d/debug/targets')) return { targets: [dbgTarget] }
   if (url.includes('/gdb/targets')) return { targets: [gdbTarget] }
   if (url.includes('/cores')) return { cores: [] }
   if (url.includes('/files')) return { files: [], entries: [] }
@@ -250,6 +245,7 @@ window.fetch = (input) => {
 // Nothing may open a socket: a page that reconnects on close would spin forever.
 class DeadSocket {
   constructor(url) {
+    if (String(url).includes('/opdebug/ws')) return new OpdSocket()
     this.readyState = 3
     // The states board is followed over its socket: it gets its first two messages, and nothing after.
     if (String(url).includes('/k8sstates/ws')) {
@@ -342,6 +338,14 @@ for (const [name, Page] of PAGES) {
   } catch (err) {
     record(`<${name}> threw while mounting`, err)
   }
+}
+
+// The drives below wait fixed times for what they open. They start once the pages above are drawn: on
+// a busy machine that alone takes longer than the first of those waits.
+for (let i = 0, calm = 0; i < 100 && calm < 3; i++) {
+  const t = performance.now()
+  await new Promise((r) => setTimeout(r, 20))
+  calm = performance.now() - t < 40 ? calm + 1 : 0
 }
 
 // ---------------------------------------------------------------- the pod console
@@ -952,11 +956,18 @@ async function fitAt(width) {
     // The 1100 px canvas is narrower than this stack at 100%: it has to zoom out.
     if (/^1100 /.test(when) && !(Number(z) < 100)) throw new Error(`${when}: a stack wider than the canvas did not zoom out (${z}%)`)
   }
-  check(`${width} px, on open`)
+  // Looked at until it holds, three seconds at most: the fit is made when the canvas knows its size.
+  const holds = async (when) => {
+    for (let i = 0; ; i++) {
+      try { check(when); return } catch (e) { if (i >= 60) throw e }
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  }
+  await holds(`${width} px, on open`)
   const fitBtn = host.querySelector('[aria-label="Fit stack"]')
   fitBtn.click()
   await new Promise((r) => setTimeout(r, 300))
-  check(`${width} px, after Fit stack`)
+  await holds(`${width} px, after Fit stack`)
   host.remove()
 }
 driveFit().catch((err) => record('fit', err))
@@ -1683,11 +1694,21 @@ async function drivePacketViews() {
 }
 drivePacketViews().catch((err) => record('packet views', err))
 
+// The Operator debugger's shell against a session that answers: levels, a stop, its clock and the
+// ways to leave it, who drives, a lost socket. It moves the focus, so it waits for the drives that
+// look at theirs.
+let opdDone = false
+;(async () => {
+  for (let i = 0; i < 280 && !(menuDone && finderDone && accountDone && menuTipDone && pickerDone && tipsDone && scratchDone); i++) await new Promise((r) => setTimeout(r, 25))
+  await driveOpDebugger()
+  opdDone = true
+})().catch((e) => record('operator debugger', e))
+
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
 // driven check has finished, or at 13 s (inside browser.mjs's 16 s virtual-time budget). A
 // fixed 2.5 s report cut short a check whose timers ran late on a busy machine, and 8 s became
 // too tight once the drives grew (the dock drive alone is a long chain of waits).
-const allDone = () => inboundDone && fitDone && menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone && pktDone
+const allDone = () => inboundDone && fitDone && menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone && pktDone && opdDone
 const reportAt = (t) => setTimeout(() => (allDone() || t >= 13000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
 // unnamed lists the buttons and links on the mounted pages that a screen reader would announce
@@ -1767,6 +1788,9 @@ function report() {
   }
   if (!inboundDone && !failures.some((f) => f.startsWith('inbound statement'))) {
     record('inbound statement', new Error('never finished'))
+  }
+  if (!opdDone && !failures.some((f) => f.startsWith('operator debugger'))) {
+    record('operator debugger', new Error('never finished'))
   }
   if (!finderDone && !failures.some((f) => f.startsWith('rail menu'))) {
     record('rail menu', new Error('never finished'))

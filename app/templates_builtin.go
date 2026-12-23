@@ -345,12 +345,11 @@ var tplValkeyClusterDesign = json.RawMessage(`{
   "view": {"x":0,"y":0,"z":1}
 }`)
 
-// The debuggable variant is the PXC operator template with Delve on. Debugging is a deploy-time
-// decision (the operator is compiled from source, and k3d fixes a cluster's ports when it
-// creates it), so a running cluster cannot be made debuggable: the template is how to get one
-// without knowing which box to tick first.
+// The debuggable variant is the PXC operator template with Delve on. A running cluster can be
+// made debuggable later (opdmake.go); from this template the operator is under the debugger from
+// the cluster's first reconcile, which is the only way to see that one.
 var tplK3DPXCOperatorDebugDesign = json.RawMessage(strings.Replace(string(tplK3DPXCOperatorDesign),
-	`"k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false`,
+	`"k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":true`,
 	`"k3dDebug":true,"k3dDebugPort":40000,"k3dDebugNoPublish":true`, 1))
 
 // A single k3s node is enough for an operator — k3dNodes is 1 by default and the
@@ -371,7 +370,7 @@ var tplK3DPXCOperatorDesign = json.RawMessage(`{
      "k3dPgoInstances":2,"k3dPgoStorageGb":1,"k3dPgoVersion":"",
      "k3dClusterType":"group-replication","k3dExposeMysql":"clusterip","k3dExposeRouter":"loadbalancer",
      "k3dPmmTokenTtlValue":365,"k3dPmmTokenTtlUnit":"days",
-     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false,
+     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":true,
      "pmmNodeId":"tpl-pmm","seaweedfsNodeId":"","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
@@ -395,7 +394,7 @@ var tplK3DPGOperatorDesign = json.RawMessage(`{
      "k3dPgoInstances":2,"k3dPgoStorageGb":1,"k3dPgoVersion":"",
      "k3dClusterType":"group-replication","k3dExposeMysql":"clusterip","k3dExposeRouter":"loadbalancer",
      "k3dPmmTokenTtlValue":365,"k3dPmmTokenTtlUnit":"days",
-     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false,
+     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":true,
      "pmmNodeId":"tpl-pmm","seaweedfsNodeId":"","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
@@ -419,7 +418,7 @@ var tplK3DPSMDBOperatorDesign = json.RawMessage(`{
      "k3dPgoInstances":2,"k3dPgoStorageGb":1,"k3dPgoVersion":"",
      "k3dClusterType":"group-replication","k3dExposeMysql":"clusterip","k3dExposeRouter":"loadbalancer",
      "k3dPmmTokenTtlValue":365,"k3dPmmTokenTtlUnit":"days",
-     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false,
+     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":true,
      "pmmNodeId":"tpl-pmm","seaweedfsNodeId":"","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
@@ -451,7 +450,7 @@ var tplK3DPXCReplicationDesign = json.RawMessage(`{
      "k3dPgoInstances":2,"k3dPgoStorageGb":1,"k3dPgoVersion":"",
      "k3dClusterType":"group-replication","k3dExposeMysql":"clusterip","k3dExposeRouter":"loadbalancer",
      "k3dPmmTokenTtlValue":365,"k3dPmmTokenTtlUnit":"days",
-     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false,
+     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":true,
      "pmmNodeId":"tpl-pmm","seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backup1","x":340,"y":20,"w":220,"h":138},
     {"id":"tpl-k3d-2","type":"k3d","label":"cluster2","k3dNodes":1,"k3dCpus":4,"k3dMemoryGb":8,"k3dK3sVersion":"",
      "k3dOperator":"pxc","k3dOperatorVer":"","k3dNamespace":"default",
@@ -461,7 +460,7 @@ var tplK3DPXCReplicationDesign = json.RawMessage(`{
      "k3dPgoInstances":2,"k3dPgoStorageGb":1,"k3dPgoVersion":"",
      "k3dClusterType":"group-replication","k3dExposeMysql":"clusterip","k3dExposeRouter":"loadbalancer",
      "k3dPmmTokenTtlValue":365,"k3dPmmTokenTtlUnit":"days",
-     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false,
+     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":true,
      "pmmNodeId":"tpl-pmm","seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backup2","x":760,"y":20,"w":220,"h":138}
   ],
   "edges": [

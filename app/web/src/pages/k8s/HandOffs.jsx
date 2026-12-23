@@ -54,7 +54,7 @@ export function useFacts(src) {
 const ICONS = { packets: 'Packet', console: 'Terminal', core: 'CoreDump', edit: 'Pencil', debug: 'Bug', kubectl: 'Copy' }
 
 // runHandoff does one of objectHandoffs' rows. It resolves to what to say, '' when the page changes.
-export async function runHandoff(h, { obj, facts, terminals }) {
+export async function runHandoff(h, { obj, facts, terminals, src = '' }) {
   const kind = h.id.split(/[:.]/)[0]
   const name = { kind: obj.kind, ns: obj.namespace || '', name: obj.name }
   if (kind === 'kubectl') return (await copyText(h.text)) === false ? `The browser did not allow copying. The command is: ${h.text}` : `Copied: ${h.text}`
@@ -73,13 +73,13 @@ export async function runHandoff(h, { obj, facts, terminals }) {
     openStackInDesigner(null, facts.stackId, facts.server)
     setTimeout(nudgeHandoff, 50)
   } else if (kind === 'debug') {
-    openDebugger(facts, name)
+    openDebugger(facts, name, { src })
   }
   return ''
 }
 
 function openDebugger(facts, object, extra = {}) {
-  sendHandoff('dbcanvas.debugTarget', JSON.stringify({ target: `${facts.stackId}/${facts.frameId}`, object, ...extra }))
+  sendHandoff('dbcanvas.debugTarget', JSON.stringify({ target: facts.stackId ? `${facts.stackId}/${facts.frameId}` : '', object, ...extra }))
   go('diagnose/k8s-debugger')
 }
 
@@ -92,7 +92,7 @@ export default function HandOffs({ ctx, obj, onDone }) {
   const run = (h) => async () => {
     onDone?.()
     if (h.id.startsWith('console')) ctx?.leaveFull?.() // its window opens inside the application's page
-    try { const said = await runHandoff(h, { obj, facts, terminals }); if (said) ctx?.notify?.(said) } catch (e) { ctx?.notify?.(e.message) }
+    try { const said = await runHandoff(h, { obj, facts, terminals, src: ctx?.src }); if (said) ctx?.notify?.(said) } catch (e) { ctx?.notify?.(e.message) }
   }
   const groups = [...new Set(list.map((h) => h.group))]
   // A capture has no clock to ask at, and an object that is gone is there only at a moment of the past.
@@ -163,15 +163,15 @@ export function SendToInvestigation({ ctx, what, label = 'Send to an investigati
 
 // ---------------------------------------------------------------- a line of the journal
 
-// EntryHandOffs is "Why did this object change?" on a change an operator wrote, when its debugger
-// can be opened.
+// EntryHandOffs is "Why did this object change?" on a change an operator wrote: the Operator
+// debugger opens on the pass that wrote it when it is known.
 export function EntryHandOffs({ ctx, entry, facts: known }) {
   const asked = useFacts(known ? '' : ctx?.src)
   const facts = known || asked
-  if (!ctx || !facts?.debug || !['add', 'mod', 'del'].includes(entry?.op) || !byOperator(entry.by)) return null
+  if (!ctx || !(facts?.debug || facts?.operator) || !['add', 'mod', 'del'].includes(entry?.op) || !byOperator(entry.by)) return null
   return (
-    <Button size="sm" variant="outline" title="Opens the Operator debugger on the code that handles this object. It keeps no record of past passes: it can stop at the next one."
-      onClick={() => openDebugger(facts, { kind: entry.kind, ns: entry.ns || '', name: entry.name }, { at: entry.t, by: entry.by })}>
+    <Button size="sm" variant="outline" title="Opens the Operator debugger on the pass that wrote this change, when it is known, and on the code that handles the object."
+      onClick={() => openDebugger(facts, { kind: entry.kind, ns: entry.ns || '', name: entry.name }, { at: entry.t, by: entry.by, src: ctx.src })}>
       <Icon.Bug size={13} /> Why did this object change?
     </Button>
   )

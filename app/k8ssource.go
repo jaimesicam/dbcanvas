@@ -118,6 +118,9 @@ func (a *App) k8sSourceOf(ctx context.Context, src string) (*k8sSource, int, err
 		s.StackID, s.FrameID, s.Dep = id, fid, dep
 		s.Label = st.Name + " · " + orDefault(frame.Label, fid)
 		s.Operator, s.Namespace = cfg.Operator, cfg.Namespace
+		if s.Operator == "" && cfg.OpdMade != nil { // found there, and put under the debugger (opdmake.go)
+			s.Operator = cfg.OpdMade.Operator
+		}
 		s.target = &k8sWatchTarget{ID: src, Label: s.Label, Operator: s.Operator, Namespace: s.Namespace, StackID: id, FrameID: fid,
 			Dep: dep, Kubeadm: frame.Type == "kubeadm", Dir: k8sLiveDir(src),
 			Connect: func(ctx context.Context) (*k8sAPI, error) {

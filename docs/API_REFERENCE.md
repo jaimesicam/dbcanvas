@@ -1506,16 +1506,130 @@ node is recreated.
 
 ## Operator Debugger
 
-Step through a Kubernetes operator under Delve. See
-[Operator Debugger](OPERATOR_DEBUGGER.md).
+Watch, trace and step through a Kubernetes operator. See [Operator Debugger](OPERATOR_DEBUGGER.md).
 
-![The Operator Debugger stopped in Reconcile](screenshots/operator-debugger.png)
+`src` names the operator: `live:<stack id>/<frame id>`, or `kc:<id>` for a cluster added by its kubeconfig,
+which can only be watched. A `POST` takes it in its body. Times are milliseconds since 1970, and names ending
+in `Us` are microseconds. A `read` token can call every `GET` but the WebSocket, `source/fromlog` and
+`do/preview`; the rest needs `write`. While somebody holds the operator stopped, `snapshot` and `recipes/run`
+of another user answer `409`. A session nobody watches or asks about lets go of the debugger after two minutes.
 
-| To do this | API |
+| Watch | API |
+| --- | --- |
+| The operators, and what each allows (`dbcanvas operator ls`) | `GET /api/opdebug/targets` |
+| The last passes, with tiles, error groups and loops (`dbcanvas operator passes`) | `GET /api/opdebug/passes?src=[&n=&class=changes\|errors\|quiet&controller=&object=&all=1&before=]` |
+| The objects the operator has just read or written, while the debugger is attached | `GET /api/opdebug/touched?src=` |
+| One pass in full · two passes compared | `GET /api/opdebug/pass?src=&id=` · `GET /api/opdebug/pass/compare?src=&a=&b=` |
+
+| Source | API |
+| --- | --- |
+| Files · one file. `mod:` and `std:` paths are the libraries' and Go's own | `GET /api/opdebug/source/files?src=[&where=deps]` · `GET /api/opdebug/source/file?src=&path=` |
+| Search · functions by name · what a file holds | `GET /api/opdebug/source/search?src=&q=[&re=1&where=own\|deps]` · `GET …/source/funcs?src=&q=` · `GET …/source/outline?src=&path=` |
+| Where a name is defined · who calls a function, and what it calls | `GET /api/opdebug/source/def?src=&path=&line=&col=` · `GET …/source/callers?src=&func=` |
+| The reconcile map · what Step into skips by default | `GET /api/opdebug/source/map?src=` · `GET …/source/skip?src=` |
+| The code that wrote a log line | `POST /api/opdebug/source/fromlog` `{"src", "line"}` |
+| Other releases · a function in one of them | `GET /api/opdebug/source/versions?src=` · `GET …/source/other?src=&version=&func=` |
+
+| Act | API |
+| --- | --- |
+| What makes it reconcile · what one would run · run it (`dbcanvas operator do`) | `GET /api/opdebug/do?src=` · `POST …/do/preview` · `POST …/do/run`, both `{"src", "action", "args"}` |
+| Recipes · run one (`dbcanvas operator run`) · what came of a run | `GET /api/opdebug/recipes?src=` · `POST …/recipes/run` `{"src", "id", "args"}` · `GET …/recipes?src=&id=&since=` |
+| Markers as YAML · add some | `GET /api/opdebug/markers/export?src=` · `POST …/markers/import` `{"src", "yaml"}` |
+| Snapshots · one · take one (`dbcanvas operator snapshot`) | `GET /api/opdebug/snapshots?src=` · `GET …/snapshot?src=&id=` · `POST …/snapshot` `{"src"}` |
+| Make it debuggable · how far that is · undo it | `POST /api/opdebug/make` `{"src", "deployment"}`, the second only where several operators run · `GET …/make?src=` · `POST …/unmake` `{"src"}` |
+
+| Keep and share | API |
+| --- | --- |
+| Keep a pass, stop or snapshot, or let it go | `POST /api/opdebug/pass/keep` `{"src", "id", "on"}` |
+| What is kept · delete one | `GET`/`DELETE /api/opdebug/kept?src=[&id=]` |
+| Reports, `text/markdown` (`dbcanvas operator report`) | `GET /api/opdebug/pass/report?src=&id=` · `GET …/stop/report?src=&n=` · `GET …/session/report?src=` |
+| Send to an investigation | `POST /api/opdebug/pass/case` `{"src", "ids" \| "stop" \| "snapshot", "caseId" \| "title", "note"}` |
+
+```sh
+SRC=live:1/k3d-01
+curl -s -H "$AUTH" "$API/opdebug/passes?src=$SRC&class=errors" | jq -r '.passes[] | "\(.object): \(.err)"'
+curl -s -H "$AUTH" -H 'Content-Type: application/json' -d "{\"src\":\"$SRC\"}" $API/opdebug/snapshot | jq -r .verdict
+curl -s -H "$AUTH" "$API/opdebug/session/report?src=$SRC" > session.md
+```
+
+**A pass** is `{id, how, controller, object, kind, start, durMs, why, did, class, tone, err, requeue, writes,
+fold, reconcileID, pausedUs, stopped, kept}`, and in full also `steps[]`, `calls[]`, `log[]`, `story`, `chain[]`,
+`returned` and `byHand[]`.
+
+- `how` is `traced`, `log` or `metrics`: what it is known from. `durMs` is -1 while it runs or when it is not known.
+- `why` is `{text, how, kind, candidates[]}`, with `how` one of `traced`, `read` and `inferred`.
+- `fold` is how many quiet passes a row stands for; `all=1` gives each its own.
+- A call is `{id, group, verb, kind, ns, name, host, text, step, startUs, durUs, err, noop, diff[], file, line}`.
+  `group` is `api`, `db` or `exec`. A line of `diff` is `{op, text}` with `op` a space, `-`, `+` or `@`.
+- `stopped` says that the operator was stopped during the pass, so its times mean nothing.
+
+**`pass/keep`** and the reports take a pass's id, `stop:<n>` or `snapshot:<id>` as `id`. `on` is true when absent. A
+report comes as an attachment with `download=1`.
+
+**`kept`** answers `{src, label, kept[], bytes, recent, limits}`. An item is `{type, id, at, keptAt, by, title,
+sizeBytes}` and the thing itself without its large parts. `recent` counts the traced passes on disk that nobody
+kept, and `limits` says when those go. It answers for a cluster that is gone too, as long as something of it is kept.
+
+**`pass/case`** takes up to 50 passes. It answers `{caseId, title, added[], skipped[], links[]}` and makes a new
+investigation when there is no `caseId`.
+
+**The WebSocket** is `GET /api/opdebug/ws?src=[&name=]`. Everybody who opens it shares one session; a script can say
+what it is with `name`. A command is
+`{"id", "cmd", …}`, and its answer `{"type": "reply", "id", "ok", "data" | "error"}`. The server also sends:
+
+| `type` | |
+| --- | --- |
+| `state` | the whole state, on every change |
+| `pass`, `passes` | a pass that began or ended, without its large parts; the tiles, error groups and loops when they change |
+| `stop`, `snapshot` | the operator stopped; a snapshot was taken |
+| `log`, `oplog` | a line of the session's log; lines of the operator's log |
+| `notice` | `{tone, text}`, something to tell the user |
+
+`state` has `status` (`watching`, `detached`, `attaching`, `running` or `stopped`), `level`, `stop`, `stops[]`,
+`markers[]`, `groups`, `trace` (`on`, `pausedUs`, `hits`, `sharePct`, `budgetPct`, `tripped`), `idleSeconds`,
+`resumeAt`, `stoppedMs`, `queues[]`, `halted[]`, `viewers[]`, `driver` and `canStep`.
+
+Commands that act on the operator are taken from the viewer who drives. Others are told so, until they send `take`.
+
+| `cmd` | With | |
+| --- | --- | --- |
+| `level` | `level` | `watch`, `trace` or `step`. The last two attach the debugger; `watch` leaves it. |
+| `attach` · `detach` · `take` | | attach at Step · leave · take over driving |
+| `continue` · `pause` · `next` · `stepIn` · `stepOut` | | move |
+| `toCursor` | `file`, `line` | run to a line |
+| `toNextCall` | `group` | run to the next `api` write or `db` statement |
+| `finishPass` | `stay` | run to the end of the pass, and stay there or run on |
+| `more` · `idle` | `seconds` | put off the end of this stop · how long any stop may stand idle, 0 for ever |
+| `markers` | `set` | add or change markers |
+| `unmark` · `clearMarkers` | `ids` | remove some, or all |
+| `groups` | `groups` | `{"step", "api", "reads", "db", "exec"}`, true or false |
+| `budget` | `pct` | the share of the time markers may take, 0.1 to 50 |
+| `skip` | `patterns` | what `stepIn` runs through |
+| `allowCalls` · `stopOnPanic` · `stopOnError` | `on` | switches |
+| `autoSnapshot` | `seconds` | take one when a pass runs longer than this; 0 is off |
+| `values` | `frame` | arguments and variables of a frame |
+| `children` | `ref`, `from` | the fields of a value |
+| `yaml` · `copy` | `ref` or `expr`, `frame`, `as` | an object as YAML · a value as `go`, `json` or `yaml` |
+| `cluster` | `ref` or `expr`, `frame` | the operator's copy of an object against the API server's |
+| `find` | `q`, `frame` | search the values of a frame |
+| `eval` | `expr`, `frame` | an expression |
+| `set` · `undo` | `ref`, `name`, `value` | write a value · put the last one back |
+| `reveal` | `ref` or `expr`, `frame` | a masked value in clear; the session's log says who asked |
+| `inline` · `hits` | `frame` | values beside the lines · how often each line ran |
+| `stop` · `stopKeep` | `n`, `on` | one stop in full · keep it |
+| `snapshot` · `reconcile` | | take a snapshot · force a pass |
+
+A marker is `{kind, func | file, line | watch, return, cond, hit, object, exprs[], label, off}`. `kind` is `trace`,
+`stop` or `once`, `func` a name as Delve takes it, such as `pxc.(*ReconcilePerconaXtraDBCluster).deploy`, and `hit` a
+count such as `== 3`. What comes back also has `id`, `verified`, `message` when it could not be placed, and `hits`.
+
+The addresses from before go on working for scripts:
+
+| Older | API |
 | --- | --- |
 | Frames running their operator under Delve | `GET /api/k3d/debug/targets` |
 | The operator's source tree · one file | `GET …/frames/{fid}/k3d/debug/sources` · `GET …/k3d/debug/source?path=` |
-| The live debug session (a token needs `write` scope) | `GET …/frames/{fid}/k3d/debug/ws` *(WebSocket)* |
+| The same session, attached at Step when it opens | `GET …/frames/{fid}/k3d/debug/ws` *(WebSocket)* |
 | Force a reconcile | `POST …/frames/{fid}/k3d/debug/reconcile` |
 
 ## Core Dump Analyzer
@@ -1543,8 +1657,7 @@ The WebSocket takes one JSON command per message, `{"cmd": …}`: `open`, `backt
 `source` returns `file` (as requested) and `path` (where it was found).
 
 > [!NOTE]
-> The Operator Debugger and Core Dump Analyzer sessions are interactive WebSockets
-> built for the UI.
+> The Core Dump Analyzer's session is an interactive WebSocket built for the UI.
 
 ---
 

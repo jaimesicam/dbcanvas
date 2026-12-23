@@ -111,8 +111,8 @@ var catalogK3D = []catalogEntry{
 			{Field: "k3dStorageGb", Desc: "Database volume per pod, GiB; 0 keeps the operator's cr.yaml default (pxc 6 GB, ps 2 GiB, psmdb 3 GiB, pg 1 GiB).", When: "k3dOperator is pxc, ps, psmdb or pg"},
 
 			// Operator debugging
-			{Field: "k3dDebug", Desc: "Build the operator from its source with optimisation off and run it under Delve (--continue); the Operator Debugger attaches over the stack network.", When: "k3dOperator is pxc, ps, psmdb or pg"},
-			{Field: "k3dDebugNoPublish", Desc: "Do not publish Delve's port to the host. The in-app debugger does not need the host port.", When: "k3dDebug is on"},
+			{Field: "k3dDebug", Desc: "Build the operator from its source with optimisation off and run it under Delve (--continue); the Operator Debugger attaches over the stack network. A running cluster can be made debuggable too: POST /api/opdebug/make.", When: "k3dOperator is pxc, ps, psmdb or pg"},
+			{Field: "k3dDebugNoPublish", Default: true, Desc: "Do not publish Delve's port to the host: the in-app debugger does not need it. Set it to false for an external IDE; the port can only be published when the cluster is created.", When: "k3dDebug is on"},
 			{Field: "k3dDebugPort", Default: 40000, Desc: "Host port Delve is published on, for an external IDE; 0 is 40000.", When: "k3dDebug is on and k3dDebugNoPublish is off"},
 
 			// Backups and PMM

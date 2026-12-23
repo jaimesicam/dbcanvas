@@ -221,6 +221,8 @@ func (a *App) auditWho(r *http.Request) (int64, string) {
 	}
 	if p, ok := principalOf(r); ok {
 		switch {
+		case p.Guest != nil: // they act as the host
+			who = p.Guest.Name + " (guest of " + who + ")"
 		case p.Token != nil:
 			who += " (API token " + p.Token.Name + ")"
 		case p.Socket:

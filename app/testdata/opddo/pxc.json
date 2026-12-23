@@ -1,0 +1,209 @@
+{
+ "apiVersion": "v1",
+ "items": [
+  {
+   "apiVersion": "pxc.percona.com/v1",
+   "kind": "PerconaXtraDBCluster",
+   "metadata": {
+    "annotations": {},
+    "creationTimestamp": "2026-12-23T04:49:52Z",
+    "finalizers": [
+     "percona.com/delete-pxc-pods-in-order"
+    ],
+    "generation": 1,
+    "name": "odpxc",
+    "namespace": "default",
+    "resourceVersion": "1343",
+    "uid": "924ea9fc-6a17-44df-bf72-d7405d3cb51b"
+   },
+   "spec": {
+    "backup": {
+     "image": "percona/percona-xtrabackup:8.4.0-5.1",
+     "pitr": {
+      "enabled": false,
+      "storageName": "STORAGE-NAME-HERE",
+      "timeBetweenUploads": 60,
+      "timeoutSeconds": 60
+     },
+     "runningDeadlineSeconds": 1200,
+     "schedule": [
+      {
+       "name": "daily-backup",
+       "retention": {
+        "count": 5,
+        "deleteFromStorage": true,
+        "type": "count"
+       },
+       "schedule": "0 0 * * *",
+       "storageName": "fs-pvc"
+      }
+     ],
+     "storages": {
+      "azure-blob": {
+       "azure": {
+        "container": "test",
+        "credentialsSecret": "azure-secret"
+       },
+       "type": "azure"
+      },
+      "fs-pvc": {
+       "type": "filesystem",
+       "volume": {
+        "persistentVolumeClaim": {
+         "accessModes": [
+          "ReadWriteOnce"
+         ],
+         "resources": {
+          "requests": {
+           "storage": "6G"
+          }
+         }
+        }
+       }
+      },
+      "s3-us-west": {
+       "s3": {
+        "bucket": "S3-BACKUP-BUCKET-NAME-HERE",
+        "credentialsSecret": "my-cluster-name-backup-s3",
+        "region": "us-west-2"
+       },
+       "type": "s3",
+       "verifyTLS": true
+      }
+     }
+    },
+    "crVersion": "1.20.0",
+    "haproxy": {
+     "affinity": {
+      "antiAffinityTopologyKey": "none"
+     },
+     "enabled": true,
+     "exposePrimary": {
+      "enabled": true,
+      "type": "LoadBalancer"
+     },
+     "exposeReplicas": {
+      "enabled": true,
+      "type": "LoadBalancer"
+     },
+     "gracePeriod": 30,
+     "image": "percona/haproxy:2.8.18-1",
+     "podDisruptionBudget": {
+      "maxUnavailable": 1
+     },
+     "size": 3
+    },
+    "logcollector": {
+     "enabled": true,
+     "image": "percona/fluentbit:5.0.6-1"
+    },
+    "pmm": {
+     "enabled": false,
+     "image": "percona/pmm-client:3.8.0",
+     "serverHost": "monitoring-service"
+    },
+    "proxysql": {
+     "affinity": {
+      "antiAffinityTopologyKey": "none"
+     },
+     "enabled": false,
+     "gracePeriod": 30,
+     "image": "percona/proxysql2:2.7.3-1.3",
+     "podDisruptionBudget": {
+      "maxUnavailable": 1
+     },
+     "size": 3,
+     "volumeSpec": {
+      "persistentVolumeClaim": {
+       "resources": {
+        "requests": {
+         "storage": "2G"
+        }
+       }
+      }
+     }
+    },
+    "pxc": {
+     "affinity": {
+      "antiAffinityTopologyKey": "none"
+     },
+     "autoRecovery": true,
+     "expose": {
+      "enabled": true,
+      "type": "ClusterIP"
+     },
+     "gracePeriod": 600,
+     "image": "percona/percona-xtradb-cluster:8.4.8-8.1",
+     "podDisruptionBudget": {
+      "maxUnavailable": 1
+     },
+     "size": 3,
+     "volumeSpec": {
+      "persistentVolumeClaim": {
+       "resources": {
+        "requests": {
+         "storage": "6G"
+        }
+       }
+      }
+     }
+    },
+    "tls": {
+     "enabled": true
+    },
+    "updateStrategy": "SmartUpdate",
+    "upgradeOptions": {
+     "apply": "disabled",
+     "schedule": "0 4 * * *",
+     "versionServiceEndpoint": "https://check.percona.com"
+    }
+   },
+   "status": {
+    "backup": {},
+    "conditions": [
+     {
+      "lastTransitionTime": "2026-12-23T04:49:55Z",
+      "status": "enabled",
+      "type": "tls"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:49:57Z",
+      "status": "True",
+      "type": "initializing"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:53:48Z",
+      "status": "True",
+      "type": "ready"
+     }
+    ],
+    "haproxy": {
+     "labelSelectorPath": "app.kubernetes.io/component=haproxy,app.kubernetes.io/instance=odpxc,app.kubernetes.io/managed-by=percona-xtradb-cluster-operator,app.kubernetes.io/name=percona-xtradb-cluster,app.kubernetes.io/part-of=percona-xtradb-cluster",
+     "ready": 3,
+     "size": 3,
+     "status": "ready"
+    },
+    "host": "10.112.0.246",
+    "logcollector": {},
+    "observedGeneration": 1,
+    "pmm": {},
+    "proxysql": {},
+    "pxc": {
+     "image": "percona/percona-xtradb-cluster:8.4.8-8.1",
+     "labelSelectorPath": "app.kubernetes.io/component=pxc,app.kubernetes.io/instance=odpxc,app.kubernetes.io/managed-by=percona-xtradb-cluster-operator,app.kubernetes.io/name=percona-xtradb-cluster,app.kubernetes.io/part-of=percona-xtradb-cluster",
+     "ready": 3,
+     "size": 3,
+     "status": "ready",
+     "version": "8.4.8-8.1"
+    },
+    "ready": 6,
+    "size": 6,
+    "state": "ready"
+   }
+  }
+ ],
+ "kind": "List",
+ "metadata": {
+  "resourceVersion": ""
+ }
+}

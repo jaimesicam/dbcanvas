@@ -908,16 +908,17 @@ type designFrame struct {
 	// its own expiry (default 365 days) — after that the pods stop reporting.
 	K3DPMMTokenTTLValue int    `json:"k3dPmmTokenTtlValue"` // 0 → 365
 	K3DPMMTokenTTLUnit  string `json:"k3dPmmTokenTtlUnit"`  // minutes | hours | days ("" → days)
-	// Run the operator under Delve, with the debugger's port published to the host so an IDE
-	// can attach to it. Both are deploy-time decisions: the debug binary is compiled from the
-	// operator's own source tarball, and the host port can only be published while the k3d
-	// cluster is being created. See k3ddebug.go.
+	// Run the operator under Delve from the cluster's first reconcile: it is compiled from the
+	// operator's own source tarball. A running cluster can be put under it later (opdmake.go); only
+	// the host port for an external IDE has to be asked for here, because k3d publishes ports when
+	// it creates the cluster and not after. See k3ddebug.go.
 	K3DDebug     bool `json:"k3dDebug"`
 	K3DDebugPort int  `json:"k3dDebugPort"` // host port for Delve; 0 → 40000
 	// K3DDebugNoPublish stops the debugger's port being published to the host. The in-app
 	// Operator Debugger does not need it — it reaches Delve over the stack network — and the
 	// port is fixed, so two debug frames at once collide on it. Spelled as the negative so the
-	// zero value publishes, which is what every design saved before this option did.
+	// zero value publishes, which is what every design saved before this option did. Everything
+	// that makes a new design (the designer, the templates, the design catalogue's default) sets it.
 	K3DDebugNoPublish bool `json:"k3dDebugNoPublish"`
 	// K3DStorage is where the cluster's volumes live: "" (local) is k3s's local-path, a
 	// directory on a node, which cannot be resized; "ceph" is RBD images on the stack's Ceph
@@ -3732,6 +3733,14 @@ func (a *App) teardownStack(stackID int64) {
 	// is told the session ended rather than watching its socket die.
 	a.gdbForget(stackID)
 	a.k8sForgetStack(stackID)
+	a.k3dDebugForget(stackID) // first: a session that ends writes the pass it was in
+	a.opdForgetStack(stackID)
+	// And once more when all is gone: a page that is open connects again within a second, and would
+	// go on watching the containers that were removed, also after the next deploy.
+	defer func() {
+		a.k8sForgetStack(stackID)
+		a.k3dDebugForget(stackID)
+	}()
 	// Its hidden analysis clients go with the sweep below (they carry the stack's prefix); their
 	// records go here (corehelper.go).
 	coreHelpers.forgetStack(stackID)

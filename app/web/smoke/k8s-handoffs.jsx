@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server'
 import HandOffs, { BoardHandOffs, CaptureView, EntryHandOffs, SendToInvestigation } from '../src/pages/k8s/HandOffs.jsx'
 import { ShowInStates, StatesSource } from '../src/components/ShowInStates.jsx'
 import { PodCore } from '../src/components/coredump/PodCore.jsx'
-import { AboutObject } from '../src/pages/OperatorDebugger.jsx'
+import Arrival from '../src/pages/opdebug/Arrival.jsx'
 import { Findings, Pods, Workloads, CRs } from '../src/pages/OperatorSummary.jsx'
 import { ServiceInStates } from '../src/pages/DatabaseExplorer.jsx'
 import { PodNote } from '../src/pages/PacketInspector.jsx'
@@ -93,9 +93,11 @@ export const checks = [
     same(at('Secret', 'cluster1-secrets'), ['reconcileUsers', files[0]]); same(at('Service'), ['Reconcile', files[0]])
     same(debugPlan({ kind: 'Pod' }).preset, null, 'nothing known yet')
     const about = { target: '3/f1', object: { kind: 'StatefulSet', ns: 'pxc', name: 'c1-pxc' }, at: 1797940800000, by: 'percona-xtradb-cluster-operator' }
-    const s = html(<AboutObject about={about} plan={debugPlan(about.object, { presets, files, startFile: files[0] })} state={null} target={{ stackId: 3, frameId: 'f1' }} busy="" onStop={noop} onReconcile={noop} onClose={noop} />)
-    has(s, 'StatefulSet pxc/c1-pxc', 'keeps no record of past passes', 'Stop there', 'o=statefulset%2Fpxc%2Fc1-pxc&tab=history&at=1797940800000')
-    has(html(<AboutObject about={{ ...about, at: 0 }} plan={debugPlan(about.object, { presets, files, startFile: files[0] })} state={{ functions: [{ name: 'pxc.(*R).deploy' }] }} target={{ stackId: 3, frameId: 'f1' }} busy="" onStop={noop} onReconcile={noop} onClose={noop} />), 'is handled by the code below', 'Force a reconcile')
+    const target = { src: 'live:3/f1' }
+    const draw = (a, set = false) => html(<Arrival about={a} target={target} plan={debugPlan(about.object, { presets, files, startFile: files[0] })} set={set} canStep onStop={noop} onReconcile={noop} onOpenPass={noop} onClose={noop} />)
+    has(draw(about), 'StatefulSet pxc/c1-pxc', 'No pass of that moment is known', 'Stop there next time', 'o=statefulset%2Fpxc%2Fc1-pxc&tab=history&at=1797940800000')
+    has(draw({ ...about, found: { how: 'traced', pass: { id: 'p1', start: 1797940799000, object: 'pxc/c1' } } }), 'was traced', 'Open the pass')
+    has(draw({ ...about, at: 0 }, true), 'is handled by the code below', 'Reconcile now')
   }],
   ['the address of an object is one the page reads', () => {
     const a = statesAddress({ src: liveSource(3, 'f 1'), kind: 'Pod', ns: 'pxc', name: 'c1-pxc-0', tab: 'why', at: 1797940800123.4 })
@@ -126,7 +128,7 @@ export const checks = [
     html(<HandOffs ctx={null} obj={null} />)
     const entry = { op: 'mod', t: 5, uid: 'u', kind: 'Pod', name: 'a', by: 'manager' }
     has(html(<EntryHandOffs ctx={{ src: 'live:3/f1' }} entry={entry} facts={k3d} />), 'Why did this object change?')
-    for (const [e, f] of [[{ ...entry, by: 'k3s' }, k3d], [entry, { ...k3d, debug: false }], [{ ...entry, op: 'event' }, k3d], [entry, null]]) if (html(<EntryHandOffs ctx={{ src: 'live:3/f1' }} entry={e} facts={f} />)) throw new Error('offered with nothing to open')
+    for (const [e, f] of [[{ ...entry, by: 'k3s' }, k3d], [entry, { ...k3d, debug: false, operator: '' }], [{ ...entry, op: 'event' }, k3d], [entry, null]]) if (html(<EntryHandOffs ctx={{ src: 'live:3/f1' }} entry={e} facts={f} />)) throw new Error('offered with nothing to open')
     has(html(<BoardHandOffs ctx={{ src: 'dump:1', board: {} }} />), 'Send this moment')
     if (html(<EntryHandOffs ctx={null} entry={null} />) || html(<SendToInvestigation ctx={null} />)) throw new Error('drawn with no page')
   }],

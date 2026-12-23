@@ -7423,15 +7423,26 @@ Runs a Percona operator under Delve and drives it over DAP from a page in DBCanv
 - `k3dInstallDebugger`, after `bundle.yaml` and before `cr.yaml`, never fatal (`debugStatus` =
   "listening" or "not attached: <err>"): build with `golang:<go.mod major.minor>` (volumes
   `dbcanvas-go-mod`, `dbcanvas-go-build`; source at `/go/src/github.com/percona/<repo>`;
-  `-gcflags="all=-N -l"`; `GOARCH` from `k8sPlatform()`, cross gcc for cross-arch CGO; Delve
+  `-gcflags="all=-N -l"`; the `go list -deps` files of modules and std into `src/{mod,std}`; `GOARCH` from `k8sPlatform()`, cross gcc for cross-arch CGO; Delve
   `DLV_VERSION`, default latest); copy the output to `/opt/dbcanvas-debug` on every k3s node; add
   `--leader-elect=false` when the main package's source names it; strategic-merge patch
   (`shareProcessNamespace`, hostPath mounted read-only at `/dbcanvas-debug`, command `dlv exec
   … --headless --listen=:40000 --api-version=2 --accept-multiclient --only-same-user=false
   --check-go-version=false --continue`, probes null, limits 2 CPU / 2Gi,
   `readOnlyRootFilesystem=false`, `SYS_PTRACE`, sidecar `dbcanvas-debug-watchdog`); rollout status
-  300 s, `rollout undo` on failure; Service `<deployment>-delve` (NodePort 30400,
-  `publishNotReadyAddresses`, selector `app.kubernetes.io/name`).
+  300 s, the saved release spec put back on failure; Service `<deployment>-delve` (NodePort 30400,
+  `publishNotReadyAddresses`, the Deployment's own selector), applied before the patch. The patch also
+  sets `replicas: 1` and strategy `Recreate` (no lease: two operators must never overlap) and saves
+  template, strategy and replicas in the annotation `dbcanvas.io/release-spec`.
+- Build cache (opdbuild.go): `<dir of DB_PATH>/opdebug-builds/<op>-<ver>-<arch>-<hash>/{bin,src}.tar.gz,
+  meta.json}`, keyed by recipe, operator, version, arch, Go, Delve and a hash of the source outside
+  `deploy/`; 8 builds or 1.5 GB, last used longest ago out; one build per key at a time.
+- Dependency source: `/opt/dbcanvas-debug/src/{mod,std}` on the server node only; `opdDepRel` names a
+  compiled path `mod:…` / `std:…`, `opdDepRead` reads it.
+- Make / unmake on a running cluster (opdmake.go), K3D and Kubeadm: operator found by its image
+  (opdoperator.go), state in the nodes' config (`opdMade`, `opdJob`), every step repeatable,
+  `opdMakeResume` at startup starts an interrupted job again (at most twice). Unmake: Service, JSON
+  patch of the template under Recreate, rollout, strategy and replicas, files.
 - Watchdog (10 s): no ESTABLISHED socket on port `9C40` and the operator in state `t` → pipe
   `clearall`, `exit -c`, `n` into `dlv connect 127.0.0.1:40000`.
 - DAP client (k3ddap.go): Content-Length framing, `seq`/`request_seq`, events from the read loop,

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Card, Button, Badge } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { opSummaryApi } from '../lib/opSummaryApi.js'
-import { useHandoff, sendHandoff } from '../lib/handoff.js'
+import { nudgeHandoff, useHandoff, sendHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { useDialog } from '../components/Dialog.jsx'
 import { usePolling } from '../lib/usePolling.jsx'
@@ -194,7 +194,9 @@ export function Operators({ operators }) {
               {op.groups.map((g, j) => (
                 <div key={j} className="flex items-start gap-2 text-xs">
                   <span className={`shrink-0 font-mono ${g.level === 'error' ? 'text-danger' : 'text-warning'}`}>×{g.count}</span>
-                  <span className="min-w-0 whitespace-pre-wrap break-words">{g.message}</span>
+                  <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{g.message}</span>
+                  <a href="#diagnose/k8s-debugger" title="Opens the Operator debugger on the statement that wrote this line, in the source of a running operator of this kind." className="shrink-0 whitespace-nowrap text-[11px] font-medium text-primary hover:underline"
+                    onClick={() => { sendHandoff('dbcanvas.debugTarget', JSON.stringify({ log: g.message, operator: op.kind })); setTimeout(nudgeHandoff, 50) }}>Find the code</a>
                 </div>
               ))}
             </div>

@@ -38,6 +38,13 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.4",
 		Date:    "2026-12-23",
+		Title:   "Operator Debugger: why the operator did that, without stopping it",
+		Body:    "The Operator Debugger opens on passes: each run of a controller, for which object, why it ran and what it did. Watch reads them from outside and works on any operator. Trace reads one pass from the inside without stopping it: its steps, each write with what was there against what was sent, and the chain from cause to effect. Step is the debugger from before, with conditions, keys and values as YAML. Snapshot says what an operator that does nothing is waiting for. A running cluster can be made debuggable, and dbcanvas operator does the same from a terminal.",
+		Doc:     "docs/OPERATOR_DEBUGGER.md",
+	},
+	{
+		Version: "0.1.4",
+		Date:    "2026-12-23",
 		Title:   "Kubernetes States: why something is broken, and every change recorded",
 		Body:    "Kubernetes States follows a cluster instead of sampling it, and records every change: drag back on the Recorder and the board is as it was at that moment. Why says in a sentence why an object is not healthy, what that rests on and what would change it. Owners shows each database cluster with its pods, claims and Services, Nodes shows what runs where and what fits, and Changes lists every value with what it was and who changed it. A drain, a rolling update, a backup or a failover is shown as one operation with what it waits for, and Tell me when notifies you. Logs, events and changes stand in one stream. Compare two moments, captures or clusters, keep and export recordings, and add any cluster by its kubeconfig. dbcanvas k8s ls, watch, why and record do the same from a terminal.",
 		Doc:     "docs/KUBERNETES_STATES.md",

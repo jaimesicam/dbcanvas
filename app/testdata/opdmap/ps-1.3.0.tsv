@@ -1,0 +1,123 @@
+v1.(*FailoverSpec).validate	api/v1/perconaservermysql_types.go:390	
+v1.(*PerconaServerMySQL).CanBackup	api/v1/perconaservermysql_types.go:1291	
+v1.(*PerconaServerMySQL).Version	api/v1/perconaservermysql_types.go:1307	
+v1.(*PerconaServerMySQL).CompareVersion	api/v1/perconaservermysql_types.go:1313	ver string
+v1.(*PerconaServerMySQL).CheckNSetDefaults	api/v1/perconaservermysql_types.go:1326	_ context.Context, serverVersion *platform.ServerVersion
+v1.(*PerconaServerMySQL).HAProxyEnabled	api/v1/perconaservermysql_types.go:2023	
+util.WrapWithDeepestStack	pkg/util/errors.go:13	err error, msg string
+orchestrator.exec	pkg/orchestrator/client.go:125	ctx context.Context, cliCmd clientcmd.Client, pod *corev1.Pod, endpoint string, outb, errb *bytes.Buffer
+orchestrator.Cluster	pkg/orchestrator/client.go:445	ctx context.Context, cliCmd clientcmd.Client, pod *corev1.Pod, clusterHint string
+orchestrator.(*Component).Name	pkg/orchestrator/component.go:17	
+orchestrator.(*Component).PerconaServerMySQL	pkg/orchestrator/component.go:22	
+orchestrator.(*Exposer).Name	pkg/orchestrator/orchestrator.go:54	index string
+orchestrator.(*Exposer).Size	pkg/orchestrator/orchestrator.go:59	
+orchestrator.(*Exposer).Service	pkg/orchestrator/orchestrator.go:68	name string
+orchestrator.Name	pkg/orchestrator/orchestrator.go:79	cr *apiv1.PerconaServerMySQL
+orchestrator.StatefulSet	pkg/orchestrator/orchestrator.go:113	cr *apiv1.PerconaServerMySQL, initImage, configHash, tlsHash string
+orchestrator.volumes	pkg/orchestrator/orchestrator.go:169	cr *apiv1.PerconaServerMySQL
+orchestrator.Service	pkg/orchestrator/orchestrator.go:379	cr *apiv1.PerconaServerMySQL
+orchestrator.seconds	pkg/orchestrator/orchestrator.go:689	v any
+k8s.AcquireLease	pkg/k8s/lease.go:37	ctx context.Context, cl client.Client, leaseName, holder, namespace string, checkStale IsHolderStaleFunc
+k8s.EnsureObjectWithHash	pkg/k8s/utils.go:104	ctx context.Context, cl client.Client, owner metav1.Object, obj client.Object, s *runtime.Scheme
+k8s.ObjectHash	pkg/k8s/utils.go:389	obj runtime.Object
+k8s.RolloutRestart	pkg/k8s/utils.go:490	ctx context.Context, cl client.Client, obj runtime.Object, key naming.AnnotationKey, value string
+k8s.setCRVersion	pkg/k8s/utils.go:631	ctx context.Context, cl client.Client, cr *apiv1.PerconaServerMySQL
+mysql.(*Component).Name	pkg/mysql/component.go:20	
+mysql.(*Component).PerconaServerMySQL	pkg/mysql/component.go:25	
+mysql.(*Exposer).Name	pkg/mysql/mysql.go:86	index string
+mysql.(*Exposer).Size	pkg/mysql/mysql.go:91	
+mysql.(*Exposer).Service	pkg/mysql/mysql.go:100	name string
+mysql.Name	pkg/mysql/mysql.go:110	cr *apiv1.PerconaServerMySQL
+mysql.StatefulSet	pkg/mysql/mysql.go:166	cr *apiv1.PerconaServerMySQL, initImage, configHash, tlsHash, logCollectorHash string, secret *corev1.Secret
+mysql.volumes	pkg/mysql/mysql.go:248	cr *apiv1.PerconaServerMySQL
+binlogserver.Name	pkg/binlogserver/binlog_server.go:37	cr *apiv1.PerconaServerMySQL
+binlogserver.StatefulSet	pkg/binlogserver/binlog_server.go:90	cr *apiv1.PerconaServerMySQL, spec *apiv1.BinlogServerSpec, labels map[string]string, initImage, configHash, configSecretName string
+binlogserver.volumes	pkg/binlogserver/binlog_server.go:153	cr *apiv1.PerconaServerMySQL, spec *apiv1.BinlogServerSpec, configSecretName string
+haproxy.(*Component).Name	pkg/haproxy/component.go:18	
+haproxy.(*Component).PerconaServerMySQL	pkg/haproxy/component.go:23	
+haproxy.Name	pkg/haproxy/haproxy.go:38	cr *apiv1.PerconaServerMySQL
+haproxy.Service	pkg/haproxy/haproxy.go:74	cr *apiv1.PerconaServerMySQL, secret *corev1.Secret
+haproxy.StatefulSet	pkg/haproxy/haproxy.go:145	cr *apiv1.PerconaServerMySQL, initImage, configHash, tlsHash string, secret *corev1.Secret
+haproxy.volumes	pkg/haproxy/haproxy.go:197	cr *apiv1.PerconaServerMySQL
+router.(*Component).Name	pkg/router/component.go:16	
+router.(*Component).PerconaServerMySQL	pkg/router/component.go:21	
+router.Name	pkg/router/router.go:41	cr *apiv1.PerconaServerMySQL
+router.Service	pkg/router/router.go:73	cr *apiv1.PerconaServerMySQL
+router.volumes	pkg/router/router.go:172	cr *apiv1.PerconaServerMySQL
+version.Version	pkg/version/version.go:17	
+mysqlsh.(*CreateClusterSetOptions).Default	pkg/mysqlsh/mysqlshexec.go:207	
+xtrabackup.Name	pkg/xtrabackup/xtrabackup.go:46	cr *apiv1.PerconaServerMySQLBackup
+db.(*db).exec	pkg/db/db.go:31	ctx context.Context, stm string, stdout, stderr *bytes.Buffer
+db.(*UserManager).UpdateUserPasswords	pkg/db/users.go:25	ctx context.Context, users []mysql.User
+db.(*UserManager).DiscardOldPasswords	pkg/db/users.go:47	ctx context.Context, users []mysql.User
+manager.(*mysqlshellClusterSetManager).Status	pkg/clusterset/manager/manager.go:166	ctx context.Context
+ps.(*PerconaServerMySQLReconciler).reconcileScheduledBackup	pkg/controller/ps/backup.go:135	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).Reconcile	pkg/controller/ps/controller.go:258	ctx context.Context, req ctrl.Request
+ps.(*PerconaServerMySQLReconciler).handleFinalizers	pkg/controller/ps/controller.go:307	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).deleteMySQLPods	pkg/controller/ps/controller.go:372	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).deleteCerts	pkg/controller/ps/controller.go:516	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).deleteMySQLPvc	pkg/controller/ps/controller.go:587	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).validate	pkg/controller/ps/controller.go:725	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileDatabase	pkg/controller/ps/controller.go:1132	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileMySQLAutoConfig	pkg/controller/ps/controller.go:1250	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileOrchestrator	pkg/controller/ps/controller.go:1378	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileHAProxy	pkg/controller/ps/controller.go:1525	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileServices	pkg/controller/ps/controller.go:1555	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileReplication	pkg/controller/ps/controller.go:1590	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileGroupReplication	pkg/controller/ps/controller.go:1748	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileMySQLRouter	pkg/controller/ps/controller.go:2035	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileBinlogServer	pkg/controller/ps/controller.go:2086	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).cleanupOutdated	pkg/controller/ps/controller.go:2166	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).getPrimaryHost	pkg/controller/ps/controller.go:2225	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileFullClusterCrash	pkg/controller/ps/crash_recovery.go:29	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileMySQLConfig	pkg/controller/ps/mysql_config.go:28	ctx context.Context, cr *apiv1.PerconaServerMySQL, sts *appsv1.StatefulSet, autoConf string, podsRestarting bool
+ps.(*PerconaServerMySQLReconciler).reconcileGRMySQLPrimaryLabel	pkg/controller/ps/mysql_primary.go:24	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileCRStatus	pkg/controller/ps/status.go:42	ctx context.Context, cr *apiv1.PerconaServerMySQL, reconcileErr error
+ps.writeStatus	pkg/controller/ps/status.go:728	ctx context.Context, cl client.Client, nn types.NamespacedName, updateFunc func(status *apiv1.PerconaServerMySQLStatus) error
+ps.(*PerconaServerMySQLReconciler).ensureTLSSecret	pkg/controller/ps/tls.go:32	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).smartUpdate	pkg/controller/ps/upgrade.go:33	ctx context.Context, sts *appsv1.StatefulSet, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).mysqlPrimaryPod	pkg/controller/ps/upgrade.go:142	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.stsChanged	pkg/controller/ps/upgrade.go:198	sts *appsv1.StatefulSet, pods []corev1.Pod
+ps.(*PerconaServerMySQLReconciler).isBackupRunning	pkg/controller/ps/upgrade.go:250	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).switchOverAndWait	pkg/controller/ps/upgrade.go:282	ctx context.Context, cr *apiv1.PerconaServerMySQL, primary *corev1.Pod, target *corev1.Pod
+ps.deletePodAndWait	pkg/controller/ps/upgrade.go:419	ctx context.Context, cli client.Client, pod *corev1.Pod, sts *appsv1.StatefulSet
+ps.(*PerconaServerMySQLReconciler).ensureUserSecrets	pkg/controller/ps/user.go:63	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileUsers	pkg/controller/ps/user.go:163	ctx context.Context, cr *apiv1.PerconaServerMySQL, secret *corev1.Secret
+ps.(*PerconaServerMySQLReconciler).discardOldPasswordsAfterNewPropagated	pkg/controller/ps/user.go:527	ctx context.Context, cr *apiv1.PerconaServerMySQL, secrets *corev1.Secret, updatedUsers []mysql.User, operatorPass string
+ps.(*PerconaServerMySQLReconciler).passwordsPropagated	pkg/controller/ps/user.go:576	ctx context.Context, cr *apiv1.PerconaServerMySQL, secrets *corev1.Secret
+ps.(*PerconaServerMySQLReconciler).reconcileCustomUsers	pkg/controller/ps/users_custom.go:30	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileVersions	pkg/controller/ps/version.go:22	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcileStorageAutoscaling	pkg/controller/ps/volume_autoscaling.go:25	ctx context.Context, cr *apiv1.PerconaServerMySQL
+ps.(*PerconaServerMySQLReconciler).reconcilePersistentVolumes	pkg/controller/ps/volumes.go:83	ctx context.Context, cr *psv1.PerconaServerMySQL
+psbackup.(*PerconaServerMySQLBackupReconciler).Reconcile	pkg/controller/psbackup/controller.go:94	ctx context.Context, req ctrl.Request
+psbackup.(*PerconaServerMySQLBackupReconciler).handleSuspend	pkg/controller/psbackup/controller.go:350	ctx context.Context, backup *apiv1.PerconaServerMySQLBackup, cluster *apiv1.PerconaServerMySQL, job *batchv1.Job, status *apiv1.PerconaServerMySQLBackupStatus
+psbackup.(*PerconaServerMySQLBackupReconciler).validateStorage	pkg/controller/psbackup/controller.go:400	ctx context.Context, storageName string, cluster *apiv1.PerconaServerMySQL, status apiv1.PerconaServerMySQLBackupStatus
+psbackup.(*PerconaServerMySQLBackupReconciler).isBackupJobRunning	pkg/controller/psbackup/controller.go:411	ctx context.Context, job *batchv1.Job
+psbackup.(*PerconaServerMySQLBackupReconciler).createBackupJob	pkg/controller/psbackup/controller.go:469	ctx context.Context, cr *apiv1.PerconaServerMySQLBackup, cluster *apiv1.PerconaServerMySQL, storage *apiv1.BackupStorageSpec, destination apiv1.BackupDestination, backupSource string
+psbackup.(*PerconaServerMySQLBackupReconciler).getBackupSource	pkg/controller/psbackup/controller.go:590	ctx context.Context, cr *apiv1.PerconaServerMySQLBackup, cluster *apiv1.PerconaServerMySQL
+psbackup.(*PerconaServerMySQLBackupReconciler).runPostFinishTasks	pkg/controller/psbackup/controller.go:687	ctx context.Context, cr *apiv1.PerconaServerMySQLBackup, cluster *apiv1.PerconaServerMySQL, status *apiv1.PerconaServerMySQLBackupStatus
+psbackup.(*PerconaServerMySQLBackupReconciler).checkFinalizers	pkg/controller/psbackup/controller.go:790	ctx context.Context, cr *apiv1.PerconaServerMySQLBackup
+psbackup.(*PerconaServerMySQLBackupReconciler).tryAcquireLease	pkg/controller/psbackup/controller.go:1121	ctx context.Context, backup *apiv1.PerconaServerMySQLBackup, status *apiv1.PerconaServerMySQLBackupStatus
+psrestore.(*PerconaServerMySQLRestoreReconciler).Reconcile	pkg/controller/psrestore/controller.go:83	ctx context.Context, req ctrl.Request
+psrestore.(*PerconaServerMySQLRestoreReconciler).reconcilePITRJob	pkg/controller/psrestore/controller.go:567	ctx context.Context, cr *apiv1.PerconaServerMySQLRestore, cluster *apiv1.PerconaServerMySQL
+psrestore.(*PerconaServerMySQLRestoreReconciler).deletePVCs	pkg/controller/psrestore/controller.go:629	ctx context.Context, cluster *apiv1.PerconaServerMySQL
+psrestore.(*PerconaServerMySQLRestoreReconciler).pauseCluster	pkg/controller/psrestore/controller.go:680	ctx context.Context, cluster *apiv1.PerconaServerMySQL
+psrestore.(*PerconaServerMySQLRestoreReconciler).unpauseCluster	pkg/controller/psrestore/controller.go:747	ctx context.Context, cluster *apiv1.PerconaServerMySQL
+psrestore.(*PerconaServerMySQLRestoreReconciler).validate	pkg/controller/psrestore/controller.go:770	ctx context.Context, cr *apiv1.PerconaServerMySQLRestore, cluster *apiv1.PerconaServerMySQL
+psrestore.(*PerconaServerMySQLRestoreReconciler).tryAcquireLease	pkg/controller/psrestore/controller.go:807	ctx context.Context, cr *apiv1.PerconaServerMySQLRestore, status *apiv1.PerconaServerMySQLRestoreStatus
+psrestore.(*PerconaServerMySQLRestoreReconciler).getRestorer	pkg/controller/psrestore/restorer.go:160	ctx context.Context, cr *apiv1.PerconaServerMySQLRestore, cluster *apiv1.PerconaServerMySQL
+psrestore.(*restorerOptions).job	pkg/controller/psrestore/restorer.go:196	ctx context.Context
+psrestore.(*restorerOptions).validateStorage	pkg/controller/psrestore/restorer.go:284	ctx context.Context
+psclusterset.(*PerconaServerMySQLClusterSetReconciler).Reconcile	pkg/controller/psclusterset/controller.go:141	ctx context.Context, req ctrl.Request
+psclusterset.(*PerconaServerMySQLClusterSetReconciler).reconcileMySQLShellRunner	pkg/controller/psclusterset/controller.go:275	ctx context.Context, pcs *apiv1.PerconaServerMySQLClusterSet
+psclusterset.(*PerconaServerMySQLClusterSetReconciler).bootstrapClusterSet	pkg/controller/psclusterset/controller.go:327	ctx context.Context, pcs *apiv1.PerconaServerMySQLClusterSet, manager ClusterSetManager
+psclusterset.(*PerconaServerMySQLClusterSetReconciler).reconcileReplicas	pkg/controller/psclusterset/controller.go:372	ctx context.Context, pcs *apiv1.PerconaServerMySQLClusterSet
+psclusterset.(*PerconaServerMySQLClusterSetReconciler).reconcileRejoin	pkg/controller/psclusterset/controller.go:398	ctx context.Context, pcs *apiv1.PerconaServerMySQLClusterSet
+psclusterset.(*PerconaServerMySQLClusterSetReconciler).reconcileSwitchover	pkg/controller/psclusterset/controller.go:713	ctx context.Context, pcs *apiv1.PerconaServerMySQLClusterSet
+psclusterset.(*PerconaServerMySQLClusterSetReconciler).reconcileForcedFailover	pkg/controller/psclusterset/controller.go:738	ctx context.Context, pcs *apiv1.PerconaServerMySQLClusterSet
+psclusterset.(*PerconaServerMySQLClusterSetReconciler).reconcileStatus	pkg/controller/psclusterset/controller.go:791	ctx context.Context, pcs *apiv1.PerconaServerMySQLClusterSet, manager ClusterSetManager
+psclusterset.(*PerconaServerMySQLClusterSetReconciler).reconcileFinalizers	pkg/controller/psclusterset/controller.go:870	ctx context.Context, pcs *apiv1.PerconaServerMySQLClusterSet
+mock.(*ClusterSetManager).Status	pkg/controller/psclusterset/mock/cluster_set_manager.go:57	ctx context.Context
+logcollector.Volumes	pkg/logcollector/logcollector.go:83	cr *apiv1.PerconaServerMySQL
+logcollector.Reconcile	pkg/logcollector/reconcile.go:23	ctx context.Context, cl client.Client, cr *apiv1.PerconaServerMySQL
+logrotate.schedule	pkg/logcollector/logrotate/logrotate.go:120	lr *apiv1.LogRotateSpec

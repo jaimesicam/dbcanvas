@@ -147,11 +147,13 @@ export default function PacketInspector() {
       const list = Array.isArray(t) ? t : []
       setTargets(list)
       // Start on the node picked last in any tool, else the first one.
-      if (list.length && !list.some((x) => pktTargetKey(x) === target)) {
+      // The state now, not of when the list was asked for: a page may have sent a pod's node meanwhile.
+      setTarget((now) => {
+        if (!list.length || list.some((x) => pktTargetKey(x) === now)) return now
         const s = getSharedTarget()
         const mine = s && list.find((x) => Number(x.stackId) === s.stackId && String(x.nodeId) === s.nodeId)
-        setTarget(pktTargetKey(mine || list[0]))
-      }
+        return pktTargetKey(mine || list[0])
+      })
     })
     .catch((e) => { setErr(`Could not load targets: ${e.message}`); setTargets([]) })
 

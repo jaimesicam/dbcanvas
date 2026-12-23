@@ -1,0 +1,134 @@
+k8s.ObjectHash	percona/k8s/util.go:162	obj runtime.Object
+perconaPG.GetPrimaryPod	percona/postgres/common.go:21	ctx context.Context, cli client.Client, cr *v2.PerconaPGCluster
+version.Version	percona/version/version.go:27	
+pgupgrade.(*PGUpgradeReconciler).Reconcile	percona/controller/pgupgrade/controller.go:46	ctx context.Context, request reconcile.Request
+pgupgrade.(*PGUpgradeReconciler).createPGUpgrade	percona/controller/pgupgrade/controller.go:152	ctx context.Context, cluster *pgv2.PerconaPGCluster, pgUpgrade *crunchyv1beta1.PGUpgrade, perconaPGUpgrade *pgv2.PerconaPGUpgrade
+pgupgrade.(*PGUpgradeReconciler).pauseCluster	percona/controller/pgupgrade/controller.go:203	ctx context.Context, pgCluster *pgv2.PerconaPGCluster
+pgupgrade.(*PGUpgradeReconciler).resumeCluster	percona/controller/pgupgrade/controller.go:212	ctx context.Context, pgCluster *pgv2.PerconaPGCluster
+pgupgrade.(*PGUpgradeReconciler).annotateCluster	percona/controller/pgupgrade/controller.go:220	ctx context.Context, pgCluster *pgv2.PerconaPGCluster, pgUpgrade *pgv2.PerconaPGUpgrade
+pgupgrade.(*PGUpgradeReconciler).finalizeUpgrade	percona/controller/pgupgrade/controller.go:232	ctx context.Context, pgCluster *pgv2.PerconaPGCluster, pgUpgrade *pgv2.PerconaPGUpgrade
+pgrestore.(*PGRestoreReconciler).Reconcile	percona/controller/pgrestore/controller.go:51	ctx context.Context, request reconcile.Request
+pgrestore.runFinalizers	percona/controller/pgrestore/controller.go:155	ctx context.Context, c client.Client, pr *v2.PerconaPGRestore
+pgrestore.ensureFinalizers	percona/controller/pgrestore/controller.go:182	ctx context.Context, cl client.Client, pr *v2.PerconaPGRestore
+pgrestore.startRestore	percona/controller/pgrestore/controller.go:202	ctx context.Context, c client.Client, pg *v2.PerconaPGCluster, pr *v2.PerconaPGRestore
+pgrestore.disableRestore	percona/controller/pgrestore/controller.go:245	ctx context.Context, c client.Client, pg *v2.PerconaPGCluster, pr *v2.PerconaPGRestore
+pgrestore.checkRestoreJob	percona/controller/pgrestore/controller.go:270	job *batchv1.Job
+pgcluster.(*PGClusterReconciler).reconcileBackups	percona/controller/pgcluster/backup.go:23	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.reconcileBackupJob	percona/controller/pgcluster/backup.go:133	ctx context.Context, cl client.Client, cr *v2.PerconaPGCluster, job batchv1.Job, repoName string
+pgcluster.(*PGClusterReconciler).Reconcile	percona/controller/pgcluster/controller.go:214	ctx context.Context, request reconcile.Request
+pgcluster.(*PGClusterReconciler).reconcileTLS	percona/controller/pgcluster/controller.go:362	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).reconcilePMM	percona/controller/pgcluster/controller.go:499	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).handleMonitorUserPassChange	percona/controller/pgcluster/controller.go:611	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).reconcileCustomExtensions	percona/controller/pgcluster/controller.go:653	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.isBackupRunning	percona/controller/pgcluster/controller.go:747	ctx context.Context, cl client.Reader, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).reconcileExternalWatchers	percona/controller/pgcluster/controller.go:784	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).ensureFinalizers	percona/controller/pgcluster/controller.go:846	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).setCRVersion	percona/controller/pgcluster/controller.go:867	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).deletePVC	percona/controller/pgcluster/finalizer.go:25	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).deletePVCAndSecrets	percona/controller/pgcluster/finalizer.go:127	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).stopExternalWatchers	percona/controller/pgcluster/finalizer.go:139	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).deleteBackups	percona/controller/pgcluster/finalizer.go:157	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).runFinalizers	percona/controller/pgcluster/finalizer.go:215	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).reconcilePatroniVersion	percona/controller/pgcluster/patroniversion.go:32	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).createBootstrapRestoreObject	percona/controller/pgcluster/restore.go:15	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).reconcileScheduledBackups	percona/controller/pgcluster/schedule.go:21	ctx context.Context, cr *v2.PerconaPGCluster
+pgcluster.(*PGClusterReconciler).reconcileScheduledBackup	percona/controller/pgcluster/schedule.go:34	ctx context.Context, cr *v2.PerconaPGCluster, repo *v1beta1.PGBackRestRepo, backupType string
+pgcluster.(*PGClusterReconciler).updateStatus	percona/controller/pgcluster/status.go:78	ctx context.Context, cr *v2.PerconaPGCluster, status *v1beta1.PostgresClusterStatus
+pgcluster.(*PGClusterReconciler).reconcileVersion	percona/controller/pgcluster/version.go:21	ctx context.Context, cr *v2.PerconaPGCluster
+pgbackup.(*PGBackupReconciler).Reconcile	percona/controller/pgbackup/controller.go:67	ctx context.Context, request reconcile.Request
+pgbackup.ensureFinalizers	percona/controller/pgbackup/controller.go:317	ctx context.Context, cl client.Client, pgBackup *v2.PerconaPGBackup
+pgbackup.runFinalizers	percona/controller/pgbackup/controller.go:364	ctx context.Context, c client.Client, pgBackup *v2.PerconaPGBackup
+pgbackup.getBackupInProgress	percona/controller/pgbackup/controller.go:391	ctx context.Context, c client.Client, clusterName, ns string
+pgbackup.startBackup	percona/controller/pgbackup/controller.go:619	ctx context.Context, c client.Client, pb *v2.PerconaPGBackup
+pgbackup.findBackupJob	percona/controller/pgbackup/controller.go:650	ctx context.Context, c client.Client, pb *v2.PerconaPGBackup
+pgbackup.checkBackupJob	percona/controller/pgbackup/controller.go:689	job *batchv1.Job
+pgbackup.failIfClusterIsNotReady	percona/controller/pgbackup/controller.go:700	ctx context.Context, cl client.Client, pgCluster *v2.PerconaPGCluster, pgBackup *v2.PerconaPGBackup
+pgbackup.updateStatus	percona/controller/pgbackup/controller.go:733	ctx context.Context, cl client.Client, pgBackup *v2.PerconaPGBackup, updateFunc func(bcp *v2.PerconaPGBackup)
+registration.(*Runner).Start	internal/registration/runner.go:162	ctx context.Context
+patroni.Executor.ChangePrimaryAndWait	internal/patroni/api.go:41	ctx context.Context, current, next string, patroniVer4 bool
+patroni.Executor.SwitchoverAndWait	internal/patroni/api.go:77	ctx context.Context, target string
+patroni.Executor.RestartPendingMembers	internal/patroni/api.go:157	ctx context.Context, role, scope string
+postgres.(*HostBasedAuthentication).Replication	internal/postgres/hba.go:114	
+postgres.WriteUsersInPostgreSQL	internal/postgres/users.go:61	ctx context.Context, cluster *v1beta1.PostgresCluster, exec Executor, users []v1beta1.PostgresUserSpec, verifiers map[string]string
+naming.Cluster	internal/naming/selectors.go:30	cluster string
+upgradecheck.(*CheckForUpgradesScheduler).Start	internal/upgradecheck/http.go:168	ctx context.Context
+bridge.(*InstallationReconciler).Reconcile	internal/bridge/installation.go:106	ctx context.Context, request reconcile.Request
+bridge.(*InstallationReconciler).reconcile	internal/bridge/installation.go:138	ctx context.Context, read *corev1.Secret
+crunchybridgecluster.(*CrunchyBridgeClusterReconciler).Reconcile	internal/bridge/crunchybridgecluster/crunchybridgecluster_controller.go:92	ctx context.Context, req ctrl.Request
+crunchybridgecluster.(*CrunchyBridgeClusterReconciler).handleDelete	internal/bridge/crunchybridgecluster/delete.go:25	ctx context.Context, crunchybridgecluster *v1beta1.CrunchyBridgeCluster, key string
+runtime.ticker.Start	internal/controller/runtime/ticker.go:41	ctx context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request]
+standalone_pgadmin.(*PGAdminReconciler).reconcilePGAdminConfigMap	internal/controller/standalone_pgadmin/configmap.go:28	ctx context.Context, pgadmin *v1beta1.PGAdmin, clusters map[string]*v1beta1.PostgresClusterList
+standalone_pgadmin.(*PGAdminReconciler).Reconcile	internal/controller/standalone_pgadmin/controller.go:78	ctx context.Context, req ctrl.Request
+standalone_pgadmin.(*PGAdminReconciler).reconcilePGAdminService	internal/controller/standalone_pgadmin/service.go:30	ctx context.Context, pgadmin *v1beta1.PGAdmin
+standalone_pgadmin.service	internal/controller/standalone_pgadmin/service.go:113	pgadmin *v1beta1.PGAdmin
+standalone_pgadmin.(*PGAdminReconciler).reconcilePGAdminStatefulSet	internal/controller/standalone_pgadmin/statefulset.go:24	ctx context.Context, pgadmin *v1beta1.PGAdmin, configmap *corev1.ConfigMap, dataVolume *corev1.PersistentVolumeClaim
+standalone_pgadmin.(*PGAdminReconciler).reconcilePGAdminUsers	internal/controller/standalone_pgadmin/users.go:47	ctx context.Context, pgadmin *v1beta1.PGAdmin
+standalone_pgadmin.(*PGAdminReconciler).reconcilePGAdminDataVolume	internal/controller/standalone_pgadmin/volume.go:26	ctx context.Context, pgadmin *v1beta1.PGAdmin
+postgrescluster.(*Reconciler).reconcileClusterConfigMap	internal/controller/postgrescluster/cluster.go:30	ctx context.Context, cluster *v1beta1.PostgresCluster, pgHBAs postgres.HBAs, pgParameters postgres.Parameters
+postgrescluster.(*Reconciler).reconcileClusterPodService	internal/controller/postgrescluster/cluster.go:60	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).reconcileClusterPrimaryService	internal/controller/postgrescluster/cluster.go:172	ctx context.Context, cluster *v1beta1.PostgresCluster, leader *corev1.Service
+postgrescluster.(*Reconciler).reconcileClusterReplicaService	internal/controller/postgrescluster/cluster.go:265	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).Reconcile	internal/controller/postgrescluster/controller.go:78	ctx context.Context, request reconcile.Request
+postgrescluster.(*Reconciler).handleDelete	internal/controller/postgrescluster/delete.go:25	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.Instance.IsAvailable	internal/controller/postgrescluster/instance.go:54	
+postgrescluster.Instance.PodMatchesPodTemplate	internal/controller/postgrescluster/instance.go:145	
+postgrescluster.(*Reconciler).observeInstances	internal/controller/postgrescluster/instance.go:295	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).deleteInstances	internal/controller/postgrescluster/instance.go:444	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).reconcileInstanceSets	internal/controller/postgrescluster/instance.go:584	ctx context.Context, cluster *v1beta1.PostgresCluster, clusterConfigMap *corev1.ConfigMap, clusterReplicationSecret *corev1.Secret, rootCA *pki.RootCertificateAuthority, clusterPodService *corev1.Service, instanceServiceAccount *corev1.ServiceAccount, instances *observedInstances, patroniLeaderService *corev1.Service, primaryCertificate *corev1.SecretProjection, clusterVolumes []corev1.PersistentVolumeClaim, exporterQueriesConfig, exporterWebConfig *corev1.ConfigMap, backupsSpecFound bool
+postgrescluster.(*Reconciler).rolloutInstance	internal/controller/postgrescluster/instance.go:773	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances, instance *Instance
+postgrescluster.(*Reconciler).rolloutInstances	internal/controller/postgrescluster/instance.go:894	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances, redeploy func(context.Context, *Instance) error
+postgrescluster.(*Reconciler).scaleDownInstances	internal/controller/postgrescluster/instance.go:979	ctx context.Context, cluster *v1beta1.PostgresCluster, observedInstances *observedInstances
+postgrescluster.(*Reconciler).scaleUpInstances	internal/controller/postgrescluster/instance.go:1064	ctx context.Context, cluster *v1beta1.PostgresCluster, observed *observedInstances, set *v1beta1.PostgresInstanceSetSpec, clusterConfigMap *corev1.ConfigMap, clusterReplicationSecret *corev1.Secret, rootCA *pki.RootCertificateAuthority, clusterPodService *corev1.Service, instanceServiceAccount *corev1.ServiceAccount, patroniLeaderService *corev1.Service, primaryCertificate *corev1.SecretProjection, availableInstanceNames []string, numInstancePods int, clusterVolumes []corev1.PersistentVolumeClaim, exporterQueriesConfig, exporterWebConfig *corev1.ConfigMap, backupsSpecFound bool
+postgrescluster.(*Reconciler).reconcileInstance	internal/controller/postgrescluster/instance.go:1139	ctx context.Context, cluster *v1beta1.PostgresCluster, observed *Instance, spec *v1beta1.PostgresInstanceSetSpec, clusterConfigMap *corev1.ConfigMap, clusterReplicationSecret *corev1.Secret, rootCA *pki.RootCertificateAuthority, clusterPodService *corev1.Service, instanceServiceAccount *corev1.ServiceAccount, patroniLeaderService *corev1.Service, primaryCertificate *corev1.SecretProjection, instance *appsv1.StatefulSet, numInstancePods int, clusterVolumes []corev1.PersistentVolumeClaim, exporterQueriesConfig, exporterWebConfig *corev1.ConfigMap, backupsSpecFound bool
+postgrescluster.(*Reconciler).handlePatroniRestarts	internal/controller/postgrescluster/patroni.go:49	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances
+postgrescluster.(*Reconciler).reconcilePatroniDynamicConfiguration	internal/controller/postgrescluster/patroni.go:186	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances, pgHBAs postgres.HBAs, pgParameters postgres.Parameters
+postgrescluster.(*Reconciler).reconcilePatroniLeaderLease	internal/controller/postgrescluster/patroni.go:308	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).reconcilePatroniStatus	internal/controller/postgrescluster/patroni.go:325	ctx context.Context, cluster *v1beta1.PostgresCluster, observedInstances *observedInstances
+postgrescluster.(*Reconciler).reconcileReplicationSecret	internal/controller/postgrescluster/patroni.go:368	ctx context.Context, cluster *v1beta1.PostgresCluster, root *pki.RootCertificateAuthority
+postgrescluster.(*Reconciler).reconcilePatroniSwitchover	internal/controller/postgrescluster/patroni.go:464	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances
+postgrescluster.(*Reconciler).reconcilePGAdminConfigMap	internal/controller/postgrescluster/pgadmin.go:91	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).reconcilePGAdminService	internal/controller/postgrescluster/pgadmin.go:201	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).reconcilePGAdminStatefulSet	internal/controller/postgrescluster/pgadmin.go:227	ctx context.Context, cluster *v1beta1.PostgresCluster, configmap *corev1.ConfigMap, dataVolume *corev1.PersistentVolumeClaim
+postgrescluster.(*Reconciler).reconcilePGAdminDataVolume	internal/controller/postgrescluster/pgadmin.go:373	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).reconcilePGAdminUsers	internal/controller/postgrescluster/pgadmin.go:419	ctx context.Context, cluster *v1beta1.PostgresCluster, specUsers []v1beta1.PostgresUserSpec, userSecrets map[string]*corev1.Secret
+postgrescluster.(*Reconciler).reconcilePGBackRest	internal/controller/postgrescluster/pgbackrest.go:1484	ctx context.Context, postgresCluster *v1beta1.PostgresCluster, instances *observedInstances, rootCA *pki.RootCertificateAuthority, backupsSpecFound bool
+postgrescluster.(*Reconciler).reconcileManualBackup	internal/controller/postgrescluster/pgbackrest.go:2336	ctx context.Context, postgresCluster *v1beta1.PostgresCluster, manualBackupJobs []*batchv1.Job, serviceAccount *corev1.ServiceAccount, instances *observedInstances
+postgrescluster.(*Reconciler).reconcileReplicaCreateBackup	internal/controller/postgrescluster/pgbackrest.go:2580	ctx context.Context, postgresCluster *v1beta1.PostgresCluster, instances *observedInstances, replicaCreateBackupJobs []*batchv1.Job, serviceAccount *corev1.ServiceAccount, configHash string, replicaCreateRepo v1beta1.PGBackRestRepo
+postgrescluster.(*Reconciler).reconcileStanzaCreate	internal/controller/postgrescluster/pgbackrest.go:2798	ctx context.Context, postgresCluster *v1beta1.PostgresCluster, instances *observedInstances, configHash string
+postgrescluster.(*Reconciler).reconcileScheduledBackups	internal/controller/postgrescluster/pgbackrest.go:3036	ctx context.Context, cluster *v1beta1.PostgresCluster, sa *corev1.ServiceAccount, cronjobs []*batchv1.CronJob
+postgrescluster.(*Reconciler).reconcilePGBouncer	internal/controller/postgrescluster/pgbouncer.go:31	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances, primaryCertificate *corev1.SecretProjection, root *pki.RootCertificateAuthority
+postgrescluster.(*Reconciler).reconcilePGMonitor	internal/controller/postgrescluster/pgmonitor.go:33	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances, monitoringSecret *corev1.Secret
+postgrescluster.(*Reconciler).reconcileRootCertificate	internal/controller/postgrescluster/pki.go:38	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).reconcileClusterCertificate	internal/controller/postgrescluster/pki.go:160	ctx context.Context, root *pki.RootCertificateAuthority, cluster *v1beta1.PostgresCluster, primaryService *corev1.Service, replicaService *corev1.Service
+postgrescluster.(*Reconciler).generatePostgresUserSecret	internal/controller/postgrescluster/postgres.go:50	cluster *v1beta1.PostgresCluster, spec *v1beta1.PostgresUserSpec, existing *corev1.Secret
+postgrescluster.(*Reconciler).reconcilePostgresDatabases	internal/controller/postgrescluster/postgres.go:193	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances
+postgrescluster.(*Reconciler).reconcilePostgresUsers	internal/controller/postgrescluster/postgres.go:393	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances
+postgrescluster.(*Reconciler).reconcilePostgresUserSecrets	internal/controller/postgrescluster/postgres.go:453	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).reconcilePostgresUsersInPostgreSQL	internal/controller/postgrescluster/postgres.go:706	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances, specUsers []v1beta1.PostgresUserSpec, userSecrets map[string]*corev1.Secret
+postgrescluster.(*Reconciler).reconcileDatabaseInitSQL	internal/controller/postgrescluster/postgres.go:1125	ctx context.Context, cluster *v1beta1.PostgresCluster, instances *observedInstances
+postgrescluster.(*Reconciler).observePersistentVolumeClaims	internal/controller/postgrescluster/volumes.go:35	ctx context.Context, cluster *v1beta1.PostgresCluster
+postgrescluster.(*Reconciler).configureExistingPVCs	internal/controller/postgrescluster/volumes.go:152	ctx context.Context, cluster *v1beta1.PostgresCluster, volumes []corev1.PersistentVolumeClaim
+pgupgrade.(*PGUpgradeReconciler).Reconcile	internal/controller/pgupgrade/pgupgrade_controller.go:121	ctx context.Context, req ctrl.Request
+v1beta1.(*CrunchyBridgeCluster).Default	pkg/apis/postgres-operator.crunchydata.com/v1beta1/crunchy_bridgecluster_types.go:216	_ context.Context, _ runtime.Object
+v1beta1.(*PatroniSpec).Default	pkg/apis/postgres-operator.crunchydata.com/v1beta1/patroni_types.go:96	
+v1beta1.(*PGAdminPodSpec).Default	pkg/apis/postgres-operator.crunchydata.com/v1beta1/pgadmin_types.go:97	
+v1beta1.(*PGBouncerPodSpec).Default	pkg/apis/postgres-operator.crunchydata.com/v1beta1/pgbouncer_types.go:158	
+v1beta1.(*PostgresClusterSpec).Default	pkg/apis/postgres-operator.crunchydata.com/v1beta1/postgrescluster_types.go:335	
+v1beta1.(*PostgresInstanceSetSpec).Default	pkg/apis/postgres-operator.crunchydata.com/v1beta1/postgrescluster_types.go:606	i int
+v1beta1.(*PostgresProxySpec).Default	pkg/apis/postgres-operator.crunchydata.com/v1beta1/postgrescluster_types.go:643	
+v1beta1.(*UserInterfaceSpec).Default	pkg/apis/postgres-operator.crunchydata.com/v1beta1/postgrescluster_types.go:688	
+v1beta1.(*PostgresCluster).Default	pkg/apis/postgres-operator.crunchydata.com/v1beta1/postgrescluster_types.go:728	_ context.Context, _ runtime.Object
+v1beta1.(*PostgresCluster).CompareVersion	pkg/apis/postgres-operator.crunchydata.com/v1beta1/postgrescluster_types.go:782	ver string
+v1beta1.(*PGAdmin).Default	pkg/apis/postgres-operator.crunchydata.com/v1beta1/standalone_pgadmin_types.go:202	_ context.Context, _ runtime.Object
+v2.(*PerconaPGBackup).Default	pkg/apis/pgv2.percona.com/v2/perconapgbackup_types.go:163	
+v2.(*PerconaPGBackup).CompareVersion	pkg/apis/pgv2.percona.com/v2/perconapgbackup_types.go:167	ver string
+v2.(*PerconaPGCluster).Default	pkg/apis/pgv2.percona.com/v2/perconapgcluster_types.go:178	
+v2.(*PerconaPGCluster).ToCrunchy	pkg/apis/pgv2.percona.com/v2/perconapgcluster_types.go:256	ctx context.Context, postgresCluster *crunchyv1beta1.PostgresCluster, scheme *runtime.Scheme
+v2.(*PerconaPGCluster).Version	pkg/apis/pgv2.percona.com/v2/perconapgcluster_types.go:384	
+v2.(*PerconaPGCluster).CompareVersion	pkg/apis/pgv2.percona.com/v2/perconapgcluster_types.go:388	ver string
+v2.Backups.ToCrunchy	pkg/apis/pgv2.percona.com/v2/perconapgcluster_types.go:501	version string
+v2.PGInstanceSets.ToCrunchy	pkg/apis/pgv2.percona.com/v2/perconapgcluster_types.go:725	
+v2.PGInstanceSetSpec.ToCrunchy	pkg/apis/pgv2.percona.com/v2/perconapgcluster_types.go:849	
+v2.(*ServiceExpose).ToCrunchy	pkg/apis/pgv2.percona.com/v2/perconapgcluster_types.go:905	version string
+v2.(*PGProxySpec).ToCrunchy	pkg/apis/pgv2.percona.com/v2/perconapgcluster_types.go:933	version string
+v2.(*PGBouncerSpec).ToCrunchy	pkg/apis/pgv2.percona.com/v2/perconapgcluster_types.go:1042	version string

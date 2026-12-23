@@ -1,0 +1,228 @@
+{
+ "apiVersion": "v1",
+ "items": [
+  {
+   "apiVersion": "psmdb.percona.com/v1",
+   "kind": "PerconaServerMongoDB",
+   "metadata": {
+    "annotations": {},
+    "creationTimestamp": "2026-12-23T04:50:34Z",
+    "finalizers": [
+     "percona.com/delete-psmdb-pods-in-order"
+    ],
+    "generation": 1,
+    "name": "odpsmdb",
+    "namespace": "default",
+    "resourceVersion": "1159",
+    "uid": "68f5afa2-c3b9-4dd5-b602-a8a3d0b5b321"
+   },
+   "spec": {
+    "backup": {
+     "enabled": true,
+     "image": "percona/percona-backup-mongodb:2.15.0",
+     "pitr": {
+      "compressionLevel": 6,
+      "compressionType": "gzip",
+      "enabled": false,
+      "oplogOnly": false
+     },
+     "startingDeadlineSeconds": 120
+    },
+    "crVersion": "1.23.1",
+    "image": "percona/percona-server-mongodb:8.0.32-14",
+    "imagePullPolicy": "Always",
+    "logcollector": {
+     "enabled": true,
+     "image": "percona/fluentbit:5.1.2-1"
+    },
+    "pmm": {
+     "enabled": false,
+     "image": "percona/pmm-client:3.9.1",
+     "querySource": "profiler",
+     "serverHost": "monitoring-service"
+    },
+    "replsets": [
+     {
+      "affinity": {
+       "antiAffinityTopologyKey": "none"
+      },
+      "arbiter": {
+       "affinity": {
+        "antiAffinityTopologyKey": "none"
+       },
+       "enabled": false,
+       "size": 1
+      },
+      "configuration": "storage:\n  wiredTiger:\n    engineConfig:\n      cacheSizeGB: 0.93\n",
+      "expose": {
+       "enabled": true,
+       "type": "ClusterIP"
+      },
+      "hidden": {
+       "affinity": {
+        "antiAffinityTopologyKey": "none"
+       },
+       "enabled": false,
+       "podDisruptionBudget": {
+        "maxUnavailable": 1
+       },
+       "size": 2,
+       "volumeSpec": {
+        "persistentVolumeClaim": {
+         "resources": {
+          "requests": {
+           "storage": "3Gi"
+          }
+         }
+        }
+       }
+      },
+      "name": "rs0",
+      "nonvoting": {
+       "affinity": {
+        "antiAffinityTopologyKey": "none"
+       },
+       "enabled": false,
+       "podDisruptionBudget": {
+        "maxUnavailable": 1
+       },
+       "size": 3,
+       "volumeSpec": {
+        "persistentVolumeClaim": {
+         "resources": {
+          "requests": {
+           "storage": "3Gi"
+          }
+         }
+        }
+       }
+      },
+      "podDisruptionBudget": {
+       "maxUnavailable": 1
+      },
+      "size": 3,
+      "volumeSpec": {
+       "persistentVolumeClaim": {
+        "resources": {
+         "requests": {
+          "storage": "3Gi"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "secrets": {
+     "encryptionKey": "odpsmdb-mongodb-encryption-key",
+     "users": "odpsmdb-secrets"
+    },
+    "sharding": {
+     "configsvrReplSet": {
+      "affinity": {
+       "antiAffinityTopologyKey": "none"
+      },
+      "expose": {
+       "enabled": false,
+       "type": "ClusterIP"
+      },
+      "podDisruptionBudget": {
+       "maxUnavailable": 1
+      },
+      "size": 3,
+      "volumeSpec": {
+       "persistentVolumeClaim": {
+        "resources": {
+         "requests": {
+          "storage": "3Gi"
+         }
+        }
+       }
+      }
+     },
+     "enabled": false,
+     "mongos": {
+      "affinity": {
+       "antiAffinityTopologyKey": "none"
+      },
+      "expose": {
+       "type": "ClusterIP"
+      },
+      "podDisruptionBudget": {
+       "maxUnavailable": 1
+      },
+      "size": 3
+     }
+    },
+    "updateStrategy": "SmartUpdate",
+    "upgradeOptions": {
+     "apply": "disabled",
+     "schedule": "0 2 * * *",
+     "setFCV": false,
+     "versionServiceEndpoint": "https://check.percona.com"
+    }
+   },
+   "status": {
+    "backupImage": "percona/percona-backup-mongodb:2.15.0",
+    "backupVersion": "2.15.0",
+    "conditions": [
+     {
+      "lastTransitionTime": "2026-12-23T04:50:35Z",
+      "status": "False",
+      "type": "sharding"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:50:36Z",
+      "status": "True",
+      "type": "TLSSecretsReady"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:50:37Z",
+      "status": "True",
+      "type": "initializing"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:52:19Z",
+      "status": "True",
+      "type": "ready"
+     }
+    ],
+    "host": "odpsmdb-rs0-0.odpsmdb-rs0.default.svc.cluster.local:27017,odpsmdb-rs0-1.odpsmdb-rs0.default.svc.cluster.local:27017,odpsmdb-rs0-2.odpsmdb-rs0.default.svc.cluster.local:27017",
+    "mongoImage": "percona/percona-server-mongodb:8.0.32-14",
+    "mongoVersion": "8.0.32-14",
+    "observedGeneration": 1,
+    "ready": 3,
+    "replsets": {
+     "rs0": {
+      "initialized": true,
+      "members": {
+       "odpsmdb-rs0-0": {
+        "name": "odpsmdb-rs0-0.odpsmdb-rs0.default.svc.cluster.local:27017",
+        "state": 1,
+        "stateStr": "PRIMARY"
+       },
+       "odpsmdb-rs0-1": {
+        "name": "odpsmdb-rs0-1.odpsmdb-rs0.default.svc.cluster.local:27017",
+        "state": 2,
+        "stateStr": "SECONDARY"
+       },
+       "odpsmdb-rs0-2": {
+        "name": "odpsmdb-rs0-2.odpsmdb-rs0.default.svc.cluster.local:27017",
+        "state": 2,
+        "stateStr": "SECONDARY"
+       }
+      },
+      "ready": 3,
+      "size": 3,
+      "status": "ready"
+     }
+    },
+    "size": 3,
+    "state": "ready"
+   }
+  }
+ ],
+ "kind": "List",
+ "metadata": {
+  "resourceVersion": ""
+ }
+}

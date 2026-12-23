@@ -7,6 +7,8 @@ import { typingIn } from '../components/Shortcuts.jsx'
 import { HELP } from '../lib/help.js'
 import { fmtDateTime, timeZoneMode, useTimeZone } from '../lib/time.js'
 import { usePageVisible } from '../lib/usePolling.jsx'
+import { encodeOpdLink, touchedText } from '../lib/opdLink.js'
+import useTouched from './k8s/useTouched.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { useHandoff } from '../lib/handoff.js'
 import { setPageCommands } from '../lib/pageCommands.js'
@@ -250,7 +252,8 @@ export default function K8sStates() {
   const lineHandlers = useMemo(() => ({ onOpen: cardHandlers.onOpen, onHover: cardHandlers.onHover, onMenu: cardHandlers.onMenu }), [cardHandlers])
 
   const related = useMemo(() => (sel && model.byKey.has(sel.key) ? relatedOf(model.graph, sel.key) : null), [model, sel])
-  const hoverRelated = useMemo(() => (hover && model.byKey.has(hover) ? relatedOf(model.graph, hover) : null), [model, hover])
+  const touched = useTouched(src, model.objects, live && !at && !other)
+  const hoverRelated = useMemo(() => (hover && model.byKey.has(hover) ? relatedOf(model.graph, hover) : touched?.keys || null), [model, hover, touched?.keys])
   const others = useMemo(() => (feed.viewers || []).filter((v) => v.id !== feed.you), [feed.viewers, feed.you])
   const watching = useMemo(() => { const m = new Map(); for (const v of others) if (v.uid) m.set(v.uid, [...(m.get(v.uid) || []), v]); return m }, [others])
   const pinned = useMemo(() => new Set(pins.map((p) => p.key)), [pins])
@@ -264,7 +267,7 @@ export default function K8sStates() {
     src, source, live, hasTime, board, at, now, model, sel, select: open, open, close, hover, setHover, query, setQuery, view, setView, density: prefs.density,
     goTo, goLive, api, entries, recording: feed.recording, notify, replay: feed.replay, status: feed.status, updatedAt: feed.updatedAt, send, viewers: feed.viewers, you: feed.you,
     others: feed.others, extra: feed.extra, feed, logsAt, setLogsAt: openLogs, openLogs, showBoard, comparing: !!other, leaveFull: () => setFull(false),
-    shown, owners, related, hoverRelated, annotations, watching, pinned, cardHandlers, lineHandlers, hidden, isHidden, toggleKind, showAllKinds: () => setHidden(new Set()), kindCounts,
+    shown, owners, related, hoverRelated, touched, annotations, watching, pinned, cardHandlers, lineHandlers, hidden, isHidden, toggleKind, showAllKinds: () => setHidden(new Set()), kindCounts,
     openFolds: folds, toggleFold, byKind, stack: prefs.stack, minimap: prefs.minimap, dismiss, dismissAll, surface, addNote: (uid) => setNoteOn(uid),
   }
   ctx.moreKinds = <MoreKinds ctx={ctx} />
@@ -580,6 +583,12 @@ function Status({ ctx, others = [] }) {
         <span className={`h-2 w-2 rounded-full ${dot}`} />
         {word}{updatedAt > 0 && status.state === 'watching' && <span className="max-xl:hidden">{`· updated ${agoText(now - updatedAt)} ago`}</span>}{status.state === 'reconnecting' && status.since ? ` for ${agoText(now - status.since)}` : ''}{kept && <span className="max-xl:hidden">{`· recording ${kept}`}</span>}
       </span>
+      {ctx.touched && (
+        <button type="button" title="Open the Operator debugger" className="inline-flex items-center gap-1 text-primary hover:underline"
+          onClick={() => { location.hash = encodeOpdLink({ src: ctx.src, tab: ctx.touched.stopped ? 'step' : 'effects' }).slice(1) }}>
+          <Icon.Bug size={13} />{touchedText(ctx.touched.keys.size, ctx.touched.stopped)}
+        </button>
+      )}
       {others.length > 0 && (
         <span className="inline-flex items-center gap-1" title={others.map((v) => { const o = ctx.model.byKey.get(v.uid); return `${v.user}${o ? ` is on ${o.name}` : ''}` }).join('\n')}>
           <Icon.Users size={13} />{others.length <= 2 ? [...new Set(others.map((v) => v.user))].join(', ') : plural(others.length, 'other viewer')}

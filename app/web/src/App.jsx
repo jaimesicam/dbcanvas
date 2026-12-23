@@ -10,6 +10,7 @@ import { useTheme, THEMES } from './theme/ThemeProvider.jsx'
 import { SettingsProvider, useSettings } from './settings/SettingsProvider.jsx'
 import { Icon } from './components/Icons.jsx'
 import { DockerNotice, DOCKER_EVENT } from './components/DockerNotice.jsx'
+import { followNotifications } from './lib/notifStream.js'
 import { Button } from './components/ui.jsx'
 import { TerminalProvider } from './terminal/TerminalProvider.jsx'
 import { SessionProvider, useSession } from './session/SessionProvider.jsx'
@@ -90,7 +91,8 @@ export const NAV = [
   { id: 'benchmark', label: 'Benchmark', icon: 'Monitor', page: Benchmark, short: 'OLTP and OLAP throughput and latency', hint: 'OLTP/OLAP/RW/RO throughput + latency' },
   { id: 'sample-code', label: 'Sample Client Code', icon: 'Terminal', page: SampleCode, short: 'Runnable client code for a deployment', hint: 'Runnable client code for a deployment on your canvas — pick an endpoint, a language and a driver, and DBCanvas installs what it needs and runs it' },
   { id: 'packet-inspector', label: 'Packet Inspector', icon: 'Packet', page: PacketInspector, short: 'tcpdump on a node, decoded', hint: 'tcpdump on a database node, decoded packet by packet — MySQL, PostgreSQL, MongoDB, Valkey' },
-  { id: 'operator-debugger', label: 'Operator Debugger', icon: 'Bug', page: OperatorDebugger, short: 'Step through an operator under Delve', hint: 'Step through a Kubernetes operator under Delve — breakpoints, stack, variables' },
+  // fill: a workspace of panes, with its own log strip at the foot.
+  { id: 'operator-debugger', label: 'Operator Debugger', icon: 'Bug', page: OperatorDebugger, fill: true, short: 'What an operator does, pass by pass', hint: 'What a Kubernetes operator does with a cluster, pass by pass, and why: watch it, trace it, or step through its code' },
   { id: 'core-dump', label: 'Core Dump Analyzer', icon: 'CoreDump', page: CoreDumpAnalyzer, short: 'Threads and stacks from a core dump', hint: "Read a crashed server's core dump — threads, stack and arguments, without touching the server" },
   // A case: every piece of evidence about one incident, from every node, on one board and one clock.
   { id: 'case-analysis', label: 'Investigations', icon: 'Folder', page: CaseAnalysis, short: 'All the evidence about one incident', hint: 'Every piece of evidence about one incident — captures, logs and dumps from every node — on one board and one clock' },
@@ -713,23 +715,19 @@ function NotificationBell() {
     notifApi.list().then((d) => { setItems(d.items || []); setUnread(d.unread || 0) }).catch(() => {})
   }, [])
 
-  // Live push over SSE; the browser auto-reconnects on error.
-  useEffect(() => {
-    const es = new EventSource('/api/notifications/stream')
-    es.onmessage = (e) => {
-      try {
-        const n = JSON.parse(e.data)
-        // Docker stopped or came back: the banner asks again now rather than at its next poll.
-        if ((n.type || '').startsWith('docker.') && typeof window !== 'undefined') window.dispatchEvent(new Event(DOCKER_EVENT))
-        // The list is read through a ref so the count changes by what this one message did.
-        const next = withNotification(itemsRef.current, n)
-        itemsRef.current = next.items
-        setItems(next.items)
-        setUnread((u) => Math.max(0, u + next.unread))
-      } catch { /* ignore heartbeats */ }
-    }
-    return () => es.close()
-  }, [])
+  // Live push. The tabs of one browser share a stream (lib/notifStream.js).
+  useEffect(() => followNotifications((data) => {
+    try {
+      const n = JSON.parse(data)
+      // Docker stopped or came back: the banner asks again now rather than at its next poll.
+      if ((n.type || '').startsWith('docker.') && typeof window !== 'undefined') window.dispatchEvent(new Event(DOCKER_EVENT))
+      // The list is read through a ref so the count changes by what this one message did.
+      const next = withNotification(itemsRef.current, n)
+      itemsRef.current = next.items
+      setItems(next.items)
+      setUnread((u) => Math.max(0, u + next.unread))
+    } catch { /* ignore heartbeats */ }
+  }), [])
 
   const markAll = async () => {
     setUnread(0)
@@ -944,7 +942,7 @@ export function CommandPalette({ items, commands = [], onClose, onPick, onPickIt
             value={q}
             onChange={(e) => { setQ(e.target.value); setAt(0) }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && rows[cur]) pick(rows[cur])
+              if (e.key === 'Enter' && rows[cur]) { e.preventDefault(); pick(rows[cur]) } // or the same press picks in the menu it opens
               else if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(cur + 1, rows.length - 1)) }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(cur - 1, 0)) }
             }}

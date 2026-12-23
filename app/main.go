@@ -244,6 +244,8 @@ func runServer(o serveOpts) error {
 	servers = append(servers, csrv)
 	go func() { errc <- csrv.Serve(cl) }()
 	go app.k8sResumeKept(o.ctx)
+	// An operator that was being put under the debugger, or taken out of it (opdmake.go).
+	go app.opdMakeResume(o.ctx)
 	if o.ready != nil {
 		o.ready <- addr
 		close(o.ready)

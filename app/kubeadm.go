@@ -150,6 +150,8 @@ type kubeadmConfig struct {
 	PodCIDR      string `json:"podCidr"`
 	ServiceCIDR  string `json:"serviceCidr"`
 	ConfigFile   string `json:"configFile,omitempty"` // on the control plane
+	// An operator somebody installed here and DBCanvas put under the debugger (opdmake.go).
+	opdConfig
 }
 
 // kubeadmMembers are a frame's members in label order: the first is the control plane.

@@ -1,0 +1,208 @@
+{
+ "apiVersion": "v1",
+ "items": [
+  {
+   "apiVersion": "ps.percona.com/v1",
+   "kind": "PerconaServerMySQL",
+   "metadata": {
+    "annotations": {},
+    "creationTimestamp": "2026-12-23T04:54:20Z",
+    "finalizers": [
+     "percona.com/delete-mysql-pods-in-order"
+    ],
+    "generation": 1,
+    "name": "odps",
+    "namespace": "default",
+    "resourceVersion": "1351",
+    "uid": "ed385308-a6fc-4005-9d9f-afd56659a9f8"
+   },
+   "spec": {
+    "backup": {
+     "enabled": true,
+     "image": "percona/percona-xtrabackup:8.4.0-7.1",
+     "imagePullPolicy": "Always",
+     "pitr": {
+      "enabled": false
+     },
+     "storages": {
+      "s3-us-west": {
+       "s3": {
+        "bucket": "S3-BACKUP-BUCKET-NAME-HERE",
+        "credentialsSecret": "ps-cluster1-s3-credentials",
+        "region": "us-west-2"
+       },
+       "type": "s3",
+       "verifyTLS": true
+      }
+     }
+    },
+    "crVersion": "1.3.0",
+    "logcollector": {
+     "enabled": true,
+     "image": "percona/fluentbit:5.1.4-1"
+    },
+    "mysql": {
+     "affinity": {
+      "antiAffinityTopologyKey": "none"
+     },
+     "autoConfig": {
+      "enabled": true,
+      "loadType": "someWrites",
+      "version": "8.4.0"
+     },
+     "autoRecovery": true,
+     "clusterType": "group-replication",
+     "exposePrimary": {
+      "enabled": true,
+      "type": "ClusterIP"
+     },
+     "gracePeriod": 600,
+     "image": "percona/percona-server:8.4.11-11.1",
+     "imagePullPolicy": "Always",
+     "podDisruptionBudget": {
+      "maxUnavailable": 1
+     },
+     "resources": {
+      "requests": {
+       "cpu": "250m",
+       "memory": "1024Mi"
+      }
+     },
+     "size": 3,
+     "volumeSpec": {
+      "persistentVolumeClaim": {
+       "resources": {
+        "requests": {
+         "storage": "30Gi"
+        }
+       }
+      }
+     }
+    },
+    "orchestrator": {
+     "affinity": {
+      "antiAffinityTopologyKey": "none"
+     },
+     "enabled": false,
+     "gracePeriod": 30,
+     "image": "percona/percona-orchestrator:3.2.6-24",
+     "imagePullPolicy": "Always",
+     "podDisruptionBudget": {
+      "maxUnavailable": 1
+     },
+     "size": 3
+    },
+    "pmm": {
+     "enabled": false,
+     "image": "percona/pmm-client:3.10.0",
+     "imagePullPolicy": "Always",
+     "livenessProbe": {
+      "failureThreshold": 3,
+      "periodSeconds": 5,
+      "successThreshold": 1,
+      "timeoutSeconds": 3
+     },
+     "readinessProbe": {
+      "failureThreshold": 3,
+      "periodSeconds": 5,
+      "successThreshold": 1,
+      "timeoutSeconds": 3
+     },
+     "serverHost": "monitoring-service"
+    },
+    "proxy": {
+     "haproxy": {
+      "affinity": {
+       "antiAffinityTopologyKey": "none"
+      },
+      "enabled": true,
+      "expose": {
+       "type": "LoadBalancer"
+      },
+      "gracePeriod": 30,
+      "image": "percona/haproxy:2.8.29-1",
+      "imagePullPolicy": "Always",
+      "podDisruptionBudget": {
+       "maxUnavailable": 1
+      },
+      "size": 3
+     },
+     "router": {
+      "affinity": {
+       "antiAffinityTopologyKey": "none"
+      },
+      "enabled": false,
+      "gracePeriod": 30,
+      "image": "percona/percona-mysql-router:8.4.11-11.1",
+      "imagePullPolicy": "Always",
+      "podDisruptionBudget": {
+       "maxUnavailable": 1
+      },
+      "size": 3
+     }
+    },
+    "secretsName": "odps-secrets",
+    "sslSecretName": "odps-ssl",
+    "toolkit": {
+     "image": "percona/percona-toolkit:3.7.2-1",
+     "imagePullPolicy": "Always"
+    },
+    "updateStrategy": "SmartUpdate",
+    "upgradeOptions": {
+     "apply": "disabled",
+     "versionServiceEndpoint": "https://check.percona.com"
+    }
+   },
+   "status": {
+    "binlogServer": {},
+    "clusterType": "group-replication",
+    "conditions": [
+     {
+      "lastTransitionTime": "2026-12-23T04:58:01Z",
+      "message": "",
+      "reason": "Initializing",
+      "status": "False",
+      "type": "Initializing"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:58:01Z",
+      "message": "",
+      "reason": "Ready",
+      "status": "True",
+      "type": "Ready"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:58:00Z",
+      "message": "InnoDB cluster successfully bootstrapped with 3 nodes",
+      "reason": "InnoDBClusterBootstrapped",
+      "status": "True",
+      "type": "InnoDBClusterBootstrapped"
+     }
+    ],
+    "haproxy": {
+     "imageID": "docker.io/percona/haproxy@sha256:49e67ce89d3461918291ce3c5beed56ccbe9f3a4a39080a3f4d45e7364473c83",
+     "ready": 3,
+     "size": 3,
+     "state": "ready",
+     "version": "2.8.29"
+    },
+    "host": "10.112.2.246",
+    "innodbClusterName": "odps",
+    "mysql": {
+     "imageID": "docker.io/percona/percona-server@sha256:95d276d7f2b2718b725ad834a4d8a6f9e855b9566e51be8a9ff98d54b675f644",
+     "ready": 3,
+     "size": 3,
+     "state": "ready",
+     "version": "8.4.11-11"
+    },
+    "orchestrator": {},
+    "router": {},
+    "state": "ready"
+   }
+  }
+ ],
+ "kind": "List",
+ "metadata": {
+  "resourceVersion": ""
+ }
+}

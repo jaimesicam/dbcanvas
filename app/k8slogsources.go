@@ -572,7 +572,7 @@ func (s *k8sSource) debugTarget() (k3dDebugTarget, string) {
 	if !k3dDebuggableOperator(cfg.Operator) {
 		return t, "This operator cannot be run under the debugger."
 	}
-	return t, "The operator was not deployed under the debugger. Its code can be read; stepping through it needs the Debugger option of the cluster and a new deployment."
+	return t, "The operator runs its release build. Its code can be read; Make debuggable, in the Operator debugger, restarts it so that it can be stepped through."
 }
 
 type k8sCodeMatch struct {

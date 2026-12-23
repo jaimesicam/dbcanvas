@@ -1,0 +1,925 @@
+{
+"pass_": {
+"id": "t-26f6",
+"how": "traced",
+"controller": "pxc-controller",
+"object": "default/odpxc",
+"kind": "PerconaXtraDBCluster",
+"start": 1798000361000,
+"durMs": 2310,
+"why": {
+"text": "ConfigMap odpxc-pxc changed",
+"how": "traced",
+"kind": "change"
+},
+"did": "Updated StatefulSet odpxc-pxc, deleted Pod odpxc-pxc-2",
+"tone": "warn",
+"class": "changes",
+"requeue": "after 5s",
+"writes": 4,
+"reconcileID": "26f6a1b2-aaaa",
+"pausedUs": 3100,
+"markers": 9,
+"steps": [
+{
+"step": "users",
+"name": "Users",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).reconcileUsers",
+"file": "pkg/controller/pxc/users.go",
+"line": 53,
+"depth": 0,
+"startUs": 12000,
+"durUs": 140000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).reconcileUsers",
+"values": [
+{
+"name": "secretHash",
+"value": "\"unchanged\"",
+"type": "string"
+}
+]
+},
+{
+"step": "ssl",
+"name": "Certificates",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).reconcileSSL",
+"file": "pkg/controller/pxc/tls.go",
+"line": 28,
+"depth": 0,
+"startUs": 152000,
+"durUs": 38000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).reconcileSSL"
+},
+{
+"step": "deploy",
+"name": "Deploy",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).deploy",
+"file": "pkg/controller/pxc/controller.go",
+"line": 565,
+"depth": 0,
+"startUs": 190000,
+"durUs": 570000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).deploy"
+},
+{
+"step": "update",
+"name": "Smart update",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate",
+"file": "pkg/controller/pxc/upgrade.go",
+"line": 193,
+"depth": 0,
+"startUs": 760000,
+"durUs": 1440000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate",
+"values": [
+{
+"name": "sfs.StatefulSet().Name",
+"value": "odpxc-pxc",
+"type": "string"
+}
+]
+},
+{
+"step": "status",
+"name": "Status",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).updateStatus",
+"file": "pkg/controller/pxc/status.go",
+"line": 23,
+"depth": 0,
+"startUs": 2200000,
+"durUs": 95000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).updateStatus"
+}
+],
+"calls": [
+{
+"id": "1",
+"group": "api",
+"verb": "Get",
+"start": 1798000361002,
+"startUs": 2000,
+"durUs": 4000,
+"kind": "PerconaXtraDBCluster",
+"ns": "default",
+"name": "odpxc",
+"file": "pkg/controller/pxc/controller.go",
+"line": 250
+},
+{
+"id": "2",
+"group": "api",
+"verb": "Get",
+"start": 1798000361210,
+"startUs": 210000,
+"durUs": 9000,
+"kind": "ConfigMap",
+"ns": "default",
+"name": "odpxc-pxc",
+"step": "deploy"
+},
+{
+"id": "3",
+"group": "api",
+"verb": "Update",
+"start": 1798000361640,
+"startUs": 640000,
+"durUs": 38000,
+"kind": "StatefulSet",
+"ns": "default",
+"name": "odpxc-pxc",
+"step": "deploy",
+"before": "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  generation: 1\n  name: odpxc-pxc\n  ownerReferences:\n    - controller: true\n      kind: PerconaXtraDBCluster\n      name: odpxc\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: Retain\n    whenScaled: Retain\n  podManagementPolicy: OrderedReady\n  replicas: 3\n  revisionHistoryLimit: 10\n  selector:\n    matchLabels:\n      app.kubernetes.io/component: pxc\n      app.kubernetes.io/instance: odpxc\n      app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n      app.kubernetes.io/name: percona-xtradb-cluster\n      app.kubernetes.io/part-of: percona-xtradb-cluster\n  serviceName: odpxc-pxc\n  template:\n    metadata:\n      annotations:\n        percona.com/configuration-hash: 4be1f0c2\n        percona.com/ssl-hash: 77aa0e19\n      labels:\n        app.kubernetes.io/component: pxc\n        app.kubernetes.io/instance: odpxc\n        app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n        app.kubernetes.io/name: percona-xtradb-cluster\n        app.kubernetes.io/part-of: percona-xtradb-cluster\n    spec:\n      containers:\n        - args:\n            - mysqld\n          command:\n            - /var/lib/mysql/pxc-entrypoint.sh\n          env:\n            - name: PXC_SERVICE\n              value: odpxc-pxc-unready\n            - name: MONITOR_HOST\n              value: '%'\n            - name: MYSQL_ROOT_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: root\n                  name: internal-odpxc\n            - name: XTRABACKUP_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: xtrabackup\n                  name: internal-odpxc\n            - name: MONITOR_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: monitor\n                  name: internal-odpxc\n            - name: OPERATOR_ADMIN_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: operator\n                  name: internal-odpxc\n            - name: LIVENESS_CHECK_TIMEOUT\n              value: \"5\"\n            - name: READINESS_CHECK_TIMEOUT\n              value: \"15\"\n            - name: DEFAULT_AUTHENTICATION_PLUGIN\n              value: caching_sha2_password\n            - name: MYSQL_NOTIFY_SOCKET\n              value: /var/lib/mysql/notify.sock\n            - name: MYSQL_STATE_FILE\n              value: /var/lib/mysql/mysql.state\n          envFrom:\n            - secretRef:\n                name: my-env-var-secrets\n                optional: true\n          imagePullPolicy: Always\n          livenessProbe:\n            exec:\n              command:\n                - /var/lib/mysql/liveness-check.sh\n            failureThreshold: 3\n            initialDelaySeconds: 300\n            periodSeconds: 10\n            successThreshold: 1\n            timeoutSeconds: 5\n          name: pxc\n          ports:\n            - containerPort: 3306\n              name: mysql\n              protocol: TCP\n            - containerPort: 4444\n              name: sst\n              protocol: TCP\n            - containerPort: 4567\n              name: write-set\n              protocol: TCP\n            - containerPort: 4568\n              name: ist\n              protocol: TCP\n            - containerPort: 33062\n              name: mysql-admin\n              protocol: TCP\n            - containerPort: 33060\n              name: mysqlx\n              protocol: TCP\n          readinessProbe:\n            exec:\n              command:\n                - /var/lib/mysql/readiness-check.sh\n            failureThreshold: 5\n            initialDelaySeconds: 15\n            periodSeconds: 30\n            successThreshold: 1\n            timeoutSeconds: 15\n          resources:\n            requests:\n              cpu: 100m\n              memory: 100M\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n          volumeMounts:\n            - mountPath: /var/lib/mysql\n              name: datadir\n            - mountPath: /etc/percona-xtradb-cluster.conf.d\n              name: config\n            - mountPath: /tmp\n              name: tmp\n            - mountPath: /etc/mysql/ssl\n              name: ssl\n            - mountPath: /etc/mysql/ssl-internal\n              name: ssl-internal\n            - mountPath: /etc/mysql/mysql-users-secret\n              name: mysql-users-secret-file\n            - mountPath: /etc/my.cnf.d\n              name: auto-config\n            - mountPath: /etc/mysql/vault-keyring-secret\n              name: vault-keyring-secret\n            - mountPath: /etc/mysql/init-file\n              name: mysql-init-file\n        - args:\n            - -c\n            - while true; do trap 'exit 0' SIGINT SIGTERM SIGQUIT SIGKILL; done;\n          command:\n            - /bin/sh\n          imagePullPolicy: Always\n          name: my-sidecar-1\n          resources: {}\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n      dnsPolicy: ClusterFirst\n      initContainers:\n        - command:\n            - /pxc-init-entrypoint.sh\n          imagePullPolicy: Always\n          name: pxc-init\n          resources:\n            limits:\n              cpu: 50m\n              memory: 50M\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n          volumeMounts:\n            - mountPath: /var/lib/mysql\n              name: datadir\n            - mountPath: /opt/percona\n              name: bin\n      restartPolicy: Always\n      schedulerName: default-scheduler\n      securityContext:\n        fsGroup: 1001\n        supplementalGroups:\n          - 1001\n      serviceAccount: default\n      serviceAccountName: default\n      terminationGracePeriodSeconds: 600\n      volumes:\n        - emptyDir: {}\n          name: tmp\n        - configMap:\n            defaultMode: 420\n            name: odpxc-pxc\n            optional: true\n          name: config\n        - name: ssl-internal\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-ssl-internal\n        - name: ssl\n          secret:\n            defaultMode: 420\n            optional: false\n            secretName: odpxc-ssl\n        - configMap:\n            defaultMode: 420\n            name: auto-odpxc-pxc\n            optional: true\n          name: auto-config\n        - name: vault-keyring-secret\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-vault\n        - name: mysql-users-secret-file\n          secret:\n            defaultMode: 420\n            optional: false\n            secretName: internal-odpxc\n        - name: mysql-init-file\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-mysql-init\n        - emptyDir: {}\n          name: bin\n  updateStrategy:\n    rollingUpdate:\n      partition: 0\n    type: RollingUpdate\n  volumeClaimTemplates:\n    - metadata:\n        labels:\n          app.kubernetes.io/component: pxc\n          app.kubernetes.io/instance: odpxc\n          app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n          app.kubernetes.io/name: percona-xtradb-cluster\n          app.kubernetes.io/part-of: percona-xtradb-cluster\n        name: datadir\n      spec:\n        accessModes:\n          - ReadWriteOnce\n        resources:\n          requests:\n            storage: 2Gi\n      status:\n        phase: Pending\n",
+"sent": "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  generation: 1\n  name: odpxc-pxc\n  ownerReferences:\n    - controller: true\n      kind: PerconaXtraDBCluster\n      name: odpxc\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: Retain\n    whenScaled: Retain\n  podManagementPolicy: OrderedReady\n  replicas: 3\n  revisionHistoryLimit: 10\n  selector:\n    matchLabels:\n      app.kubernetes.io/component: pxc\n      app.kubernetes.io/instance: odpxc\n      app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n      app.kubernetes.io/name: percona-xtradb-cluster\n      app.kubernetes.io/part-of: percona-xtradb-cluster\n  serviceName: odpxc-pxc\n  template:\n    metadata:\n      annotations:\n        percona.com/configuration-hash: 9c20aa71\n        percona.com/ssl-hash: 77aa0e19\n      labels:\n        app.kubernetes.io/component: pxc\n        app.kubernetes.io/instance: odpxc\n        app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n        app.kubernetes.io/name: percona-xtradb-cluster\n        app.kubernetes.io/part-of: percona-xtradb-cluster\n    spec:\n      containers:\n        - args:\n            - mysqld\n          command:\n            - /var/lib/mysql/pxc-entrypoint.sh\n          env:\n            - name: PXC_SERVICE\n              value: odpxc-pxc-unready\n            - name: MONITOR_HOST\n              value: '%'\n            - name: MYSQL_ROOT_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: root\n                  name: internal-odpxc\n            - name: XTRABACKUP_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: xtrabackup\n                  name: internal-odpxc\n            - name: MONITOR_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: monitor\n                  name: internal-odpxc\n            - name: OPERATOR_ADMIN_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: operator\n                  name: internal-odpxc\n            - name: LIVENESS_CHECK_TIMEOUT\n              value: \"5\"\n            - name: READINESS_CHECK_TIMEOUT\n              value: \"15\"\n            - name: DEFAULT_AUTHENTICATION_PLUGIN\n              value: caching_sha2_password\n            - name: MYSQL_NOTIFY_SOCKET\n              value: /var/lib/mysql/notify.sock\n            - name: MYSQL_STATE_FILE\n              value: /var/lib/mysql/mysql.state\n          envFrom:\n            - secretRef:\n                name: my-env-var-secrets\n                optional: true\n          imagePullPolicy: Always\n          livenessProbe:\n            exec:\n              command:\n                - /var/lib/mysql/liveness-check.sh\n            failureThreshold: 3\n            initialDelaySeconds: 300\n            periodSeconds: 10\n            successThreshold: 1\n            timeoutSeconds: 5\n          name: pxc\n          ports:\n            - containerPort: 3306\n              name: mysql\n              protocol: TCP\n            - containerPort: 4444\n              name: sst\n              protocol: TCP\n            - containerPort: 4567\n              name: write-set\n              protocol: TCP\n            - containerPort: 4568\n              name: ist\n              protocol: TCP\n            - containerPort: 33062\n              name: mysql-admin\n              protocol: TCP\n            - containerPort: 33060\n              name: mysqlx\n              protocol: TCP\n          readinessProbe:\n            exec:\n              command:\n                - /var/lib/mysql/readiness-check.sh\n            failureThreshold: 5\n            initialDelaySeconds: 15\n            periodSeconds: 30\n            successThreshold: 1\n            timeoutSeconds: 15\n          resources:\n            requests:\n              cpu: 100m\n              memory: 100M\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n          volumeMounts:\n            - mountPath: /var/lib/mysql\n              name: datadir\n            - mountPath: /etc/percona-xtradb-cluster.conf.d\n              name: config\n            - mountPath: /tmp\n              name: tmp\n            - mountPath: /etc/mysql/ssl\n              name: ssl\n            - mountPath: /etc/mysql/ssl-internal\n              name: ssl-internal\n            - mountPath: /etc/mysql/mysql-users-secret\n              name: mysql-users-secret-file\n            - mountPath: /etc/my.cnf.d\n              name: auto-config\n            - mountPath: /etc/mysql/vault-keyring-secret\n              name: vault-keyring-secret\n            - mountPath: /etc/mysql/init-file\n              name: mysql-init-file\n        - args:\n            - -c\n            - while true; do trap 'exit 0' SIGINT SIGTERM SIGQUIT SIGKILL; done;\n          command:\n            - /bin/sh\n          imagePullPolicy: Always\n          name: my-sidecar-1\n          resources: {}\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n      dnsPolicy: ClusterFirst\n      initContainers:\n        - command:\n            - /pxc-init-entrypoint.sh\n          imagePullPolicy: Always\n          name: pxc-init\n          resources:\n            limits:\n              cpu: 50m\n              memory: 50M\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n          volumeMounts:\n            - mountPath: /var/lib/mysql\n              name: datadir\n            - mountPath: /opt/percona\n              name: bin\n      restartPolicy: Always\n      schedulerName: default-scheduler\n      securityContext:\n        fsGroup: 1001\n        supplementalGroups:\n          - 1001\n      serviceAccount: default\n      serviceAccountName: default\n      terminationGracePeriodSeconds: 600\n      volumes:\n        - emptyDir: {}\n          name: tmp\n        - configMap:\n            defaultMode: 420\n            name: odpxc-pxc\n            optional: true\n          name: config\n        - name: ssl-internal\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-ssl-internal\n        - name: ssl\n          secret:\n            defaultMode: 420\n            optional: false\n            secretName: odpxc-ssl\n        - configMap:\n            defaultMode: 420\n            name: auto-odpxc-pxc\n            optional: true\n          name: auto-config\n        - name: vault-keyring-secret\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-vault\n        - name: mysql-users-secret-file\n          secret:\n            defaultMode: 420\n            optional: false\n            secretName: internal-odpxc\n        - name: mysql-init-file\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-mysql-init\n        - emptyDir: {}\n          name: bin\n  updateStrategy:\n    rollingUpdate:\n      partition: 0\n    type: RollingUpdate\n  volumeClaimTemplates:\n    - metadata:\n        labels:\n          app.kubernetes.io/component: pxc\n          app.kubernetes.io/instance: odpxc\n          app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n          app.kubernetes.io/name: percona-xtradb-cluster\n          app.kubernetes.io/part-of: percona-xtradb-cluster\n        name: datadir\n      spec:\n        accessModes:\n          - ReadWriteOnce\n        resources:\n          requests:\n            storage: 2Gi\n      status:\n        phase: Pending\n",
+"file": "pkg/controller/pxc/upgrade.go",
+"line": 167,
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).updatePod",
+"kubectl": "kubectl patch statefulset odpxc-pxc -n default --type merge -p '{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"percona.com/configuration-hash\":\"9c20aa71\"}}}}}'"
+},
+{
+"id": "4",
+"group": "api",
+"verb": "Update",
+"start": 1798000361700,
+"startUs": 700000,
+"durUs": 31000,
+"kind": "StatefulSet",
+"ns": "default",
+"name": "odpxc-haproxy",
+"step": "deploy",
+"noop": true,
+"kubectl": "kubectl apply -f odpxc-haproxy.yaml"
+},
+{
+"id": "5",
+"group": "db",
+"verb": "Query",
+"start": 1798000361790,
+"startUs": 790000,
+"durUs": 410000,
+"host": "odpxc-pxc-0",
+"text": "SHOW STATUS LIKE 'wsrep_cluster_status'",
+"step": "update"
+},
+{
+"id": "6",
+"group": "db",
+"verb": "Query",
+"start": 1798000362210,
+"startUs": 1210000,
+"durUs": 388000,
+"host": "odpxc-pxc-2",
+"text": "SHOW STATUS LIKE 'wsrep_local_state_comment'",
+"step": "update"
+},
+{
+"id": "7",
+"group": "api",
+"verb": "Delete",
+"start": 1798000363140,
+"startUs": 2140000,
+"durUs": 22000,
+"kind": "Pod",
+"ns": "default",
+"name": "odpxc-pxc-2",
+"step": "update",
+"file": "pkg/controller/pxc/upgrade.go",
+"line": 310,
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).applyNWait",
+"kubectl": "kubectl delete pod odpxc-pxc-2 -n default"
+},
+{
+"id": "8",
+"group": "api",
+"verb": "StatusUpdate",
+"start": 1798000363240,
+"startUs": 2240000,
+"durUs": 41000,
+"kind": "PerconaXtraDBCluster",
+"ns": "default",
+"name": "odpxc",
+"step": "status",
+"diff": [
+{
+"op": " ",
+"text": "status:"
+},
+{
+"op": "-",
+"text": "  state: ready"
+},
+{
+"op": "+",
+"text": "  state: initializing"
+},
+{
+"op": "@",
+"text": ""
+},
+{
+"op": "-",
+"text": "    ready: 3"
+},
+{
+"op": "+",
+"text": "    ready: 2"
+}
+]
+}
+],
+"log": [
+{
+"at": 1798000361790,
+"level": "info",
+"msg": "statefulSet was changed, run smart update",
+"raw": "INFO\tstatefulSet was changed, run smart update\t{\"controller\": \"pxc-controller\", \"namespace\": \"default\", \"name\": \"odpxc\", \"reconcileID\": \"26f6\"}",
+"controller": "pxc-controller",
+"object": "default/odpxc",
+"reconcileID": "26f6"
+},
+{
+"at": 1798000363140,
+"level": "info",
+"msg": "apply changes to secondary pod",
+"raw": "INFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"namespace\": \"default\", \"name\": \"odpxc\", \"reconcileID\": \"26f6\"}",
+"controller": "pxc-controller",
+"object": "default/odpxc",
+"reconcileID": "26f6"
+}
+],
+"story": "The operator restarted odpxc-pxc-2 because the ConfigMap odpxc-pxc changed two seconds earlier. Its hash went into the pod template of the StatefulSet, and smart update deleted the first pod on its list. The primary, odpxc-pxc-0, is last.",
+"chain": [
+{
+"label": "ConfigMap odpxc-pxc edited",
+"value": "resourceVersion 48211",
+"how": "read",
+"call": "2",
+"uid": "5b7c-1"
+},
+{
+"label": "configuration-hash 4be1f0 → 9c20aa",
+"value": "percona.com/configuration-hash: 9c20aa71",
+"how": "traced",
+"call": "3",
+"file": "pkg/controller/pxc/upgrade.go",
+"line": 167
+},
+{
+"label": "StatefulSet revision 7c4b",
+"how": "inferred"
+},
+{
+"label": "Pod odpxc-pxc-2 deleted",
+"value": "revision 6d9f behind 7c4b",
+"how": "traced",
+"call": "7",
+"file": "pkg/controller/pxc/upgrade.go",
+"line": 310
+}
+],
+"returned": "Result{RequeueAfter: 5s}, err = nil",
+"byHand": [
+{
+"label": "Attach and trace",
+"text": "dlv connect 127.0.0.1:30400\ntrace pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate",
+"lang": "dlv"
+}
+]
+},
+"quiet": {
+"id": "t-19aa",
+"how": "traced",
+"controller": "pxc-controller",
+"object": "default/odpxc",
+"kind": "PerconaXtraDBCluster",
+"start": 1798000355000,
+"durMs": 640,
+"why": {
+"text": "Resync, every 5 s",
+"how": "traced",
+"kind": "resync"
+},
+"did": "No change",
+"tone": "quiet",
+"class": "quiet",
+"requeue": "after 5s",
+"writes": 0,
+"reconcileID": "26f6a1b2-aaaa",
+"pausedUs": 3100,
+"markers": 9,
+"steps": [
+{
+"step": "users",
+"name": "Users",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).reconcileUsers",
+"file": "pkg/controller/pxc/users.go",
+"line": 53,
+"depth": 0,
+"startUs": 12000,
+"durUs": 130000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).reconcileUsers",
+"values": [
+{
+"name": "secretHash",
+"value": "\"unchanged\"",
+"type": "string"
+}
+]
+},
+{
+"step": "ssl",
+"name": "Certificates",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).reconcileSSL",
+"file": "pkg/controller/pxc/tls.go",
+"line": 28,
+"depth": 0,
+"startUs": 142000,
+"durUs": 40000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).reconcileSSL"
+},
+{
+"step": "deploy",
+"name": "Deploy",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).deploy",
+"file": "pkg/controller/pxc/controller.go",
+"line": 565,
+"depth": 0,
+"startUs": 182000,
+"durUs": 360000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).deploy"
+},
+{
+"step": "status",
+"name": "Status",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).updateStatus",
+"file": "pkg/controller/pxc/status.go",
+"line": 23,
+"depth": 0,
+"startUs": 545000,
+"durUs": 90000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).updateStatus"
+}
+],
+"calls": [
+{
+"id": "1",
+"group": "api",
+"verb": "Get",
+"start": 1798000355002,
+"startUs": 2000,
+"durUs": 4000,
+"kind": "PerconaXtraDBCluster",
+"ns": "default",
+"name": "odpxc",
+"file": "pkg/controller/pxc/controller.go",
+"line": 250
+},
+{
+"id": "2",
+"group": "api",
+"verb": "Get",
+"start": 1798000355200,
+"startUs": 200000,
+"durUs": 9000,
+"kind": "ConfigMap",
+"ns": "default",
+"name": "odpxc-pxc",
+"step": "deploy"
+},
+{
+"id": "4",
+"group": "api",
+"verb": "Update",
+"start": 1798000355400,
+"startUs": 400000,
+"durUs": 31000,
+"kind": "StatefulSet",
+"ns": "default",
+"name": "odpxc-haproxy",
+"step": "deploy",
+"noop": true,
+"kubectl": "kubectl apply -f odpxc-haproxy.yaml"
+},
+{
+"id": "8",
+"group": "api",
+"verb": "StatusUpdate",
+"start": 1798000355560,
+"startUs": 560000,
+"durUs": 41000,
+"kind": "PerconaXtraDBCluster",
+"ns": "default",
+"name": "odpxc",
+"step": "status",
+"diff": [],
+"noop": true
+}
+],
+"log": [],
+"story": "Nothing had changed, so the operator wrote nothing.",
+"chain": [],
+"returned": "Result{RequeueAfter: 5s}, err = nil",
+"byHand": [
+{
+"label": "Attach and trace",
+"text": "dlv connect 127.0.0.1:30400\ntrace pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate",
+"lang": "dlv"
+}
+]
+},
+"watched": {
+"id": "l-77",
+"how": "log",
+"controller": "pxc-controller",
+"object": "default/odpxc",
+"kind": "PerconaXtraDBCluster",
+"start": 1798000349000,
+"durMs": 812,
+"why": {
+"text": "a retry after an error, 5 s later",
+"how": "inferred",
+"kind": "retry",
+"candidates": [
+"the resync of every 5 s"
+]
+},
+"did": "connect: connection refused",
+"tone": "danger",
+"class": "errors",
+"err": "get primary: dial tcp 10.42.1.14:33062: connect: connection refused",
+"writes": 0,
+"reconcileID": "77aa0000",
+"log": [
+{
+"at": 1798000349500,
+"level": "error",
+"msg": "Reconciler error",
+"raw": "ERROR\tReconciler error\t{}",
+"err": "get primary: dial tcp 10.42.1.14:33062: connect: connection refused"
+}
+]
+},
+"diff": {
+"A": {
+"id": "t-19aa",
+"how": "traced",
+"controller": "pxc-controller",
+"object": "default/odpxc",
+"kind": "PerconaXtraDBCluster",
+"start": 1798000355000,
+"durMs": 640,
+"why": {
+"text": "Resync, every 5 s",
+"how": "traced",
+"kind": "resync"
+},
+"did": "No change",
+"tone": "quiet",
+"class": "quiet",
+"requeue": "after 5s",
+"writes": 0,
+"reconcileID": "26f6a1b2-aaaa",
+"pausedUs": 3100,
+"markers": 9,
+"steps": [
+{
+"step": "users",
+"name": "Users",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).reconcileUsers",
+"file": "pkg/controller/pxc/users.go",
+"line": 53,
+"depth": 0,
+"startUs": 12000,
+"durUs": 130000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).reconcileUsers",
+"values": [
+{
+"name": "secretHash",
+"value": "\"unchanged\"",
+"type": "string"
+}
+]
+},
+{
+"step": "ssl",
+"name": "Certificates",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).reconcileSSL",
+"file": "pkg/controller/pxc/tls.go",
+"line": 28,
+"depth": 0,
+"startUs": 142000,
+"durUs": 40000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).reconcileSSL"
+},
+{
+"step": "deploy",
+"name": "Deploy",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).deploy",
+"file": "pkg/controller/pxc/controller.go",
+"line": 565,
+"depth": 0,
+"startUs": 182000,
+"durUs": 360000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).deploy"
+},
+{
+"step": "status",
+"name": "Status",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).updateStatus",
+"file": "pkg/controller/pxc/status.go",
+"line": 23,
+"depth": 0,
+"startUs": 545000,
+"durUs": 90000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).updateStatus"
+}
+],
+"calls": [
+{
+"id": "1",
+"group": "api",
+"verb": "Get",
+"start": 1798000355002,
+"startUs": 2000,
+"durUs": 4000,
+"kind": "PerconaXtraDBCluster",
+"ns": "default",
+"name": "odpxc",
+"file": "pkg/controller/pxc/controller.go",
+"line": 250
+},
+{
+"id": "2",
+"group": "api",
+"verb": "Get",
+"start": 1798000355200,
+"startUs": 200000,
+"durUs": 9000,
+"kind": "ConfigMap",
+"ns": "default",
+"name": "odpxc-pxc",
+"step": "deploy"
+},
+{
+"id": "4",
+"group": "api",
+"verb": "Update",
+"start": 1798000355400,
+"startUs": 400000,
+"durUs": 31000,
+"kind": "StatefulSet",
+"ns": "default",
+"name": "odpxc-haproxy",
+"step": "deploy",
+"noop": true,
+"kubectl": "kubectl apply -f odpxc-haproxy.yaml"
+},
+{
+"id": "8",
+"group": "api",
+"verb": "StatusUpdate",
+"start": 1798000355560,
+"startUs": 560000,
+"durUs": 41000,
+"kind": "PerconaXtraDBCluster",
+"ns": "default",
+"name": "odpxc",
+"step": "status",
+"diff": [],
+"noop": true
+}
+],
+"log": [],
+"story": "Nothing had changed, so the operator wrote nothing.",
+"chain": [],
+"returned": "Result{RequeueAfter: 5s}, err = nil",
+"byHand": [
+{
+"label": "Attach and trace",
+"text": "dlv connect 127.0.0.1:30400\ntrace pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate",
+"lang": "dlv"
+}
+]
+},
+"B": {
+"id": "t-26f6",
+"how": "traced",
+"controller": "pxc-controller",
+"object": "default/odpxc",
+"kind": "PerconaXtraDBCluster",
+"start": 1798000361000,
+"durMs": 2310,
+"why": {
+"text": "ConfigMap odpxc-pxc changed",
+"how": "traced",
+"kind": "change"
+},
+"did": "Updated StatefulSet odpxc-pxc, deleted Pod odpxc-pxc-2",
+"tone": "warn",
+"class": "changes",
+"requeue": "after 5s",
+"writes": 4,
+"reconcileID": "26f6a1b2-aaaa",
+"pausedUs": 3100,
+"markers": 9,
+"steps": [
+{
+"step": "users",
+"name": "Users",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).reconcileUsers",
+"file": "pkg/controller/pxc/users.go",
+"line": 53,
+"depth": 0,
+"startUs": 12000,
+"durUs": 140000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).reconcileUsers",
+"values": [
+{
+"name": "secretHash",
+"value": "\"unchanged\"",
+"type": "string"
+}
+]
+},
+{
+"step": "ssl",
+"name": "Certificates",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).reconcileSSL",
+"file": "pkg/controller/pxc/tls.go",
+"line": 28,
+"depth": 0,
+"startUs": 152000,
+"durUs": 38000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).reconcileSSL"
+},
+{
+"step": "deploy",
+"name": "Deploy",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).deploy",
+"file": "pkg/controller/pxc/controller.go",
+"line": 565,
+"depth": 0,
+"startUs": 190000,
+"durUs": 570000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).deploy"
+},
+{
+"step": "update",
+"name": "Smart update",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate",
+"file": "pkg/controller/pxc/upgrade.go",
+"line": 193,
+"depth": 0,
+"startUs": 760000,
+"durUs": 1440000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate",
+"values": [
+{
+"name": "sfs.StatefulSet().Name",
+"value": "odpxc-pxc",
+"type": "string"
+}
+]
+},
+{
+"step": "status",
+"name": "Status",
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).updateStatus",
+"file": "pkg/controller/pxc/status.go",
+"line": 23,
+"depth": 0,
+"startUs": 2200000,
+"durUs": 95000,
+"marker": "fn:pxc.(*ReconcilePerconaXtraDBCluster).updateStatus"
+}
+],
+"calls": [
+{
+"id": "1",
+"group": "api",
+"verb": "Get",
+"start": 1798000361002,
+"startUs": 2000,
+"durUs": 4000,
+"kind": "PerconaXtraDBCluster",
+"ns": "default",
+"name": "odpxc",
+"file": "pkg/controller/pxc/controller.go",
+"line": 250
+},
+{
+"id": "2",
+"group": "api",
+"verb": "Get",
+"start": 1798000361210,
+"startUs": 210000,
+"durUs": 9000,
+"kind": "ConfigMap",
+"ns": "default",
+"name": "odpxc-pxc",
+"step": "deploy"
+},
+{
+"id": "3",
+"group": "api",
+"verb": "Update",
+"start": 1798000361640,
+"startUs": 640000,
+"durUs": 38000,
+"kind": "StatefulSet",
+"ns": "default",
+"name": "odpxc-pxc",
+"step": "deploy",
+"before": "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  generation: 1\n  name: odpxc-pxc\n  ownerReferences:\n    - controller: true\n      kind: PerconaXtraDBCluster\n      name: odpxc\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: Retain\n    whenScaled: Retain\n  podManagementPolicy: OrderedReady\n  replicas: 3\n  revisionHistoryLimit: 10\n  selector:\n    matchLabels:\n      app.kubernetes.io/component: pxc\n      app.kubernetes.io/instance: odpxc\n      app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n      app.kubernetes.io/name: percona-xtradb-cluster\n      app.kubernetes.io/part-of: percona-xtradb-cluster\n  serviceName: odpxc-pxc\n  template:\n    metadata:\n      annotations:\n        percona.com/configuration-hash: 4be1f0c2\n        percona.com/ssl-hash: 77aa0e19\n      labels:\n        app.kubernetes.io/component: pxc\n        app.kubernetes.io/instance: odpxc\n        app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n        app.kubernetes.io/name: percona-xtradb-cluster\n        app.kubernetes.io/part-of: percona-xtradb-cluster\n    spec:\n      containers:\n        - args:\n            - mysqld\n          command:\n            - /var/lib/mysql/pxc-entrypoint.sh\n          env:\n            - name: PXC_SERVICE\n              value: odpxc-pxc-unready\n            - name: MONITOR_HOST\n              value: '%'\n            - name: MYSQL_ROOT_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: root\n                  name: internal-odpxc\n            - name: XTRABACKUP_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: xtrabackup\n                  name: internal-odpxc\n            - name: MONITOR_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: monitor\n                  name: internal-odpxc\n            - name: OPERATOR_ADMIN_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: operator\n                  name: internal-odpxc\n            - name: LIVENESS_CHECK_TIMEOUT\n              value: \"5\"\n            - name: READINESS_CHECK_TIMEOUT\n              value: \"15\"\n            - name: DEFAULT_AUTHENTICATION_PLUGIN\n              value: caching_sha2_password\n            - name: MYSQL_NOTIFY_SOCKET\n              value: /var/lib/mysql/notify.sock\n            - name: MYSQL_STATE_FILE\n              value: /var/lib/mysql/mysql.state\n          envFrom:\n            - secretRef:\n                name: my-env-var-secrets\n                optional: true\n          imagePullPolicy: Always\n          livenessProbe:\n            exec:\n              command:\n                - /var/lib/mysql/liveness-check.sh\n            failureThreshold: 3\n            initialDelaySeconds: 300\n            periodSeconds: 10\n            successThreshold: 1\n            timeoutSeconds: 5\n          name: pxc\n          ports:\n            - containerPort: 3306\n              name: mysql\n              protocol: TCP\n            - containerPort: 4444\n              name: sst\n              protocol: TCP\n            - containerPort: 4567\n              name: write-set\n              protocol: TCP\n            - containerPort: 4568\n              name: ist\n              protocol: TCP\n            - containerPort: 33062\n              name: mysql-admin\n              protocol: TCP\n            - containerPort: 33060\n              name: mysqlx\n              protocol: TCP\n          readinessProbe:\n            exec:\n              command:\n                - /var/lib/mysql/readiness-check.sh\n            failureThreshold: 5\n            initialDelaySeconds: 15\n            periodSeconds: 30\n            successThreshold: 1\n            timeoutSeconds: 15\n          resources:\n            requests:\n              cpu: 100m\n              memory: 100M\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n          volumeMounts:\n            - mountPath: /var/lib/mysql\n              name: datadir\n            - mountPath: /etc/percona-xtradb-cluster.conf.d\n              name: config\n            - mountPath: /tmp\n              name: tmp\n            - mountPath: /etc/mysql/ssl\n              name: ssl\n            - mountPath: /etc/mysql/ssl-internal\n              name: ssl-internal\n            - mountPath: /etc/mysql/mysql-users-secret\n              name: mysql-users-secret-file\n            - mountPath: /etc/my.cnf.d\n              name: auto-config\n            - mountPath: /etc/mysql/vault-keyring-secret\n              name: vault-keyring-secret\n            - mountPath: /etc/mysql/init-file\n              name: mysql-init-file\n        - args:\n            - -c\n            - while true; do trap 'exit 0' SIGINT SIGTERM SIGQUIT SIGKILL; done;\n          command:\n            - /bin/sh\n          imagePullPolicy: Always\n          name: my-sidecar-1\n          resources: {}\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n      dnsPolicy: ClusterFirst\n      initContainers:\n        - command:\n            - /pxc-init-entrypoint.sh\n          imagePullPolicy: Always\n          name: pxc-init\n          resources:\n            limits:\n              cpu: 50m\n              memory: 50M\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n          volumeMounts:\n            - mountPath: /var/lib/mysql\n              name: datadir\n            - mountPath: /opt/percona\n              name: bin\n      restartPolicy: Always\n      schedulerName: default-scheduler\n      securityContext:\n        fsGroup: 1001\n        supplementalGroups:\n          - 1001\n      serviceAccount: default\n      serviceAccountName: default\n      terminationGracePeriodSeconds: 600\n      volumes:\n        - emptyDir: {}\n          name: tmp\n        - configMap:\n            defaultMode: 420\n            name: odpxc-pxc\n            optional: true\n          name: config\n        - name: ssl-internal\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-ssl-internal\n        - name: ssl\n          secret:\n            defaultMode: 420\n            optional: false\n            secretName: odpxc-ssl\n        - configMap:\n            defaultMode: 420\n            name: auto-odpxc-pxc\n            optional: true\n          name: auto-config\n        - name: vault-keyring-secret\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-vault\n        - name: mysql-users-secret-file\n          secret:\n            defaultMode: 420\n            optional: false\n            secretName: internal-odpxc\n        - name: mysql-init-file\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-mysql-init\n        - emptyDir: {}\n          name: bin\n  updateStrategy:\n    rollingUpdate:\n      partition: 0\n    type: RollingUpdate\n  volumeClaimTemplates:\n    - metadata:\n        labels:\n          app.kubernetes.io/component: pxc\n          app.kubernetes.io/instance: odpxc\n          app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n          app.kubernetes.io/name: percona-xtradb-cluster\n          app.kubernetes.io/part-of: percona-xtradb-cluster\n        name: datadir\n      spec:\n        accessModes:\n          - ReadWriteOnce\n        resources:\n          requests:\n            storage: 2Gi\n      status:\n        phase: Pending\n",
+"sent": "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  generation: 1\n  name: odpxc-pxc\n  ownerReferences:\n    - controller: true\n      kind: PerconaXtraDBCluster\n      name: odpxc\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: Retain\n    whenScaled: Retain\n  podManagementPolicy: OrderedReady\n  replicas: 3\n  revisionHistoryLimit: 10\n  selector:\n    matchLabels:\n      app.kubernetes.io/component: pxc\n      app.kubernetes.io/instance: odpxc\n      app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n      app.kubernetes.io/name: percona-xtradb-cluster\n      app.kubernetes.io/part-of: percona-xtradb-cluster\n  serviceName: odpxc-pxc\n  template:\n    metadata:\n      annotations:\n        percona.com/configuration-hash: 9c20aa71\n        percona.com/ssl-hash: 77aa0e19\n      labels:\n        app.kubernetes.io/component: pxc\n        app.kubernetes.io/instance: odpxc\n        app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n        app.kubernetes.io/name: percona-xtradb-cluster\n        app.kubernetes.io/part-of: percona-xtradb-cluster\n    spec:\n      containers:\n        - args:\n            - mysqld\n          command:\n            - /var/lib/mysql/pxc-entrypoint.sh\n          env:\n            - name: PXC_SERVICE\n              value: odpxc-pxc-unready\n            - name: MONITOR_HOST\n              value: '%'\n            - name: MYSQL_ROOT_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: root\n                  name: internal-odpxc\n            - name: XTRABACKUP_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: xtrabackup\n                  name: internal-odpxc\n            - name: MONITOR_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: monitor\n                  name: internal-odpxc\n            - name: OPERATOR_ADMIN_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  key: operator\n                  name: internal-odpxc\n            - name: LIVENESS_CHECK_TIMEOUT\n              value: \"5\"\n            - name: READINESS_CHECK_TIMEOUT\n              value: \"15\"\n            - name: DEFAULT_AUTHENTICATION_PLUGIN\n              value: caching_sha2_password\n            - name: MYSQL_NOTIFY_SOCKET\n              value: /var/lib/mysql/notify.sock\n            - name: MYSQL_STATE_FILE\n              value: /var/lib/mysql/mysql.state\n          envFrom:\n            - secretRef:\n                name: my-env-var-secrets\n                optional: true\n          imagePullPolicy: Always\n          livenessProbe:\n            exec:\n              command:\n                - /var/lib/mysql/liveness-check.sh\n            failureThreshold: 3\n            initialDelaySeconds: 300\n            periodSeconds: 10\n            successThreshold: 1\n            timeoutSeconds: 5\n          name: pxc\n          ports:\n            - containerPort: 3306\n              name: mysql\n              protocol: TCP\n            - containerPort: 4444\n              name: sst\n              protocol: TCP\n            - containerPort: 4567\n              name: write-set\n              protocol: TCP\n            - containerPort: 4568\n              name: ist\n              protocol: TCP\n            - containerPort: 33062\n              name: mysql-admin\n              protocol: TCP\n            - containerPort: 33060\n              name: mysqlx\n              protocol: TCP\n          readinessProbe:\n            exec:\n              command:\n                - /var/lib/mysql/readiness-check.sh\n            failureThreshold: 5\n            initialDelaySeconds: 15\n            periodSeconds: 30\n            successThreshold: 1\n            timeoutSeconds: 15\n          resources:\n            requests:\n              cpu: 100m\n              memory: 100M\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n          volumeMounts:\n            - mountPath: /var/lib/mysql\n              name: datadir\n            - mountPath: /etc/percona-xtradb-cluster.conf.d\n              name: config\n            - mountPath: /tmp\n              name: tmp\n            - mountPath: /etc/mysql/ssl\n              name: ssl\n            - mountPath: /etc/mysql/ssl-internal\n              name: ssl-internal\n            - mountPath: /etc/mysql/mysql-users-secret\n              name: mysql-users-secret-file\n            - mountPath: /etc/my.cnf.d\n              name: auto-config\n            - mountPath: /etc/mysql/vault-keyring-secret\n              name: vault-keyring-secret\n            - mountPath: /etc/mysql/init-file\n              name: mysql-init-file\n        - args:\n            - -c\n            - while true; do trap 'exit 0' SIGINT SIGTERM SIGQUIT SIGKILL; done;\n          command:\n            - /bin/sh\n          imagePullPolicy: Always\n          name: my-sidecar-1\n          resources: {}\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n      dnsPolicy: ClusterFirst\n      initContainers:\n        - command:\n            - /pxc-init-entrypoint.sh\n          imagePullPolicy: Always\n          name: pxc-init\n          resources:\n            limits:\n              cpu: 50m\n              memory: 50M\n          terminationMessagePath: /dev/termination-log\n          terminationMessagePolicy: File\n          volumeMounts:\n            - mountPath: /var/lib/mysql\n              name: datadir\n            - mountPath: /opt/percona\n              name: bin\n      restartPolicy: Always\n      schedulerName: default-scheduler\n      securityContext:\n        fsGroup: 1001\n        supplementalGroups:\n          - 1001\n      serviceAccount: default\n      serviceAccountName: default\n      terminationGracePeriodSeconds: 600\n      volumes:\n        - emptyDir: {}\n          name: tmp\n        - configMap:\n            defaultMode: 420\n            name: odpxc-pxc\n            optional: true\n          name: config\n        - name: ssl-internal\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-ssl-internal\n        - name: ssl\n          secret:\n            defaultMode: 420\n            optional: false\n            secretName: odpxc-ssl\n        - configMap:\n            defaultMode: 420\n            name: auto-odpxc-pxc\n            optional: true\n          name: auto-config\n        - name: vault-keyring-secret\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-vault\n        - name: mysql-users-secret-file\n          secret:\n            defaultMode: 420\n            optional: false\n            secretName: internal-odpxc\n        - name: mysql-init-file\n          secret:\n            defaultMode: 420\n            optional: true\n            secretName: odpxc-mysql-init\n        - emptyDir: {}\n          name: bin\n  updateStrategy:\n    rollingUpdate:\n      partition: 0\n    type: RollingUpdate\n  volumeClaimTemplates:\n    - metadata:\n        labels:\n          app.kubernetes.io/component: pxc\n          app.kubernetes.io/instance: odpxc\n          app.kubernetes.io/managed-by: percona-xtradb-cluster-operator\n          app.kubernetes.io/name: percona-xtradb-cluster\n          app.kubernetes.io/part-of: percona-xtradb-cluster\n        name: datadir\n      spec:\n        accessModes:\n          - ReadWriteOnce\n        resources:\n          requests:\n            storage: 2Gi\n      status:\n        phase: Pending\n",
+"file": "pkg/controller/pxc/upgrade.go",
+"line": 167,
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).updatePod",
+"kubectl": "kubectl patch statefulset odpxc-pxc -n default --type merge -p '{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"percona.com/configuration-hash\":\"9c20aa71\"}}}}}'"
+},
+{
+"id": "4",
+"group": "api",
+"verb": "Update",
+"start": 1798000361700,
+"startUs": 700000,
+"durUs": 31000,
+"kind": "StatefulSet",
+"ns": "default",
+"name": "odpxc-haproxy",
+"step": "deploy",
+"noop": true,
+"kubectl": "kubectl apply -f odpxc-haproxy.yaml"
+},
+{
+"id": "5",
+"group": "db",
+"verb": "Query",
+"start": 1798000361790,
+"startUs": 790000,
+"durUs": 410000,
+"host": "odpxc-pxc-0",
+"text": "SHOW STATUS LIKE 'wsrep_cluster_status'",
+"step": "update"
+},
+{
+"id": "6",
+"group": "db",
+"verb": "Query",
+"start": 1798000362210,
+"startUs": 1210000,
+"durUs": 388000,
+"host": "odpxc-pxc-2",
+"text": "SHOW STATUS LIKE 'wsrep_local_state_comment'",
+"step": "update"
+},
+{
+"id": "7",
+"group": "api",
+"verb": "Delete",
+"start": 1798000363140,
+"startUs": 2140000,
+"durUs": 22000,
+"kind": "Pod",
+"ns": "default",
+"name": "odpxc-pxc-2",
+"step": "update",
+"file": "pkg/controller/pxc/upgrade.go",
+"line": 310,
+"func": "pxc.(*ReconcilePerconaXtraDBCluster).applyNWait",
+"kubectl": "kubectl delete pod odpxc-pxc-2 -n default"
+},
+{
+"id": "8",
+"group": "api",
+"verb": "StatusUpdate",
+"start": 1798000363240,
+"startUs": 2240000,
+"durUs": 41000,
+"kind": "PerconaXtraDBCluster",
+"ns": "default",
+"name": "odpxc",
+"step": "status",
+"diff": [
+{
+"op": " ",
+"text": "status:"
+},
+{
+"op": "-",
+"text": "  state: ready"
+},
+{
+"op": "+",
+"text": "  state: initializing"
+},
+{
+"op": "@",
+"text": ""
+},
+{
+"op": "-",
+"text": "    ready: 3"
+},
+{
+"op": "+",
+"text": "    ready: 2"
+}
+]
+}
+],
+"log": [
+{
+"at": 1798000361790,
+"level": "info",
+"msg": "statefulSet was changed, run smart update",
+"raw": "INFO\tstatefulSet was changed, run smart update\t{\"controller\": \"pxc-controller\", \"namespace\": \"default\", \"name\": \"odpxc\", \"reconcileID\": \"26f6\"}",
+"controller": "pxc-controller",
+"object": "default/odpxc",
+"reconcileID": "26f6"
+},
+{
+"at": 1798000363140,
+"level": "info",
+"msg": "apply changes to secondary pod",
+"raw": "INFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"namespace\": \"default\", \"name\": \"odpxc\", \"reconcileID\": \"26f6\"}",
+"controller": "pxc-controller",
+"object": "default/odpxc",
+"reconcileID": "26f6"
+}
+],
+"story": "The operator restarted odpxc-pxc-2 because the ConfigMap odpxc-pxc changed two seconds earlier. Its hash went into the pod template of the StatefulSet, and smart update deleted the first pod on its list. The primary, odpxc-pxc-0, is last.",
+"chain": [
+{
+"label": "ConfigMap odpxc-pxc edited",
+"value": "resourceVersion 48211",
+"how": "read",
+"call": "2",
+"uid": "5b7c-1"
+},
+{
+"label": "configuration-hash 4be1f0 → 9c20aa",
+"value": "percona.com/configuration-hash: 9c20aa71",
+"how": "traced",
+"call": "3",
+"file": "pkg/controller/pxc/upgrade.go",
+"line": 167
+},
+{
+"label": "StatefulSet revision 7c4b",
+"how": "inferred"
+},
+{
+"label": "Pod odpxc-pxc-2 deleted",
+"value": "revision 6d9f behind 7c4b",
+"how": "traced",
+"call": "7",
+"file": "pkg/controller/pxc/upgrade.go",
+"line": 310
+}
+],
+"returned": "Result{RequeueAfter: 5s}, err = nil",
+"byHand": [
+{
+"label": "Attach and trace",
+"text": "dlv connect 127.0.0.1:30400\ntrace pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate",
+"lang": "dlv"
+}
+]
+},
+"says": "The later pass restarted odpxc-pxc-2 because the configuration hash had changed; the one before it found the same hash and stopped after Deploy.",
+"rows": [
+{
+"what": "step",
+"name": "Smart update",
+"a": "",
+"b": "1.44 s"
+},
+{
+"what": "call",
+"name": "UPDATE statefulset/odpxc-pxc",
+"a": "",
+"b": "configuration-hash 4be1f0c2 → 9c20aa71",
+"tone": "warn"
+},
+{
+"what": "call",
+"name": "DELETE pod/odpxc-pxc-2",
+"a": "",
+"b": "deleted",
+"tone": "danger"
+},
+{
+"what": "value",
+"name": "configuration-hash",
+"a": "4be1f0c2",
+"b": "9c20aa71"
+},
+{
+"what": "time",
+"name": "Deploy",
+"a": "360 ms",
+"b": "570 ms"
+}
+]
+}
+}

@@ -1,10 +1,10 @@
 import { fmtDateTime } from './time.js'
-// Core Dump Analyzer API. Same conventions as lib/debugApi.js, and for the same
-// reason: reading a core is a conversation with a process that outlives any one
+// Core Dump Analyzer API. Same-origin JSON, and errors with
+// their .status, as everywhere. Reading a core is a conversation with a process that outlives any one
 // request, so the session runs over a WebSocket carrying replies (matched by id)
 // alongside state and log events that arrive on their own.
 //
-// The one shape this adds over the debugger's is the *verdict*. gdb prints a
+// Besides it there is the *verdict*. gdb prints a
 // backtrace whether or not the libraries are the ones the process was running
 // and whether or not the binary is the build that crashed; `cores()` is what asks
 // that question, before any stack is on screen to be believed.

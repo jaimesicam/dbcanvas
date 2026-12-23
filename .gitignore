@@ -95,3 +95,7 @@ app/catalog/*.yaml
 app/bundle/*
 !app/bundle/README.md
 __pycache__/
+
+# What the Operator debugger keeps beside the database, when DBCanvas runs from app/.
+/app/opdebug/
+/app/opdebug-builds/

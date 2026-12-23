@@ -178,13 +178,15 @@ export function Badge({ tone = 'muted', children }) {
   )
 }
 
-export function Toggle({ checked, onChange, label }) {
+// name is what a screen reader calls the switch when the label beside it is not plain text.
+export function Toggle({ checked, onChange, label, name }) {
   return (
     <label className="inline-flex items-center gap-2 cursor-pointer select-none">
       <button
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={name || undefined}
         onClick={() => onChange(!checked)}
         className={`relative h-6 w-11 rounded-full transition ${checked ? 'bg-primary' : 'bg-surface2'}`}
       >

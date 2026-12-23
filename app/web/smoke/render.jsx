@@ -142,6 +142,14 @@ import K8sStates from '../src/pages/K8sStates.jsx'
 import { StateCard, PropRow, visibleProps, CardName, toneOf } from '../src/pages/k8s/Card.jsx'
 import { StatePane, StateBody, YamlBody, viewsFor } from '../src/pages/k8s/Pane.jsx'
 import { CaptureFiles, sizeLabel as stSizeLabel } from '../src/pages/k8s/CaptureFiles.jsx'
+import opd_shell from './opd-shell.jsx'
+import opd_passes from './opd-passes.jsx'
+import opd_pass from './opd-pass.jsx'
+import opd_step from './opd-step.jsx'
+import opd_values from './opd-values.jsx'
+import opd_goroutines from './opd-goroutines.jsx'
+import opd_find from './opd-find.jsx'
+import opd_do from './opd-do.jsx'
 import { k8sBoardChecks } from './k8s-board.jsx'
 import { k8sSourceChecks } from './k8s-sources.jsx'
 import { checks as k8sHandoffChecks } from './k8s-handoffs.jsx'
@@ -206,15 +214,9 @@ import {
   pktMeasure, pktMeasureText, pktScaleLayout, pktPlayAt, pktPlayStep, pktGroupFindings, pktRowForFrame, pktExchangeForFrame, pktLadderKey,
 } from '../src/lib/pktViews.js'
 import { delayParam as pktDelayParam } from '../src/lib/pktApi.js'
-import OperatorDebugger, {
-  PanelMaximize as DbgMaximize,
-  Header as DbgHeader, NoTargets as DbgNoTargets, SessionBanner as DbgBanner,
-  QuickBreakpoints as DbgQuick, BreakpointList as DbgBreakpoints, FileTree as DbgFiles,
-  SourceView as DbgSource, CallStack as DbgStack, Variables as DbgVars,
-  WatchBox as DbgWatch, EventLog as DbgLog,
-  VarNode as DbgVarRow, varIsSummarised as __varIsSummarised,
-} from '../src/pages/OperatorDebugger.jsx'
-import { goHighlight, TOKEN_CLS, STATUS_TONE, STATUS_TEXT, shortFrameName } from '../src/lib/debugApi.js'
+import OperatorDebugger from '../src/pages/OperatorDebugger.jsx'
+import { Panel as DbgPanel, PanelMaximize as DbgMaximize, EventLog as DbgLog } from '../src/components/DebugPanel.jsx'
+import { shortFrameName } from '../src/lib/opdGo.js'
 import Api, {
   Tokens as ApiTokens, CreateToken as ApiCreateToken, TokenTable as ApiTokenTable,
   FreshSecret as ApiFreshSecret, Endpoints as ApiEndpoints, EndpointRow as ApiEndpointRow,
@@ -263,6 +265,7 @@ import { Field, InfoRow, EmptyState } from '../src/components/ui.jsx'
 import { ActivityCard, AttentionCard, Sparkline, LifeRing, HostFooter, StatusPill } from '../src/components/StacksHome.jsx'
 import { stackState, lifeLeft, lifeText, rowAction, FILTERS, sparkPath, attention, describe, SOON_FRAC } from '../src/lib/stacksHome.js'
 import { notifStack, withNotification } from '../src/lib/notifApi.js'
+import { followNotifications } from '../src/lib/notifStream.js'
 import { Help, Hint, place, barRect } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import * as nodeFs from 'node:fs'
@@ -3742,50 +3745,6 @@ check('log summary: each member kind is named beside its node', () => {
   return 'ok'
 })
 
-// ---- Operator Debugger -----------------------------------------------------
-//
-// The page renders before any socket exists (SSR runs no effects), which is exactly the
-// state a user sees for the first second — and the state where a missing icon would blank
-// the whole page.
-
-const dbgTarget = {
-  stackId: 1, frameId: 'f1', stackName: 'delve-verify', label: 'k3d-01',
-  operator: 'pxc', operatorVer: '1.20.0', cr: 'k3d-01', namespace: 'pxc',
-  buildDir: '/go/src/github.com/percona/percona-xtradb-cluster-operator',
-  hostPort: 40000, nodePort: 30400, debugStatus: 'listening',
-  startFile: 'pkg/controller/pxc/controller.go',
-  presets: [
-    { label: 'Reconcile', func: 'pxc.(*ReconcilePerconaXtraDBCluster).Reconcile', hint: 'the main loop' },
-    { label: 'deploy', func: 'pxc.(*ReconcilePerconaXtraDBCluster).deploy', hint: 'the StatefulSets' },
-  ],
-}
-const dbgState = {
-  status: 'stopped', reason: 'breakpoint', threadId: 226,
-  frames: [
-    { id: 1000, name: 'pxc.(*ReconcilePerconaXtraDBCluster).Reconcile', file: 'pkg/controller/pxc/controller.go', line: 237, hasSource: true },
-    { id: 1001, name: 'controller.(*Controller).reconcileHandler', file: '/go/pkg/mod/sigs.k8s.io/controller-runtime@v0.24.1/pkg/internal/controller/controller.go', line: 478, hasSource: false },
-  ],
-  breakpoints: [{ file: 'pkg/controller/pxc/controller.go', line: 237, verified: true }],
-  functions: [{ name: 'pxc.(*ReconcilePerconaXtraDBCluster).Reconcile', verified: true, line: 236 }],
-  allowCalls: false, idleSeconds: 300, subscribers: 1, target: dbgTarget,
-}
-const dbgSource = {
-  path: 'pkg/controller/pxc/controller.go',
-  buildPath: dbgTarget.buildDir + '/pkg/controller/pxc/controller.go',
-  content: `package pxc
-
-/* the reconcile loop */
-func (r *ReconcilePerconaXtraDBCluster) Reconcile(ctx context.Context, request reconcile.Request) (reconcile.Result, error) {
-\tlog := logf.FromContext(ctx)      // a comment
-\to := &api.PerconaXtraDBCluster{}
-\tif err := r.client.Get(ctx, request.NamespacedName, o); err != nil {
-\t\treturn reconcile.Result{}, err
-\t}
-\treturn rr, nil
-}
-`,
-}
-
 // ---------------------------------------------------------------- Kubernetes States
 //
 // The page draws whatever the model says, so the checks worth having are about the model:
@@ -4192,6 +4151,7 @@ check('k8s states: a sparkline leaves out what was not watched', () => {
 })
 // ---- end of quantities and nodes
 k8sBoardChecks(check)
+for (const part of [opd_shell, opd_passes, opd_pass, opd_step, opd_values, opd_goroutines, opd_find, opd_do]) await part(check)
 k8sSourceChecks(check)
 // ---- logs and events (Kubernetes States)
 {
@@ -4421,132 +4381,24 @@ for (const [name, fn] of k8sOpsChecks) check(`k8s operations: ${name}`, () => { 
 // ---- end of operations
 
 check('OperatorDebugger page (before the socket opens)', () => renderToString(<OperatorDebugger />))
-check('operator debugger: header', () =>
-  renderToString(<DbgHeader targets={[dbgTarget]} value="1/f1" onChange={noop} state={dbgState}
-    busy="" onAttach={noop} onDetach={noop} onReconcile={noop} />))
-check('operator debugger: nothing to debug', () => renderToString(<DbgNoTargets />))
-check('operator debugger: the banner in every state', () => {
-  for (const status of ['running', 'stopped', 'detached', 'attaching']) {
-    renderToString(<DbgBanner state={{ ...dbgState, status }} target={dbgTarget} />)
-  }
-  return 'ok'
-})
-check('operator debugger: quick breakpoints', () =>
-  renderToString(<DbgQuick target={dbgTarget} state={dbgState} onToggle={noop} />))
-check('operator debugger: breakpoint list counts function breakpoints too', () => {
-  const html = renderToString(<DbgBreakpoints state={dbgState} onOpen={noop} onRemove={noop}
-    onRemoveFn={noop} onClear={noop} />)
-  // One source breakpoint and one quick breakpoint: a panel that says (1) while the operator
-  // is stopped at the other one reads as a broken debugger.
-  if (!html.includes('Breakpoints (2)')) throw new Error('function breakpoints are not counted')
-  return html
-})
-check('operator debugger: file tree', () =>
-  renderToString(<DbgFiles files={['cmd/manager/main.go', 'pkg/controller/pxc/controller.go']}
-    value="pkg/controller/pxc/controller.go" filter="" onFilter={noop} onOpen={noop} />))
-check('operator debugger: source with a breakpoint and the current line', () => {
-  const html = renderToString(<DbgSource path={dbgSource.path} source={dbgSource} state={dbgState}
-    stoppedLine={237} stoppedFile={dbgSource.path} onToggle={noop} onStep={noop} busy="" />)
-  if (!html.includes('Continue') || !html.includes('Step over')) {
-    throw new Error('the stepping toolbar is missing')
-  }
-  return html
-})
-check('operator debugger: call stack (with a frame that has no source)', () =>
-  renderToString(<DbgStack frames={dbgState.frames} selected={1000} onSelect={noop} />))
-check('operator debugger: variables', () =>
-  renderToString(<DbgVars scopes={[{ name: 'Locals', variablesReference: 1000, expensive: false }]}
-    stopped onExpand={() => Promise.resolve([])} onSet={() => Promise.resolve({})}
-    onFull={() => Promise.resolve('')} />))
-
-check('operator debugger: a value is never clipped, and is editable when Delve can name it', () => {
-  // SSR runs no effects, so render the rows directly rather than through a scope's fetch.
-  const settable = { name: 'Name', value: '"k3d-dbg"', type: 'string', evaluateName: 'request.NamespacedName.Name', variablesReference: 0 }
-  const generated = { name: '~r0', value: 'reconcile.Result {Requeue: true, ...}', variablesReference: 1004 }
-  const html = renderToString(
-    <DbgVarRow v={settable} depth={0} containerRef={1003}
-      onExpand={() => Promise.resolve([])} onSet={() => Promise.resolve({})} onFull={() => Promise.resolve('')} />)
-  if (html.includes('truncate')) throw new Error('a value is still clipped by CSS')
-  if (!html.includes('Set request.NamespacedName.Name')) throw new Error('a nameable variable offers no edit')
-
-  // Delve refuses to set what it cannot name, so the row must not pretend otherwise.
-  const noName = renderToString(
-    <DbgVarRow v={generated} depth={0} containerRef={1000}
-      onExpand={() => Promise.resolve([])} onSet={() => Promise.resolve({})} onFull={() => Promise.resolve('')} />)
-  if (noName.includes('Set ')) throw new Error('a compiler-generated row offers an edit that cannot work')
-  // ...but a summarised value still offers the whole thing — except that too needs a name.
-  const summarised = renderToString(
-    <DbgVarRow v={{ ...generated, evaluateName: 'rr' }} depth={0} containerRef={1000}
-      onExpand={() => Promise.resolve([])} onSet={() => Promise.resolve({})} onFull={() => Promise.resolve('')} />)
-  if (!summarised.includes('show all')) throw new Error('a summarised value offers no way to see all of it')
-  return 'ok'
-})
-
-check('operator debugger: what counts as a summarised value', () => {
-  const cut = ['reconcile.Result {Requeue: true, ...}', '"a long string"...', '[]int len: 300, cap: 300, [1,2,...]']
-  const whole = ['"k3d-dbg"', 'true', '6534380408448', 'types.NamespacedName {Namespace: "pxc", Name: "k3d-dbg"}']
-  for (const v of cut) if (!__varIsSummarised(v)) throw new Error(`${v} should read as summarised`)
-  for (const v of whole) if (__varIsSummarised(v)) throw new Error(`${v} should read as complete`)
-  return 'ok'
-})
-check('operator debugger: watches', () =>
-  renderToString(<DbgWatch value="" onChange={noop} onAdd={noop}
-    watches={[{ expr: 'request.NamespacedName', value: 'types.NamespacedName {Namespace: "pxc"}' }]}
-    onRemove={noop} allowCalls={false} onAllowCalls={noop} idle={300} onIdle={noop} />))
-check('operator debugger: event log', () =>
+check('debug panel: event log', () =>
   renderToString(<DbgLog lines={[{ at: new Date().toISOString(), kind: 'info', text: 'attached' }]} />))
 
-check('operator debugger: a panel maximizes and docks back', () => {
-  // Without a provider there is no maximize button at all — the panels are rendered on their
-  // own here and in the node panel, and a dead button would be worse than none.
-  const bare = renderToString(<DbgStack frames={dbgState.frames} selected={1000} onSelect={noop} />)
-  if (bare.includes('aria-label="Maximize"')) throw new Error('a maximize button with nothing to maximize')
-
-  const docked = renderToString(
-    <DbgMaximize value={null} onChange={noop}>
-      <DbgStack frames={dbgState.frames} selected={1000} onSelect={noop} />
-    </DbgMaximize>)
+check('debug panel: a panel maximizes and docks back', () => {
+  const stack = <DbgPanel id="stack" title="Call stack" className="max-h-52">rows</DbgPanel>
+  // Without a provider there is no maximize button at all: a dead button would be worse than none.
+  if (renderToString(stack).includes('aria-label="Maximize"')) throw new Error('a maximize button with nothing to maximize')
+  const docked = renderToString(<DbgMaximize value={null} onChange={noop}>{stack}</DbgMaximize>)
   if (!docked.includes('aria-label="Maximize"')) throw new Error('no maximize button inside a provider')
-
-  const maxed = renderToString(
-    <DbgMaximize value="stack" onChange={noop}>
-      <DbgStack frames={dbgState.frames} selected={1000} onSelect={noop} />
-    </DbgMaximize>)
+  const maxed = renderToString(<DbgMaximize value="stack" onChange={noop}>{stack}</DbgMaximize>)
   if (!maxed.includes('aria-label="Dock back"')) throw new Error('a maximized panel still offers Maximize')
   // The sizing classes have to go with it, or "maximized" is a tall panel in an empty page.
   if (maxed.includes('max-h-52')) throw new Error('a maximized panel kept its height cap')
   if (!maxed.includes('absolute inset-0')) throw new Error('a maximized panel does not cover the workspace')
-
-  // The source view is a panel in everything but name, and maximizes the same way.
-  const src = renderToString(
-    <DbgMaximize value="source" onChange={noop}>
-      <DbgSource path={dbgSource.path} source={dbgSource} state={dbgState} stoppedLine={237}
-        stoppedFile={dbgSource.path} onToggle={noop} onStep={noop} busy="" />
-    </DbgMaximize>)
-  if (!src.includes('absolute inset-0')) throw new Error('the source view does not maximize')
-  return 'ok'
+  return maxed
 })
 
-check('operator debugger: every session status has a tone and a word', () => {
-  for (const st of ['detached', 'attaching', 'running', 'stopped']) {
-    if (!STATUS_TONE[st] || !STATUS_TEXT[st]) throw new Error(`status ${st} is not described`)
-  }
-  return 'ok'
-})
-
-check('operator debugger: the Go highlighter survives real source', () => {
-  const lines = goHighlight(dbgSource.content)
-  if (lines.length !== dbgSource.content.split('\n').length) {
-    throw new Error('the highlighter lost or invented lines')
-  }
-  // Every token must round-trip: colouring must never change what the code says.
-  const rebuilt = lines.map((toks) => toks.map(([, text]) => text).join('')).join('\n')
-  if (rebuilt !== dbgSource.content) throw new Error('the highlighter changed the source text')
-  for (const toks of lines) {
-    for (const [cls] of toks) {
-      if (TOKEN_CLS[cls] === undefined) throw new Error(`token class ${cls} has no colour`)
-    }
-  }
+check('operator debugger: the short name of a function', () => {
   if (shortFrameName('sigs.k8s.io/controller-runtime/pkg/internal.(*C).Reconcile') !== 'internal.(*C).Reconcile') {
     throw new Error('a frame name is not shortened to its package')
   }
@@ -7005,7 +6857,7 @@ check('refresh: every page with server data offers the top-bar Refresh', () => {
     if (except.has(n.id)) continue
     const file = { 'stack-designer': 'StackDesigner', 'data-generator': 'DataGenerator', queryrun: 'QueryRunner',
       benchmark: 'Benchmark', 'sample-code': 'SampleCode', 'packet-inspector': 'PacketInspector',
-      'operator-debugger': 'OperatorDebugger', 'core-dump': 'CoreDumpAnalyzer', 'stalk-summary': 'StalkSummary',
+      'operator-debugger': 'opdebug/Shell', 'core-dump': 'CoreDumpAnalyzer', 'stalk-summary': 'StalkSummary',
       'log-summary': 'LogSummary', 'ftdc-summary': 'FTDCSummary', 'operator-summary': 'OperatorSummary',
       'k8s-states': 'K8sStates', api: 'Api', profile: 'Profile', kanban: 'Kanban', 'case-analysis': 'CaseAnalysis' }[n.id]
     if (!file) { missing.push(`${n.id} (no file mapped — add it here)`); continue }
@@ -9662,6 +9514,29 @@ check('bell: a deploy\'s result takes the place of its "started" entry', () => {
   if (withNotification(Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, type: 'x' })), done).items.length !== 50) throw new Error('the list is not capped')
   return 'ok'
 })
+
+// A browser allows six connections to one address: a stream in every tab would use them all up.
+try {
+  const name = 'bell: the tabs of one browser share one stream, and the next tab takes over'
+  const streams = []
+  let open = 0, queue = Promise.resolve()
+  class EventSource { constructor() { open++; streams.push(this) } close() { open-- } }
+  const locks = { request: (_, { signal }, fn) => { const p = queue.then(() => { if (signal.aborted) throw new Error('aborted'); return fn() }); queue = p.catch(() => {}); return p } }
+  const env = { EventSource, BroadcastChannel, AbortController, navigator: { locks } }
+  const nap = () => new Promise((r) => setTimeout(r, 30))
+  const got = [[], [], []]
+  const stop = got.map((g) => followNotifications((d) => g.push(d), env))
+  await nap(); streams[0].onmessage({ data: 'a' }); await nap()
+  const first = open
+  stop[0](); await nap(); streams[1].onmessage({ data: 'b' }); await nap()
+  const second = open
+  stop[1](); stop[2](); await nap()
+  if (first !== 1 || second !== 1 || open !== 0 || got.map((g) => g.join('')).join() !== 'a,ab,ab') throw new Error(`${first} ${second} ${open} open, got ${JSON.stringify(got)}`)
+  console.log(`  ok    ${name}`)
+} catch (err) {
+  failures++
+  console.log(`  FAIL  bell: one stream for the tabs of a browser\n        ${err.message}`)
+}
 
 // The Database Explorer's own checks, a file per part: `checks` is [name, fn], fn throws.
 for (const [file, mod] of Object.entries(import.meta.glob('./dbx-*.jsx', { eager: true }))) {

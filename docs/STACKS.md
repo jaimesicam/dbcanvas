@@ -932,11 +932,11 @@ Also:
   `docker exec -it <k3s server container> kubectl exec -it -n <namespace> <pod> -- bash`.
 - **[Kubernetes States](KUBERNETES_STATES.md)**: every pod, workload, claim, service and custom
   resource as a live card, with why something is not healthy and a recording of every change.
-- **[Operator Debugger](OPERATOR_DEBUGGER.md)**: with *Run the operator under Delve* ticked, the
-  operator is built from its release source and run under Delve, and you can set breakpoints and
-  force a reconcile from the browser. *Also publish the debugger to the host* (on by default)
-  exposes Delve on a host port (40000 by default) for an external IDE; turn it off if two debugged clusters would
-  collide. Not available for CloudNativePG or Crunchy PGO.
+- **[Operator Debugger](OPERATOR_DEBUGGER.md)**: what the operator does, pass by pass, and why. Watching
+  works on every operator. To read values inside it or stop it, tick *Run the operator under Delve*
+  (Percona operators), or make it debuggable later from the page. *Also publish the debugger to the
+  host* is only for an external IDE: it opens Delve on a host port (40000 by default), and two such
+  clusters need different ports.
 
 ### Replicate one PXC cluster into another
 Draw a link between two K3D frames that both run the **PXC operator** and pick the direction.

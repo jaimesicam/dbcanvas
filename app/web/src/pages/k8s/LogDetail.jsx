@@ -48,7 +48,7 @@ function Code({ src, row }) {
       {got.found && got.note && <p className="px-3 py-1.5 text-[11px] text-muted">{got.note}</p>}
       {got.link && (
         <div className="px-3 py-2">
-          <button type="button" className={small} onClick={() => { if (got.stackId && got.frameId) sendHandoff('dbcanvas.debugTarget', `${got.stackId}/${got.frameId}`); location.hash = got.link }}><Icon.Bug size={13} /> Open in the Operator debugger</button>
+          <button type="button" className={small} onClick={() => { if (got.stackId && got.frameId) sendHandoff('dbcanvas.debugTarget', JSON.stringify({ target: `${got.stackId}/${got.frameId}`, ...(sn ? { file: sn.file, line: sn.line } : {}) })); location.hash = got.link }}><Icon.Bug size={13} /> Open in the Operator debugger</button>
         </div>
       )}
     </div>

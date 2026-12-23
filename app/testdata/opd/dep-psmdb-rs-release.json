@@ -1,0 +1,169 @@
+{
+    "apiVersion": "apps/v1",
+    "kind": "ReplicaSet",
+    "metadata": {
+        "annotations": {
+            "deployment.kubernetes.io/desired-replicas": "1",
+            "deployment.kubernetes.io/max-replicas": "2",
+            "deployment.kubernetes.io/revision": "1"
+        },
+        "creationTimestamp": "2026-12-23T04:49:37Z",
+        "generation": 2,
+        "labels": {
+            "app.kubernetes.io/component": "operator",
+            "app.kubernetes.io/instance": "percona-server-mongodb-operator",
+            "app.kubernetes.io/name": "percona-server-mongodb-operator",
+            "app.kubernetes.io/part-of": "percona-server-mongodb-operator",
+            "name": "percona-server-mongodb-operator",
+            "pod-template-hash": "7d4d9b6d5"
+        },
+        "name": "percona-server-mongodb-operator-7d4d9b6d5",
+        "namespace": "default",
+        "ownerReferences": [
+            {
+                "apiVersion": "apps/v1",
+                "blockOwnerDeletion": true,
+                "controller": true,
+                "kind": "Deployment",
+                "name": "percona-server-mongodb-operator",
+                "uid": "4b64b45d-1b70-4840-8724-5cb9d8b284d0"
+            }
+        ],
+        "resourceVersion": "873",
+        "uid": "46b6a004-ce74-44cf-b907-c4685fe6bdc6"
+    },
+    "spec": {
+        "replicas": 0,
+        "selector": {
+            "matchLabels": {
+                "name": "percona-server-mongodb-operator",
+                "pod-template-hash": "7d4d9b6d5"
+            }
+        },
+        "template": {
+            "metadata": {
+                "labels": {
+                    "app.kubernetes.io/component": "operator",
+                    "app.kubernetes.io/instance": "percona-server-mongodb-operator",
+                    "app.kubernetes.io/name": "percona-server-mongodb-operator",
+                    "app.kubernetes.io/part-of": "percona-server-mongodb-operator",
+                    "name": "percona-server-mongodb-operator",
+                    "pod-template-hash": "7d4d9b6d5"
+                }
+            },
+            "spec": {
+                "containers": [
+                    {
+                        "command": [
+                            "percona-server-mongodb-operator"
+                        ],
+                        "env": [
+                            {
+                                "name": "LOG_STRUCTURED",
+                                "value": "false"
+                            },
+                            {
+                                "name": "LOG_LEVEL",
+                                "value": "INFO"
+                            },
+                            {
+                                "name": "WATCH_NAMESPACE",
+                                "valueFrom": {
+                                    "fieldRef": {
+                                        "apiVersion": "v1",
+                                        "fieldPath": "metadata.namespace"
+                                    }
+                                }
+                            },
+                            {
+                                "name": "POD_NAME",
+                                "valueFrom": {
+                                    "fieldRef": {
+                                        "apiVersion": "v1",
+                                        "fieldPath": "metadata.name"
+                                    }
+                                }
+                            },
+                            {
+                                "name": "OPERATOR_NAME",
+                                "value": "percona-server-mongodb-operator"
+                            },
+                            {
+                                "name": "RESYNC_PERIOD",
+                                "value": "5s"
+                            },
+                            {
+                                "name": "RECONCILE_INTERVAL",
+                                "value": "5s"
+                            },
+                            {
+                                "name": "DISABLE_TELEMETRY",
+                                "value": "false"
+                            },
+                            {
+                                "name": "MAX_CONCURRENT_RECONCILES",
+                                "value": "1"
+                            },
+                            {
+                                "name": "CERTMANAGER_NAMESPACE",
+                                "value": "cert-manager"
+                            }
+                        ],
+                        "image": "percona/percona-server-mongodb-operator:1.23.1",
+                        "imagePullPolicy": "Always",
+                        "livenessProbe": {
+                            "failureThreshold": 3,
+                            "httpGet": {
+                                "path": "/healthz",
+                                "port": "health",
+                                "scheme": "HTTP"
+                            },
+                            "periodSeconds": 10,
+                            "successThreshold": 1,
+                            "timeoutSeconds": 1
+                        },
+                        "name": "percona-server-mongodb-operator",
+                        "ports": [
+                            {
+                                "containerPort": 8080,
+                                "name": "metrics",
+                                "protocol": "TCP"
+                            },
+                            {
+                                "containerPort": 8081,
+                                "name": "health",
+                                "protocol": "TCP"
+                            }
+                        ],
+                        "readinessProbe": {
+                            "failureThreshold": 3,
+                            "httpGet": {
+                                "path": "/readyz",
+                                "port": "health",
+                                "scheme": "HTTP"
+                            },
+                            "periodSeconds": 10,
+                            "successThreshold": 1,
+                            "timeoutSeconds": 1
+                        },
+                        "resources": {},
+                        "terminationMessagePath": "/dev/termination-log",
+                        "terminationMessagePolicy": "File"
+                    }
+                ],
+                "dnsPolicy": "ClusterFirst",
+                "restartPolicy": "Always",
+                "schedulerName": "default-scheduler",
+                "securityContext": {},
+                "serviceAccount": "percona-server-mongodb-operator",
+                "serviceAccountName": "percona-server-mongodb-operator",
+                "terminationGracePeriodSeconds": 30
+            }
+        }
+    },
+    "status": {
+        "observedGeneration": 2,
+        "replicas": 0,
+        "terminatingReplicas": 0
+    }
+}

@@ -47,6 +47,27 @@ dbcanvas k8s record start STACK|CLUSTER [FRAME] [--for 8h] [--json]
 dbcanvas k8s record stop|status STACK|CLUSTER [FRAME] [--json]
 dbcanvas k8s record export STACK|CLUSTER [FRAME] [-o FILE] [--since 30m] [--name NAME] [--keep]
                               keep recording it, and take the recording away
+dbcanvas operator ls [STACK] [--json]
+                              the Kubernetes operators, and what the debugger can do with each
+dbcanvas operator passes STACK|CLUSTER [FRAME] [--class changes|errors|quiet] [--controller NAME]
+               [--object NAMESPACE/NAME] [--n 50] [--all] [--follow] [--json]
+                              what the operator did, and why
+dbcanvas operator trace STACK|CLUSTER [FRAME] [--for 30s] [--until change|error|n=5] [--object …]
+               [--controller NAME] [--groups A,B] [--full] [--keep] [--take] [--json]
+                              the same, read inside the operator as it happens
+dbcanvas operator snapshot STACK|CLUSTER [FRAME] [--stacks] [--keep] [--json]
+                              what it waits for
+dbcanvas operator recipes STACK|CLUSTER [FRAME] [--json]
+dbcanvas operator run STACK|CLUSTER [FRAME] RECIPE [--set NAME=VALUE]... [--for 1m] [--until …]
+               [--full] [--keep] [--take] [--yes] [--json]
+                              start from a question
+dbcanvas operator do STACK|CLUSTER [FRAME] [ACTION] [--set NAME=VALUE]... [--list] [--dry-run]
+               [--yes] [--json]
+                              make it reconcile
+dbcanvas operator make|unmake STACK|CLUSTER [FRAME] [--yes] [--no-wait] [--timeout 20m] [--json]
+                              run it under the debugger, and back
+dbcanvas operator report STACK|CLUSTER [FRAME] [--pass ID|--stop N|--snapshot ID] [-o FILE] [--json]
+dbcanvas operator markers STACK|CLUSTER [FRAME] [-o FILE|--import FILE] [--json]
 dbcanvas versions [update|reset]
 dbcanvas doctor
 dbcanvas network check
@@ -337,6 +358,95 @@ dbcanvas k8s record export pxc-op --name 'node drain' -o drain.k8srec.tar.gz
 dbcanvas k8s record stop pxc-op
 ```
 
+## Kubernetes operators: `dbcanvas operator`
+
+The [Operator Debugger](OPERATOR_DEBUGGER.md) from a terminal. A **pass** is one run of a controller's
+`Reconcile` for one object. `ls`, `passes` and `recipes` only look. The other commands use the session that
+the page shows too, so a script and a person never hold the operator at the same time. Name the frame when a
+stack has several clusters.
+
+### `dbcanvas operator ls` and `passes`
+
+`ls` lists the operators with their version, and whether each can only be watched or also be traced.
+`passes` prints the last passes: when, over what, how long, what each did, and why it ran. *(inferred)* marks
+a reason that was worked out from what changed just before.
+
+```sh
+dbcanvas operator ls
+dbcanvas operator passes pxc-op --class errors
+dbcanvas operator passes pxc-op --follow
+```
+
+`--follow` prints each pass on a line as it is seen, until Ctrl-C.
+
+### `dbcanvas operator trace STACK|CLUSTER [FRAME]`
+
+Attaches the debugger, reads each pass by markers, and prints it when it ends. When it is done, or you press
+Ctrl-C, it puts the session back as it was and says how long the markers paused the operator.
+
+```console
+$ dbcanvas operator trace pxc-op --until change
+Tracing the operator of pxc-op · k3d-01 for 30 s. Ctrl-C ends.
+13:43:55  default/cluster1    412 ms  No change
+13:43:56  default/cluster1    1.9 s   Updated StatefulSet cluster1-pxc  because ConfigMap cluster1-pxc changed
+The markers paused the operator for 3.1 ms in total (0.12 % of the time).
+```
+
+| Flag | |
+| --- | --- |
+| `--for 30s` | How long. `0` is until Ctrl-C. |
+| `--until` | End with exit status 0 at the first pass that changed something (`change`), at the first that failed (`error`), or after a number of passes (`n=5`). When `--for` runs out first, the exit status is 3. |
+| `--object`, `--controller` | Only these passes. |
+| `--groups api,db` | What to read: `step`, `api`, `reads`, `db`, `exec`. |
+| `--full` | Each pass with its steps, its calls and what they changed. |
+| `--keep` | Keep each printed pass for good. |
+| `--take` | Take over from somebody who is driving the session on the page. Without it the command stops and names them. |
+| `--json` | Each pass as one line of JSON. |
+
+It does not start while the operator is stopped in the debugger, nor on a release build; `operator make`
+changes that.
+
+### `dbcanvas operator snapshot STACK|CLUSTER [FRAME]`
+
+Pauses the operator for a moment and says what each part of it waits for. `--stacks` adds the stacks.
+
+### `dbcanvas operator recipes` and `run`
+
+`recipes` lists the questions with a recipe. `run` sets its markers, makes its change, prints the passes that
+follow for `--for`, says what was seen against what was expected, and takes the markers off again. It asks
+before it changes the cluster, unless there is `--yes`. When a recipe stops the operator, the stop is printed
+and kept and the operator runs on at once. What was seen does not change the exit status.
+
+```sh
+dbcanvas operator run pxc-op restarted --until change --full
+```
+
+### `dbcanvas operator do STACK|CLUSTER [FRAME] [ACTION]`
+
+Makes the operator reconcile. Without ACTION it lists what can be done and which values each takes. It shows
+the `kubectl` lines and asks; `--dry-run` stops there and `--yes` does not ask.
+
+```sh
+dbcanvas operator do pxc-op size --set size=5 --dry-run
+dbcanvas operator do pxc-op force --yes
+```
+
+### `dbcanvas operator make` and `unmake`
+
+`make` builds the running release with debug information and restarts the operator under the debugger;
+`unmake` puts the release build back. Both restart the operator's pod and leave the databases alone. They wait
+until it is done, or return at once with `--no-wait`. Where a cluster runs several operators, `--deployment`
+says which.
+
+### `dbcanvas operator report` and `markers`
+
+`report` prints the session as Markdown, or one pass, stop or snapshot of it. Secrets are masked. `markers`
+prints the session's markers as YAML, and `--import FILE` adds them to another session.
+
+```sh
+dbcanvas operator report pxc-op --pass "$(dbcanvas operator passes pxc-op --class errors --json | jq -r '.passes[0].id')" -o pass.md
+```
+
 ## Scripting
 
 - `--json` on `ls`, `status`, `up`, `exec`, `k8s ls`, `k8s why` and `k8s record` prints JSON instead
@@ -600,7 +710,7 @@ Prints the version.
 | `0` | Success. |
 | `1` | The command failed; the reason is on standard error. `doctor` exits 1 when a check fails. |
 | `2` | A usage error: an unknown command or flag, or missing arguments. |
-| `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`; `perfsim run --wait`: the scenario was aborted; `k8s watch --until`: not ready within `--timeout`. |
+| `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`; `perfsim run --wait`: the scenario was aborted; `k8s watch --until`: not ready within `--timeout`; `operator trace --until` and `operator run --until`: not reached within `--for`; `operator make` and `unmake`: not done within `--timeout`. |
 | `4`, `5` | `perfsim run --wait`: the scenario was invalid, or stopped. |
-| `130` | `k8s watch --until` was stopped with Ctrl-C before it was reached. Without `--until`, Ctrl-C ends it with `0`. |
+| `130` | `k8s watch --until`, `operator trace --until` or `operator run --until` was stopped with Ctrl-C before it was reached. Without `--until`, Ctrl-C ends it with `0`. |
 | any | `exec` exits with the command's own status (124 when `--timeout` stopped it). |

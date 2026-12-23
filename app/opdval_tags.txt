@@ -1,0 +1,1174 @@
+#k8s.io/api/core/v1
+AWSElasticBlockStoreVolumeSource VolumeID! FSType=fsType
+Affinity
+AppArmorProfile Type!
+AttachedVolume Name! DevicePath!
+AvoidPods
+AzureDiskVolumeSource DiskName! DataDiskURI=diskURI! FSType=fsType
+AzureFilePersistentVolumeSource SecretName! ShareName! SecretNamespace!
+AzureFileVolumeSource SecretName! ShareName!
+Binding TypeMeta~ ObjectMeta=metadata Target!
+CSIPersistentVolumeSource Driver! VolumeHandle! FSType=fsType
+CSIVolumeSource Driver! FSType=fsType
+Capabilities
+CephFSPersistentVolumeSource Monitors!
+CephFSVolumeSource Monitors!
+CinderPersistentVolumeSource VolumeID! FSType=fsType
+CinderVolumeSource VolumeID! FSType=fsType
+ClientIPConfig
+ClusterTrustBundleProjection Path!
+ComponentCondition Type! Status!
+ComponentStatus TypeMeta~ ObjectMeta=metadata
+ComponentStatusList TypeMeta~ ListMeta=metadata Items!
+ConfigMap TypeMeta~ ObjectMeta=metadata
+ConfigMapEnvSource LocalObjectReference~
+ConfigMapKeySelector LocalObjectReference~ Key!
+ConfigMapList TypeMeta~ ListMeta=metadata Items!
+ConfigMapNodeConfigSource Namespace! Name! UID=uid KubeletConfigKey!
+ConfigMapProjection LocalObjectReference~
+ConfigMapVolumeSource LocalObjectReference~
+Container Name! TTY=tty
+ContainerExtendedResourceRequest ContainerName! ResourceName! RequestName!
+ContainerImage Names!
+ContainerPort ContainerPort!
+ContainerResizePolicy ResourceName! RestartPolicy!
+ContainerRestartRule
+ContainerRestartRuleOnExitCodes
+ContainerState
+ContainerStateRunning
+ContainerStateTerminated ExitCode!
+ContainerStateWaiting
+ContainerStatus Name! LastTerminationState=lastState Ready! RestartCount! Image! ImageID!
+ContainerUser
+DaemonEndpoint Port=Port!
+DownwardAPIProjection
+DownwardAPIVolumeFile Path!
+DownwardAPIVolumeSource
+EmptyDirVolumeSource
+EndpointAddress IP=ip!
+EndpointPort Port!
+EndpointSubset
+Endpoints TypeMeta~ ObjectMeta=metadata
+EndpointsList TypeMeta~ ListMeta=metadata Items!
+EnvFromSource
+EnvVar Name!
+EnvVarSource
+EphemeralContainer EphemeralContainerCommon~
+EphemeralContainerCommon Name! TTY=tty
+EphemeralVolumeSource
+Event TypeMeta~ ObjectMeta=metadata! InvolvedObject! ReportingController=reportingComponent! ReportingInstance!
+EventList TypeMeta~ ListMeta=metadata Items!
+EventSeries
+EventSource
+ExecAction
+FCVolumeSource FSType=fsType WWIDs=wwids
+FileKeySelector VolumeName! Path! Key!
+FlexPersistentVolumeSource Driver! FSType=fsType
+FlexVolumeSource Driver! FSType=fsType
+FlockerVolumeSource
+GCEPersistentDiskVolumeSource PDName=pdName! FSType=fsType
+GRPCAction Port! Service!
+GitRepoVolumeSource Repository!
+GlusterfsPersistentVolumeSource EndpointsName=endpoints! Path!
+GlusterfsVolumeSource EndpointsName=endpoints! Path!
+HTTPGetAction Port! HTTPHeaders=httpHeaders
+HTTPHeader Name! Value!
+HostAlias IP=ip!
+HostIP IP=ip!
+HostPathVolumeSource Path!
+ISCSIPersistentVolumeSource TargetPortal! IQN=iqn! Lun! ISCSIInterface=iscsiInterface FSType=fsType DiscoveryCHAPAuth=chapAuthDiscovery SessionCHAPAuth=chapAuthSession
+ISCSIVolumeSource TargetPortal! IQN=iqn! Lun! ISCSIInterface=iscsiInterface FSType=fsType DiscoveryCHAPAuth=chapAuthDiscovery SessionCHAPAuth=chapAuthSession
+ImageVolumeSource
+ImageVolumeStatus
+KeyToPath Key! Path!
+Lifecycle
+LifecycleHandler HTTPGet=httpGet TCPSocket=tcpSocket
+LimitRange TypeMeta~ ObjectMeta=metadata
+LimitRangeItem Type!
+LimitRangeList TypeMeta~ ListMeta=metadata Items!
+LimitRangeSpec Limits!
+LinuxContainerUser UID=uid! GID=gid!
+LoadBalancerIngress IP=ip IPMode=ipMode
+LoadBalancerStatus
+LocalObjectReference
+LocalVolumeSource Path! FSType=fsType
+ModifyVolumeStatus Status!
+NFSVolumeSource Server! Path!
+Namespace TypeMeta~ ObjectMeta=metadata
+NamespaceCondition Type! Status!
+NamespaceList TypeMeta~ ListMeta=metadata Items!
+NamespaceSpec
+NamespaceStatus
+Node TypeMeta~ ObjectMeta=metadata
+NodeAddress Type! Address!
+NodeAffinity
+NodeAllocatableResourceClaimStatus ResourceClaimName! Resources!
+NodeCondition Type! Status!
+NodeConfigSource
+NodeConfigStatus
+NodeDaemonEndpoints
+NodeFeatures
+NodeList TypeMeta~ ListMeta=metadata Items!
+NodeProxyOptions TypeMeta~
+NodeRuntimeHandler Name!
+NodeRuntimeHandlerFeatures
+NodeSelector NodeSelectorTerms!
+NodeSelectorRequirement Key! Operator!
+NodeSelectorTerm
+NodeSpec DoNotUseExternalID=externalID
+NodeStatus
+NodeSwapStatus
+NodeSystemInfo MachineID! SystemUUID! BootID! KernelVersion! OSImage=osImage! ContainerRuntimeVersion! KubeletVersion! KubeProxyVersion! OperatingSystem! Architecture!
+ObjectFieldSelector APIVersion=apiVersion FieldPath!
+ObjectReference UID=uid APIVersion=apiVersion
+PersistentVolume TypeMeta~ ObjectMeta=metadata
+PersistentVolumeClaim TypeMeta~ ObjectMeta=metadata
+PersistentVolumeClaimCondition Type! Status!
+PersistentVolumeClaimList TypeMeta~ ListMeta=metadata Items!
+PersistentVolumeClaimSpec
+PersistentVolumeClaimStatus
+PersistentVolumeClaimTemplate ObjectMeta=metadata Spec!
+PersistentVolumeClaimVolumeSource ClaimName!
+PersistentVolumeList TypeMeta~ ListMeta=metadata Items!
+PersistentVolumeSource GCEPersistentDisk=gcePersistentDisk AWSElasticBlockStore=awsElasticBlockStore NFS=nfs RBD=rbd ISCSI=iscsi CephFS=cephfs FC=fc StorageOS=storageos CSI=csi
+PersistentVolumeSpec PersistentVolumeSource~
+PersistentVolumeStatus
+PhotonPersistentDiskVolumeSource PdID! FSType=fsType
+Pod TypeMeta~ ObjectMeta=metadata
+PodAffinity
+PodAffinityTerm TopologyKey!
+PodAntiAffinity
+PodAttachOptions TypeMeta~ TTY=tty
+PodCertificateProjection
+PodCondition Type! Status!
+PodDNSConfig
+PodDNSConfigOption
+PodExecOptions TypeMeta~ TTY=tty Command!
+PodExtendedResourceClaimStatus RequestMappings! ResourceClaimName!
+PodIP IP=ip!
+PodList TypeMeta~ ListMeta=metadata Items!
+PodLogOptions TypeMeta~
+PodOS Name!
+PodPortForwardOptions TypeMeta~
+PodProxyOptions TypeMeta~
+PodReadinessGate ConditionType!
+PodResourceClaim Name!
+PodResourceClaimStatus Name!
+PodSchedulingGate Name!
+PodSchedulingGroup
+PodSecurityContext SELinuxOptions=seLinuxOptions FSGroup=fsGroup FSGroupChangePolicy=fsGroupChangePolicy SELinuxChangePolicy=seLinuxChangePolicy
+PodSignature
+PodSpec Containers! DNSPolicy=dnsPolicy DeprecatedServiceAccount=serviceAccount DNSConfig=dnsConfig OS=os
+PodStatus QOSClass=qosClass
+PodStatusResult TypeMeta~ ObjectMeta=metadata
+PodTemplate TypeMeta~ ObjectMeta=metadata
+PodTemplateList TypeMeta~ ListMeta=metadata Items!
+PodTemplateSpec ObjectMeta=metadata
+PortStatus Port! Protocol!
+PortworxVolumeSource VolumeID! FSType=fsType
+Preconditions UID=uid
+PreferAvoidPodsEntry PodSignature!
+PreferredSchedulingTerm Weight! Preference!
+Probe ProbeHandler~
+ProbeHandler HTTPGet=httpGet TCPSocket=tcpSocket GRPC=grpc
+ProjectedVolumeSource Sources!
+QuobyteVolumeSource Registry! Volume!
+RBDPersistentVolumeSource CephMonitors=monitors! RBDImage=image! FSType=fsType RBDPool=pool RadosUser=user
+RBDVolumeSource CephMonitors=monitors! RBDImage=image! FSType=fsType RBDPool=pool RadosUser=user
+RangeAllocation TypeMeta~ ObjectMeta=metadata Range! Data!
+ReplicationController TypeMeta~ ObjectMeta=metadata
+ReplicationControllerCondition Type! Status!
+ReplicationControllerList TypeMeta~ ListMeta=metadata Items!
+ReplicationControllerSpec
+ReplicationControllerStatus Replicas!
+ResourceClaim Name!
+ResourceFieldSelector Resource!
+ResourceHealth ResourceID!
+ResourceQuota TypeMeta~ ObjectMeta=metadata
+ResourceQuotaList TypeMeta~ ListMeta=metadata Items!
+ResourceQuotaSpec
+ResourceQuotaStatus
+ResourceRequirements
+ResourceStatus Name!
+SELinuxOptions
+ScaleIOPersistentVolumeSource Gateway! System! SecretRef! SSLEnabled=sslEnabled FSType=fsType
+ScaleIOVolumeSource Gateway! System! SecretRef! SSLEnabled=sslEnabled FSType=fsType
+ScopeSelector
+ScopedResourceSelectorRequirement ScopeName! Operator!
+SeccompProfile Type!
+Secret TypeMeta~ ObjectMeta=metadata
+SecretEnvSource LocalObjectReference~
+SecretKeySelector LocalObjectReference~ Key!
+SecretList TypeMeta~ ListMeta=metadata Items!
+SecretProjection LocalObjectReference~
+SecretReference
+SecretVolumeSource
+SecurityContext SELinuxOptions=seLinuxOptions
+SerializedReference TypeMeta~
+Service TypeMeta~ ObjectMeta=metadata
+ServiceAccount TypeMeta~ ObjectMeta=metadata
+ServiceAccountList TypeMeta~ ListMeta=metadata Items!
+ServiceAccountTokenProjection Path!
+ServiceList TypeMeta~ ListMeta=metadata Items!
+ServicePort Port!
+ServiceProxyOptions TypeMeta~
+ServiceSpec IPFamilies=ipFamilies IPFamilyPolicy=ipFamilyPolicy
+ServiceStatus
+SessionAffinityConfig
+SleepAction Seconds!
+StorageOSPersistentVolumeSource FSType=fsType
+StorageOSVolumeSource FSType=fsType
+Sysctl Name! Value!
+TCPSocketAction Port!
+Taint Key! Effect!
+Toleration
+TopologySelectorLabelRequirement Key! Values!
+TopologySelectorTerm
+TopologySpreadConstraint MaxSkew! TopologyKey! WhenUnsatisfiable!
+TypedLocalObjectReference APIGroup=apiGroup! Kind! Name!
+TypedObjectReference APIGroup=apiGroup! Kind! Name!
+Volume Name! VolumeSource~
+VolumeDevice Name! DevicePath!
+VolumeMount Name! MountPath!
+VolumeMountStatus Name! MountPath!
+VolumeNodeAffinity
+VolumeProjection
+VolumeResourceRequirements
+VolumeSource GCEPersistentDisk=gcePersistentDisk AWSElasticBlockStore=awsElasticBlockStore NFS=nfs ISCSI=iscsi RBD=rbd CephFS=cephfs FC=fc StorageOS=storageos CSI=csi
+VolumeStatus
+VsphereVirtualDiskVolumeSource VolumePath! FSType=fsType
+WeightedPodAffinityTerm Weight! PodAffinityTerm!
+WindowsSecurityContextOptions GMSACredentialSpecName=gmsaCredentialSpecName GMSACredentialSpec=gmsaCredentialSpec
+#k8s.io/api/apps/v1
+ControllerRevision TypeMeta~ ObjectMeta=metadata Revision!
+ControllerRevisionList TypeMeta~ ListMeta=metadata Items!
+DaemonSet TypeMeta~ ObjectMeta=metadata
+DaemonSetCondition Type! Status!
+DaemonSetList TypeMeta~ ListMeta=metadata Items!
+DaemonSetSpec Selector! Template!
+DaemonSetStatus CurrentNumberScheduled! NumberMisscheduled! DesiredNumberScheduled! NumberReady!
+DaemonSetUpdateStrategy
+Deployment TypeMeta~ ObjectMeta=metadata
+DeploymentCondition Type! Status!
+DeploymentList TypeMeta~ ListMeta=metadata Items!
+DeploymentSpec Selector! Template!
+DeploymentStatus
+DeploymentStrategy
+ReplicaSet TypeMeta~ ObjectMeta=metadata
+ReplicaSetCondition Type! Status!
+ReplicaSetList TypeMeta~ ListMeta=metadata Items!
+ReplicaSetSpec Selector!
+ReplicaSetStatus Replicas!
+RollingUpdateDaemonSet
+RollingUpdateDeployment
+RollingUpdateStatefulSetStrategy
+StatefulSet TypeMeta~ ObjectMeta=metadata
+StatefulSetCondition Type! Status!
+StatefulSetList TypeMeta~ ListMeta=metadata Items!
+StatefulSetOrdinals Start!
+StatefulSetPersistentVolumeClaimRetentionPolicy
+StatefulSetSpec Selector! Template! ServiceName!
+StatefulSetStatus Replicas! AvailableReplicas!
+StatefulSetUpdateStrategy
+#k8s.io/api/batch/v1
+CronJob TypeMeta~ ObjectMeta=metadata
+CronJobList TypeMeta~ ListMeta=metadata Items!
+CronJobSpec Schedule! JobTemplate!
+CronJobStatus
+Job TypeMeta~ ObjectMeta=metadata
+JobCondition Type! Status!
+JobList TypeMeta~ ListMeta=metadata Items!
+JobSpec Template! TTLSecondsAfterFinished=ttlSecondsAfterFinished
+JobStatus
+JobTemplateSpec ObjectMeta=metadata
+PodFailurePolicy Rules!
+PodFailurePolicyOnExitCodesRequirement Operator! Values!
+PodFailurePolicyOnPodConditionsPattern Type! Status!
+PodFailurePolicyRule Action!
+SuccessPolicy Rules!
+SuccessPolicyRule
+UncountedTerminatedPods
+#k8s.io/api/policy/v1
+Eviction TypeMeta~ ObjectMeta=metadata
+PodDisruptionBudget TypeMeta~ ObjectMeta=metadata
+PodDisruptionBudgetList TypeMeta~ ListMeta=metadata Items!
+PodDisruptionBudgetSpec
+PodDisruptionBudgetStatus DisruptionsAllowed! CurrentHealthy! DesiredHealthy! ExpectedPods!
+#k8s.io/api/autoscaling/v1
+ContainerResourceMetricSource Name! Container!
+ContainerResourceMetricStatus Name! CurrentAverageValue! Container!
+CrossVersionObjectReference Kind! Name! APIVersion=apiVersion
+ExternalMetricSource MetricName!
+ExternalMetricStatus MetricName! CurrentValue!
+HorizontalPodAutoscaler TypeMeta~ ObjectMeta=metadata
+HorizontalPodAutoscalerCondition Type! Status!
+HorizontalPodAutoscalerList TypeMeta~ ListMeta=metadata Items!
+HorizontalPodAutoscalerSpec ScaleTargetRef! MaxReplicas!
+HorizontalPodAutoscalerStatus CurrentReplicas! DesiredReplicas!
+MetricSpec Type!
+MetricStatus Type!
+ObjectMetricSource Target! MetricName! TargetValue!
+ObjectMetricStatus Target! MetricName! CurrentValue!
+PodsMetricSource MetricName! TargetAverageValue!
+PodsMetricStatus MetricName! CurrentAverageValue!
+ResourceMetricSource Name!
+ResourceMetricStatus Name! CurrentAverageValue!
+Scale TypeMeta~ ObjectMeta=metadata
+ScaleSpec
+ScaleStatus Replicas!
+#k8s.io/api/autoscaling/v2
+ContainerResourceMetricSource Name! Target! Container!
+ContainerResourceMetricStatus Name! Current! Container!
+CrossVersionObjectReference Kind! Name! APIVersion=apiVersion
+ExternalMetricSource Metric! Target!
+ExternalMetricStatus Metric! Current!
+HPAScalingPolicy Type! Value! PeriodSeconds!
+HPAScalingRules
+HorizontalPodAutoscaler TypeMeta~ ObjectMeta=metadata
+HorizontalPodAutoscalerBehavior
+HorizontalPodAutoscalerCondition Type! Status!
+HorizontalPodAutoscalerList TypeMeta~ ListMeta=metadata Items!
+HorizontalPodAutoscalerSpec ScaleTargetRef! MaxReplicas!
+HorizontalPodAutoscalerStatus DesiredReplicas! CurrentMetrics!
+MetricIdentifier Name!
+MetricSpec Type!
+MetricStatus Type!
+MetricTarget Type!
+MetricValueStatus
+ObjectMetricSource DescribedObject! Target! Metric!
+ObjectMetricStatus Metric! Current! DescribedObject!
+PodsMetricSource Metric! Target!
+PodsMetricStatus Metric! Current!
+ResourceMetricSource Name! Target!
+ResourceMetricStatus Name! Current!
+#k8s.io/api/rbac/v1
+AggregationRule
+ClusterRole TypeMeta~ ObjectMeta=metadata Rules!
+ClusterRoleBinding TypeMeta~ ObjectMeta=metadata RoleRef!
+ClusterRoleBindingList TypeMeta~ ListMeta=metadata Items!
+ClusterRoleList TypeMeta~ ListMeta=metadata Items!
+PolicyRule Verbs! APIGroups=apiGroups
+Role TypeMeta~ ObjectMeta=metadata Rules!
+RoleBinding TypeMeta~ ObjectMeta=metadata RoleRef!
+RoleBindingList TypeMeta~ ListMeta=metadata Items!
+RoleList TypeMeta~ ListMeta=metadata Items!
+RoleRef APIGroup=apiGroup! Kind! Name!
+Subject Kind! APIGroup=apiGroup Name!
+#k8s.io/api/networking/v1
+HTTPIngressPath PathType! Backend!
+HTTPIngressRuleValue Paths!
+IPAddress TypeMeta~ ObjectMeta=metadata
+IPAddressList TypeMeta~ ListMeta=metadata Items!
+IPAddressSpec
+IPBlock CIDR=cidr!
+Ingress TypeMeta~ ObjectMeta=metadata
+IngressBackend
+IngressClass TypeMeta~ ObjectMeta=metadata
+IngressClassList TypeMeta~ ListMeta=metadata Items!
+IngressClassParametersReference APIGroup=apiGroup Kind! Name! Scope!
+IngressClassSpec
+IngressList TypeMeta~ ListMeta=metadata Items!
+IngressLoadBalancerIngress IP=ip
+IngressLoadBalancerStatus
+IngressPortStatus Port! Protocol!
+IngressRule IngressRuleValue~
+IngressRuleValue HTTP=http
+IngressServiceBackend Name!
+IngressSpec TLS=tls
+IngressStatus
+IngressTLS
+NetworkPolicy TypeMeta~ ObjectMeta=metadata
+NetworkPolicyEgressRule
+NetworkPolicyIngressRule
+NetworkPolicyList TypeMeta~ ListMeta=metadata Items!
+NetworkPolicyPeer IPBlock=ipBlock
+NetworkPolicyPort
+NetworkPolicySpec PodSelector!
+ParentReference
+ServiceBackendPort
+ServiceCIDR TypeMeta~ ObjectMeta=metadata
+ServiceCIDRList TypeMeta~ ListMeta=metadata Items!
+ServiceCIDRSpec CIDRs=cidrs
+ServiceCIDRStatus
+#k8s.io/api/storage/v1
+CSIDriver TypeMeta~ ObjectMeta=metadata Spec!
+CSIDriverList TypeMeta~ ListMeta=metadata Items!
+CSIDriverSpec FSGroupPolicy=fsGroupPolicy SELinuxMount=seLinuxMount
+CSINode TypeMeta~ ObjectMeta=metadata Spec!
+CSINodeDriver Name! NodeID! TopologyKeys!
+CSINodeList TypeMeta~ ListMeta=metadata Items!
+CSINodeSpec Drivers!
+CSIStorageCapacity TypeMeta~ ObjectMeta=metadata StorageClassName!
+CSIStorageCapacityList TypeMeta~ ListMeta=metadata Items!
+StorageClass TypeMeta~ ObjectMeta=metadata Provisioner!
+StorageClassList TypeMeta~ ListMeta=metadata Items!
+TokenRequest Audience!
+VolumeAttachment TypeMeta~ ObjectMeta=metadata Spec!
+VolumeAttachmentList TypeMeta~ ListMeta=metadata Items!
+VolumeAttachmentSource
+VolumeAttachmentSpec Attacher! Source! NodeName!
+VolumeAttachmentStatus Attached!
+VolumeAttributesClass TypeMeta~ ObjectMeta=metadata DriverName!
+VolumeAttributesClassList TypeMeta~ ListMeta=metadata Items!
+VolumeError
+VolumeNodeResources
+#k8s.io/api/coordination/v1
+Lease TypeMeta~ ObjectMeta=metadata
+LeaseList TypeMeta~ ListMeta=metadata Items!
+LeaseSpec
+#k8s.io/api/discovery/v1
+Endpoint Addresses!
+EndpointConditions
+EndpointHints
+EndpointPort
+EndpointSlice TypeMeta~ ObjectMeta=metadata AddressType! Endpoints! Ports!
+EndpointSliceList TypeMeta~ ListMeta=metadata Items!
+ForNode Name!
+ForZone Name!
+#k8s.io/api/events/v1
+Event TypeMeta~ ObjectMeta=metadata! EventTime!
+EventList TypeMeta~ ListMeta=metadata Items!
+EventSeries Count! LastObservedTime!
+#k8s.io/api/scheduling/v1
+PriorityClass TypeMeta~ ObjectMeta=metadata Value!
+PriorityClassList TypeMeta~ ListMeta=metadata Items!
+#k8s.io/api/admissionregistration/v1
+ApplyConfiguration
+AuditAnnotation Key! ValueExpression!
+ExpressionWarning FieldRef! Warning!
+JSONPatch
+MatchCondition Name! Expression!
+MatchResources
+MutatingAdmissionPolicy TypeMeta~ ObjectMeta=metadata
+MutatingAdmissionPolicyBinding TypeMeta~ ObjectMeta=metadata
+MutatingAdmissionPolicyBindingList TypeMeta~ ListMeta=metadata Items!
+MutatingAdmissionPolicyBindingSpec
+MutatingAdmissionPolicyList TypeMeta~ ListMeta=metadata Items!
+MutatingAdmissionPolicySpec
+MutatingWebhook Name! ClientConfig! SideEffects! AdmissionReviewVersions!
+MutatingWebhookConfiguration TypeMeta~ ObjectMeta=metadata
+MutatingWebhookConfigurationList TypeMeta~ ListMeta=metadata Items!
+Mutation PatchType! JSONPatch=jsonPatch
+NamedRuleWithOperations RuleWithOperations~
+ParamKind APIVersion=apiVersion
+ParamRef
+Rule APIGroups=apiGroups APIVersions=apiVersions
+RuleWithOperations Rule~
+ServiceReference Namespace! Name!
+TypeChecking
+ValidatingAdmissionPolicy TypeMeta~ ObjectMeta=metadata
+ValidatingAdmissionPolicyBinding TypeMeta~ ObjectMeta=metadata
+ValidatingAdmissionPolicyBindingList TypeMeta~ ListMeta=metadata Items!
+ValidatingAdmissionPolicyBindingSpec
+ValidatingAdmissionPolicyList TypeMeta~ ListMeta=metadata Items!
+ValidatingAdmissionPolicySpec
+ValidatingAdmissionPolicyStatus
+ValidatingWebhook Name! ClientConfig! SideEffects! AdmissionReviewVersions!
+ValidatingWebhookConfiguration TypeMeta~ ObjectMeta=metadata
+ValidatingWebhookConfigurationList TypeMeta~ ListMeta=metadata Items!
+Validation Expression!
+Variable Name! Expression!
+WebhookClientConfig URL=url CABundle=caBundle
+#k8s.io/api/certificates/v1
+CertificateSigningRequest TypeMeta~ ObjectMeta=metadata Spec!
+CertificateSigningRequestCondition Type! Status!
+CertificateSigningRequestList TypeMeta~ ListMeta=metadata Items!
+CertificateSigningRequestSpec Request! SignerName! UID=uid
+CertificateSigningRequestStatus
+#k8s.io/api/authentication/v1
+BoundObjectReference APIVersion=apiVersion UID=uid
+SelfSubjectReview TypeMeta~ ObjectMeta=metadata
+SelfSubjectReviewStatus
+TokenRequest TypeMeta~ ObjectMeta=metadata Spec!
+TokenRequestSpec Audiences! ExpirationSeconds! BoundObjectRef!
+TokenRequestStatus Token! ExpirationTimestamp!
+TokenReview TypeMeta~ ObjectMeta=metadata Spec!
+TokenReviewSpec
+TokenReviewStatus
+UserInfo UID=uid
+#k8s.io/api/authorization/v1
+FieldSelectorAttributes
+LabelSelectorAttributes
+LocalSubjectAccessReview TypeMeta~ ObjectMeta=metadata Spec!
+NonResourceAttributes
+NonResourceRule Verbs!
+ResourceAttributes
+ResourceRule Verbs! APIGroups=apiGroups
+SelfSubjectAccessReview TypeMeta~ ObjectMeta=metadata Spec!
+SelfSubjectAccessReviewSpec
+SelfSubjectRulesReview TypeMeta~ ObjectMeta=metadata Spec!
+SelfSubjectRulesReviewSpec
+SubjectAccessReview TypeMeta~ ObjectMeta=metadata Spec!
+SubjectAccessReviewSpec UID=uid
+SubjectAccessReviewStatus Allowed!
+SubjectRulesReviewStatus ResourceRules! NonResourceRules! Incomplete!
+#k8s.io/apimachinery/pkg/apis/meta/v1
+APIGroup TypeMeta~ Name! Versions!
+APIGroupList TypeMeta~ Groups!
+APIResource Name! SingularName! Namespaced! Kind! Verbs!
+APIResourceList TypeMeta~ GroupVersion! APIResources=resources!
+APIVersions TypeMeta~ Versions! ServerAddressByClientCIDRs!
+ApplyOptions TypeMeta~ Force! FieldManager!
+Condition Type! Status! LastTransitionTime! Reason! Message!
+CreateOptions TypeMeta~
+DeleteOptions TypeMeta~
+FieldSelectorRequirement Key! Operator!
+FieldsV1 Raw-
+GetOptions TypeMeta~
+GroupKind Group! Kind!
+GroupResource Group! Resource!
+GroupVersion Group! Version!
+GroupVersionForDiscovery GroupVersion! Version!
+GroupVersionKind Group! Version! Kind!
+GroupVersionResource Group! Version! Resource!
+LabelSelector
+LabelSelectorRequirement Key! Operator!
+List TypeMeta~ ListMeta=metadata Items!
+ListMeta
+ListOptions TypeMeta~
+ManagedFieldsEntry APIVersion=apiVersion
+ObjectMeta UID=uid CreationTimestamp?
+OwnerReference APIVersion=apiVersion! Kind! Name! UID=uid!
+PartialObjectMetadata TypeMeta~ ObjectMeta=metadata
+PartialObjectMetadataList TypeMeta~ ListMeta=metadata Items!
+PatchOptions TypeMeta~
+Preconditions UID=uid
+RootPaths Paths!
+ServerAddressByClientCIDR ClientCIDR! ServerAddress!
+ShardInfo Selector!
+Status TypeMeta~ ListMeta=metadata
+StatusCause Type=reason
+StatusDetails UID=uid
+Table TypeMeta~ ListMeta=metadata ColumnDefinitions! Rows!
+TableColumnDefinition Name! Type! Format! Description! Priority!
+TableOptions TypeMeta~ NoHeaders-
+TableRow Cells!
+TableRowCondition Type! Status!
+Timestamp Seconds! Nanos!
+TypeMeta APIVersion=apiVersion
+UpdateOptions TypeMeta~
+WatchEvent Type! Object!
+#k8s.io/apimachinery/pkg/runtime
+RawExtension Raw- Object-
+TypeMeta APIVersion=apiVersion
+Unknown TypeMeta~ Raw- ContentEncoding=ContentEncoding! ContentType=ContentType!
+encodable E-
+#k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1
+ConversionRequest UID=uid! DesiredAPIVersion! Objects!
+ConversionResponse UID=uid! ConvertedObjects! Result!
+ConversionReview TypeMeta~
+CustomResourceColumnDefinition Name! Type! JSONPath=jsonPath!
+CustomResourceConversion Strategy!
+CustomResourceDefinition TypeMeta~ ObjectMeta=metadata Spec!
+CustomResourceDefinitionCondition Type! Status!
+CustomResourceDefinitionList TypeMeta~ ListMeta=metadata Items!
+CustomResourceDefinitionNames Plural! Kind!
+CustomResourceDefinitionSpec Group! Names! Scope! Versions!
+CustomResourceDefinitionStatus Conditions! AcceptedNames! StoredVersions!
+CustomResourceDefinitionVersion Name! Served! Storage!
+CustomResourceSubresourceScale SpecReplicasPath! StatusReplicasPath!
+CustomResourceSubresources
+CustomResourceValidation
+ExternalDocumentation URL=url
+JSON Raw-
+JSONSchemaProps ID=id Schema=$schema Ref=$ref XPreserveUnknownFields=x-kubernetes-preserve-unknown-fields XEmbeddedResource=x-kubernetes-embedded-resource XIntOrString=x-kubernetes-int-or-string XListMapKeys=x-kubernetes-list-map-keys XListType=x-kubernetes-list-type XMapType=x-kubernetes-map-type XValidations=x-kubernetes-validations
+SelectableField JSONPath=jsonPath!
+ServiceReference Namespace! Name!
+ValidationRule Rule!
+WebhookClientConfig URL=url CABundle=caBundle
+WebhookConversion ConversionReviewVersions!
+#github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1
+CAIssuer SecretName! CRLDistributionPoints=crlDistributionPoints OCSPServers=ocspServers
+Certificate TypeMeta~ ObjectMeta=metadata Spec! Status!
+CertificateAdditionalOutputFormat Type!
+CertificateCondition Type! Status!
+CertificateKeystores JKS=jks PKCS12=pkcs12
+CertificateList TypeMeta~ ListMeta=metadata Items!
+CertificatePrivateKey
+CertificateRequest TypeMeta~ ObjectMeta=metadata Spec! Status!
+CertificateRequestCondition Type! Status!
+CertificateRequestList TypeMeta~ ListMeta=metadata Items!
+CertificateRequestSpec IssuerRef! Request! UID=uid
+CertificateRequestStatus CA=ca
+CertificateSecretTemplate
+CertificateSpec DNSNames=dnsNames IPAddresses=ipAddresses URIs=uris SecretName! IssuerRef!
+CertificateStatus
+ClusterIssuer TypeMeta~ ObjectMeta=metadata Spec! Status!
+ClusterIssuerList TypeMeta~ ListMeta=metadata! Items!
+Issuer TypeMeta~ ObjectMeta=metadata Spec! Status!
+IssuerCondition Type! Status!
+IssuerConfig ACME=acme CA=ca
+IssuerList TypeMeta~ ListMeta=metadata! Items!
+IssuerSpec IssuerConfig~
+IssuerStatus ACME=acme
+JKSKeystore Create!
+NameConstraintItem DNSDomains=dnsDomains IPRanges=ipRanges URIDomains=uriDomains
+NameConstraints
+OtherName OID=oid UTF8Value=utf8Value
+PKCS12Keystore Create!
+SelfSignedIssuer CRLDistributionPoints=crlDistributionPoints
+ServiceAccountRef Name! TokenAudiences=audiences
+VaultAppRole Path! RoleId! SecretRef!
+VaultAuth
+VaultClientCertificateAuth Path=mountPath
+VaultIssuer Auth! Server! Path! CABundle=caBundle CABundleSecretRef=caBundleSecretRef
+VaultKubernetesAuth Path=mountPath Role!
+VenafiCloud URL=url APITokenSecretRef=apiTokenSecretRef!
+VenafiIssuer Zone! TPP=tpp
+VenafiTPP URL=url! CredentialsRef! CABundle=caBundle CABundleSecretRef=caBundleSecretRef
+X509Subject
+#github.com/cert-manager/cert-manager/pkg/apis/acme/v1
+ACMEAuthorization URL=url!
+ACMEChallenge URL=url! Token! Type!
+ACMEChallengeSolver HTTP01=http01 DNS01=dns01
+ACMEChallengeSolverDNS01 CNAMEStrategy=cnameStrategy DigitalOcean=digitalocean RFC2136=rfc2136
+ACMEChallengeSolverHTTP01
+ACMEChallengeSolverHTTP01GatewayHTTPRoute
+ACMEChallengeSolverHTTP01Ingress
+ACMEChallengeSolverHTTP01IngressObjectMeta
+ACMEChallengeSolverHTTP01IngressPodObjectMeta
+ACMEChallengeSolverHTTP01IngressPodResources
+ACMEChallengeSolverHTTP01IngressPodSecurityContext SELinuxOptions=seLinuxOptions FSGroup=fsGroup FSGroupChangePolicy=fsGroupChangePolicy
+ACMEChallengeSolverHTTP01IngressPodSpec
+ACMEChallengeSolverHTTP01IngressPodTemplate ACMEChallengeSolverHTTP01IngressPodObjectMeta=metadata! Spec!
+ACMEChallengeSolverHTTP01IngressTemplate ACMEChallengeSolverHTTP01IngressObjectMeta=metadata!
+ACMEExternalAccountBinding KeyID! Key=keySecretRef!
+ACMEIssuer Server! CABundle=caBundle PrivateKey=privateKeySecretRef!
+ACMEIssuerDNS01ProviderAcmeDNS Host! AccountSecret=accountSecretRef!
+ACMEIssuerDNS01ProviderAkamai ServiceConsumerDomain! ClientToken=clientTokenSecretRef! ClientSecret=clientSecretSecretRef! AccessToken=accessTokenSecretRef!
+ACMEIssuerDNS01ProviderAzureDNS ClientSecret=clientSecretSecretRef SubscriptionID! ResourceGroupName!
+ACMEIssuerDNS01ProviderCloudDNS ServiceAccount=serviceAccountSecretRef Project!
+ACMEIssuerDNS01ProviderCloudflare APIKey=apiKeySecretRef APIToken=apiTokenSecretRef
+ACMEIssuerDNS01ProviderDigitalOcean Token=tokenSecretRef!
+ACMEIssuerDNS01ProviderRFC2136 Nameserver! TSIGSecret=tsigSecretSecretRef TSIGKeyName=tsigKeyName TSIGAlgorithm=tsigAlgorithm
+ACMEIssuerDNS01ProviderRoute53 SecretAccessKeyID=accessKeyIDSecretRef SecretAccessKey=secretAccessKeySecretRef!
+ACMEIssuerDNS01ProviderWebhook GroupName! SolverName!
+ACMEIssuerStatus URI=uri
+AzureManagedIdentity
+CertificateDNSNameSelector DNSNames=dnsNames DNSZones=dnsZones
+Challenge TypeMeta~ ObjectMeta=metadata! Spec! Status!
+ChallengeList TypeMeta~ ListMeta=metadata! Items!
+ChallengeSpec URL=url! AuthorizationURL! DNSName=dnsName! Wildcard! Type! Token! Key! Solver! IssuerRef!
+ChallengeStatus Processing! Presented!
+Order TypeMeta~ ObjectMeta=metadata! Spec! Status!
+OrderList TypeMeta~ ListMeta=metadata! Items!
+OrderSpec Request! IssuerRef! DNSNames=dnsNames IPAddresses=ipAddresses
+OrderStatus URL=url
+Route53Auth Kubernetes!
+Route53KubernetesAuth ServiceAccountRef!
+ServiceAccountRef Name! TokenAudiences=audiences
+#github.com/cert-manager/cert-manager/pkg/apis/meta/v1
+IssuerReference Name!
+LocalObjectReference Name!
+SecretKeySelector LocalObjectReference~
+#github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1
+VolumeSnapshot TypeMeta~ ObjectMeta=metadata Spec!
+VolumeSnapshotClass TypeMeta~ ObjectMeta=metadata Driver! DeletionPolicy!
+VolumeSnapshotClassList TypeMeta~ ListMeta=metadata Items!
+VolumeSnapshotContent TypeMeta~ ObjectMeta=metadata Spec!
+VolumeSnapshotContentList TypeMeta~ ListMeta=metadata Items!
+VolumeSnapshotContentSource
+VolumeSnapshotContentSpec VolumeSnapshotRef! DeletionPolicy! Driver! Source! SourceVolumeMode!
+VolumeSnapshotContentStatus
+VolumeSnapshotError
+VolumeSnapshotList TypeMeta~ ListMeta=metadata Items!
+VolumeSnapshotSource
+VolumeSnapshotSpec Source!
+VolumeSnapshotStatus
+#github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1
+AppStatus ComponentStatus~
+AutoscalingSpec
+BackupContainerArgs
+BackupContainerOptions
+BackupSpec PITR=pitr TTLSecondsAfterFinished=ttlSecondsAfterFinished
+BackupStorageAzureSpec CredentialsSecret! ContainerPath=container! Prefix! Endpoint=endpointUrl! StorageClass! BlockSize! Concurrency!
+BackupStorageS3Spec Bucket! Prefix! CredentialsSecret! EndpointURL=endpointUrl CABundle=caBundle
+BackupStorageSpec Type!
+ClusterCondition
+ComponentStatus
+ExtraPVC Name! ClaimName! MountPath!
+HAProxyHealthCheckSpec
+HAProxySpec PodSpec~
+InitContainerSpec
+LogCollectorSpec
+LogRotateSpec
+PITR BackupSource! Type! Date! GTID=gtid!
+PITRSpec Enabled! StorageName!
+PMMSpec
+PXCBackupSpec PXCCluster=pxcCluster!
+PXCBackupStatus CompletedAt=completed LastScheduled=lastscheduled PVC=pvc StorageType=storage_type! SSLSecretName=sslSecretName SSLInternalSecretName=sslInternalSecretName
+PXCScheduledBackupRetention DeleteFromStorage!
+PXCScheduledBackupSchedule
+PXCSpec SSTRetryCount=sstRetryCount MySQLAllocator=mysqlAllocator PodSpec~
+PasswordGenerationOptions Symbols! MaxLength! MinLength!
+PerconaXtraDBCluster TypeMeta~ ObjectMeta=metadata
+PerconaXtraDBClusterBackup TypeMeta~ ObjectMeta=metadata! Spec!
+PerconaXtraDBClusterBackupList TypeMeta~ ListMeta=metadata! Items!
+PerconaXtraDBClusterList TypeMeta~ ListMeta=metadata Items!
+PerconaXtraDBClusterRestore TypeMeta~ ObjectMeta=metadata
+PerconaXtraDBClusterRestoreList TypeMeta~ ListMeta=metadata Items!
+PerconaXtraDBClusterRestoreSpec PXCCluster=pxcCluster! BackupName! PITR=pitr
+PerconaXtraDBClusterRestoreStatus CompletedAt=completed LastScheduled=lastscheduled PXCSize=clusterSize HAProxySize=haproxySize ProxySQLSize=proxysqlSize Unsafe=unsafeFlags
+PerconaXtraDBClusterSpec CRVersion=crVersion SSLSecretName=sslSecretName SSLInternalSecretName=sslInternalSecretName TLS=tls PXC=pxc ProxySQL=proxysql HAProxy=haproxy PMM=pmm LogCollector=logcollector AllowUnsafeConfig=allowUnsafeConfigurations Unsafe=unsafeFlags VolumeExpansionEnabled=enableVolumeExpansion
+PerconaXtraDBClusterStatus PXC=pxc PXCReplication=pxcReplication ProxySQL=proxysql HAProxy=haproxy PMM=pmm LogCollector=logcollector Messages=message Status=state Size! Ready!
+PodAffinity TopologyKey=antiAffinityTopologyKey
+PodDisruptionBudgetSpec
+PodSpec SSLSecretName=sslSecretName SSLInternalSecretName=sslInternalSecretName EnvVarsSecretName=envVarsSecret TerminationGracePeriodSeconds=gracePeriod ReadinessInitialDelaySeconds=readinessDelaySec LivenessInitialDelaySeconds=livenessDelaySec
+ProxySQLSchedulerSpec
+ProxySQLSpec PodSpec~ Scheduler!
+RecoveryStatus
+ReplicasServiceExpose ServiceExpose~
+ReplicationChannel Config=configuration
+ReplicationChannelConfig SSL=ssl SSLSkipVerify=sslSkipVerify CA=ca
+ReplicationChannelStatus ReplicationChannelConfig~
+ReplicationSource
+ReplicationStatus Channels=replicationChannels
+SecretKeySelector Name!
+ServiceExpose
+StorageAutoscalingStatus
+StorageScalingSpec VolumeExternalAutoscaling=enableExternalAutoscaling
+TLSSpec SANs=SANs Duration=certValidityDuration CADuration=caValidityDuration
+UnsafeFlags TLS=tls PXCSize=pxcSize
+UpgradeOptions
+User Name! PasswordSecretRef! DBs=dbs
+VolumeSpec
+#github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1
+Arbiter MultiAZ~ Enabled! Size!
+AutoscalingSpec
+BackupConfig
+BackupOptions OplogSpanMin!
+BackupSpec Enabled! Image! PITR=pitr
+BackupStorageAzureSpec CredentialsSecret! EndpointURL=endpointUrl
+BackupStorageFilesystemSpec Path!
+BackupStorageGCSSpec Bucket! CredentialsSecret!
+BackupStorageMinioSpec EndpointURL=endpointUrl CABundle=caBundle
+BackupStorageS3Spec Bucket! EndpointURL=endpointUrl
+BackupStorageSpec Type! GCS=gcs
+BackupTaskSpec Name! Enabled!
+BackupTaskSpecRetention
+BackupTimeouts Starting=startingStatus
+BalancerSpec
+ClusterCondition Status! Type!
+ConfigMapReference
+Expose ExposeType=type DeprecatedExposeType=exposeType ServiceAnnotations=annotations DeprecatedServiceAnnotations=serviceAnnotations ServiceLabels=labels DeprecatedServiceLabels=serviceLabels
+ExposeTogglable Enabled! Expose~
+ExternalNode Host! Priority! Votes! ReplsetOverride~
+GCSRetryer BackoffInitial! BackoffMax! BackoffMultiplier!
+HiddenSpec Enabled! Size! MultiAZ~
+HookScriptSpec
+InheritenceRole Role! DB=db!
+LivenessProbeExtended Probe~
+LogCollectorSpec LogRotate=logrotate
+LogRotateSpec
+MinioRetryer NumMaxRetries!
+MongodSpecInMemory
+MongodSpecInMemoryEngineConfig
+MongodSpecMMAPv1
+MongodSpecStorage MMAPv1=mmapv1
+MongodSpecWiredTiger
+MongodSpecWiredTigerCollectionConfig
+MongodSpecWiredTigerEngineConfig
+MongodSpecWiredTigerIndexConfig
+MongosExpose Expose~
+MongosSpec MultiAZ~
+MongosSpecSetParameter
+MongosStatus Size! Ready!
+MultiAZ
+MultiCluster Enabled! DNSSuffix=DNSSuffix
+NonVotingSpec Enabled! Size! MultiAZ~
+PITRSpec
+PITRestoreDate Time~
+PITRestoreSpec
+PMMSpec Image!
+PVCSpec PersistentVolumeClaimSpec~
+PerconaServerMongoDB TypeMeta~ ObjectMeta=metadata
+PerconaServerMongoDBBackup TypeMeta~ ObjectMeta=metadata
+PerconaServerMongoDBBackupList TypeMeta~ ListMeta=metadata Items!
+PerconaServerMongoDBBackupSpec Compression=compressionType
+PerconaServerMongoDBBackupStatus GCS=gcs PBMname=pbmName PBMPod=pbmPod PBMPods=pbmPods StartAt=start CompletedAt=completed
+PerconaServerMongoDBList TypeMeta~ ListMeta=metadata Items!
+PerconaServerMongoDBRestore TypeMeta~ ObjectMeta=metadata
+PerconaServerMongoDBRestoreList TypeMeta~ ListMeta=metadata Items!
+PerconaServerMongoDBRestoreSpec PITR=pitr RSMap=replsetRemapping
+PerconaServerMongoDBRestoreStatus PBMname=pbmName PITRTarget=pitrTarget CompletedAt=completed
+PerconaServerMongoDBSpec CRVersion=crVersion Image! UnsafeConf=allowUnsafeConfigurations Unsafe=unsafeFlags PMM=pmm TLS=tls VolumeExpansionEnabled=enableVolumeExpansion LogCollector=logcollector VaultSpec=vault
+PerconaServerMongoDBStatus PMMStatus=pmmStatus PMMVersion=pmmVersion Size! Ready!
+PodAffinity TopologyKey=antiAffinityTopologyKey
+PodDisruptionBudgetSpec
+ReplsetMemberStatus
+ReplsetOverride
+ReplsetSpec MultiAZ~ Size! NonVoting=nonvoting Horizons=splitHorizons
+ReplsetStatus AddedAsShard=added_as_shard Size! Ready!
+RestoreOptions
+Role Role! DB=db! Privileges!
+RoleAuthenticationRestriction
+RolePrivilege Actions!
+RoleResource DB=db
+S3Retryer
+S3ServiceSideEncryption SSEAlgorithm=sseAlgorithm KMSKeyID=kmsKeyID SSECustomerAlgorithm=sseCustomerAlgorithm SSECustomerKey=sseCustomerKey
+SecretKeySelector Name!
+SecretsSpec SSL=ssl SSLInternal=sslInternal InternalKey=keyFile SSE=sse LDAPSecret=ldapSecret
+SelectiveRestoreOpts
+Sharding Enabled!
+StorageAutoscalingStatus
+StorageScalingSpec
+SyncUsersSpec
+TLSSpec
+UnsafeFlags TLS=tls
+UpgradeOptions
+User Name! DB=db Roles!
+UserRole Name! DB=db!
+VaultSpec TLSSecret=tlsSecret SyncUsersSpec=syncUsers!
+VolumeSpec
+#github.com/percona/percona-server-mysql-operator/api/v1
+BackupContainerArgs
+BackupContainerOptions Args!
+BackupSchedule
+BackupSpec Image! PiTR=pitr
+BackupStorageAzureSpec ContainerName=container! CredentialsSecret! EndpointURL=endpointUrl
+BackupStorageGCSSpec Bucket! CredentialsSecret! EndpointURL=endpointUrl
+BackupStorageS3Spec Bucket! CredentialsSecret! EndpointURL=endpointUrl
+BackupStorageSpec Type! Volume=volumeSpec GCS=gcs
+BinlogServerSpec Storage! ConnectTimeout! ReadTimeout! WriteTimeout! ServerID=serverId! IdleTime! PodSpec~
+BinlogServerStorageSpec
+ContainerSpec Image!
+HAProxySpec PodSpec~
+InitContainerSpec
+Metadata
+MySQLRouterSpec PodSpec~
+MySQLSpec PodSpec~
+OrchestratorSpec PodSpec~
+PMMSpec Image! MySQLParams=mysqlParams
+PerconaServerMySQL TypeMeta~ ObjectMeta=metadata
+PerconaServerMySQLBackup TypeMeta~ ObjectMeta=metadata
+PerconaServerMySQLBackupList TypeMeta~ ListMeta=metadata Items!
+PerconaServerMySQLBackupSpec ClusterName! StorageName!
+PerconaServerMySQLBackupStatus StateDesc=stateDescription CompletedAt=completed
+PerconaServerMySQLList TypeMeta~ ListMeta=metadata Items!
+PerconaServerMySQLRestore TypeMeta~ ObjectMeta=metadata
+PerconaServerMySQLRestoreList TypeMeta~ ListMeta=metadata Items!
+PerconaServerMySQLRestoreSpec ClusterName!
+PerconaServerMySQLRestoreStatus StateDesc=stateDescription CompletedAt=completed
+PerconaServerMySQLSpec CRVersion=crVersion VolumeExpansionEnabled=enableVolumeExpansion SSLSecretName=sslSecretName Unsafe=unsafeFlags MySQL=mysql PMM=pmm TLS=tls
+PerconaServerMySQLStatus MySQL=mysql HAProxy=haproxy PMMVersion=pmmVersion Host!
+PiTRSpec
+PodAffinity TopologyKey=antiAffinityTopologyKey
+PodDisruptionBudgetSpec
+PodSpec TerminationGracePeriodSeconds=gracePeriod ContainerSpec~
+ProxySpec HAProxy=haproxy
+ServiceExpose
+ServiceExposeTogglable ServiceExpose~
+SidecarPVC Name! Spec!
+StatefulAppStatus
+TLSSpec SANs=SANs
+ToolkitSpec ContainerSpec~
+UnsafeFlags MySQLSize=mysqlSize
+UpgradeOptions
+VolumeSpec
+#github.com/percona/percona-postgresql-operator/v2/pkg/apis/pgv2.percona.com/v2
+Backups PGBackRest=pgbackrest!
+BuiltInExtensionsSpec PGStatMonitor=pg_stat_monitor PGStatStatements=pg_stat_statements PGAudit=pg_audit PGVector=pgvector PGRepack=pg_repack
+CustomExtensionSpec
+CustomExtensionsStorageSpec
+ExtensionsSpec BuiltIn=builtin
+PGBackRestArchive Repos!
+PGBouncerSpec ServiceExpose=expose
+PGBouncerStatus Size! Ready!
+PGInstanceSetSpec Name! WALVolumeClaimSpec=walVolumeClaimSpec DataVolumeClaimSpec!
+PGProxySpec PGBouncer=pgBouncer!
+PITRestoreDateTime Time~
+PMMSpec Enabled! Image!
+Patroni Version!
+PerconaPGBackup TypeMeta~ ObjectMeta=metadata! Spec!
+PerconaPGBackupList TypeMeta~ ListMeta=metadata Items!
+PerconaPGBackupSpec PGCluster=pgCluster! RepoName!
+PerconaPGBackupStatus CompletedAt=completed CRVersion=crVersion
+PerconaPGCluster TypeMeta~ ObjectMeta=metadata! Spec!
+PerconaPGClusterList TypeMeta~ ListMeta=metadata Items!
+PerconaPGClusterSpec CRVersion=crVersion TLSOnly=tlsOnly PostgresVersion! OpenShift=openshift InstanceSets=instances! Backups! PMM=pmm
+PerconaPGClusterStatus Postgres! PGBouncer=pgbouncer! State! PatroniVersion! PGBackRest=pgbackrest Host! InstalledCustomExtensions!
+PerconaPGRestore TypeMeta~ ObjectMeta=metadata! Spec!
+PerconaPGRestoreList TypeMeta~ ListMeta=metadata Items!
+PerconaPGRestoreSpec PGCluster=pgCluster! RepoName!
+PerconaPGRestoreStatus CompletedAt=completed
+PerconaPGUpgrade TypeMeta~ ObjectMeta=metadata! Spec!
+PerconaPGUpgradeList TypeMeta~ ListMeta=metadata Items!
+PerconaPGUpgradeSpec PostgresClusterName! Image! FromPostgresVersion! ToPostgresVersion! ToPostgresImage! ToPgBouncerImage! ToPgBackRestImage!
+PerconaPGUpgradeStatus PGUpgradeStatus~
+PostgresInstanceSetStatus Name! Size! Ready!
+PostgresStatus Size! Ready! InstanceSets=instances! Version! ImageID!
+SecretsSpec CustomReplicationClientTLSSecret=customReplicationTLSSecret
+ServiceExpose Metadata~
+#github.com/percona/percona-postgresql-operator/v2/pkg/apis/postgres-operator.crunchydata.com/v1beta1
+APIResponses
+BackupJobs TTLSecondsAfterFinished=ttlSecondsAfterFinished
+Backups PGBackRest=pgbackrest!
+ClusterUpgrade
+CrunchyBridgeCluster TypeMeta~ ObjectMeta=metadata
+CrunchyBridgeClusterList TypeMeta~ ListMeta=metadata Items!
+CrunchyBridgeClusterRoleSpec Name! SecretName!
+CrunchyBridgeClusterSpec IsHA=isHa! ClusterName! Plan! PostgresVersion=majorVersion! Provider! Region! Secret! Storage!
+CrunchyBridgeClusterStatus ClusterName=name ID=id IsHA=isHa! IsProtected! MajorVersion! Plan! Responses! Storage!
+DataSource PGBackRest=pgbackrest
+DataSourceVolume PVCName=pvcName!
+DataSourceVolumes PGDataVolume=pgDataVolume PGWALVolume=pgWALVolume PGBackRestVolume=pgBackRestVolume
+DatabaseInitSQL Name! Key!
+ExporterSpec
+ExtensionsSpec PGStatMonitor=pgStatMonitor PGAudit=pgAudit PGStatStatements=pgStatStatements PGVector=pgvector PGRepack=pgRepack
+InitContainerSpec
+InstanceSidecars
+Metadata
+MonitoringSpec PGMonitor=pgmonitor
+MonitoringStatus
+PGAdmin TypeMeta~ ObjectMeta=metadata
+PGAdminConfiguration LDAPBindPassword=ldapBindPassword
+PGAdminList TypeMeta~ ListMeta=metadata Items!
+PGAdminPodSpec DataVolumeClaimSpec!
+PGAdminPodStatus
+PGAdminSpec DataVolumeClaimSpec! ServerGroups!
+PGAdminStatus
+PGAdminUser PasswordRef! Username!
+PGBackRestArchive
+PGBackRestBackupSchedules
+PGBackRestDataSource Repo! Stanza!
+PGBackRestJobStatus ID=id! Finished!
+PGBackRestManualBackup RepoName!
+PGBackRestRepo Name! BackupSchedules=schedules GCS=gcs
+PGBackRestRepoHost SSHConfiguration=sshConfigMap SSHSecret=sshSecret
+PGBackRestRestore Enabled! PostgresClusterDataSource~
+PGBackRestScheduledBackupStatus RepoName=repo
+PGBackRestSidecars PGBackRest=pgbackrest PGBackRestConfig=pgbackrestConfig
+PGBackRestStatus
+PGBouncerConfiguration
+PGBouncerPodSpec
+PGBouncerPodStatus PostgreSQLRevision=postgresRevision
+PGBouncerSidecars PGBouncerConfig=pgbouncerConfig
+PGMonitorSpec
+PGUpgrade TypeMeta~ ObjectMeta=metadata
+PGUpgradeList TypeMeta~ ListMeta=metadata Items!
+PGUpgradeSpec PostgresClusterName! FromPostgresVersion! ToPostgresVersion!
+PGUpgradeStatus
+PatroniSpec
+PatroniStatus
+PatroniSwitchover Enabled!
+PostgresAdditionalConfig
+PostgresCluster TypeMeta~ ObjectMeta=metadata
+PostgresClusterDataSource RepoName!
+PostgresClusterList TypeMeta~ ListMeta=metadata Items!
+PostgresClusterSpec TLSOnly=tlsOnly CustomReplicationClientTLSSecret=customReplicationTLSSecret InstanceSets=instances! OpenShift=openshift PostgresVersion!
+PostgresClusterStatus InstanceSets=instances PGBackRest=pgbackrest PostgresVersion!
+PostgresInstanceSetSpec Name! DataVolumeClaimSpec! WALVolumeClaimSpec=walVolumeClaimSpec
+PostgresInstanceSetStatus Name!
+PostgresPasswordSpec Type!
+PostgresProxySpec PGBouncer=pgBouncer!
+PostgresProxyStatus PGBouncer=pgBouncer
+PostgresStandbySpec Enabled!
+PostgresUserInterfaceStatus PGAdmin=pgAdmin
+PostgresUserSpec Name!
+RegistrationRequirementStatus PGOVersion=pgoVersion
+RepoAzure Container!
+RepoGCS Bucket!
+RepoHostStatus TypeMeta~ Ready!
+RepoPVC VolumeClaimSpec!
+RepoS3 Bucket! Endpoint! Region!
+RepoStatus Name! VolumeName=volume StanzaCreated!
+ServerGroup Name!
+ServiceSpec Type!
+Sidecar
+StandalonePGAdminConfiguration LDAPBindPassword=ldapBindPassword
+TablespaceVolume Name! DataVolumeClaimSpec!
+UpgradeOperation Flavor! StartingFrom=starting_from! State!
+UserInterfaceSpec PGAdmin=pgAdmin!
+VolumeSnapshots VolumeSnapshotClassName!
+#github.com/cloudnative-pg/cloudnative-pg/api/v1
+AffinityConfiguration
+AvailableArchitecture GoArch! Hash!
+Backup TypeMeta~ ObjectMeta=metadata! Spec!
+BackupConfiguration
+BackupList TypeMeta~ ListMeta=metadata Items!
+BackupPluginConfiguration Name!
+BackupSnapshotElementStatus Name! Type!
+BackupSnapshotStatus
+BackupSource LocalObjectReference~
+BackupSpec Cluster!
+BackupStatus BarmanCredentials~ BackupID=backupId BackupSnapshotStatus=snapshotBackupStatus
+BootstrapConfiguration InitDB=initdb PgBaseBackup=pg_basebackup
+BootstrapInitDB
+BootstrapPgBaseBackup Source!
+BootstrapRecovery
+CatalogImage Image! Major!
+CertificatesConfiguration
+CertificatesStatus CertificatesConfiguration~
+Cluster TypeMeta~ ObjectMeta=metadata! Spec!
+ClusterImageCatalog TypeMeta~ ObjectMeta=metadata! Spec!
+ClusterImageCatalogList TypeMeta~ ListMeta=metadata! Items!
+ClusterList TypeMeta~ ListMeta=metadata Items!
+ClusterMonitoringTLSConfiguration
+ClusterSpec Instances! PostgresConfiguration=postgresql ReplicaCluster=replica StorageConfiguration=storage MaxStartDelay=startDelay MaxStopDelay=stopDelay MaxSwitchoverDelay=switchoverDelay
+ClusterStatus PVCCount=pvcCount CommitHash=cloudNativePGCommitHash OperatorHash=cloudNativePGOperatorHash PGDataImageInfo=pgDataImageInfo
+ConfigMapResourceVersion
+DataSource Storage!
+Database TypeMeta~ ObjectMeta=metadata! Spec!
+DatabaseList TypeMeta~ ListMeta=metadata Items!
+DatabaseObjectSpec Name! Ensure!
+DatabaseObjectStatus Name! Applied!
+DatabaseRoleRef
+DatabaseSpec ClusterRef=cluster! Name! Owner! LcCollate=localeCollate LcCtype=localeCType ReclaimPolicy=databaseReclaimPolicy
+DatabaseStatus
+EmbeddedObjectMetadata
+EphemeralVolumesSizeLimitConfiguration
+ExtensionConfiguration Name! ImageVolumeSource=image! ExtensionControlPath=extension_control_path DynamicLibraryPath=dynamic_library_path LdLibraryPath=ld_library_path
+ExtensionSpec DatabaseObjectSpec~
+ExternalCluster Name! SSLCert=sslCert SSLKey=sslKey SSLRootCert=sslRootCert PluginConfiguration=plugin
+FailoverQuorum TypeMeta~ ObjectMeta=metadata! Status!
+FailoverQuorumList TypeMeta~ ListMeta=metadata Items!
+FailoverQuorumStatus
+ImageCatalog TypeMeta~ ObjectMeta=metadata! Spec!
+ImageCatalogList TypeMeta~ ListMeta=metadata! Items!
+ImageCatalogRef TypedLocalObjectReference~ Major!
+ImageCatalogSpec Images!
+ImageInfo Image! MajorVersion!
+Import Source! Type! Databases!
+ImportSource ExternalCluster!
+InstanceID ContainerID=ContainerID
+InstanceReportedState IsPrimary! IP=ip
+IsolationCheckConfiguration
+LDAPBindAsAuth
+LDAPBindSearchAuth
+LDAPConfig TLS=tls
+LivenessProbe Probe~
+ManagedConfiguration
+ManagedRoles
+ManagedService SelectorType! ServiceTemplate!
+ManagedServices
+Metadata
+MonitoringConfiguration TLSConfig=tls PodMonitorMetricRelabelConfigs=podMonitorMetricRelabelings PodMonitorRelabelConfigs=podMonitorRelabelings
+NodeMaintenanceWindow
+OnlineConfiguration
+PasswordState SecretResourceVersion=resourceVersion
+PgBouncerIntegrationStatus
+PgBouncerSecrets
+PgBouncerSpec PgHBA=pg_hba
+PluginConfiguration Name!
+PluginStatus Name! Version! WALCapabilities=walCapabilities
+PodTemplateSpec ObjectMeta=metadata
+Pooler TypeMeta~ ObjectMeta=metadata! Spec!
+PoolerIntegrations
+PoolerList TypeMeta~ ListMeta=metadata Items!
+PoolerMonitoringConfiguration PodMonitorMetricRelabelConfigs=podMonitorMetricRelabelings PodMonitorRelabelConfigs=podMonitorRelabelings
+PoolerSecrets
+PoolerSpec Cluster! PgBouncer=pgbouncer!
+PoolerStatus
+PostgresConfiguration PgHBA=pg_hba PgIdent=pg_ident AdditionalLibraries=shared_preload_libraries LDAP=ldap PgCtlTimeoutForPromotion=promotionTimeout
+Probe
+ProbeWithStrategy Probe~
+ProbesConfiguration
+Publication TypeMeta~ ObjectMeta=metadata! Spec!
+PublicationList TypeMeta~ ListMeta=metadata Items!
+PublicationSpec ClusterRef=cluster! Name! DBName=dbname! Target! ReclaimPolicy=publicationReclaimPolicy
+PublicationStatus
+PublicationTarget
+PublicationTargetObject
+PublicationTargetTable Name!
+RecoveryTarget
+ReplicaClusterConfiguration Source!
+ReplicationSlotsConfiguration
+ReplicationSlotsHAConfiguration
+RoleConfiguration Name! CreateDB=createdb CreateRole=createrole BypassRLS=bypassrls
+SQLRefs
+ScheduledBackup TypeMeta~ ObjectMeta=metadata! Spec!
+ScheduledBackupList TypeMeta~ ListMeta=metadata Items!
+ScheduledBackupSpec Schedule! Cluster!
+ScheduledBackupStatus
+SchemaSpec DatabaseObjectSpec~
+SecretVersion
+SecretsResourceVersion ManagedRoleSecretVersions=managedRoleSecretVersion CASecretVersion=caSecretVersion ClientCASecretVersion=clientCaSecretVersion ServerCASecretVersion=serverCaSecretVersion ExternalClusterSecretVersions=externalClusterSecretVersion
+ServiceAccountTemplate Metadata!
+ServiceTemplateSpec ObjectMeta=metadata
+StorageConfiguration PersistentVolumeClaimTemplate=pvcTemplate
+Subscription TypeMeta~ ObjectMeta=metadata! Spec!
+SubscriptionList TypeMeta~ ListMeta=metadata Items!
+SubscriptionSpec ClusterRef=cluster! Name! DBName=dbname! PublicationName! ExternalClusterName! ReclaimPolicy=subscriptionReclaimPolicy
+SubscriptionStatus
+SwitchReplicaClusterStatus
+SyncReplicaElectionConstraints Enabled!
+SynchronizeReplicasConfiguration Enabled!
+SynchronousReplicaConfiguration Method! Number!
+TablespaceConfiguration Name! Storage!
+TablespaceState Name! State!
+Topology
+VolumeSnapshotConfiguration
+#github.com/percona/everest-operator/api/v1alpha1
+AffinityConfig PXC=pxc PostgreSQL=postgresql PSMDB=psmdb
+Backup PITR=pitr
+BackupSchedule Enabled! Name! Schedule! BackupStorageName!
+BackupSource Path! BackupStorageName!
+BackupStorage TypeMeta~ ObjectMeta=metadata
+BackupStorageList TypeMeta~ ListMeta=metadata Items!
+BackupStorageProviderSpec CredentialsSecret! EndpointURL=endpointUrl
+BackupStorageSpec Type! Bucket! CredentialsSecretName!
+BackupStorageStatus
+Component
+ConfigServer Replicas!
+DataImportJob TypeMeta~ ObjectMeta=metadata
+DataImportJobList TypeMeta~ ListMeta=metadata Items!
+DataImportJobS3Source AccessKeyID=accessKeyId
+DataImportJobSource
+DataImportJobSpec DataImportJobTemplate~
+DataImportJobStatus
+DataImportJobTemplate
+DataImporter TypeMeta~ ObjectMeta=metadata
+DataImporterConfig
+DataImporterDatabaseClusterConstraints
+DataImporterJobSpec
+DataImporterList TypeMeta~ ListMeta=metadata Items!
+DataImporterSpec
+DataSource DBClusterBackupName=dbClusterBackupName PITR=pitr
+DatabaseCluster TypeMeta~ ObjectMeta=metadata
+DatabaseClusterBackup TypeMeta~ ObjectMeta=metadata
+DatabaseClusterBackupList TypeMeta~ ListMeta=metadata Items!
+DatabaseClusterBackupSpec DBClusterName=dbClusterName! BackupStorageName!
+DatabaseClusterBackupStatus CreatedAt=created CompletedAt=completed Gaps!
+DatabaseClusterList TypeMeta~ ListMeta=metadata Items!
+DatabaseClusterRestore TypeMeta~ ObjectMeta=metadata
+DatabaseClusterRestoreDataSource DBClusterBackupName=dbClusterBackupName PITR=pitr
+DatabaseClusterRestoreList TypeMeta~ ListMeta=metadata Items!
+DatabaseClusterRestoreSpec DBClusterName=dbClusterName! DataSource!
+DatabaseClusterRestoreStatus CompletedAt=completed
+DatabaseClusterSpec Engine!
+DatabaseClusterStatus CRVersion=crVersion
+DatabaseEngine TypeMeta~ ObjectMeta=metadata
+DatabaseEngineList TypeMeta~ ListMeta=metadata Items!
+DatabaseEngineSpec Type!
+DatabaseEngineStatus State=status
+Engine Type! Storage! CRVersion=crVersion
+Expose IPSourceRanges=ipSourceRanges
+LoadBalancerConfig TypeMeta~ ObjectMeta=metadata
+LoadBalancerConfigList TypeMeta~ ListMeta=metadata Items!
+LoadBalancerConfigSpec
+LoadBalancerConfigStatus
+Monitoring
+MonitoringConfig TypeMeta~ ObjectMeta=metadata
+MonitoringConfigList TypeMeta~ ListMeta=metadata Items!
+MonitoringConfigSpec Type! CredentialsSecretName! PMM=pmm
+MonitoringConfigStatus
+OperatorUpgrade
+OperatorUpgradeStatus OperatorUpgrade~
+PITR
+PITRSpec Enabled!
+PMMConfig URL=url! Image!
+PSMDBAffinityConfig
+PXCAffinityConfig
+PodSchedulingPolicy TypeMeta~ ObjectMeta=metadata
+PodSchedulingPolicyList TypeMeta~ ListMeta=metadata Items!
+PodSchedulingPolicySpec EngineType!
+PodSchedulingPolicyStatus
+PostgreSQLAffinityConfig
+Proxy
+Resources CPU=cpu
+RestoreDate Time~
+SecretKey
+SecretKeys
+Sharding Enabled! Shards! ConfigServer!
+Storage Size!
+Versions

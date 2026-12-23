@@ -9,18 +9,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/coder/websocket"
 )
 
 // k3ddebugapi.go — the Operator Debugger's HTTP surface: what there is to debug, the operator's
 // source, the live session over a WebSocket, and the one button that makes a reconcile happen.
 //
-// The session (k3ddebugsess.go) is the state; this is only transport. Two shapes:
+// The session (opdsess.go) is the state; this is only transport. Two shapes:
 //
 //   - **Plain JSON** for the things a page loads once — the list of debuggable frames, the source
 //     tree, a file's contents.
-//   - **One WebSocket** for the session itself, because a debugger is not request/response: the
+//   - **One WebSocket** (opdapi.go) for the session itself, because a debugger is not request/response: the
 //     operator stops when it stops, and the panel has to redraw when it does. Commands go up with
 //     an id and come back as replies; state and log lines arrive unsolicited.
 //
@@ -179,7 +177,7 @@ func (a *App) handleK3DDebugTargets(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		for _, f := range doc.Frames {
-			if f.Type != "k3d" || !f.K3DDebug {
+			if f.Type != "k3d" && f.Type != "kubeadm" {
 				continue
 			}
 			tgt, err := a.k3dDebugResolveTarget(st, doc, f.ID)
@@ -188,8 +186,11 @@ func (a *App) handleK3DDebugTargets(w http.ResponseWriter, r *http.Request) {
 			}
 			t := target{k3dDebugTarget: tgt, Presets: k3dDebugPresets[tgt.Operator],
 				StartFile: k3dDebugStartFile[tgt.Operator]}
-			if sess, ok := a.debugSessions.Load(tgt.key()); ok {
-				t.Attached = sess.(*k3dDebugSession).client() != nil
+			if v, ok := a.debugSessions.Load(opdSrcOf(tgt)); ok {
+				s := v.(*opdSession)
+				s.mu.Lock()
+				t.Attached = s.cli != nil
+				s.mu.Unlock()
 			}
 			out = append(out, t)
 		}
@@ -258,6 +259,15 @@ func (a *App) k3dDebugListSources(ctx context.Context, tgt k3dDebugTarget) ([]st
 func (a *App) handleK3DDebugSource(w http.ResponseWriter, r *http.Request) {
 	_, tgt, ok := a.k3dDebugContext(w, r)
 	if !ok {
+		return
+	}
+	if path := r.URL.Query().Get("path"); strings.HasPrefix(path, "mod:") || strings.HasPrefix(path, "std:") {
+		body, err := a.opdDepRead(r.Context(), tgt, path)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"path": path, "content": body})
 		return
 	}
 	rel, err := k3dDebugCleanRel(r.URL.Query().Get("path"))
@@ -334,180 +344,18 @@ func (a *App) k3dDebugForceReconcile(ctx context.Context, tgt k3dDebugTarget) er
 	if kind == "" {
 		return fmt.Errorf("no custom resource to annotate for %s", k3dOperatorLabel(tgt.Operator))
 	}
+	cr, ns := tgt.CR, orDefault(tgt.CRNamespace, tgt.Namespace)
+	if cr == "" { // none existed when the operator was made debuggable
+		if cr, ns = a.opdFindCR(ctx, tgt.ServerID, tgt.Operator, tgt.Namespace, ""); cr == "" {
+			return fmt.Errorf("there is no %s on the cluster to reconcile", kind)
+		}
+	}
 	// The value only has to change; the timestamp makes it obvious in `kubectl get -o yaml` who
 	// asked and when. --overwrite because it is set again every time.
 	stamp := strconv.FormatInt(time.Now().Unix(), 10)
-	if _, err := a.kubectl(ctx, tgt.ServerID, "-n", tgt.Namespace, "annotate", kind, tgt.CR,
+	if _, err := a.kubectl(ctx, tgt.ServerID, "-n", ns, "annotate", kind, cr,
 		"dbcanvas-debug="+stamp, "--overwrite"); err != nil {
-		return fmt.Errorf("annotate %s/%s: %w", kind, tgt.CR, err)
+		return fmt.Errorf("annotate %s/%s: %w", kind, cr, err)
 	}
 	return nil
-}
-
-// ---------------------------------------------------------------- the session socket
-
-// k3dDebugWSCmd is one command from the panel. Everything optional, because one shape covers all
-// of them and a debugger's commands are small.
-type k3dDebugWSCmd struct {
-	ID      int    `json:"id"`
-	Cmd     string `json:"cmd"`
-	File    string `json:"file,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	On      bool   `json:"on,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Ref     int    `json:"ref,omitempty"`
-	FrameID int    `json:"frameId,omitempty"`
-	Expr    string `json:"expr,omitempty"`
-	Seconds int    `json:"seconds,omitempty"`
-	Value   string `json:"value,omitempty"`
-}
-
-// handleK3DDebugWS is the session: it attaches on connect, forwards everything the session
-// publishes, and runs the commands the panel sends.
-//
-// Several browsers may hold this open at once and they all drive the same session — Delve serves
-// one DAP client at a time, so sharing one connection between viewers is what makes a second tab
-// (or a colleague) work instead of erroring.
-func (a *App) handleK3DDebugWS(w http.ResponseWriter, r *http.Request) {
-	_, tgt, ok := a.k3dDebugContext(w, r)
-	if !ok {
-		return
-	}
-	sess := a.k3dDebugSessionFor(tgt)
-
-	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
-	if err != nil {
-		return
-	}
-	defer c.CloseNow()
-	c.SetReadLimit(1 << 20)
-
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-
-	events, unsubscribe := sess.subscribe()
-	defer unsubscribe()
-
-	// One writer. Session events and command replies both end up here, because a WebSocket
-	// tolerates exactly one writer at a time.
-	out := make(chan []byte, 128)
-	go func() {
-		for {
-			select {
-			case buf, live := <-events:
-				if !live {
-					cancel()
-					return
-				}
-				select {
-				case out <- buf:
-				case <-ctx.Done():
-					return
-				}
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-
-	// Attaching can take a moment (a dial and a handshake), so it runs off the read loop and the
-	// panel sees "attaching" in the meantime.
-	go func() {
-		if sess.client() == nil {
-			sess.attach(ctx)
-		}
-	}()
-
-	go func() {
-		defer cancel()
-		for {
-			typ, data, err := c.Read(ctx)
-			if err != nil {
-				return
-			}
-			if typ != websocket.MessageText {
-				continue
-			}
-			var cmd k3dDebugWSCmd
-			if json.Unmarshal(data, &cmd) != nil {
-				continue
-			}
-			// Each command in its own goroutine: `variables` on a big struct must not hold up
-			// the Continue the user pressed while waiting for it.
-			go func() {
-				data, err := a.k3dDebugRun(ctx, sess, tgt, cmd)
-				if cmd.ID == 0 {
-					return // fire-and-forget; the state broadcast is the answer
-				}
-				reply := map[string]any{"type": "reply", "id": cmd.ID, "ok": err == nil}
-				if err != nil {
-					reply["error"] = err.Error()
-				} else if data != nil {
-					reply["data"] = data
-				}
-				select {
-				case out <- mustJSON(reply):
-				case <-ctx.Done():
-				}
-			}()
-		}
-	}()
-
-	for {
-		select {
-		case buf := <-out:
-			if err := c.Write(ctx, websocket.MessageText, buf); err != nil {
-				return
-			}
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-// k3dDebugRun executes one command. Returns the data for its reply, if it has any.
-func (a *App) k3dDebugRun(ctx context.Context, sess *k3dDebugSession, tgt k3dDebugTarget, cmd k3dDebugWSCmd) (any, error) {
-	switch cmd.Cmd {
-	case "attach":
-		return nil, sess.attach(ctx)
-	case "detach":
-		sess.teardown("you asked to detach")
-		return nil, nil
-	case "continue", "pause", "next", "stepIn", "stepOut":
-		return nil, sess.exec(ctx, cmd.Cmd)
-	case "breakpoint":
-		return nil, sess.setBreakpoint(ctx, cmd.File, cmd.Line, cmd.On)
-	case "fnbreakpoint":
-		return nil, sess.setFunctionBreakpoint(ctx, cmd.Name, cmd.On)
-	case "clearBreakpoints":
-		sess.clearBreakpoints(ctx)
-		return nil, nil
-	case "scopes":
-		scopes, err := sess.scopes(ctx, cmd.FrameID)
-		return map[string]any{"scopes": scopes}, err
-	case "variables":
-		vars, err := sess.variables(ctx, cmd.Ref)
-		return map[string]any{"variables": vars}, err
-	case "evaluate":
-		v, err := sess.evaluate(ctx, cmd.Expr, cmd.FrameID)
-		return map[string]any{"result": v}, err
-	case "setVariable":
-		v, err := sess.setVariable(ctx, cmd.Ref, cmd.Name, cmd.Value)
-		return map[string]any{"result": v}, err
-	case "allowCalls":
-		sess.setAllowCalls(cmd.On)
-		return nil, nil
-	case "idle":
-		sess.setIdle(cmd.Seconds)
-		return nil, nil
-	case "reconcile":
-		if err := a.k3dDebugForceReconcile(ctx, tgt); err != nil {
-			return nil, err
-		}
-		sess.logf("info", "annotated %s/%s — the operator will reconcile now", k3dDebugCRKind[tgt.Operator], tgt.CR)
-		return nil, nil
-	case "state":
-		return map[string]any{"state": sess.snapshot()}, nil
-	}
-	return nil, fmt.Errorf("unknown command %q", cmd.Cmd)
 }

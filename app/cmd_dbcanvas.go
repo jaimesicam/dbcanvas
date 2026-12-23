@@ -111,6 +111,8 @@ func runCLI(args []string) int {
 		err = cliPackets(rest)
 	case "k8s":
 		err = cliK8s(rest)
+	case "operator":
+		err = cliOperator(rest)
 	case "kinds":
 		err = cliKinds(rest)
 	case "commands":

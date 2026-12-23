@@ -1,0 +1,282 @@
+{
+ "apiVersion": "v1",
+ "items": [
+  {
+   "apiVersion": "pgv2.percona.com/v2",
+   "kind": "PerconaPGCluster",
+   "metadata": {
+    "annotations": {
+     "pgv2.percona.com/patroni-version": "4.1.5"
+    },
+    "creationTimestamp": "2026-12-23T04:54:19Z",
+    "finalizers": [
+     "internal.percona.com/stop-watchers"
+    ],
+    "generation": 1,
+    "name": "odpg",
+    "namespace": "default",
+    "resourceVersion": "1532",
+    "uid": "07737c6a-9730-4306-a7c2-9209ec35be1c"
+   },
+   "spec": {
+    "backups": {
+     "pgbackrest": {
+      "image": "docker.io/percona/percona-pgbackrest:2.60.1-2",
+      "manual": {
+       "options": [
+        "--type=full"
+       ],
+       "repoName": "repo1"
+      },
+      "repoHost": {
+       "affinity": {
+        "podAntiAffinity": {
+         "preferredDuringSchedulingIgnoredDuringExecution": [
+          {
+           "podAffinityTerm": {
+            "labelSelector": {
+             "matchLabels": {
+              "postgres-operator.crunchydata.com/data": "pgbackrest"
+             }
+            },
+            "topologyKey": "kubernetes.io/hostname"
+           },
+           "weight": 1
+          }
+         ]
+        }
+       }
+      },
+      "repos": [
+       {
+        "name": "repo1",
+        "schedules": {
+         "full": "0 0 * * 6"
+        },
+        "volume": {
+         "volumeClaimSpec": {
+          "accessModes": [
+           "ReadWriteOnce"
+          ],
+          "resources": {
+           "requests": {
+            "storage": "1Gi"
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    },
+    "crVersion": "3.1.1",
+    "expose": {
+     "type": "ClusterIP"
+    },
+    "image": "docker.io/percona/percona-distribution-postgresql:18.7.1-2",
+    "imagePullPolicy": "Always",
+    "instances": [
+     {
+      "affinity": {
+       "podAntiAffinity": {
+        "preferredDuringSchedulingIgnoredDuringExecution": [
+         {
+          "podAffinityTerm": {
+           "labelSelector": {
+            "matchLabels": {
+             "postgres-operator.crunchydata.com/data": "postgres"
+            }
+           },
+           "topologyKey": "kubernetes.io/hostname"
+          },
+          "weight": 1
+         }
+        ]
+       }
+      },
+      "dataVolumeClaimSpec": {
+       "accessModes": [
+        "ReadWriteOnce"
+       ],
+       "resources": {
+        "requests": {
+         "storage": "1Gi"
+        }
+       }
+      },
+      "name": "instance1",
+      "replicas": 3
+     }
+    ],
+    "logcollector": {
+     "enabled": true,
+     "image": "docker.io/percona/fluentbit:5.1.4-2"
+    },
+    "pmm": {
+     "enabled": false,
+     "image": "docker.io/percona/pmm-client:3.11.0",
+     "querySource": "pgstatstatements",
+     "secret": "odpg-pmm-secret",
+     "serverHost": "monitoring-service"
+    },
+    "port": 5432,
+    "postgresVersion": 18,
+    "proxy": {
+     "pgBouncer": {
+      "affinity": {
+       "podAntiAffinity": {
+        "preferredDuringSchedulingIgnoredDuringExecution": [
+         {
+          "podAffinityTerm": {
+           "labelSelector": {
+            "matchLabels": {
+             "postgres-operator.crunchydata.com/role": "pgbouncer"
+            }
+           },
+           "topologyKey": "kubernetes.io/hostname"
+          },
+          "weight": 1
+         }
+        ]
+       }
+      },
+      "expose": {
+       "type": "LoadBalancer"
+      },
+      "image": "docker.io/percona/percona-pgbouncer:1.26.1-2",
+      "port": 5432,
+      "replicas": 3
+     }
+    },
+    "users": [
+     {
+      "name": "postgres"
+     },
+     {
+      "databases": [
+       "odpg"
+      ],
+      "name": "odpg"
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "lastTransitionTime": "2026-12-23T04:54:20Z",
+      "message": "certManagementPolicy is auto",
+      "observedGeneration": 1,
+      "reason": "TLSSecretsFound",
+      "status": "True",
+      "type": "TLSSecretsReady"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:54:48Z",
+      "message": "pgBackRest dedicated repository host is ready",
+      "observedGeneration": 1,
+      "reason": "RepoHostReady",
+      "status": "True",
+      "type": "PGBackRestRepoHostReady"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:54:58Z",
+      "message": "pgBackRest replica create repo is ready for backups",
+      "observedGeneration": 1,
+      "reason": "StanzaCreated",
+      "status": "True",
+      "type": "PGBackRestReplicaRepoReady"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:57:03Z",
+      "message": "pgBackRest replica creation is now possible",
+      "observedGeneration": 1,
+      "reason": "RepoBackupComplete",
+      "status": "True",
+      "type": "PGBackRestReplicaCreate"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:57:03Z",
+      "message": "",
+      "observedGeneration": 1,
+      "reason": "AllConditionsAreTrue",
+      "status": "True",
+      "type": "ReadyForBackup"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:54:42Z",
+      "message": "Deployment has minimum availability.",
+      "observedGeneration": 1,
+      "reason": "MinimumReplicasAvailable",
+      "status": "True",
+      "type": "ProxyAvailable"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:55:11Z",
+      "message": "Legacy API group is not installed",
+      "observedGeneration": 1,
+      "reason": "APIGroupMigrationNotNeeded",
+      "status": "True",
+      "type": "APIGroupMigration"
+     },
+     {
+      "lastTransitionTime": "2026-12-23T04:55:10Z",
+      "message": "pg_tde is disabled in PerconaPGCluster",
+      "observedGeneration": 1,
+      "reason": "Disabled",
+      "status": "False",
+      "type": "PGTDEEnabled"
+     }
+    ],
+    "host": "10.112.3.246",
+    "installedCustomExtensions": [],
+    "observedGeneration": 1,
+    "patroni": {
+     "status": {
+      "systemIdentifier": "7722358486787719276"
+     },
+     "version": "4.1.5"
+    },
+    "patroniVersion": "4.1.5",
+    "pgbackrest": {
+     "repoHost": {
+      "apiVersion": "apps/v1",
+      "kind": "StatefulSet",
+      "ready": true
+     },
+     "repos": [
+      {
+       "bound": true,
+       "name": "repo1",
+       "replicaCreateBackupComplete": true,
+       "stanzaCreated": true,
+       "volume": "pvc-a8065084-8448-4a8c-ac30-2603d163ef5a"
+      }
+     ]
+    },
+    "pgbouncer": {
+     "ready": 3,
+     "size": 3
+    },
+    "postgres": {
+     "distribution": "percona",
+     "imageID": "docker.io/percona/percona-distribution-postgresql@sha256:f4749a863c836416261ad31f5b2af77a4841c39314dff92310f8a8dd08e86638",
+     "instances": [
+      {
+       "name": "instance1",
+       "ready": 3,
+       "size": 3
+      }
+     ],
+     "ready": 3,
+     "size": 3,
+     "version": 18
+    },
+    "state": "ready"
+   }
+  }
+ ],
+ "kind": "List",
+ "metadata": {
+  "resourceVersion": ""
+ }
+}

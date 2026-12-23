@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -87,7 +86,7 @@ func TestDebugResolveTargetExplainsWhyNot(t *testing.T) {
 
 	st, doc := debugTestStack(t, app, u.ID, func(cfg *k3dConfig) { cfg.DebugStatus = "" })
 	if _, err := app.k3dDebugResolveTarget(st, doc, "f1"); err == nil ||
-		!strings.Contains(err.Error(), "deploy again") {
+		!strings.Contains(err.Error(), "Make debuggable") {
 		t.Fatalf("a frame deployed without the debugger: %v", err)
 	}
 
@@ -157,43 +156,6 @@ func TestDebugPresetsLookLikeDelveSpecs(t *testing.T) {
 		if len(k3dDebugPresets[op]) == 0 {
 			t.Errorf("operator %q can be debugged but has no presets", op)
 		}
-	}
-}
-
-// Command dispatch: an unknown command is an error rather than a silent no-op, and the ones that
-// need a debugger say so instead of panicking when there is none.
-func TestDebugRunDispatch(t *testing.T) {
-	app := &App{}
-	sess := &k3dDebugSession{
-		a: app, status: "detached",
-		bps: map[string]map[int]k3dDebugBP{}, fns: map[string]k3dDebugFnBP{},
-		subs: map[int]chan []byte{},
-	}
-	ctx := context.Background()
-	tgt := k3dDebugTarget{Operator: "pxc"}
-
-	if _, err := app.k3dDebugRun(ctx, sess, tgt, k3dDebugWSCmd{Cmd: "nonsense"}); err == nil {
-		t.Fatal("an unknown command should be refused")
-	}
-	if _, err := app.k3dDebugRun(ctx, sess, tgt, k3dDebugWSCmd{Cmd: "continue"}); err == nil {
-		t.Fatal("stepping with no debugger attached should be refused")
-	}
-	// state works whether or not anything is attached — it is what the panel draws on connect.
-	data, err := app.k3dDebugRun(ctx, sess, tgt, k3dDebugWSCmd{Cmd: "state"})
-	if err != nil {
-		t.Fatalf("state: %v", err)
-	}
-	if _, ok := data.(map[string]any)["state"]; !ok {
-		t.Fatalf("state reply = %+v", data)
-	}
-	// A breakpoint set with nothing attached is remembered, so it is armed on the next attach.
-	if _, err := app.k3dDebugRun(ctx, sess, tgt, k3dDebugWSCmd{
-		Cmd: "breakpoint", File: "pkg/controller/pxc/controller.go", Line: 236, On: true,
-	}); err != nil {
-		t.Fatalf("breakpoint: %v", err)
-	}
-	if st := sess.snapshot(); len(st.Breakpoints) != 1 {
-		t.Fatalf("breakpoints = %+v", st.Breakpoints)
 	}
 }
 

@@ -1,0 +1,97 @@
+webhook.(*hook).Start	pkg/webhook/hook.go:46	ctx context.Context
+gtid.(*GTIDSet).Start	pkg/util/gtid/gtidset.go:105	filters ...SegmentFilter
+k8s.stop	pkg/k8s/graceful_shutdown.go:36	ctx context.Context, cl client.Client, namespaces []string
+k8s.AcquireLease	pkg/k8s/lease.go:19	ctx context.Context, c client.Client, name, namespace, holder string
+pxc.GetPrimaryPod	pkg/pxc/pxc.go:52	ctx context.Context, cl client.Client, cr *api.PerconaXtraDBCluster
+pxc.StatefulSet	pkg/pxc/statefulset.go:21	ctx context.Context, cl client.Client, sfs api.StatefulApp, podSpec *api.PodSpec, cr *api.PerconaXtraDBCluster, secret *corev1.Secret, initImageName string, vg api.CustomVolumeGetter
+users.(*Manager).UpdateUserPass	pkg/pxc/users/users.go:115	user *SysUser
+users.(*Manager).DiscardOldPassword	pkg/pxc/users/users.go:146	user *SysUser
+app.Volumes	pkg/pxc/app/volumes.go:41	podSpec *api.PodSpec, dataVolumeName string
+statefulset.(*HAProxy).Name	pkg/pxc/app/statefulset/haproxy.go:39	
+statefulset.(*HAProxy).Volumes	pkg/pxc/app/statefulset/haproxy.go:519	ctx context.Context, podSpec *api.PodSpec, cr *api.PerconaXtraDBCluster, vg api.CustomVolumeGetter
+statefulset.(*HAProxy).StatefulSet	pkg/pxc/app/statefulset/haproxy.go:560	
+statefulset.(*HAProxy).Service	pkg/pxc/app/statefulset/haproxy.go:580	
+statefulset.(*Node).Name	pkg/pxc/app/statefulset/node.go:48	
+statefulset.(*Node).Volumes	pkg/pxc/app/statefulset/node.go:808	ctx context.Context, podSpec *api.PodSpec, cr *api.PerconaXtraDBCluster, vg api.CustomVolumeGetter
+statefulset.(*Node).StatefulSet	pkg/pxc/app/statefulset/node.go:907	
+statefulset.(*Node).Service	pkg/pxc/app/statefulset/node.go:924	
+statefulset.(*Proxy).Name	pkg/pxc/app/statefulset/proxysql.go:36	
+statefulset.(*Proxy).Volumes	pkg/pxc/app/statefulset/proxysql.go:633	ctx context.Context, podSpec *api.PodSpec, cr *api.PerconaXtraDBCluster, vg api.CustomVolumeGetter
+statefulset.(*Proxy).StatefulSet	pkg/pxc/app/statefulset/proxysql.go:681	
+statefulset.(*Proxy).Service	pkg/pxc/app/statefulset/proxysql.go:698	
+queries.(*Database).WsrepLocalStateComment	pkg/pxc/queries/queries.go:424	
+queries.(*Database).Version	pkg/pxc/queries/queries.go:439	
+version.Version	pkg/version/version.go:15	
+v1.(*PerconaXtraDBCluster).CheckNSetDefaults	pkg/apis/pxc/v1/pxc_types.go:1245	serverVersion *version.ServerVersion, logger logr.Logger
+v1.(*PerconaXtraDBCluster).checkSafeDefaults	pkg/apis/pxc/v1/pxc_types.go:1666	
+v1.setSafeDefaults	pkg/apis/pxc/v1/pxc_types.go:1698	spec *PerconaXtraDBClusterSpec, log logr.Logger
+v1.(*PerconaXtraDBCluster).Version	pkg/apis/pxc/v1/pxc_types.go:1744	
+v1.(*PerconaXtraDBCluster).CompareVersionWith	pkg/apis/pxc/v1/pxc_types.go:1750	ver string
+v1.(*VolumeSpec).validate	pkg/apis/pxc/v1/pxc_types.go:1871	
+v1.(*PerconaXtraDBCluster).HAProxyEnabled	pkg/apis/pxc/v1/pxc_types.go:2071	
+v1.(*PerconaXtraDBCluster).ProxySQLEnabled	pkg/apis/pxc/v1/pxc_types.go:2083	
+v1.(*PerconaXtraDBCluster).CanBackup	pkg/apis/pxc/v1/pxc_types.go:2134	
+v1.(*PerconaXtraDBClusterSpec).HAProxyEnabled	pkg/apis/pxc/v1/pxc_types.go:2154	
+v1.(*PerconaXtraDBClusterSpec).ProxySQLEnabled	pkg/apis/pxc/v1/pxc_types.go:2158	
+pxc.(*ReconcilePerconaXtraDBCluster).reconcileBackups	pkg/controller/pxc/backup.go:30	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).createBackupJob	pkg/controller/pxc/backup.go:190	ctx context.Context, cr *api.PerconaXtraDBCluster, backupJob api.PXCScheduledBackupSchedule, storageType api.BackupStorageType
+pxc.(*ReconcilePerconaXtraDBCluster).reconcileConfigMaps	pkg/controller/pxc/config.go:23	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).Reconcile	pkg/controller/pxc/controller.go:236	ctx context.Context, request reconcile.Request
+pxc.(*ReconcilePerconaXtraDBCluster).reconcileHAProxy	pkg/controller/pxc/controller.go:511	ctx context.Context, cr *api.PerconaXtraDBCluster, templateAnnotations map[string]string
+pxc.(*ReconcilePerconaXtraDBCluster).deploy	pkg/controller/pxc/controller.go:565	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).deletePXCPods	pkg/controller/pxc/controller.go:613	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).deleteStatefulSetPods	pkg/controller/pxc/controller.go:626	ctx context.Context, namespace string, sfs api.StatefulApp
+pxc.(*ReconcilePerconaXtraDBCluster).deleteStatefulSet	pkg/controller/pxc/controller.go:666	ctx context.Context, cr *api.PerconaXtraDBCluster, sfs api.StatefulApp, deletePVC, deleteSecrets bool
+pxc.(*ReconcilePerconaXtraDBCluster).deletePVC	pkg/controller/pxc/controller.go:727	ctx context.Context, namespace string, lbls map[string]string
+pxc.(*ReconcilePerconaXtraDBCluster).deleteSecrets	pkg/controller/pxc/controller.go:751	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).deleteCerts	pkg/controller/pxc/controller.go:782	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).resyncPXCUsersWithProxySQL	pkg/controller/pxc/controller.go:851	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).createOrUpdateService	pkg/controller/pxc/controller.go:986	ctx context.Context, cr *api.PerconaXtraDBCluster, svc *corev1.Service, saveOldMeta bool
+pxc.(*ReconcilePerconaXtraDBCluster).recoverFullClusterCrashIfNeeded	pkg/controller/pxc/full_crash_recovery.go:66	ctx context.Context, cr *pxcv1.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).reconcileBinlogCollector	pkg/controller/pxc/pitr.go:18	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).ensurePxcPodServices	pkg/controller/pxc/replication.go:32	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).reconcileReplication	pkg/controller/pxc/replication.go:100	ctx context.Context, cr *api.PerconaXtraDBCluster, replicaPassUpdated bool
+pxc.(*ReconcilePerconaXtraDBCluster).reconcileUsersSecret	pkg/controller/pxc/secrets.go:26	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).updateStatus	pkg/controller/pxc/status.go:23	ctx context.Context, cr *api.PerconaXtraDBCluster, inProgress bool, reconcileErr error
+pxc.(*ReconcilePerconaXtraDBCluster).writeStatus	pkg/controller/pxc/status.go:146	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).reconcileSSL	pkg/controller/pxc/tls.go:28	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).rotateSSLCertificates	pkg/controller/pxc/tls.go:544	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).updatePod	pkg/controller/pxc/upgrade.go:42	ctx context.Context, sfs api.StatefulApp, podSpec *api.PodSpec, cr *api.PerconaXtraDBCluster, newAnnotations map[string]string, smartUpdate bool
+pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate	pkg/controller/pxc/upgrade.go:193	ctx context.Context, sfs api.StatefulApp, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).applyNWait	pkg/controller/pxc/upgrade.go:304	ctx context.Context, cr *api.PerconaXtraDBCluster, sfs *appsv1.StatefulSet, pod *corev1.Pod, waitLimit int
+pxc.(*ReconcilePerconaXtraDBCluster).waitUntilOnline	pkg/controller/pxc/upgrade.go:393	ctx context.Context, cr *api.PerconaXtraDBCluster, sfs *appsv1.StatefulSet, pod *corev1.Pod, waitLimit int
+pxc.(*ReconcilePerconaXtraDBCluster).waitPXCSynced	pkg/controller/pxc/upgrade.go:464	ctx context.Context, cr *api.PerconaXtraDBCluster, host string, waitLimit int
+pxc.(*ReconcilePerconaXtraDBCluster).waitPodRestart	pkg/controller/pxc/upgrade.go:494	ctx context.Context, cr *api.PerconaXtraDBCluster, updateRevision string, pod *corev1.Pod, waitLimit int
+pxc.(*ReconcilePerconaXtraDBCluster).isBackupRunning	pkg/controller/pxc/upgrade.go:579	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).getConfigHash	pkg/controller/pxc/upgrade.go:644	ctx context.Context, cr *api.PerconaXtraDBCluster, sfs api.StatefulApp
+pxc.(*ReconcilePerconaXtraDBCluster).reconcileUsers	pkg/controller/pxc/users.go:53	ctx context.Context, cr *api.PerconaXtraDBCluster, secrets *corev1.Secret
+pxc.(*ReconcilePerconaXtraDBCluster).updateUsers	pkg/controller/pxc/users.go:147	ctx context.Context, cr *api.PerconaXtraDBCluster, secrets, internalSecrets *corev1.Secret
+pxc.(*ReconcilePerconaXtraDBCluster).isPassPropagated	pkg/controller/pxc/users.go:1069	ctx context.Context, cr *api.PerconaXtraDBCluster, user *users.SysUser
+pxc.(*ReconcilePerconaXtraDBCluster).reconcileCustomUsers	pkg/controller/pxc/users_custom.go:22	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).scheduleEnsurePXCVersion	pkg/controller/pxc/version.go:148	ctx context.Context, cr *apiv1.PerconaXtraDBCluster, vs VersionService
+pxc.(*ReconcilePerconaXtraDBCluster).ensurePXCVersion	pkg/controller/pxc/version.go:290	ctx context.Context, cr *apiv1.PerconaXtraDBCluster, vs VersionService
+pxc.(*ReconcilePerconaXtraDBCluster).setCRVersion	pkg/controller/pxc/version.go:535	ctx context.Context, cr *apiv1.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).reconcileStorageAutoscaling	pkg/controller/pxc/volume_autoscaling.go:24	ctx context.Context, cr *api.PerconaXtraDBCluster
+pxc.(*ReconcilePerconaXtraDBCluster).reconcilePersistentVolumes	pkg/controller/pxc/volumes.go:32	ctx context.Context, cr *pxcv1.PerconaXtraDBCluster
+pxcrestore.(*ReconcilePerconaXtraDBClusterRestore).Reconcile	pkg/controller/pxcrestore/controller.go:90	ctx context.Context, request reconcile.Request
+pxcrestore.(*ReconcilePerconaXtraDBClusterRestore).reconcileStateStartCluster	pkg/controller/pxcrestore/controller.go:193	ctx context.Context, restorer Restorer, cr *api.PerconaXtraDBClusterRestore, cluster *api.PerconaXtraDBCluster
+pxcrestore.validate	pkg/controller/pxcrestore/controller.go:242	ctx context.Context, restorer Restorer, cr *api.PerconaXtraDBClusterRestore
+pxcrestore.(*ReconcilePerconaXtraDBClusterRestore).reconcileStateNew	pkg/controller/pxcrestore/controller.go:266	ctx context.Context, restorer Restorer, cr *api.PerconaXtraDBClusterRestore, cluster *api.PerconaXtraDBCluster, bcp *api.PerconaXtraDBClusterBackup
+pxcrestore.(*ReconcilePerconaXtraDBClusterRestore).reconcileStateRestore	pkg/controller/pxcrestore/controller.go:315	ctx context.Context, restorer Restorer, cr *api.PerconaXtraDBClusterRestore, cluster *api.PerconaXtraDBCluster
+pxcrestore.(*ReconcilePerconaXtraDBClusterRestore).reconcileStatePITR	pkg/controller/pxcrestore/controller.go:362	ctx context.Context, restorer Restorer, cr *api.PerconaXtraDBClusterRestore
+pxcrestore.(*ReconcilePerconaXtraDBClusterRestore).reconcileStateStopCluster	pkg/controller/pxcrestore/controller.go:397	ctx context.Context, restorer Restorer, cr *api.PerconaXtraDBClusterRestore, cluster *api.PerconaXtraDBCluster
+pxcrestore.(*ReconcilePerconaXtraDBClusterRestore).reconcileStatePrepareCluster	pkg/controller/pxcrestore/controller.go:446	ctx context.Context, restorer Restorer, cr *api.PerconaXtraDBClusterRestore, bcp *api.PerconaXtraDBClusterBackup, cluster *api.PerconaXtraDBCluster
+pxcrestore.(*ReconcilePerconaXtraDBClusterRestore).runJobFinalizers	pkg/controller/pxcrestore/controller.go:536	ctx context.Context, cr *api.PerconaXtraDBClusterRestore
+pxcrestore.(*ReconcilePerconaXtraDBClusterRestore).getRestorer	pkg/controller/pxcrestore/restorer.go:255	ctx context.Context, cr *api.PerconaXtraDBClusterRestore, bcp *api.PerconaXtraDBClusterBackup, cluster *api.PerconaXtraDBCluster
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).Reconcile	pkg/controller/pxcbackup/controller.go:118	ctx context.Context, request reconcile.Request
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).createBackupJob	pkg/controller/pxcbackup/controller.go:314	ctx context.Context, cr *api.PerconaXtraDBClusterBackup, cluster *api.PerconaXtraDBCluster, storage *api.BackupStorageSpec
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).ensureFinalizers	pkg/controller/pxcbackup/controller.go:424	ctx context.Context, cluster *api.PerconaXtraDBCluster, cr *api.PerconaXtraDBClusterBackup
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).tryRunBackupFinalizers	pkg/controller/pxcbackup/controller.go:442	ctx context.Context, cr *api.PerconaXtraDBClusterBackup
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).getCluster	pkg/controller/pxcbackup/controller.go:644	ctx context.Context, cr *api.PerconaXtraDBClusterBackup
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).updateJobStatus	pkg/controller/pxcbackup/controller.go:691	ctx context.Context, bcp *api.PerconaXtraDBClusterBackup, job *batchv1.Job, storageName string, storage *api.BackupStorageSpec, cluster *api.PerconaXtraDBCluster
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).updateStatus	pkg/controller/pxcbackup/controller.go:798	ctx context.Context, cr *api.PerconaXtraDBClusterBackup
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).setFailedStatus	pkg/controller/pxcbackup/controller.go:812	ctx context.Context, cr *api.PerconaXtraDBClusterBackup, err error
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).reconcileBackupJob	pkg/controller/pxcbackup/controller.go:951	ctx context.Context, cr *api.PerconaXtraDBClusterBackup, cluster *api.PerconaXtraDBCluster
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).runJobFinalizers	pkg/controller/pxcbackup/controller.go:1004	ctx context.Context, cr *api.PerconaXtraDBClusterBackup
+pxcbackup.(*ReconcilePerconaXtraDBClusterBackup).checkDeadlines	pkg/controller/pxcbackup/deadline.go:25	ctx context.Context, cluster *api.PerconaXtraDBCluster, cr *api.PerconaXtraDBClusterBackup
+pxcbackup.checkStartingDeadline	pkg/controller/pxcbackup/deadline.go:41	ctx context.Context, cluster *api.PerconaXtraDBCluster, cr *api.PerconaXtraDBClusterBackup

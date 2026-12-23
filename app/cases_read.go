@@ -173,6 +173,8 @@ func caseRead(c *caseRecord) *caseReadingOut {
 			}
 		case it.Medium == medK8sStates:
 			out.Readings = append(out.Readings, caseReadK8sStates(c, it)...)
+		case it.Medium == medOperator:
+			out.Readings = append(out.Readings, caseReadOperator(c, it)...)
 		case caseMediumInfo[it.Medium].Reader == "log-summary":
 			logItems = append(logItems, it)
 		default:

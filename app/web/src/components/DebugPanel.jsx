@@ -61,7 +61,7 @@ export function Panel({ id, title, action, className = '', bodyClass = 'p-3', ch
     <div className={`flex min-h-0 flex-col rounded-xl border bg-surface ${maxed ? MAXED_CLS : className}`}>
       {(title || action || toggle) && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2">
-          <h3 className="min-w-0 truncate text-sm font-semibold text-fg">{title}</h3>
+          <h3 title={typeof title === 'string' ? title : undefined} className="min-w-0 truncate text-sm font-semibold text-fg">{title}</h3>
           <div className="flex shrink-0 items-center gap-2">
             {action}
             {toggle && <MaxButton maxed={maxed} onClick={toggle} />}

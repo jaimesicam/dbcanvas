@@ -21,13 +21,13 @@ import { fmtDateTime } from '../lib/time.js'
 const MEDIUM_SHORT = {
   'pt-stalk': 'pt-stalk', 'mysql-log': 'MySQL log', 'postgres-log': 'PG log', 'mongod-log': 'mongod log',
   'valkey-log': 'Valkey log', 'tool-log': 'tool log', 'pooler-log': 'pooler log', 'k8s-events': 'k8s events',
-  'operator-log': 'operator log', 'slow-log': 'slow log', ftdc: 'FTDC', 'cluster-dump': 'cluster dump', 'k8s-states': 'k8s recording',
+  'operator-log': 'operator log', 'slow-log': 'slow log', ftdc: 'FTDC', 'cluster-dump': 'cluster dump', 'k8s-states': 'k8s recording', 'operator-pass': 'operator debugger',
   packets: 'packets', 'core-dump': 'core dump', paste: 'paste', unknown: 'no reader',
 }
 // The validated categorical palette (components/TimeChart.jsx), one colour per medium family.
 const MEDIUM_COLOR = {
   'pt-stalk': '#2a78d6', 'mysql-log': '#1baf7a', 'postgres-log': '#1baf7a', 'mongod-log': '#1baf7a', 'valkey-log': '#1baf7a',
-  'tool-log': '#eda100', 'pooler-log': '#eda100', 'k8s-events': '#4a3aa7', 'operator-log': '#4a3aa7', 'cluster-dump': '#4a3aa7', 'k8s-states': '#4a3aa7',
+  'tool-log': '#eda100', 'pooler-log': '#eda100', 'k8s-events': '#4a3aa7', 'operator-log': '#4a3aa7', 'cluster-dump': '#4a3aa7', 'k8s-states': '#4a3aa7', 'operator-pass': '#4a3aa7',
   ftdc: '#e87ba4', packets: '#eb6834', 'core-dump': '#e34948', 'slow-log': '#008300', paste: '#888', unknown: '#888',
 }
 
@@ -439,8 +439,9 @@ function Chip({ it, c, hover, setHover, onError }) {
 }
 
 async function openInReader(c, it, onError) {
-  if (it.link?.kind === 'k8s' && it.link.href) {
-    // sent from Kubernetes States: back to that recording, moment and object (k8sevidence.go)
+  if ((it.link?.kind === 'k8s' || it.link?.kind === 'operator') && it.link.href) {
+    // sent from Kubernetes States: back to that recording, moment and object (k8sevidence.go); from
+    // the Operator Debugger: back to that pass, stop or snapshot (opdkeepcase.go)
     location.hash = it.link.href.replace(/^#/, '')
     return
   }
@@ -597,6 +598,11 @@ function EvidenceTable({ c, nodeName, onTag, onRemove, win, ask, onError }) {
                 {it.link?.kind === 'k8s' && it.link.href && (
                   <button type="button" className="block text-left text-[10px] text-primary hover:underline" onClick={() => openInReader(c, it, onError)}>
                     Open in Kubernetes States: {it.link.label}
+                  </button>
+                )}
+                {it.link?.kind === 'operator' && it.link.href && (
+                  <button type="button" className="block text-left text-[10px] text-primary hover:underline" onClick={() => openInReader(c, it, onError)}>
+                    Open in Operator debugger: {it.link.label}
                   </button>
                 )}
                 {it.medium === 'cluster-dump' && <DumpLinks c={c} it={it} />}

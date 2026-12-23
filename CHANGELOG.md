@@ -6,6 +6,16 @@ What changed in each DBCanvas release, newest first. To upgrade, see
 ## 0.1.4
 
 <details open>
+<summary><b>Operator Debugger: why the operator did that, without stopping it</b></summary>
+
+The Operator Debugger now opens on **passes**: each run of a controller's `Reconcile`, for which object, why it ran, what it did and how long it took. **Watch** reads this from the operator's metrics, its log and the API server, so it works on any operator, with no debug build and without touching it; it groups errors and points out loops, with the two writers that fight over a field. **Trace** puts markers in the operator that pause it for a moment and let it run on: a pass then shows its steps on a time line, each write to Kubernetes with what was there against what was sent, each statement and command, and the chain from cause to effect. Two passes can be compared. Markers that cost too much take themselves out. **Step** is the debugger from before with conditions, hit counts, stops for one object, on an error, on a panic or when a value changes, a keyboard, values beside the code, and **Finish, then run**.
+
+**Snapshot** pauses the operator once and says what every part of it waits for, and which wait is stuck. Values read as Kubernetes objects, as YAML, or against the object in the cluster; Secret values are dots until somebody reveals them. The source has search, go to definition, callers, the libraries' code, other releases, and the statement behind a line of an operator log. **Make it reconcile** lists ten changes with their `kubectl` lines, and **recipes** start from a question such as "Why did the operator restart my pods?". Passes, stops and snapshots can be kept, written as a report and sent to an investigation. **Make debuggable** works on a running K3D or Kubeadm cluster, and back again; a debug build is kept for the next time. New commands: `dbcanvas operator ls`, `passes`, `trace`, `snapshot`, `run`, `do` and `make`.
+
+A breakpoint set by hand in a script goes on working through the addresses from before. A tick box on a new cluster no longer publishes the debugger to the host unless you ask. See [Operator Debugger](docs/OPERATOR_DEBUGGER.md).
+</details>
+
+<details>
 <summary><b>Kubernetes States: why something is broken, and every change recorded</b></summary>
 
 Kubernetes States now **follows** a cluster through its API server instead of sampling it, once for everybody who looks, and **records** every change. Drag back on the **Recorder** strip and the board is as it was at that moment, in any view; play it, bookmark a moment, keep a recording, export it and open it on another DBCanvas. **Changes** lists every value that changed with what it was, who changed it, the object before and after and what followed. **Why** says in a sentence why an object is not healthy, what that rests on and what would change it: which node refuses a pod and for what, how a container ended, what the registry answered, which probe fails. Cards name what they wait on (**because of**) and how many wait on them. **Owners** shows each database cluster with its workloads, its pods in restart order and their claims; **Nodes** shows what runs where, what is left, whether a pod could run elsewhere and what the layout risks; **Table** exports. A **query line** (`namespace:pxc tone:bad restarts>3`) says what is on the board.

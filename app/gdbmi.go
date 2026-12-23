@@ -13,8 +13,8 @@ import (
 
 // gdbmi.go — a client for GDB's machine interface.
 //
-// MI is to gdb what DAP is to Delve, and this file is the sibling of k3ddap.go: a request/reply
-// client over a stream, with unsolicited records arriving in between. Driving gdb's *human*
+// MI is to gdb what DAP is to Delve, and this file is the sibling of opdebugrpc.go, which speaks
+// Delve's own protocol: a request/reply client over a stream, with unsolicited records arriving in between. Driving gdb's *human*
 // interface instead — sending "bt" and scraping the answer — is the obvious alternative and the
 // wrong one: its output has no schema, changes between releases, and cannot be told apart from a
 // program's own output. MI is a documented grammar with a machine on the other end of it.

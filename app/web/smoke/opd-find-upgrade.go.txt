@@ -1,0 +1,224 @@
+package pxc
+
+import (
+	"context"
+	"crypto/md5"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pkg/errors"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
+	k8sretry "k8s.io/client-go/util/retry"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+
+	api "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
+	"github.com/percona/percona-xtradb-cluster-operator/pkg/k8s"
+	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
+	"github.com/percona/percona-xtradb-cluster-operator/pkg/pxc"
+	"github.com/percona/percona-xtradb-cluster-operator/pkg/pxc/app/config"
+	"github.com/percona/percona-xtradb-cluster-operator/pkg/pxc/queries"
+	"github.com/percona/percona-xtradb-cluster-operator/pkg/pxc/users"
+	"github.com/percona/percona-xtradb-cluster-operator/pkg/util"
+)
+
+const (
+	configHashAnnotation      = "percona.com/configuration-hash"
+	sslHashAnnotation         = "percona.com/ssl-hash"
+	sslInternalHashAnnotation = "percona.com/ssl-internal-hash"
+	vaultConfigHashAnnotation = "percona.com/vault-config-hash"
+	envVarsHashAnnotation     = "percona.com/env-secret-config-hash"
+)
+
+func (r *ReconcilePerconaXtraDBCluster) smartUpdate(ctx context.Context, sfs api.StatefulApp, cr *api.PerconaXtraDBCluster) error {
+	log := logf.FromContext(ctx)
+
+	if !isPXC(sfs) {
+		return nil
+	}
+
+	if cr.Spec.Pause {
+		return nil
+	}
+
+	if cr.HAProxyEnabled() && cr.Status.HAProxy.Status != api.AppStateReady {
+		return nil
+	}
+
+	if cr.ProxySQLEnabled() && cr.Status.ProxySQL.Status != api.AppStateReady {
+		return nil
+	}
+
+	// sleep to get new sfs revision
+	time.Sleep(time.Second)
+
+	currentSet := sfs.StatefulSet()
+	err := r.client.Get(ctx, types.NamespacedName{
+		Name:      currentSet.Name,
+		Namespace: currentSet.Namespace,
+	}, currentSet)
+	if err != nil {
+		return errors.Wrap(err, "failed to get current sfs")
+	}
+
+	list := corev1.PodList{}
+	if err := r.client.List(
+		ctx,
+		&list,
+		&client.ListOptions{
+			Namespace:     currentSet.Namespace,
+			LabelSelector: labels.SelectorFromSet(sfs.Labels()),
+		},
+	); err != nil {
+		return errors.Wrap(err, "get pod list")
+	}
+	statefulSetChanged := false
+	for _, pod := range list.Items {
+		if pod.ObjectMeta.Labels["controller-revision-hash"] != currentSet.Status.UpdateRevision {
+			statefulSetChanged = true
+			break
+		}
+	}
+	if !statefulSetChanged {
+		return nil
+	}
+
+	log.Info("statefulSet was changed, run smart update")
+
+	running, err := r.isBackupRunning(ctx, cr)
+	if err != nil {
+		log.Error(err, "can't start 'SmartUpdate'")
+		return nil
+	}
+	if running {
+		log.Info("can't start/continue 'SmartUpdate': backup is running")
+		return nil
+	}
+
+	primary, err := pxc.GetPrimaryPod(ctx, r.client, cr)
+	if err != nil {
+		return errors.Wrap(err, "get primary pod")
+	}
+	for _, pod := range list.Items {
+		if pod.Status.PodIP == primary || pod.Name == primary {
+			primary = pxc.PodFQDN(pod.Name, currentSet)
+			break
+		}
+	}
+
+	log.Info("primary pod", "pod", primary)
+
+	waitLimit := 2 * 60 * 60 // 2 hours
+	if cr.Spec.PXC.LivenessProbes.InitialDelaySeconds != api.DefaultInitialDelaySeconds {
+		waitLimit = int(cr.Spec.PXC.LivenessProbes.InitialDelaySeconds)
+	} else if cr.Spec.PXC.LivenessInitialDelaySeconds != nil {
+		waitLimit = int(*cr.Spec.PXC.LivenessInitialDelaySeconds)
+	}
+
+	sort.Slice(list.Items, func(i, j int) bool {
+		return list.Items[i].Name > list.Items[j].Name
+	})
+
+	var primaryPod corev1.Pod
+	for _, pod := range list.Items {
+		if strings.HasPrefix(primary, pxc.PodFQDN(pod.Name, currentSet)) {
+			primaryPod = pod
+		} else {
+			log.Info("apply changes to secondary pod", "pod", pod.Name)
+			if err := r.applyNWait(ctx, cr, currentSet, &pod, waitLimit); err != nil {
+				return errors.Wrap(err, "failed to apply changes")
+			}
+		}
+	}
+
+	log.Info("apply changes to primary pod", "pod", primaryPod.Name)
+	if err := r.applyNWait(ctx, cr, currentSet, &primaryPod, waitLimit); err != nil {
+		return errors.Wrap(err, "failed to apply changes")
+	}
+
+	log.Info("smart update finished")
+
+	return nil
+}
+
+func (r *ReconcilePerconaXtraDBCluster) applyNWait(ctx context.Context, cr *api.PerconaXtraDBCluster, sfs *appsv1.StatefulSet, pod *corev1.Pod, waitLimit int) error {
+	log := logf.FromContext(ctx)
+
+	if pod.ObjectMeta.Labels["controller-revision-hash"] == sfs.Status.UpdateRevision {
+		log.Info("pod already updated", "pod", pod.Name)
+	} else {
+		if err := r.client.Delete(ctx, pod); err != nil {
+			return errors.Wrap(err, "failed to delete pod")
+		}
+	}
+
+	orderInSts, err := getPodOrderInSts(sfs, pod)
+	if err != nil {
+		return errors.Errorf("compute pod order err, sfs name: %s, pod name: %s", sfs.Name, pod.Name)
+	}
+	if int32(orderInSts) >= *sfs.Spec.Replicas {
+		log.Info("sfs scaled down, pod will not be started", "sfs", sfs.Name, "pod", pod.Name)
+		return nil
+	}
+
+	if err := r.waitPodRestart(ctx, cr, sfs.Status.UpdateRevision, pod, waitLimit); err != nil {
+		return errors.Wrap(err, "failed to wait pod")
+	}
+
+	if err := r.waitPXCSynced(ctx, cr, pxc.PodFQDN(pod.Name, sfs), waitLimit); err != nil {
+		return errors.Wrap(err, "failed to wait pxc sync")
+	}
+
+	if err := r.waitHostgroups(ctx, cr, sfs, pod, waitLimit); err != nil {
+		return errors.Wrap(err, "failed to wait hostgroups status")
+	}
+
+	if err := r.waitUntilOnline(ctx, cr, sfs, pod, waitLimit); err != nil {
+		return errors.Wrap(err, "failed to wait pxc status")
+	}
+
+	return nil
+}
+
+func getPodOrderInSts(sts *appsv1.StatefulSet, pod *corev1.Pod) (int, error) {
+	return strconv.Atoi(pod.Name[len(sts.Name)+1:])
+}
+
+func retry(in, limit time.Duration, f func() (bool, error)) error {
+	fdone, err := f()
+	if err != nil {
+		return err
+	}
+	if fdone {
+		return nil
+	}
+
+	done := time.NewTimer(limit)
+	defer done.Stop()
+	tk := time.NewTicker(in)
+	defer tk.Stop()
+
+	for {
+		select {
+		case <-done.C:
+			return errors.New("reach pod wait limit")
+		case <-tk.C:
+			fdone, err := f()
+			if err != nil {
+				return err
+			}
+			if fdone {
+				return nil
+			}
+		}
+	}
+}

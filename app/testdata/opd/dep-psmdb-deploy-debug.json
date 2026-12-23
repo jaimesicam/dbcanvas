@@ -1,0 +1,239 @@
+{
+    "apiVersion": "apps/v1",
+    "kind": "Deployment",
+    "metadata": {
+        "annotations": {
+            "deployment.kubernetes.io/revision": "2"
+        },
+        "creationTimestamp": "2026-12-23T04:49:37Z",
+        "generation": 2,
+        "labels": {
+            "app.kubernetes.io/component": "operator",
+            "app.kubernetes.io/instance": "percona-server-mongodb-operator",
+            "app.kubernetes.io/name": "percona-server-mongodb-operator",
+            "app.kubernetes.io/part-of": "percona-server-mongodb-operator",
+            "name": "percona-server-mongodb-operator"
+        },
+        "name": "percona-server-mongodb-operator",
+        "namespace": "default",
+        "resourceVersion": "876",
+        "uid": "4b64b45d-1b70-4840-8724-5cb9d8b284d0"
+    },
+    "spec": {
+        "progressDeadlineSeconds": 600,
+        "replicas": 1,
+        "revisionHistoryLimit": 10,
+        "selector": {
+            "matchLabels": {
+                "name": "percona-server-mongodb-operator"
+            }
+        },
+        "strategy": {
+            "rollingUpdate": {
+                "maxSurge": "25%",
+                "maxUnavailable": "25%"
+            },
+            "type": "RollingUpdate"
+        },
+        "template": {
+            "metadata": {
+                "labels": {
+                    "app.kubernetes.io/component": "operator",
+                    "app.kubernetes.io/instance": "percona-server-mongodb-operator",
+                    "app.kubernetes.io/name": "percona-server-mongodb-operator",
+                    "app.kubernetes.io/part-of": "percona-server-mongodb-operator",
+                    "name": "percona-server-mongodb-operator"
+                }
+            },
+            "spec": {
+                "containers": [
+                    {
+                        "args": [
+                            "exec",
+                            "/dbcanvas-debug/percona-server-mongodb-operator",
+                            "--headless",
+                            "--listen=:40000",
+                            "--api-version=2",
+                            "--accept-multiclient",
+                            "--only-same-user=false",
+                            "--check-go-version=false",
+                            "--continue",
+                            "--",
+                            "--leader-elect=false"
+                        ],
+                        "command": [
+                            "/dbcanvas-debug/dlv"
+                        ],
+                        "env": [
+                            {
+                                "name": "LOG_STRUCTURED",
+                                "value": "false"
+                            },
+                            {
+                                "name": "LOG_LEVEL",
+                                "value": "INFO"
+                            },
+                            {
+                                "name": "WATCH_NAMESPACE",
+                                "valueFrom": {
+                                    "fieldRef": {
+                                        "apiVersion": "v1",
+                                        "fieldPath": "metadata.namespace"
+                                    }
+                                }
+                            },
+                            {
+                                "name": "POD_NAME",
+                                "valueFrom": {
+                                    "fieldRef": {
+                                        "apiVersion": "v1",
+                                        "fieldPath": "metadata.name"
+                                    }
+                                }
+                            },
+                            {
+                                "name": "OPERATOR_NAME",
+                                "value": "percona-server-mongodb-operator"
+                            },
+                            {
+                                "name": "RESYNC_PERIOD",
+                                "value": "5s"
+                            },
+                            {
+                                "name": "RECONCILE_INTERVAL",
+                                "value": "5s"
+                            },
+                            {
+                                "name": "DISABLE_TELEMETRY",
+                                "value": "false"
+                            },
+                            {
+                                "name": "MAX_CONCURRENT_RECONCILES",
+                                "value": "1"
+                            },
+                            {
+                                "name": "CERTMANAGER_NAMESPACE",
+                                "value": "cert-manager"
+                            }
+                        ],
+                        "image": "percona/percona-server-mongodb-operator:1.23.1",
+                        "imagePullPolicy": "Always",
+                        "name": "percona-server-mongodb-operator",
+                        "ports": [
+                            {
+                                "containerPort": 40000,
+                                "name": "delve",
+                                "protocol": "TCP"
+                            },
+                            {
+                                "containerPort": 8080,
+                                "name": "metrics",
+                                "protocol": "TCP"
+                            },
+                            {
+                                "containerPort": 8081,
+                                "name": "health",
+                                "protocol": "TCP"
+                            }
+                        ],
+                        "resources": {
+                            "limits": {
+                                "cpu": "2",
+                                "memory": "2Gi"
+                            }
+                        },
+                        "securityContext": {
+                            "capabilities": {
+                                "add": [
+                                    "SYS_PTRACE"
+                                ]
+                            },
+                            "readOnlyRootFilesystem": false
+                        },
+                        "terminationMessagePath": "/dev/termination-log",
+                        "terminationMessagePolicy": "File",
+                        "volumeMounts": [
+                            {
+                                "mountPath": "/dbcanvas-debug",
+                                "name": "dbcanvas-debug",
+                                "readOnly": true
+                            }
+                        ]
+                    },
+                    {
+                        "command": [
+                            "sh",
+                            "-c",
+                            "BIN=/dbcanvas-debug/percona-server-mongodb-operator\nattached() {\n  awk -v p=\":9C40$\" '$2 ~ p \u0026\u0026 $4 == \"01\" { f=1 } END { exit(f?0:1) }' /proc/net/tcp6 /proc/net/tcp 2\u003e/dev/null\n}\nhalted() {\n  for d in /proc/[0-9]*; do\n    [ -r \"$d/cmdline\" ] || continue\n    case \"$(tr '\\0' ' ' \u003c \"$d/cmdline\")\" in\n      \"$BIN \"*) ;;\n      *) continue ;;\n    esac\n    st=$(awk '{ s = $0; sub(/^.*\\) /, \"\", s); split(s, a, \" \"); print a[1] }' \"$d/stat\" 2\u003e/dev/null)\n    [ \"$st\" = \"t\" ] \u0026\u0026 return 0\n  done\n  return 1\n}\necho \"dbcanvas debug watchdog: nothing to do unless the operator is halted with no debugger on :40000\"\nwhile :; do\n  sleep 10\n  attached \u0026\u0026 continue\n  halted || continue\n  printf 'clearall\\nexit -c\\nn\\n' | /dbcanvas-debug/dlv connect 127.0.0.1:40000 \u003e/dev/null 2\u003e\u00261\n  echo \"the operator was halted at a breakpoint with no debugger attached: cleared the leftover breakpoints and resumed it\"\ndone\n"
+                        ],
+                        "image": "percona/percona-server-mongodb-operator:1.23.1",
+                        "imagePullPolicy": "IfNotPresent",
+                        "name": "dbcanvas-debug-watchdog",
+                        "resources": {
+                            "limits": {
+                                "cpu": "100m",
+                                "memory": "64Mi"
+                            },
+                            "requests": {
+                                "cpu": "10m",
+                                "memory": "16Mi"
+                            }
+                        },
+                        "terminationMessagePath": "/dev/termination-log",
+                        "terminationMessagePolicy": "File",
+                        "volumeMounts": [
+                            {
+                                "mountPath": "/dbcanvas-debug",
+                                "name": "dbcanvas-debug",
+                                "readOnly": true
+                            }
+                        ]
+                    }
+                ],
+                "dnsPolicy": "ClusterFirst",
+                "restartPolicy": "Always",
+                "schedulerName": "default-scheduler",
+                "securityContext": {},
+                "serviceAccount": "percona-server-mongodb-operator",
+                "serviceAccountName": "percona-server-mongodb-operator",
+                "shareProcessNamespace": true,
+                "terminationGracePeriodSeconds": 30,
+                "volumes": [
+                    {
+                        "hostPath": {
+                            "path": "/opt/dbcanvas-debug",
+                            "type": "Directory"
+                        },
+                        "name": "dbcanvas-debug"
+                    }
+                ]
+            }
+        }
+    },
+    "status": {
+        "availableReplicas": 1,
+        "conditions": [
+            {
+                "lastTransitionTime": "2026-12-23T04:49:46Z",
+                "lastUpdateTime": "2026-12-23T04:49:46Z",
+                "message": "Deployment has minimum availability.",
+                "reason": "MinimumReplicasAvailable",
+                "status": "True",
+                "type": "Available"
+            },
+            {
+                "lastTransitionTime": "2026-12-23T04:49:37Z",
+                "lastUpdateTime": "2026-12-23T04:50:33Z",
+                "message": "ReplicaSet \"percona-server-mongodb-operator-65b7f79d88\" has successfully progressed.",
+                "reason": "NewReplicaSetAvailable",
+                "status": "True",
+                "type": "Progressing"
+            }
+        ],
+        "observedGeneration": 2,
+        "readyReplicas": 1,
+        "replicas": 1,
+        "terminatingReplicas": 0,
+        "updatedReplicas": 1
+    }
+}

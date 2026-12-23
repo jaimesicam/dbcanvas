@@ -13151,9 +13151,9 @@ function K3DFrameForm({ stackId, watchable = false, frame: f, nodes, frames = []
           </div>
         )}
 
-        {/* Debugging the operator is a deploy-time decision twice over: the debug binary is compiled
-            from the operator's own source tarball, and k3d fixes a cluster's published ports when it
-            creates it. Both are why this cannot be switched on after the fact. */}
+        {/* Only the host port has to be decided here: k3d fixes a cluster's published ports when it
+            creates it. The rest can be done to a running cluster from the Operator debugger page
+            (Make debuggable), so the box is about having it from the first reconcile. */}
         {K3D_DEBUGGABLE.has(op) && (
           <div className="space-y-2 rounded-lg bg-surface2 p-2">
             <label className="flex items-start gap-2 text-sm">
@@ -13169,7 +13169,9 @@ function K3DFrameForm({ stackId, watchable = false, frame: f, nodes, frames = []
                   Compiles the operator from the tag's source with the optimiser off
                   (<span className="font-mono">-gcflags=all=-N -l</span>), runs that binary under
                   <span className="font-mono"> dlv</span>, for the built-in Operator Debugger. The pod
-                  keeps the released image; only its command changes. Adds a few minutes for the build.
+                  keeps the released image; only its command changes. Adds a few minutes the first time a
+                  release is built. Not needed now: a running cluster can be made debuggable later, on the
+                  Operator debugger page.
                 </span>
               </span>
             </label>
@@ -13185,7 +13187,7 @@ function K3DFrameForm({ stackId, watchable = false, frame: f, nodes, frames = []
                       Only needed for VS Code or another editor outside DBCanvas. The built-in
                       <span className="font-medium text-fg"> Operator Debugger</span> reaches Delve over the stack
                       network and needs no host port — and the port is fixed, so two clusters debugged at once
-                      would collide on it.
+                      would collide on it. Decide now: a port can only be published when the cluster is created.
                     </span>
                   </span>
                 </label>
@@ -13198,8 +13200,9 @@ function K3DFrameForm({ stackId, watchable = false, frame: f, nodes, frames = []
                   </Field>
                 )}
                 <p className="text-xs text-muted">
-                  Once the cluster is up, open <span className="font-medium text-fg">Operator Debugger</span> in the
-                  sidebar — breakpoints, call stack and variables, with no IDE to set up.
+                  Once the cluster is up, open <span className="font-medium text-fg">Operator debugger</span> under
+                  Diagnose: every pass of the operator, what it did and why, and the source to stop in, with no IDE
+                  to set up.
                   {!f.k3dDebugNoPublish && (
                     <> An IDE can attach to <span className="font-mono">127.0.0.1:{f.k3dDebugPort || 40000}</span>{' '}
                     instead; the server node's panel carries the <span className="font-mono">launch.json</span> and the

@@ -1,0 +1,94 @@
+psmdb.GetPrimaryPod	pkg/psmdb/getters.go:114	ctx context.Context, mgoClient mongo.Client
+psmdb.volumes	pkg/psmdb/mongos.go:366	cr *api.PerconaServerMongoDB, configs StatefulConfigParams, mountKeyFile bool
+psmdb.Service	pkg/psmdb/service.go:26	cr *api.PerconaServerMongoDB, replset *api.ReplsetSpec
+client.(*Client).Status	pkg/psmdb/clustersync/client/client.go:51	ctx context.Context
+client.(*Client).Start	pkg/psmdb/clustersync/client/client.go:69	ctx context.Context, opts StartOptions
+client.(*Client).Pause	pkg/psmdb/clustersync/client/client.go:81	ctx context.Context
+vectorsearch.Service	pkg/psmdb/vectorsearch/service.go:22	cr *api.PerconaServerMongoDB, rs *api.ReplsetSpec
+vectorsearch.StatefulSet	pkg/psmdb/vectorsearch/statefulset.go:26	cr *api.PerconaServerMongoDB, rs *api.ReplsetSpec, initImage, configHash string, sslHashes map[string]string
+mongo.(*mongoClient).StepDown	pkg/psmdb/mongo/mongo.go:640	ctx context.Context, seconds int, force bool
+mongo.(*mongoClient).UpdateUserPass	pkg/psmdb/mongo/mongo.go:728	ctx context.Context, db, name, pass string
+fake.(*fakeMongoClient).StepDown	pkg/psmdb/mongo/fake/client.go:125	ctx context.Context, seconds int, force bool
+fake.(*fakeMongoClient).UpdateUserPass	pkg/psmdb/mongo/fake/client.go:145	ctx context.Context, db, name, pass string
+backup.HasActiveJobs	pkg/psmdb/backup/backup.go:39	ctx context.Context, newPBMFunc NewPBMFunc, cl client.Client, cluster *api.PerconaServerMongoDB, current Job, allowLock ...LockHeaderPredicate
+tls.(*caCert).Name	pkg/psmdb/tls/certificate.go:43	
+tls.(*tlsCert).Name	pkg/psmdb/tls/certificate.go:110	
+k8s.AcquireLease	pkg/k8s/lease.go:31	ctx context.Context, c client.Client, name, namespace, holder string, checkStale IsHolderStaleFunc
+vault.(*cachedClient).Name	pkg/secret/vault/cached.go:30	
+version.Version	pkg/version/version.go:16	
+v1.(*PerconaServerMongoDB).CheckNSetDefaults	pkg/apis/psmdb/v1/psmdb_defaults.go:68	ctx context.Context, platform version.Platform
+v1.(*ReplsetSpec).setSafeDefaults	pkg/apis/psmdb/v1/psmdb_defaults.go:1090	log logr.Logger
+v1.(*ReplsetSpec).checkSafeDefaults	pkg/apis/psmdb/v1/psmdb_defaults.go:1120	unsafe UnsafeFlags
+v1.(*PerconaServerMongoDB).Version	pkg/apis/psmdb/v1/psmdb_types.go:1680	
+v1.(*PerconaServerMongoDB).CompareVersion	pkg/apis/psmdb/v1/psmdb_types.go:1684	version string
+v1.(*PerconaServerMongoDB).CanBackup	pkg/apis/psmdb/v1/psmdb_types.go:1829	ctx context.Context
+perconaservermongodbrestore.(*ReconcilePerconaServerMongoDBRestore).reconcileLogicalRestore	pkg/controller/perconaservermongodbrestore/logical.go:20	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBRestore, bcp *psmdbv1.PerconaServerMongoDBBackup, cluster *psmdbv1.PerconaServerMongoDB
+perconaservermongodbrestore.(*ReconcilePerconaServerMongoDBRestore).reconcilePhysicalRestore	pkg/controller/perconaservermongodbrestore/physical.go:46	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBRestore, bcp *psmdbv1.PerconaServerMongoDBBackup, cluster *psmdbv1.PerconaServerMongoDB
+perconaservermongodbrestore.(*ReconcilePerconaServerMongoDBRestore).Reconcile	pkg/controller/perconaservermongodbrestore/psmdb_restore_controller.go:100	ctx context.Context, request reconcile.Request
+perconaservermongodbrestore.(*ReconcilePerconaServerMongoDBRestore).updateStatus	pkg/controller/perconaservermongodbrestore/psmdb_restore_controller.go:453	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBRestore
+perconaservermongodbrestore.(*ReconcilePerconaServerMongoDBRestore).resyncStorage	pkg/controller/perconaservermongodbrestore/psmdb_restore_controller.go:502	ctx context.Context, cluster *psmdbv1.PerconaServerMongoDB, cr *psmdbv1.PerconaServerMongoDBRestore
+perconaservermongodbrestore.(*ReconcilePerconaServerMongoDBRestore).reconcileExternalSnapshotRestore	pkg/controller/perconaservermongodbrestore/snapshots.go:30	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBRestore, bcp *psmdbv1.PerconaServerMongoDBBackup, cluster *psmdbv1.PerconaServerMongoDB
+perconaservermongodbrestore.(*ReconcilePerconaServerMongoDBRestore).validate	pkg/controller/perconaservermongodbrestore/validate.go:22	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBRestore, cluster *psmdbv1.PerconaServerMongoDB
+perconaservermongodbbackup.(*managedBackups).Start	pkg/controller/perconaservermongodbbackup/backup.go:66	ctx context.Context, k8sclient client.Client, cluster *api.PerconaServerMongoDB, cr *api.PerconaServerMongoDBBackup
+perconaservermongodbbackup.(*managedBackups).Status	pkg/controller/perconaservermongodbbackup/backup.go:223	ctx context.Context, _ client.Client, cluster *api.PerconaServerMongoDB, cr *api.PerconaServerMongoDBBackup
+perconaservermongodbbackup.checkStartingDeadline	pkg/controller/perconaservermongodbbackup/deadline.go:13	ctx context.Context, cluster *psmdbv1.PerconaServerMongoDB, cr *psmdbv1.PerconaServerMongoDBBackup
+perconaservermongodbbackup.(*ReconcilePerconaServerMongoDBBackup).Reconcile	pkg/controller/perconaservermongodbbackup/psmdb_backup_controller.go:112	ctx context.Context, request reconcile.Request
+perconaservermongodbbackup.(*ReconcilePerconaServerMongoDBBackup).reconcile	pkg/controller/perconaservermongodbbackup/psmdb_backup_controller.go:253	ctx context.Context, cluster *psmdbv1.PerconaServerMongoDB, cr *psmdbv1.PerconaServerMongoDBBackup, bcp backupExecutor
+perconaservermongodbbackup.(*ReconcilePerconaServerMongoDBBackup).tryAcquireLease	pkg/controller/perconaservermongodbbackup/psmdb_backup_controller.go:342	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBBackup, cluster *psmdbv1.PerconaServerMongoDB
+perconaservermongodbbackup.(*ReconcilePerconaServerMongoDBBackup).checkFinalizers	pkg/controller/perconaservermongodbbackup/psmdb_backup_controller.go:662	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBBackup, cluster *psmdbv1.PerconaServerMongoDB, b backupExecutor
+perconaservermongodbbackup.(*ReconcilePerconaServerMongoDBBackup).updateStatus	pkg/controller/perconaservermongodbbackup/psmdb_backup_controller.go:884	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBBackup
+perconaservermongodbbackup.(*snapshotBackups).Start	pkg/controller/perconaservermongodbbackup/snapshot.go:46	ctx context.Context, k8sclient client.Client, cluster *api.PerconaServerMongoDB, cr *api.PerconaServerMongoDBBackup
+perconaservermongodbbackup.(*snapshotBackups).Status	pkg/controller/perconaservermongodbbackup/snapshot.go:169	ctx context.Context, cl client.Client, cluster *api.PerconaServerMongoDB, cr *api.PerconaServerMongoDBBackup
+perconaservermongodbclustersync.(*ReconcilePerconaServerMongoDBClusterSync).Reconcile	pkg/controller/perconaservermongodbclustersync/psmdb_clustersync_controller.go:97	ctx context.Context, request reconcile.Request
+perconaservermongodbclustersync.(*ReconcilePerconaServerMongoDBClusterSync).handleDeletion	pkg/controller/perconaservermongodbclustersync/psmdb_clustersync_controller.go:213	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBClusterSync
+perconaservermongodbclustersync.(*ReconcilePerconaServerMongoDBClusterSync).acquireClusterSyncLease	pkg/controller/perconaservermongodbclustersync/psmdb_clustersync_controller.go:303	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBClusterSync
+perconaservermongodbclustersync.(*ReconcilePerconaServerMongoDBClusterSync).reconcileDeployment	pkg/controller/perconaservermongodbclustersync/psmdb_clustersync_controller.go:349	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBClusterSync
+perconaservermongodbclustersync.(*ReconcilePerconaServerMongoDBClusterSync).reconcileMode	pkg/controller/perconaservermongodbclustersync/psmdb_clustersync_controller.go:408	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBClusterSync, pcsm pcsmClient
+perconaservermongodbclustersync.(*ReconcilePerconaServerMongoDBClusterSync).writeStatus	pkg/controller/perconaservermongodbclustersync/psmdb_clustersync_controller.go:534	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBClusterSync, newStatus psmdbv1.PerconaServerMongoDBClusterSyncStatus
+perconaservermongodbclustersync.(*ReconcilePerconaServerMongoDBClusterSync).ensureSyncTargetUser	pkg/controller/perconaservermongodbclustersync/target_user.go:59	ctx context.Context, cr *psmdbv1.PerconaServerMongoDBClusterSync, target *psmdbv1.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileBackups	pkg/controller/perconaservermongodb/backup.go:33	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).isBackupRunning	pkg/controller/perconaservermongodb/backup.go:309	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileCustomUsers	pkg/controller/perconaservermongodb/custom_users.go:28	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).checkFinalizers	pkg/controller/perconaservermongodb/finalizers.go:26	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).deleteAllPITRChunks	pkg/controller/perconaservermongodb/finalizers.go:87	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).deletePSMDBPods	pkg/controller/perconaservermongodb/finalizers.go:102	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).deleteReplset	pkg/controller/perconaservermongodb/finalizers.go:152	ctx context.Context, cr *api.PerconaServerMongoDB, rs *api.ReplsetSpec
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).deletePvcFinalizer	pkg/controller/perconaservermongodb/finalizers.go:251	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).deleteSecrets	pkg/controller/perconaservermongodb/finalizers.go:304	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileCluster	pkg/controller/perconaservermongodb/mgo.go:70	ctx context.Context, cr *api.PerconaServerMongoDB, replset *api.ReplsetSpec, mongosPods []corev1.Pod
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).updateConfigMembers	pkg/controller/perconaservermongodb/mgo.go:405	ctx context.Context, cli mongo.Client, cr *api.PerconaServerMongoDB, rs *api.ReplsetSpec
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcilePBM	pkg/controller/perconaservermongodb/pbm.go:35	ctx context.Context, cr *psmdbv1.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).Reconcile	pkg/controller/perconaservermongodb/psmdb_controller.go:289	ctx context.Context, request reconcile.Request
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileReplset	pkg/controller/perconaservermongodb/psmdb_controller.go:538	ctx context.Context, cr *api.PerconaServerMongoDB, replset *api.ReplsetSpec
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileReplsets	pkg/controller/perconaservermongodb/psmdb_controller.go:598	ctx context.Context, cr *api.PerconaServerMongoDB, repls []*api.ReplsetSpec
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcilePause	pkg/controller/perconaservermongodb/psmdb_controller.go:731	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).setCRVersion	pkg/controller/perconaservermongodb/psmdb_controller.go:771	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).safeDownscale	pkg/controller/perconaservermongodb/psmdb_controller.go:816	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).ensureSecurityKeys	pkg/controller/perconaservermongodb/psmdb_controller.go:962	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).ensureSecurityKey	pkg/controller/perconaservermongodb/psmdb_controller.go:988	ctx context.Context, cr *api.PerconaServerMongoDB, secretName, keyName string, keyLen int, setOwner bool
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).deleteOrphanPVCs	pkg/controller/perconaservermongodb/psmdb_controller.go:1029	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).upgradeFCVIfNeeded	pkg/controller/perconaservermongodb/psmdb_controller.go:1100	ctx context.Context, cr *api.PerconaServerMongoDB, newFCV string
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileMongodConfigMaps	pkg/controller/perconaservermongodb/psmdb_controller.go:1164	ctx context.Context, cr *api.PerconaServerMongoDB, repls []*api.ReplsetSpec
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileMongosConfigMaps	pkg/controller/perconaservermongodb/psmdb_controller.go:1257	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileMongos	pkg/controller/perconaservermongodb/psmdb_controller.go:1447	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileUsersSecret	pkg/controller/perconaservermongodb/secrets.go:208	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileServices	pkg/controller/perconaservermongodb/service.go:19	ctx context.Context, cr *api.PerconaServerMongoDB, repls []*api.ReplsetSpec
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).exportServices	pkg/controller/perconaservermongodb/service.go:123	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).smartUpdate	pkg/controller/perconaservermongodb/smart.go:27	ctx context.Context, cr *api.PerconaServerMongoDB, sfs *appsv1.StatefulSet, replset *api.ReplsetSpec
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).isPodPrimary	pkg/controller/perconaservermongodb/smart.go:388	ctx context.Context, cr *api.PerconaServerMongoDB, pod corev1.Pod, rs *api.ReplsetSpec
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).smartMongosUpdate	pkg/controller/perconaservermongodb/smart.go:410	ctx context.Context, cr *api.PerconaServerMongoDB, sts *appsv1.StatefulSet
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).applyNWait	pkg/controller/perconaservermongodb/smart.go:537	ctx context.Context, cr *api.PerconaServerMongoDB, updateRevision string, pod *corev1.Pod, waitLimit int
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).waitPodRestart	pkg/controller/perconaservermongodb/smart.go:553	ctx context.Context, cr *api.PerconaServerMongoDB, updateRevision string, pod *corev1.Pod, waitLimit int
+perconaservermongodb.isSfsChanged	pkg/controller/perconaservermongodb/smart.go:584	sfs *appsv1.StatefulSet, podList *corev1.PodList
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileSSL	pkg/controller/perconaservermongodb/ssl.go:26	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileStatefulSet	pkg/controller/perconaservermongodb/statefulset.go:22	ctx context.Context, cr *api.PerconaServerMongoDB, rs *api.ReplsetSpec, ls map[string]string
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).updateStatus	pkg/controller/perconaservermongodb/status.go:26	ctx context.Context, cr *api.PerconaServerMongoDB, reconcileErr error, clusterState api.AppState
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).writeStatus	pkg/controller/perconaservermongodb/status.go:352	ctx context.Context, cr *api.PerconaServerMongoDB
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileUsers	pkg/controller/perconaservermongodb/users.go:37	ctx context.Context, cr *api.PerconaServerMongoDB, repls []*api.ReplsetSpec
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).killContainer	pkg/controller/perconaservermongodb/users.go:169	ctx context.Context, pods []corev1.Pod, containerName string
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).updateSysUsers	pkg/controller/perconaservermongodb/users.go:240	ctx context.Context, cr *api.PerconaServerMongoDB, newUsersSec, currUsersSec *corev1.Secret, repls []*api.ReplsetSpec
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).updateUsers	pkg/controller/perconaservermongodb/users.go:346	ctx context.Context, cr *api.PerconaServerMongoDB, users []systemUser, repls []*api.ReplsetSpec
+perconaservermongodb.sysUsersSecretDataChanged	pkg/controller/perconaservermongodb/users.go:385	cr *api.PerconaServerMongoDB, usersSecret, internalSecret *corev1.Secret
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).ensureVersion	pkg/controller/perconaservermongodb/version.go:494	ctx context.Context, cr *api.PerconaServerMongoDB, vs VersionService
+perconaservermongodb.(*ReconcilePerconaServerMongoDB).reconcileStorageAutoscaling	pkg/controller/perconaservermongodb/volume_autoscaling.go:23	ctx context.Context, cr *api.PerconaServerMongoDB, sts *appsv1.StatefulSet, volumeSpec *api.VolumeSpec, ls map[string]string
+mcs.IsAvailable	pkg/mcs/register.go:94	

@@ -68,7 +68,7 @@ export default function DiagnoseTabs({ active, nav, onOpen, onOpenBeside }) {
               </>}
               <button type="button" role="tab" data-tab={id} aria-selected={on} tabIndex={on ? 0 : -1}
                 onClick={(e) => ((e.shiftKey || e.altKey) && onOpenBeside ? onOpenBeside(id) : onOpen(id))} title={why || undefined} aria-description={why || undefined} aria-label={short ? label : undefined}
-                className={pageTab(on)}>
+                className={`${pageTab(on)} max-[1180px]:px-2`}>
                 {short || label}
                 {/* A tool that cannot read the followed node is marked, not dimmed: it still
                     opens, for an upload. */}

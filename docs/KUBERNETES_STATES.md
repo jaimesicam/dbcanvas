@@ -476,12 +476,15 @@ object or the source is not offered.
 | **Console** in a container; on its node | a pod; a pod or a node | K3D; clusters of a stack |
 | **Core dump**: the commands that take a core of the database | a database pod | running clusters |
 | The **cr.yaml form**, the **Secrets** and **ConfigMaps** editors | the cluster's custom resource, a Secret, a ConfigMap | K3D |
-| **Operator debugger**: its controller, or **Why did this object change?** on a change the operator wrote | a resource the operator handles | K3D with the operator under the debugger |
+| **[Operator debugger](OPERATOR_DEBUGGER.md)**: its controller, or **Why did this object change?** on a change the operator wrote, which opens the pass that made it | a resource the operator handles | clusters of a stack |
 | **Capture now**, and its reading in **Operator Summary** | the board | K3D |
 | **Send to an investigation**: a window, a moment or an object | the board, the strip, a change, a card | every source |
 
 A window of a running cluster sent to an investigation is kept as a recording first, so its link goes on
 working.
+
+While the Operator debugger is attached to the same operator, the objects it has just read or written are lit on the
+board, and a line at the top says so.
 
 In the other direction, **Show it in States** in Operator Summary and the Operator debugger opens an object
 here, at the moment when one is known. The Database Explorer does so for the Service of a Kubernetes

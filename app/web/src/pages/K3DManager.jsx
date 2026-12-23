@@ -952,13 +952,13 @@ function IDEAttachGuide({ cfg, ns, cr, stackId, frameId }) {
       {listening && (
         <div className="flex items-center justify-between gap-3 rounded-lg border bg-surface2 px-3 py-2">
           <span className="text-[11px] leading-snug text-muted">
-            <span className="font-medium text-fg">Debug it here instead.</span> The Operator Debugger
-            page steps through this operator with no IDE, no clone and no Go toolchain — and can force
-            a reconcile for you.
+            <span className="font-medium text-fg">Debug it here instead.</span> The Operator debugger
+            shows every pass of this operator and why it ran, traces one without stopping it, and steps
+            through the code. No IDE, no clone and no Go toolchain.
           </span>
           <Button size="sm" onClick={() => {
             sendHandoff('dbcanvas.debugTarget', `${stackId}/${frameId}`)
-            location.hash = 'operator-debugger'
+            location.hash = 'diagnose/k8s-debugger'
           }}>
             <Icon.Bug size={14} /> Open debugger
           </Button>
@@ -971,7 +971,7 @@ function IDEAttachGuide({ cfg, ns, cr, stackId, frameId }) {
             <span className="font-medium text-fg">The operator is running under Delve.</span> It was rebuilt from
             the {cfg.operatorVer} source with the optimiser off and runs as
             <span className="font-mono"> dlv exec</span>, listening on
-            <span className="font-mono"> 127.0.0.1:{cfg.debugPort}</span> here and
+            {published && <><span className="font-mono"> 127.0.0.1:{cfg.debugPort}</span> here and</>}
             <span className="font-mono"> {cfg.fqdn}:{cfg.debugNodePort}</span> from inside the stack. The pod keeps
             the released image — only its command changed — so the init containers it gives the database pods still
             resolve to the real operator image. Delve was started with
@@ -1003,7 +1003,7 @@ function IDEAttachGuide({ cfg, ns, cr, stackId, frameId }) {
       </div>
       {listening && !published && (
         <div className="rounded-lg border bg-surface2 px-3 py-2 text-[11px] leading-snug text-muted">
-          This frame was deployed without publishing the debugger to the host, so there is nothing for an
+          The debugger is not published to the host, so there is nothing for an
           external IDE to attach to — use the button above. To attach an IDE instead, deploy again with
           <span className="font-medium text-fg"> Also publish the debugger to the host</span> ticked on the frame;
           k3d can only publish a port while the cluster is being created.

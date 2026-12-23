@@ -800,6 +800,12 @@ func (s *Store) SetDeploymentState(stackID int64, nodeID, state string) error {
 	return err
 }
 
+// SetDeploymentConfig replaces just the config of a node deployment.
+func (s *Store) SetDeploymentConfig(stackID int64, nodeID string, config []byte) error {
+	_, err := s.db.Exec("UPDATE deployments SET config_json = ? WHERE stack_id = ? AND node_id = ?", nullRaw(config), stackID, nodeID)
+	return err
+}
+
 // InFlightDeployments returns every deployment, across all stacks, still pending or
 // provisioning — at startup, the ones a previous server process was building.
 func (s *Store) InFlightDeployments() ([]Deployment, error) {

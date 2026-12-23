@@ -259,6 +259,7 @@ body, .stk-ambient {
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+::-webkit-scrollbar-corner { background: transparent; }
 
 @keyframes fade-in { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:translateY(0) } }
 .animate-fade-in { animation: fade-in .25s ease both; }

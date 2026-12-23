@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  creationTimestamp: "2026-12-23T04:49:52Z"
+  labels:
+    app.kubernetes.io/component: pxc
+    controller-revision-hash: cluster1-pxc-6d9f
+  name: cluster1-pxc-2
+  namespace: default
+  ownerReferences:
+  - apiVersion: apps/v1
+    controller: true
+    kind: StatefulSet
+    name: cluster1-pxc
+    uid: s-1
+  resourceVersion: "41200"
+  uid: u-2
+spec:
+  containers:
+  - command:
+    - mysql
+    - -uroot
+    - -p***
+    - -e
+    - select 1
+    env:
+    - name: MYSQL_ROOT_PASSWORD
+      value: '***'
+    - name: CLUSTER_NAME
+      value: cluster1
+    - name: MONITOR_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          key: monitor
+          name: internal-cluster1
+    image: percona/percona-xtradb-cluster:8.4.8-8.1
+    name: pxc
+    ports:
+    - containerPort: 3306
+      name: mysql
+    readinessProbe:
+      tcpSocket:
+        port: 3306
+    resources:
+      requests:
+        cpu: 600m
+        memory: 1G
+    volumeMounts:
+    - mountPath: /var/lib/mysql
+      name: datadir
+  nodeName: node-1
+  terminationGracePeriodSeconds: 600
+  volumes:
+  - name: datadir
+    persistentVolumeClaim:
+      claimName: datadir-cluster1-pxc-2
+status:
+  conditions:
+  - lastTransitionTime: "2026-12-23T04:49:52Z"
+    status: "True"
+    type: Ready
+  - lastTransitionTime: "2026-12-23T04:49:52Z"
+    status: "True"
+    type: PodScheduled
+  containerStatuses:
+  - image: percona/percona-xtradb-cluster:8.4.8-8.1
+    imageID: ""
+    lastState: {}
+    name: pxc
+    ready: true
+    restartCount: 0
+    state:
+      running:
+        startedAt: "2026-12-23T04:49:52Z"
+  phase: Running
+  podIP: 10.42.2.17

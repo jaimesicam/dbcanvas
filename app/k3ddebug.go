@@ -7,10 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // k3ddebug.go — run a K3D cluster's operator under Delve, with the debugger's port published to
@@ -18,8 +16,9 @@ import (
 //
 // This turns the operator from a black box into something you can step through: put a breakpoint
 // in Reconcile, annotate the custom resource, and watch the reconcile loop run against a real
-// cluster. Three things have to happen for that, and all three are deployment-time decisions —
-// which is why this is a frame option and not something to bolt on afterwards.
+// cluster. Three things have to happen for that,
+// of which only the last needs the cluster to be created with it: opdmake.go does the first two on
+// a cluster that is running already.
 //
 //  1. A debug build. The release image's binary is compiled with the optimiser on and its symbol
 //     table stripped (-w -s); Delve can attach to it but not usefully step through it — inlined
@@ -57,7 +56,7 @@ import (
 const (
 	// Where the debug binaries live on each k3s node container, and where the operator pod sees
 	// them. The node path's basename is the tar entry GetArchiveStream produces, so the two
-	// constants below are not independent — see k3dDebugBuild.
+	// constants below are not independent — see opdBuildRun.
 	k3dDebugNodeDir  = "/opt/dbcanvas-debug"
 	k3dDebugPodMount = "/dbcanvas-debug"
 	// Delve's listener inside the pod, the NodePort that fronts it, and the host port published
@@ -121,11 +120,13 @@ var k3dDebugProfiles = map[string]k3dDebugProfile{
 		Pkg:       "./cmd/manager",
 		Env:       [][2]string{{"PXCO_LEADER_ELECTION_ENABLED", "false"}},
 	},
-	// PS and PSMDB have no leader-election variable at all: both take the flag, and PSMDB's
-	// defaults to true in code with nothing in bundle.yaml to say so.
+	// PS takes the flag, and from 1.3.0 also a variable that wins over it, which its bundle sets to
+	// true. PSMDB takes only the flag, which defaults to true in code with nothing in bundle.yaml
+	// to say so.
 	"ps": {
 		Container: "manager",
 		Pkg:       "./cmd/manager",
+		Env:       [][2]string{{"PSO_LEADER_ELECTION_ENABLED", "false"}},
 	},
 	"psmdb": {
 		Container: "percona-server-mongodb-operator",
@@ -233,180 +234,54 @@ func (a *App) k3dInstallDebugger(ctx context.Context, st Stack, frame designFram
 }
 
 func (a *App) k3dDebugInstall(ctx context.Context, st Stack, deployment string, tarball []byte,
-	serverID string, cfg *k3dConfig, pr *pxcProg) error {
+	serverID string, cfg *k3dConfig, pr opdProg) error {
 	pr.phase("Building the debug operator", 77)
-	bits, err := a.k3dDebugBuild(ctx, st, tarball, cfg, pr)
+	b, release, err := a.opdBuildFor(ctx, st, tarball, cfg, pr)
 	if err != nil {
 		return err
 	}
-	defer func() { bits.Close(); os.Remove(bits.Name()) }()
+	defer release()
 
 	pr.phase("Installing the debugger on the nodes", 79)
-	if err := a.k3dDebugDrop(ctx, bits, cfg, pr); err != nil {
+	nodes, err := a.opdK3DNodes(ctx, cfg)
+	if err != nil {
 		return err
 	}
-
-	// Whether this release takes `--leader-elect` is read out of its own source, not assumed —
-	// see k3dDebugLeaderElectFlag for what setting only the environment variable costs.
-	var opArgs []string
-	if prof, ok := k3dDebugProfiles[cfg.Operator]; ok {
-		srcDir := fmt.Sprintf("%s-%s", k3dOperatorRepos[cfg.Operator], cfg.OperatorVer)
-		if k3dDebugLeaderElectFlag(tarball, srcDir, prof.Pkg) {
-			opArgs = append(opArgs, "--leader-elect=false")
-			pr.logln("this release takes --leader-elect, so it is passed to the operator explicitly")
-		}
+	if err := a.opdDropBinaries(ctx, b, nodes, pr); err != nil {
+		return err
 	}
+	a.opdDropSources(ctx, b, serverID, pr)
 
 	pr.phase("Restarting the operator under Delve", 80)
-	return a.k3dDebugPatch(ctx, serverID, deployment, opArgs, cfg, pr)
+	op, err := a.opdReadDeployment(ctx, serverID, cfg.Namespace, deployment)
+	if err != nil {
+		return err
+	}
+	if err := a.k3dDebugPatch(ctx, serverID, op, k3dDebugOpArgs(tarball, cfg, pr), pr); err != nil {
+		return err
+	}
+	where := "the Operator Debugger page, or any node's FQDN on :" + strconv.Itoa(k3dDebugNodePort) + " from inside the stack"
+	if cfg.DebugPort > 0 {
+		where = "an IDE on " + envOr("CONTAINER_BIND_IP", "127.0.0.1") + ":" + strconv.Itoa(cfg.DebugPort) + ", " + where
+	}
+	pr.logln("the operator runs under Delve — debug it from " + where)
+	return nil
+}
+
+// k3dDebugOpArgs are the arguments the debugged operator needs beyond its own.
+//
+// Whether this release takes `--leader-elect` is read out of its own source, not assumed: see
+// k3dDebugLeaderElectFlag for what setting only the environment variable costs.
+func k3dDebugOpArgs(tarball []byte, cfg *k3dConfig, pr opdProg) []string {
+	prof, ok := k3dDebugProfiles[cfg.Operator]
+	if ok && k3dDebugLeaderElectFlag(tarball, fmt.Sprintf("%s-%s", k3dOperatorRepos[cfg.Operator], cfg.OperatorVer), prof.Pkg) {
+		pr.logln("this release takes --leader-elect, so it is passed to the operator explicitly")
+		return []string{"--leader-elect=false"}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------- the build
-
-// k3dDebugBuild compiles the operator and dlv in a throwaway golang container and returns the tar
-// stream of both binaries, spooled to a temp file — they are ~200 MB together, which is not
-// something to hold in memory, and it has to be replayed once per node.
-//
-// The builder runs on the *daemon's own* architecture and cross-compiles to the cluster's
-// (GOARCH from k8sPlatform), rather than running an emulated builder: a K3D frame targets
-// linux/amd64 by default even on an arm64 host, and a Go cross-compile is free while qemu is not.
-// dlv is static, and so is every operator but PostgreSQL's — see k3dDebugBuildScript. Nothing is
-// copied into the pod besides the two binaries; the image they run in is the operator's own.
-func (a *App) k3dDebugBuild(ctx context.Context, st Stack, tarball []byte, cfg *k3dConfig, pr *pxcProg) (*os.File, error) {
-	repo, ok := k3dOperatorRepos[cfg.Operator]
-	if !ok {
-		return nil, fmt.Errorf("no source repository for operator %q", cfg.Operator)
-	}
-	prof, ok := k3dDebugProfiles[cfg.Operator]
-	if !ok {
-		return nil, fmt.Errorf("no debug profile for operator %q", cfg.Operator)
-	}
-	srcDir := fmt.Sprintf("%s-%s", repo, cfg.OperatorVer) // the tarball's own top directory
-	goTag, err := k3dDebugGoVersion(tarball, srcDir)
-	if err != nil {
-		return nil, err
-	}
-	arch := k3dDebugGOARCH()
-	pr.logln("debug build: " + prof.Pkg + " with go " + goTag + " → linux/" + arch +
-		" (optimiser off: -gcflags=all=-N -l)")
-
-	eng := a.engCtx(ctx)
-	if err := eng.EnsureImage(ctx, "golang", goTag, ""); err != nil {
-		return nil, fmt.Errorf("pull golang:%s: %w", goTag, err)
-	}
-	// Best-effort: a cache volume that cannot be created just means a slower build.
-	eng.VolumeCreate(ctx, k3dDebugModCache)
-	eng.VolumeCreate(ctx, k3dDebugBuildCache)
-
-	// The builder idles and is driven by Exec, like the io.max helper in blkio.go: a container
-	// whose *command* is the build would be restarted by the default restart policy the moment
-	// it finished, and its exit code is easier to read from an exec than from a wait.
-	cid, err := eng.ContainerCreate(ctx, ContainerSpec{
-		Name:      fmt.Sprintf("%sdlvbuild-%d", stackContainerPrefix(st.ID), time.Now().UnixNano()),
-		Image:     "golang:" + goTag,
-		Cmd:       []string{"sleep", "3600"},
-		NoRestart: true,
-		Binds: []string{
-			k3dDebugModCache + ":/go/pkg/mod",
-			k3dDebugBuildCache + ":/root/.cache/go-build",
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("create the build container: %w", err)
-	}
-	defer eng.ContainerRemove(ctx, cid)
-	if err := eng.ContainerStart(ctx, cid); err != nil {
-		return nil, fmt.Errorf("start the build container: %w", err)
-	}
-
-	buildDir := k3dDebugBuildDir(cfg.Operator)
-	parent := buildDir[:strings.LastIndex(buildDir, "/")]
-	if res, err := eng.Exec(ctx, cid, []string{"mkdir", "-p", parent}, nil); err != nil {
-		return nil, err
-	} else if res.Code != 0 {
-		return nil, fmt.Errorf("mkdir %s: %s", parent, strings.TrimSpace(res.Stderr))
-	}
-	if err := eng.PutArchive(ctx, cid, parent, tarball); err != nil {
-		return nil, fmt.Errorf("copy the operator source into the build container: %w", err)
-	}
-
-	started := time.Now()
-	res, err := eng.Exec(ctx, cid, []string{"sh", "-c", k3dDebugBuildScript}, []string{
-		"SRC=" + parent + "/" + srcDir,
-		"DST=" + buildDir,
-		"OUT=" + k3dDebugPodMount,
-		"BIN=" + repo,
-		"PKG=" + prof.Pkg,
-		"CGO=" + map[bool]string{true: "1", false: "0"}[prof.CGO],
-		"DLV=" + envOr("DLV_VERSION", "latest"),
-		"GOOS=linux", "GOARCH=" + arch,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("run the debug build: %w", err)
-	}
-	if res.Code != 0 {
-		return nil, fmt.Errorf("the debug build failed: %s", k3dDebugTail(res.Stderr+res.Stdout))
-	}
-	pr.logln("debug build finished in " + time.Since(started).Round(time.Second).String() +
-		" — " + strings.TrimSpace(res.Stdout))
-
-	// Read the output directory back out as a tar. Its single top-level entry is the basename of
-	// OUT, which is also the basename of k3dDebugNodeDir — that is what lets the same archive be
-	// unpacked straight into /opt on each node.
-	rc, err := eng.GetArchiveStream(ctx, cid, k3dDebugPodMount)
-	if err != nil {
-		return nil, fmt.Errorf("read the debug binaries out of the build container: %w", err)
-	}
-	defer rc.Close()
-	f, err := os.CreateTemp("", "dbcanvas-dlv-*.tar")
-	if err != nil {
-		return nil, err
-	}
-	n, err := io.Copy(f, rc)
-	if err != nil {
-		f.Close()
-		os.Remove(f.Name())
-		return nil, fmt.Errorf("spool the debug binaries: %w", err)
-	}
-	pr.logln(fmt.Sprintf("debug binaries: %s and dlv (%d MiB)", repo, n>>20))
-	return f, nil
-}
-
-// k3dDebugBuildScript builds both binaries into $OUT.
-//
-// dlv is always static (CGO_ENABLED=0); the operator takes the profile's setting, because one of
-// the four does not compile without cgo. A cgo build for an architecture other than the builder's
-// needs that architecture's C toolchain, which is what the apt-get is for — the same one the
-// operator's own Dockerfile installs, and skipped entirely in the usual case where the cluster and
-// the daemon are the same architecture.
-//
-// dlv is built rather than `go install`ed because GOBIN's interaction with a cross-compile is not
-// worth relying on: `go build -o` puts the binary exactly where it is told, whatever GOARCH says.
-// For the same reason the version reported at the end comes from the module graph and not from
-// running the binary — on an arm64 daemon building for an amd64 cluster it would not run here.
-// It is pinned to the same toolchain as the operator, which is what keeps Delve's Go-version check
-// happy — and --check-go-version=false at run time covers the case where it still is not.
-const k3dDebugBuildScript = `set -e
-mkdir -p "$OUT"
-mv "$SRC" "$DST"
-cd "$DST"
-if [ "$CGO" = "1" ] && [ "$GOARCH" != "$(go env GOHOSTARCH)" ]; then
-  case "$GOARCH" in
-    amd64) cross=gcc-x86-64-linux-gnu; CC=x86_64-linux-gnu-gcc ;;
-    arm64) cross=gcc-aarch64-linux-gnu; CC=aarch64-linux-gnu-gcc ;;
-    *) echo "no cross C toolchain for GOARCH=$GOARCH" >&2; exit 1 ;;
-  esac
-  export CC
-  apt-get update -qq && apt-get install -y -qq --no-install-recommends "$cross"
-fi
-CGO_ENABLED=$CGO go build -gcflags="all=-N -l" -o "$OUT/$BIN" "$PKG"
-mkdir -p /tmp/dlvbuild
-cd /tmp/dlvbuild
-go mod init dbcanvas-dlv >/dev/null
-go get github.com/go-delve/delve/cmd/dlv@$DLV
-CGO_ENABLED=0 go build -o "$OUT/dlv" github.com/go-delve/delve/cmd/dlv
-echo "dlv $(go list -m -f '{{.Version}}' github.com/go-delve/delve)"
-`
 
 // k3dDebugGoVersion is the golang image tag to build with: the major.minor of the module's own go
 // directive, so the operator is compiled by the toolchain it was written for.
@@ -490,38 +365,6 @@ func k3dDebugTail(s string) string {
 	return strings.Join(lines, "; ")
 }
 
-// ---------------------------------------------------------------- the drop
-
-// k3dDebugDrop unpacks the binaries into /opt on every k3s node container.
-//
-// Every node, not just the one the operator happens to be scheduled on: a hostPath the node does
-// not have leaves the pod stuck in ContainerCreating, and 200 MB per node is cheap next to pinning
-// the operator to the server with a nodeSelector it would not otherwise have.
-func (a *App) k3dDebugDrop(ctx context.Context, bits *os.File, cfg *k3dConfig, pr *pxcProg) error {
-	eng := a.engCtx(ctx)
-	parent := k3dDebugNodeDir[:strings.LastIndex(k3dDebugNodeDir, "/")]
-	for i := 0; i < cfg.Nodes; i++ {
-		name := k3dNodeContainer(cfg.Cluster, i)
-		cid, ok, err := eng.ContainerByName(ctx, name)
-		if err != nil || !ok {
-			return fmt.Errorf("node container %s not found", name)
-		}
-		// The k3s image is busybox — no bash, but mkdir is there (k3dFetchOperator relies on the
-		// same thing), and /opt does not exist in it.
-		if _, err := eng.Exec(ctx, cid, []string{"mkdir", "-p", parent}, nil); err != nil {
-			return fmt.Errorf("mkdir %s on %s: %w", parent, name, err)
-		}
-		if _, err := bits.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		if err := eng.PutArchiveStream(ctx, cid, parent, bits); err != nil {
-			return fmt.Errorf("copy the debug binaries to %s: %w", name, err)
-		}
-	}
-	pr.logln(fmt.Sprintf("debug binaries in %s on all %d node(s)", k3dDebugNodeDir, cfg.Nodes))
-	return nil
-}
-
 // ---------------------------------------------------------------- the patch
 
 // k3dDebugPatch swaps the operator's command for Delve and publishes its port.
@@ -545,41 +388,36 @@ func (a *App) k3dDebugDrop(ctx context.Context, bits *os.File, cfg *k3dConfig, p
 //     netns) and would silently refuse the NodePort, where kube-proxy hands it the node's address.
 //   - --continue. The operator runs immediately instead of waiting for a client, so the deploy
 //     finishes and the cluster comes up whether or not anyone ever attaches.
-func (a *App) k3dDebugPatch(ctx context.Context, serverID, deployment string, opArgs []string,
-	cfg *k3dConfig, pr *pxcProg) error {
-	ns := cfg.Namespace
-	prof, ok := k3dDebugProfiles[cfg.Operator]
-	if !ok {
-		return fmt.Errorf("no debug profile for operator %q", cfg.Operator)
+//
+// The pod's settings before the patch are kept in an annotation of the Deployment (opdDebugPatch),
+// which is what Back to the release build restores. The Service comes first: a NodePort that is
+// taken then costs nothing, where after the restart it would have to be undone.
+func (a *App) k3dDebugPatch(ctx context.Context, serverID string, op opdOperatorDeploy, opArgs []string, pr opdProg) error {
+	patch, err := opdDebugPatch(op, opArgs)
+	if err != nil {
+		return err
 	}
-	// The watchdog sidecar runs the *operator's own* image — it needs a shell and the dlv on the
-	// hostPath, nothing more — so nothing extra is ever pulled. Read it off the Deployment rather
-	// than reconstructing it: bundle.yaml is the authority on which image this release uses. The
-	// container is addressed by the profile's name, not the Deployment's: they differ for two of
-	// the four operators, and an empty result here is the early warning that the patch below would
-	// have added a second container instead of changing this one.
-	image, err := a.kubectl(ctx, serverID, "-n", ns, "get", "deployment", deployment,
-		"-o", `jsonpath={.spec.template.spec.containers[?(@.name=="`+prof.Container+`")].image}`)
-	if err != nil || strings.TrimSpace(image) == "" {
-		return fmt.Errorf("read the operator image off container %q of its deployment: %w", prof.Container, err)
+	if err := a.kubectlApply(ctx, serverID, op.Namespace, k3dDebugServiceFor(op.Name, op.Selector)); err != nil {
+		return fmt.Errorf("publish the Delve port: %w", err)
 	}
-	patch := k3dDebugPatchJSON(deployment, strings.TrimSpace(image), prof, opArgs)
-	if _, err := a.kubectl(ctx, serverID, "-n", ns, "patch", "deployment/"+deployment,
+	undo := func() {
+		a.kubectl(ctx, serverID, "-n", op.Namespace, "delete", "service", op.Name+"-delve", "--ignore-not-found")
+	}
+	if _, err := a.kubectl(ctx, serverID, "-n", op.Namespace, "patch", "deployment/"+op.Name,
 		"--type=strategic", "-p", patch); err != nil {
+		undo()
 		return fmt.Errorf("patch the operator deployment: %w", err)
 	}
-	if _, err := a.kubectl(ctx, serverID, "-n", ns, "rollout", "status",
-		"deployment/"+deployment, "--timeout=300s"); err != nil {
+	if _, err := a.kubectl(ctx, serverID, "-n", op.Namespace, "rollout", "status",
+		"deployment/"+op.Name, "--timeout=300s"); err != nil {
 		// A half-applied debugger leaves no operator at all, which is worse than no debugger.
-		// Undo puts the shipped pod spec back and waits for it, so the cluster still gets built.
-		pr.logln("the debug rollout did not come up — reverting the operator to its shipped spec")
-		if _, uerr := a.kubectl(ctx, serverID, "-n", ns, "rollout", "undo", "deployment/"+deployment); uerr == nil {
-			a.kubectl(ctx, serverID, "-n", ns, "rollout", "status", "deployment/"+deployment, "--timeout=300s")
+		// The shipped pod spec goes back, and is waited for, so the cluster still gets built.
+		pr.logln("the debug rollout did not come up: putting the operator back to its release build")
+		undo()
+		if uerr := a.opdRestoreRelease(ctx, serverID, op.Namespace, op.Name, pr); uerr != nil {
+			pr.logln(uerr.Error())
 		}
 		return fmt.Errorf("the operator did not restart under Delve: %w", err)
-	}
-	if err := a.kubectlApply(ctx, serverID, ns, k3dDebugService(deployment)); err != nil {
-		return fmt.Errorf("publish the Delve port: %w", err)
 	}
 
 	// Delve prints its listener as its very first line. Reading it back is the one cheap proof
@@ -587,14 +425,13 @@ func (a *App) k3dDebugPatch(ctx context.Context, serverID, deployment string, op
 	//
 	// Two details, both found the hard way. `logs deployment/...` picks an arbitrary pod out of
 	// the label selector, and the one being replaced is still Running (Terminating is not a
-	// phase) for seconds after the rollout completes — so the newest pod is named explicitly.
+	// phase) for seconds after the rollout completes, so the newest pod is named explicitly.
 	// And the line is at the *head* of the log, under everything the operator has said since,
 	// which is why this reads the first few KiB rather than a --tail.
-	if pod, err := a.kubectl(ctx, serverID, "-n", ns, "get", "pods",
-		"-l", "app.kubernetes.io/name="+deployment,
+	if pod, err := a.kubectl(ctx, serverID, "-n", op.Namespace, "get", "pods", "-l", opdSelector(op.Selector),
 		"--sort-by=.metadata.creationTimestamp",
 		"-o", "jsonpath={.items[-1:].metadata.name}"); err == nil && strings.TrimSpace(pod) != "" {
-		out, _ := a.kubectl(ctx, serverID, "-n", ns, "logs", strings.TrimSpace(pod), "--limit-bytes=4096")
+		out, _ := a.kubectl(ctx, serverID, "-n", op.Namespace, "logs", strings.TrimSpace(pod), "-c", op.Container, "--limit-bytes=4096")
 		for _, ln := range strings.Split(out, "\n") {
 			if strings.Contains(ln, "API server listening at") {
 				pr.logln("delve: " + strings.TrimSpace(ln))
@@ -602,12 +439,6 @@ func (a *App) k3dDebugPatch(ctx context.Context, serverID, deployment string, op
 			}
 		}
 	}
-	where := "the Operator Debugger page, or any node's FQDN on :" + strconv.Itoa(k3dDebugNodePort) + " from inside the stack"
-	if cfg.DebugPort > 0 {
-		where = "an IDE on " + envOr("CONTAINER_BIND_IP", "127.0.0.1") + ":" + strconv.Itoa(cfg.DebugPort) +
-			", the Operator Debugger page, or any node's FQDN on :" + strconv.Itoa(k3dDebugNodePort) + " from inside the stack"
-	}
-	pr.logln("the operator runs under Delve — debug it from " + where)
 	return nil
 }
 
@@ -649,7 +480,12 @@ func (a *App) k3dDebugPatch(ctx context.Context, serverID, deployment string, op
 // Clearing rather than keeping the breakpoints is deliberate: an IDE re-sends its breakpoints on
 // every attach, so nothing is lost, and the next session starts against a clean server — which is
 // also what stops the second attach from showing an unverified breakpoint.
+//
+// It also looks after an operator that ended by itself (a panic, a lost lease). Delve stays behind
+// without a process, so the container looks healthy and nothing restarts it: the watchdog ends
+// Delve, and the kubelet starts both again.
 const k3dDebugWatchdogScript = `BIN=%s
+DLV=%s/dlv
 attached() {
   awk -v p=":%s$" '$2 ~ p && $4 == "01" { f=1 } END { exit(f?0:1) }' /proc/net/tcp6 /proc/net/tcp 2>/dev/null
 }
@@ -665,12 +501,26 @@ halted() {
   done
   return 1
 }
+pids() {
+  for d in /proc/[0-9]*; do
+    [ -r "$d/cmdline" ] || continue
+    case "$(tr '\0' ' ' < "$d/cmdline")" in "$1 "*) echo "${d#/proc/}" ;; esac
+  done
+}
+gone=0
 echo "dbcanvas debug watchdog: nothing to do unless the operator is halted with no debugger on :%d"
 while :; do
   sleep %d
+  if [ -n "$(pids "$BIN")" ]; then gone=0; else gone=$((gone+1)); fi
   attached && continue
+  if [ $gone -ge 3 ]; then
+    gone=0
+    echo "the operator has ended and only its debugger is left: ending that too, so that the pod starts both again"
+    for p in $(pids "$DLV exec"); do kill "$p" 2>/dev/null; done
+    continue
+  fi
   halted || continue
-  printf 'clearall\nexit -c\nn\n' | %s/dlv connect 127.0.0.1:%d >/dev/null 2>&1
+  printf 'clearall\nexit -c\nn\n' | $DLV connect 127.0.0.1:%d >/dev/null 2>&1
   echo "the operator was halted at a breakpoint with no debugger attached: cleared the leftover breakpoints and resumed it"
 done
 `
@@ -679,8 +529,8 @@ done
 // upper-case hex, which is what the socket scan matches on.
 func k3dDebugWatchdogSh(deployment string) string {
 	return fmt.Sprintf(k3dDebugWatchdogScript,
-		k3dDebugPodMount+"/"+deployment, fmt.Sprintf("%04X", k3dDebugPort),
-		k3dDebugPort, k3dDebugWatchdogTick, k3dDebugPodMount, k3dDebugPort)
+		k3dDebugPodMount+"/"+deployment, k3dDebugPodMount, fmt.Sprintf("%04X", k3dDebugPort),
+		k3dDebugPort, k3dDebugWatchdogTick, k3dDebugPort)
 }
 
 // k3dDebugPatchJSON is the strategic-merge patch itself, kept separate from the kubectl call so
@@ -751,6 +601,13 @@ func k3dDebugPatchJSON(deployment, image string, prof k3dDebugProfile, opArgs []
 // it guards against (a debugger that disappears the moment the operator is halted) is one nobody
 // would think to look for.
 func k3dDebugService(deployment string) []byte {
+	return k3dDebugServiceFor(deployment, map[string]string{"app.kubernetes.io/name": deployment})
+}
+
+// k3dDebugServiceFor is the same in front of a Deployment that may be named and labelled by somebody
+// else (a Helm release): its own selector says which pods are its.
+func k3dDebugServiceFor(deployment string, selector map[string]string) []byte {
+	sel, _ := json.Marshal(selector) // JSON is YAML, and keeps a value like "true" a string
 	return []byte(fmt.Sprintf(`apiVersion: v1
 kind: Service
 metadata:
@@ -761,13 +618,12 @@ metadata:
 spec:
   type: NodePort
   publishNotReadyAddresses: true
-  selector:
-    app.kubernetes.io/name: %s
+  selector: %s
   ports:
     - name: delve
       protocol: TCP
       port: %d
       targetPort: %d
       nodePort: %d
-`, deployment, deployment, deployment, k3dDebugPort, k3dDebugPort, k3dDebugNodePort))
+`, deployment, deployment, sel, k3dDebugPort, k3dDebugPort, k3dDebugNodePort))
 }

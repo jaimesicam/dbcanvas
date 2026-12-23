@@ -41,7 +41,7 @@ configure it, [Configuration](CONFIGURATION.md); for what it exposes and who can
 | [FTDC Summary](FTDC_SUMMARY.md) | MongoDB's diagnostic data. |
 | [Kubernetes States](KUBERNETES_STATES.md) | A board of every object in a Kubernetes cluster: why something is broken, every change, replay, logs. |
 | [Operator Summary](OPERATOR_SUMMARY.md) | Read a pt-k8s-debug-collector dump. |
-| [Operator Debugger](OPERATOR_DEBUGGER.md) | Set breakpoints in a running Kubernetes operator. |
+| [Operator Debugger](OPERATOR_DEBUGGER.md) | Watch, trace and step through a Kubernetes operator: why it did something, or why it does nothing. |
 | [Core dump](CORE_DUMP.md) | Take a core of a MySQL, PXC, PostgreSQL, MongoDB or Valkey server and read it: threads, waits, sessions, locks, a verdict. |
 
 ## Work together

@@ -135,8 +135,8 @@ export function objectHandoffs(obj, facts, { now = true, objects = [] } = {}) {
     if (facts.editors && (obj.kind === 'Secret' || obj.kind === 'ConfigMap')) {
       out.push({ id: 'edit.object', group: 'Change it', label: obj.kind === 'Secret' ? 'Edit it in the Secrets editor' : 'Edit it in the ConfigMaps editor', help: 'The editor on the cluster\u2019s server node. This page changes nothing itself.' })
     }
-    if (facts.debug && reconciled(obj.kind)) {
-      out.push({ id: 'debug', group: 'Look closer', label: 'Operator debugger: its controller', help: 'The operator\u2019s code that handles this object, with a place to stop at its next pass.' })
+    if ((facts.debug || facts.operator) && reconciled(obj.kind)) {
+      out.push({ id: 'debug', group: 'Look closer', label: 'Operator debugger: its controller', help: facts.debug ? 'What the operator does with this object, pass by pass, and the code that does it, with a place to stop at the next pass.' : 'What the operator does with this object, pass by pass. Read from its log and metrics: it runs without a debug build.' })
     }
   }
   for (const k of kubectlOf(obj)) out.push({ ...k, id: `kubectl:${k.id}`, group: 'Copy as kubectl', help: k.text })

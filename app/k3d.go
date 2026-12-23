@@ -288,6 +288,7 @@ type k3dConfig struct {
 	// cannot see as undefined errors all over a workspace that is perfectly fine.
 	DebugGOARCH string `json:"debugGoarch"`
 	DebugStatus string `json:"debugStatus"`
+	opdConfig
 	// OpenEverest (Operator=="everest"). Namespace above is its DB namespace; Everest itself
 	// runs in everest-system. EverestOperators is what was asked for, EverestEngines what the
 	// DatabaseEngine objects reported as landed ("pxc 1.20.0", or a state if it did not) — the
@@ -1522,7 +1523,7 @@ func (a *App) kubectlApply(ctx context.Context, serverID, ns string, manifest []
 		args = append(args, "-n", ns)
 	}
 	res, err := a.engCtx(ctx).ExecInput(ctx, serverID, "", args,
-		[]string{"KUBECONFIG=" + k3dKubeconfig}, manifest)
+		[]string{"KUBECONFIG=" + k8sKubeconfig}, manifest)
 	if err != nil {
 		return err
 	}
@@ -1856,7 +1857,7 @@ func k3dCRName(frame designFrame) string {
 // into /root on the first node — the k3s image has neither git nor curl, so the app does the
 // fetching. Returns the tarball, which is also where cr.yaml and secrets.yaml are read from
 // (readContainerFile needs bash; k3s is busybox).
-func (a *App) k3dFetchOperator(ctx context.Context, serverID, repo string, cfg *k3dConfig, pr *pxcProg) ([]byte, error) {
+func (a *App) k3dFetchOperator(ctx context.Context, serverID, repo string, cfg *k3dConfig, pr opdProg) ([]byte, error) {
 	pr.phase("Fetching the operator source", 65)
 	url := fmt.Sprintf(operatorTarballFmt, repo, cfg.OperatorVer)
 	tgz, from := a.k3dOperatorFromRepository(ctx, cfg), ""
