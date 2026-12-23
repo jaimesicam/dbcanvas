@@ -45,7 +45,7 @@ var crFormLeafHelp = map[string]string{
 	"image":               "The exact container image. Changing it is how a deliberate version skew is set up — the operator restarts the pods one at a time into the new image.",
 	"imagePullPolicy":     "When the kubelet re-pulls the image: Always, IfNotPresent (the default), or Never.",
 	"configuration":       "The component's own config file, inline. For a database this is my.cnf / mongod.conf content; the operator writes it into a ConfigMap and restarts the pods.",
-	"resources":           "CPU and memory requests and limits. DBCanvas comments these out of the shipped cr.yaml so the pods fit a laptop-sized cluster — setting them here is how you put a limit back to watch what it does.",
+	"resources":           "CPU and memory requests and limits. DBCanvas comments these out of the shipped cr.yaml so the pods fit a laptop-sized cluster (Percona Server for MySQL 1.3.0 and later keeps a small request, which its autoConfig needs) — setting them here is how you put a limit back to watch what it does.",
 	"gracePeriod":         "Seconds Kubernetes waits for a pod to stop cleanly before killing it.",
 	"priorityClassName":   "The PriorityClass for these pods — which ones get evicted first when the node runs out.",
 	"runtimeClassName":    "A non-default container runtime for these pods (gVisor, Kata).",

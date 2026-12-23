@@ -182,3 +182,68 @@ func TestPSSecretsTransform(t *testing.T) {
 		t.Error("an unmapped user must keep the shipped value")
 	}
 }
+
+// Operator 1.3.0 ships mysql.autoConfig on, and its CRD refuses that without a CPU and a memory
+// for MySQL. Everything else in the file is still commented out, and only once.
+func TestPSAutoConfigGetsRequests(t *testing.T) {
+	raw, err := os.ReadFile("testdata/cr-ps-1.3.0.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, clusterType := range []string{"group-replication", "async"} {
+		out := psTransform(string(raw), psOptions{Name: "ps-01", ClusterType: clusterType, MySQLMemory: "1Gi"})
+		v := activeValues(out)
+		for path, want := range map[string]string{
+			"spec.mysql.autoConfig.enabled":        "true",
+			"spec.mysql.autoConfig.version":        "8.4.0",
+			"spec.mysql.resources.requests.cpu":    "250m",
+			"spec.mysql.resources.requests.memory": "1Gi",
+		} {
+			if v[path] != want {
+				t.Errorf("%s: %s = %q, want %q", clusterType, path, v[path], want)
+			}
+		}
+		pvc, active := newCRPVC(), 0
+		for _, ln := range strings.Split(out, "\n") {
+			ind, commented, body := crLine(ln)
+			pvc.update(ind, commented, body)
+			if !commented && body == "resources:" && !pvc.inside() {
+				active++
+			}
+		}
+		if active != 1 {
+			t.Errorf("%s: %d active CPU/memory resources blocks, want only MySQL's", clusterType, active)
+		}
+	}
+
+	// An operator without autoConfig is written as before.
+	old := "spec:\n  mysql:\n    size: 3\n    resources:\n      requests:\n        memory: 2Gi\n  proxy:\n"
+	if with, without := psTransform(old, psOptions{MySQLMemory: "1Gi"}), psTransform(old, psOptions{}); with != without {
+		t.Errorf("a file without autoConfig changed:\n%s", with)
+	}
+}
+
+func TestPSMySQLMemory(t *testing.T) {
+	for _, c := range []struct {
+		memGB, storageGB int
+		clusterType      string
+		want             string
+	}{
+		{4, 0, "", "512Mi"},
+		{6, 0, "", "512Mi"},
+		{8, 0, "", "1024Mi"},
+		{12, 0, "async", "1024Mi"},
+		{16, 0, "", "2048Mi"},
+		{64, 0, "async", "2048Mi"},
+		// Only async has the redo log that must fit the volume.
+		{16, 1, "", "2048Mi"},
+		{16, 1, "async", "256Mi"},
+		{16, 2, "async", "512Mi"},
+		{16, 5, "async", "1024Mi"},
+		{16, 8, "async", "2048Mi"},
+	} {
+		if got := psMySQLMemory(c.memGB, c.storageGB, c.clusterType); got != c.want {
+			t.Errorf("psMySQLMemory(%d, %d, %q) = %s, want %s", c.memGB, c.storageGB, c.clusterType, got, c.want)
+		}
+	}
+}

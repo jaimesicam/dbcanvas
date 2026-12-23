@@ -21,7 +21,7 @@ import (
 //     allows — the same yPath the MongoDB and PostgreSQL transforms use.
 //
 // Everything else is the shared machinery: anti-affinity → none, the CPU/memory requests commented
-// out, the SeaweedFS storage substituted for the shipped placeholder, and a PMM service token patched
+// out (MySQL gets a small one back where the operator insists, see psMySQLMemory), the SeaweedFS storage substituted for the shipped placeholder, and a PMM service token patched
 // into the cluster secret before cr.yaml.
 
 // psOptions drives psTransform.
@@ -33,6 +33,42 @@ type psOptions struct {
 	ExposeProxy string // the chosen front end's Service
 	PMMHost     string // "" = leave PMM disabled
 	S3          *crS3  // nil = leave the shipped placeholder storage alone
+	// MySQLMemory is what each MySQL pod requests when the shipped file has mysql.autoConfig
+	// (operator 1.3.0), which is refused without a CPU and a memory. See psMySQLMemory.
+	MySQLMemory string
+}
+
+// psMySQLCPU is each MySQL pod's CPU request on an operator with autoConfig: small enough for
+// three pods beside everything else on the 4 CPU default. See psMySQLMemory.
+const psMySQLCPU = "250m"
+
+// psMySQLMemory is each MySQL pod's memory request on an operator with mysql.autoConfig. The
+// three pods together ask for at most 3/8 of the K3D frame's memory, 512Mi each at the least.
+// There is no limit, so nothing is OOM-killed for passing it.
+//
+// The operator also sizes mysqld from this number, which is why it moves in powers of two and
+// not as an exact share. For group replication the 1.3.0 calculator refuses 512Mi, 1Gi and 2Gi
+// at psMySQLCPU, and the operator then uses its older rule (half the memory for the buffer pool,
+// one connection per 12 MB), which suits a lab. Sizes between can be accepted with absurd
+// results: 955Mi gets a message cache of 7 GB. For async replication the calculator works, but
+// the operator stops reconciling when the redo log is over a quarter of the volume. The redo
+// log comes out just under the memory, so the memory stays within a quarter of the volume.
+//
+// storageGB 0 is the size the operator ships (30Gi).
+func psMySQLMemory(memoryGB, storageGB int, clusterType string) string {
+	mib := 512
+	switch {
+	case memoryGB >= 16:
+		mib = 2048
+	case memoryGB >= 8:
+		mib = 1024
+	}
+	if psClusterType(clusterType) == "async" && storageGB > 0 {
+		for mib > 256 && mib > storageGB*1024/4 {
+			mib /= 2
+		}
+	}
+	return fmt.Sprintf("%dMi", mib)
 }
 
 // psShippedName is the cluster name Percona's cr.yaml and secrets.yaml ship with.
@@ -130,6 +166,12 @@ func psTransform(src string, o psOptions) string {
 			commentTo = ind
 			out = append(out, "#"+ln)
 
+		// Operator 1.3.0 ships autoConfig on and refuses it without a CPU and memory for MySQL, so
+		// the shipped request commented out above is replaced by one that fits the cluster.
+		case p == "spec.mysql.autoConfig" && o.MySQLMemory != "":
+			out = append(out, crIndent("resources:\n  requests:\n    cpu: "+psMySQLCPU+"\n    memory: "+o.MySQLMemory, ind)...)
+			out = append(out, ln)
+
 		// Expose. exposePrimary ships enabled with its type commented out; the proxies' whole expose
 		// block is commented, so the chosen Service type is inserted into the section that is on.
 		case p == "spec.mysql.exposePrimary" && o.ExposeMySQL != "":
@@ -212,6 +254,7 @@ func (a *App) installPSOperator(ctx context.Context, st Stack, frame designFrame
 		Proxy:       cfg.Proxy,
 		ExposeMySQL: cfg.ExposeMySQL,
 		ExposeProxy: cfg.ExposeProxy,
+		MySQLMemory: psMySQLMemory(k3dMemoryGB(frame), frame.K3DStorageGB, cfg.ClusterType),
 	}
 	if opts.S3 = a.k3dBackupSecret(ctx, st, frame, serverID, cfg, pr); opts.S3 != nil {
 		// The ps-operator's S3 schema has no forcePathStyle at all (not even in 1.2.0), and an
