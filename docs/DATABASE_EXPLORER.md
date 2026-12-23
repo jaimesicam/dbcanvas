@@ -494,7 +494,8 @@ Kubernetes operators
 Supported operators: Percona Operator for MySQL (PXC and Percona Server), Percona Operator for
 MongoDB, Percona Operator for PostgreSQL, CloudNativePG and Crunchy Postgres for Kubernetes.
 Services, pods and credentials are read from the cluster (refreshed at most every 20 seconds);
-credentials come from the operator's own Secrets.
+credentials come from the operator's own Secrets. **Show it in States** opens the Service in [Kubernetes
+States](KUBERNETES_STATES.md), with the pods behind it and why one of them does not serve.
 
 > [!NOTE]
 > Endpoints have been verified on live Percona Operator for PostgreSQL clusters. For the other

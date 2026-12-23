@@ -328,6 +328,32 @@ api "$URL/api/logsummary/bundles/$B" | jq '{summary: .bundle.summary, findings}'
 api "$URL/api/logsummary/bundles/$B/events?sev=bad&limit=50" | jq '.'
 ```
 
+A **Kubernetes cluster** (a K3D or Kubeadm frame) has its own commands. They read only, and the
+frame's name is needed only when the stack has several clusters:
+
+```sh
+dbcanvas k8s ls repro-1234 --problems               # what is broken or changing, and what is in progress
+dbcanvas k8s ls kc:3 --problems                     # a cluster added by kubeconfig, by kc:ID or its name
+dbcanvas k8s why repro-1234 pod/cluster1-pxc-2      # why, what that rests on, what would change it
+dbcanvas k8s watch repro-1234 --since 10m --no-follow    # what changed, one line each; --json for JSON lines
+dbcanvas k8s watch repro-1234 --until pxc/cluster1 --timeout 15m   # wait: 0 when ready, 3 when not in time
+dbcanvas k8s record start repro-1234 --for 8h       # record with nobody watching; record export takes it away
+```
+
+Without `--no-follow` or `--until`, `watch` never ends by itself. Changes are recorded only while
+somebody watches and for 10 minutes after, so run `record start` before a test whose changes you want.
+
+The HTTP API has more, with `src=live:<stack id>/<frame id>` and times in milliseconds: logs, events and
+changes in one list (`/api/k8sstates/stream`, sources from `/api/k8sstates/logsources`), events grouped by
+reason (`/events`), one object's history (`/history`), whether a pod could run on each node (`/fit`), and
+two moments compared (`/compare`). `docs/API_REFERENCE.md` has them under Kubernetes States.
+
+```sh
+SRC=live:$S/k3d-01
+api "$URL/api/k8sstates/events?src=$SRC" | jq '.groups[] | select(.type=="Warning" and (.startup|not)) | {reason, name, count, message}'
+api "$URL/api/k8sstates/board?src=$SRC" | jq '.operations[] | {title, step, wait, ended}'
+```
+
 Packet captures (`/api/pktinspect/captures`), pt-stalk (`…/nodes/{nid}/ptstalk`) and MongoDB's
 FTDC (`…/nodes/{nid}/ftdc`) work the same way; their paths and bodies are in
 `docs/API_REFERENCE.md`. A `mysqld` **core dump** is read in the Core Dump Analyzer in the
@@ -426,7 +452,7 @@ limits. Do not deploy speculatively on someone's machine.
 | 0 | success | |
 | 1 | the command failed | read the message; it is DBCanvas's own |
 | 2 | a usage error | `dbcanvas <command> -h` |
-| 3 | `up --wait`: a node failed, or the deploy did not finish in `--timeout` | the failing node and its error are printed; read its log with `exec`, fix the design |
+| 3 | `up --wait`: a node failed, or the deploy did not finish in `--timeout`; `k8s watch --until`: not ready in `--timeout` | the failing node and its error are printed; read its log with `exec`, fix the design |
 | any | `exec` exits with the command's own status (124: it timed out) | |
 
 HTTP statuses: `400` bad body, `401` no or bad token, `403` not permitted (the message says

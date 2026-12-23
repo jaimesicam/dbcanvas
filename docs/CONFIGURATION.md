@@ -24,6 +24,7 @@ readable by your user only.
 | `bin/k3d-<version>` | k3d, downloaded and checksum-verified the first time a K3D cluster is deployed. |
 | `lima/` | The Lima folder that holds the [VM nodes](VM_NODES.md), apart from your own Lima instances (`DBCANVAS_LIMA_HOME` moves it). When the folder's path is too long for Lima's sockets, it is `~/.dbcanvas-lima/<hash>` instead. |
 | `ptstalk/`, `k8sdumps/`, `recordings/` | pt-stalk archives, Kubernetes diagnostic dumps and shared-session recordings. |
+| `k8sstates/` | Recordings of Kubernetes clusters: `live/` while one is made, `kept/` for those you keep. See [Kubernetes States](KUBERNETES_STATES.md#files). |
 | `tmp/` | Files being uploaded to nodes. |
 | `engine.lock` | Held by the running service, so only one runs per data folder. |
 

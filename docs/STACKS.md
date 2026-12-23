@@ -931,7 +931,7 @@ Also:
   administrator. The list is read live each time. From a terminal:
   `docker exec -it <k3s server container> kubectl exec -it -n <namespace> <pod> -- bash`.
 - **[Kubernetes States](KUBERNETES_STATES.md)**: every pod, workload, claim, service and custom
-  resource as a live card.
+  resource as a live card, with why something is not healthy and a recording of every change.
 - **[Operator Debugger](OPERATOR_DEBUGGER.md)**: with *Run the operator under Delve* ticked, the
   operator is built from its release source and run under Delve, and you can set breakpoints and
   force a reconcile from the browser. *Also publish the debugger to the host* (on by default)

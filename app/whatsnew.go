@@ -38,6 +38,13 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.4",
 		Date:    "2026-12-23",
+		Title:   "Kubernetes States: why something is broken, and every change recorded",
+		Body:    "Kubernetes States follows a cluster instead of sampling it, and records every change: drag back on the Recorder and the board is as it was at that moment. Why says in a sentence why an object is not healthy, what that rests on and what would change it. Owners shows each database cluster with its pods, claims and Services, Nodes shows what runs where and what fits, and Changes lists every value with what it was and who changed it. A drain, a rolling update, a backup or a failover is shown as one operation with what it waits for, and Tell me when notifies you. Logs, events and changes stand in one stream. Compare two moments, captures or clusters, keep and export recordings, and add any cluster by its kubeconfig. dbcanvas k8s ls, watch, why and record do the same from a terminal.",
+		Doc:     "docs/KUBERNETES_STATES.md",
+	},
+	{
+		Version: "0.1.4",
+		Date:    "2026-12-23",
 		Title:   "Database Explorer: a session you keep, and what it waits for",
 		Body:    "A query tab keeps one server connection, so transactions, session settings and temporary tables last between runs, and two sessions can sit side by side. While a statement runs, the Explorer says which lock it waits for, who holds it and what that session ran last. Across members runs one statement on every member of a cluster and compares state, settings, accounts and rows. There is a code editor with completion and parameters, results as a grid or vertically as \\G prints them, staged edits in one transaction, cost, repeat, watch, measured plans and trying an index, a picture of the schema, over a hundred checks, notebooks, and a history that groups and compares runs. Loop it in Query Runner sends a statement, two sessions or a lock wait there. A statement can be captured in Packets along its path, and every statement in Log Summary, Stalk Summary, Core dump and Packets opens in the Explorer. A tab can run as any account DBCanvas made. Rows are compared at one replication position while writes go on. On MySQL a statement that failed is no longer run a second time.",
 		Doc:     "docs/DATABASE_EXPLORER.md",

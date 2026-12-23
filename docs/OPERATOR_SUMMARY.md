@@ -7,19 +7,22 @@ and what the operator has been logging.
 
 Open it from **Diagnose › Cluster dump** on the rail, or at `#diagnose/k8s-dump`.
 
-To see the same capture as a board of cards, with broken objects in red and a diff between
-two captures, use [Kubernetes States](KUBERNETES_STATES.md).
+To see the same capture as a board, with why each object is not healthy and what it belongs to, or to
+compare two captures, use [Kubernetes States](KUBERNETES_STATES.md). **Show it in States**, on a finding, a
+workload, a pod, a custom resource, a backup, a claim or a kept capture, opens it there.
 
 ## Get a cluster-dump
 
 - **From a K3D cluster in a stack.** Open the cluster's **server** node, go to its
   **Diagnostics** tab and click **Start capture**. A busy cluster takes a few minutes. Each
   finished capture is kept under the time it was taken, with **Download** and **Operator
-  Summary** buttons. The Diagnostics capture is available on K3D clusters only.
+  Summary** buttons. **Capture now** here and in Kubernetes States does the same. Captures are taken from
+  K3D clusters only.
 - **From a capture kept here.** **Captures kept here** lists them newest first, with
   **Analyse**, **Download** and **Delete**. Kept captures remain after the cluster is
   deleted.
-- **From any cluster.** Drop a `cluster-dump.tar.gz` on the page, or click **Choose a file**.
+- **From any cluster.** Drop a `cluster-dump.tar.gz` on the page, or click **Choose a file**. It is kept
+  like a capture taken here, until you delete it, and Kubernetes States lists it too.
   The collector's output has the same layout wherever it was taken. On a Kubeadm cluster, run
   pt-k8s-debug-collector yourself and upload the archive.
 
@@ -71,7 +74,7 @@ Then, card by card:
 - **Which log files are read.** For each pod, the summary reads each container's log,
   `<pod>/<container>.log` (labelled `<pod>/<container>`), and, for the MySQL family,
   `mysqld-error.log` and `mysqld.post.processing.log`. Other files in the archive are not
-  read here; browse them in [Kubernetes States](KUBERNETES_STATES.md) under **Capture files**.
+  read here; browse them in [Kubernetes States](KUBERNETES_STATES.md) under **All files of this capture**.
 - **A pod's row shows one container's log tail.** It is the container that is failing, or
   else the one the pod is named after (`pxc` in `cluster1-pxc-0`); the row names it. The
   operator panel reads the operator's own container, not its sidecars.

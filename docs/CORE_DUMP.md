@@ -109,6 +109,10 @@ already on a node (in the server's working directory, the engine's data director
 **Analyse a core from one of your nodes**. The Query Runner can also take a core at
 the right moment: add **Live core** or **Fatal core** to a run's evidence.
 
+**A database in a pod.** DBCanvas takes cores only of its own database nodes. For a pod, **Core dump: take a
+core** in [Kubernetes States](KUBERNETES_STATES.md#hand-offs) opens this page with the `kubectl` commands
+that take one, and where to upload what they bring back.
+
 ### Wait for the next crash
 
 For a crash that comes once a week, **Wait for the next crash** (**Prepare … for a crash core**)

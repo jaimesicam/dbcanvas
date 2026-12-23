@@ -7359,74 +7359,54 @@ opsummary_test.go over `app/testdata/cluster-dump*.tar.gz` (`TestOpSummaryReadsA
 ### Kubernetes States
 
 **Build**
-- Targets: every `k3d` and `kubeadm` frame where `k8sFrameAndServer` finds a running server
-  (Kubeadm after init). A live sample is `kubectl get nodes,pods,statefulsets,deployments,
-  replicasets,jobs,cronjobs,persistentvolumeclaims,persistentvolumes,services,
-  poddisruptionbudgets -A -o json` (required) plus the operator's CRs (`k3dStateCRs`) and events
-  (optional, failures → `warnings`).
-- `parseK3DStates` skips bad documents and Events and sorts stably (built-in kinds in
-  `k3dStateKinds` order, then CRs, namespace, name). `k3dStateOf` (pure) makes `{uid, kind,
-  namespace, name, tone, summary, owner, createdAt, props[], events[], containers[]}`.
-- Tones `ok|warn|bad|done`: an object takes the worst prop tone by rank "" < done < ok < warn <
-  bad, ok only when nothing set one. Rules: Pod by phase and containers (`k3dBadWaitReasons` bad,
-  other waits warn, exit ≠ 0 bad, exit 0 done, Unschedulable bad, restarts warn); workloads by
-  ready versus want (0 wanted = done); Job, CronJob, PVC, PV, PDB, Service (LoadBalancer without
-  address warn), Node (not Ready or pressure bad, cordoned warn) by status; ConfigMap and Secret by
-  key count only; generic CRs by state/status/phase through `k3dStateWords`, other values toned
-  only when their key names a state (`k3dIsStateKey`), conditions True skipped and False warn (bad
-  for ready/available/healthy types). Deleting objects read "Terminating", at least warn. Warning
-  events attach (5 newest) without changing tone.
-- Logs: `kubectl logs --tail N --timestamps [-c] [--previous]` (200 default, ≤ 5000) through
-  `kubectlOut`; a failure is 200 with `error`; 512 KiB tail. Manifest: `get kind name -o yaml`,
-  no `-n` for cluster-scoped.
-- Archive source (k3dstatesdump.go): a kept dump, or an upload parsed first and held in memory
-  under a token for 1 h (≤ 3 installation-wide; missing → 410). `<ns>/pods.yaml` identifies pod
-  directories; resources read as Lists, else single objects; missing kind from the file name,
-  namespace from the directory; same `k3dStateOf`. Warnings: "a cluster-dump is one instant…",
-  collector errors, no objects. Archive panes: manifest (search by content), logs (exact file,
-  `<want>.log`, path suffix, else the first file with a note), files list or one file.
-- Page `K8sStates` (`#diagnose/k8s`): sources Live clusters, Captures, Uploaded; polling only live
-  (2 s, 5 s default, 15 s, 1 m, paused; stops while hidden). Model (`lib/k8sStates.js`):
-  `mergeStates` marks new objects, records changed props `{at, from}`, keeps deleted objects as
-  tombstones; highlights 12 s; filters by namespace, kinds, text and problems; secondary kinds
-  start hidden; a column per kind. Cards (248 px, 4 rows bad first) pin into a rail of panes
-  (state, logs, yaml); the board pans and zooms; "compare" keeps the model across a source switch
-  so the second source arrives as a diff. Entry via handoff `dbcanvas.statesTarget`.
+- A source is one string (k8ssource.go): `live:<stack>/<frame>`, `kc:<id>` (k8skubeconfig.go), `dump:<id>`
+  (captures and uploads, k8suploads.go), `rec:<id>` (k8skept.go). Each becomes a `k8sMoment`
+  (k8smoment.go); `k8sBuildBoard` derives the board from it with pure functions: relations (k8sgraph.go),
+  because of (k8sbecause.go), reasons and stuck notes (k8swhy*.go), roles (k8sroles.go), usage
+  (k8susage.go), nodes, volumes and risks (k8snodes.go), fit (k8sfit.go), operations (k8soperations.go).
+- Tones `ok|warn|bad|done` (k3dstates.go, k8skinds.go): an object takes the worst prop tone by rank
+  "" < done < ok < warn < bad. Values are toned only under state keys (`k3dIsStateKey`,
+  `k3dStateWords`); conditions True are skipped, False warn (bad for ready, available, healthy).
+- One watcher per cluster (k8swatch.go), started by the first viewer: list then watch of every kind over
+  one HTTP/2 connection (k8sapi.go, through the stack's dialer), 200 ms batches, metrics every 15 s. After
+  three failures it samples with `kubectl` every 5 s for a while and then tries again. It stops 10 min
+  after the last viewer unless kept or an alarm waits.
+- Journal (k8sjournal.go): `journal.jsonl`, `objects.bin` (gzip members by offset), `metrics.jsonl` in
+  `k8sstates/live/<id>`; 2 h and 50 MB, trimmed at a fifth over, the objects at the cut kept as `base`.
+  `moment(ms)` rebuilds a cluster. Explanations k8sdiff.go, strip and away k8stimeline.go, compare
+  k8scompare.go, evidence k8sevidence.go.
+- Logs (k8slogs.go, k8slogfollow.go, k8slogsources.go, k8sloglines.go): merged pages with cursors, read
+  from the API server; events grouped in k8sevents.go; `logcode` greps the operator's source on the node.
+- Alarms (k8salarms.go) are rows of `k8s_alarms` looked at after every rebuild. Database readings
+  (k8sdbread.go) run `kubectl exec` with what is in the container; off by default. Labs k8slabs.go.
+- Page: `pages/K8sStates.jsx` is the shell, `pages/k8s/*` the views and panes given one `ctx`,
+  `useBoard.js` the socket and replay, `lib/k8sBoard.js` the model, the query line and the address,
+  `lib/k8sTime.js` the recording, `lib/k8sLogs.js` the stream. CLI: cmd_k8s.go.
 
-**Contracts**
-- `GET /api/k3d/states/targets` → `{targets[{stackId, stackName, frameId, label, operator?,
-  namespace?, kind}]}`; `GET …/k3d/states` → `{objects, namespaces, kinds, clusterNamespace,
-  operator, capturedAt, warnings}`; `GET …/k3d/states/logs?namespace=&name=&container=&tail=&
-  previous=1`; `GET …/k3d/states/manifest?kind=&namespace=&name=`. Names must match
-  `k3dDNSSubdomain`, kind `^[A-Za-z][A-Za-z0-9.-]{0,62}$`.
-- `POST /api/k8sstates/dumps/{did}`, `POST /api/k8sstates/upload`,
-  `GET /api/k8sstates/archive/{manifest,logs,files}` with `?dump=` or `?upload=`.
+**Contracts** — [docs/API_REFERENCE.md](docs/API_REFERENCE.md), Kubernetes States. The one-sample endpoints
+(`/api/k3d/states/targets`, `…/k3d/states`, `/logs`, `/manifest`) stay; names must match
+`k3dDNSSubdomain`, kind `^[A-Za-z][A-Za-z0-9.-]{0,62}$`.
 
 **Decisions**
 - Tone only from the object's own status, per property — because a board that reddens on noise is
-  ignored and the card should show which number is bad.
-- Pure rules — so archives read the same as live clusters.
-- Polled `kubectl get`, not a watch; read-only page; argv checked against name regexes with no
-  general kubectl endpoint — because a "name" like `--all-containers` would be honoured as a flag.
-- Values toned only under state keys, conditions read as a transition log — because operators put
-  arbitrary words and stale True entries there.
-- `kubectlOut` for logs — because `kubectl logs` writes real notes on stderr with exit 0.
-- Uploads never touch disk — because they belong to no stack.
-- Tombstones until dismissed — because a vanished pod is the most common miss.
+  ignored. Everything worked out is a note beside the card.
+- Watch through the API server, not `kubectl --watch` — because twenty kubectl processes on the node cost
+  what twenty streams of one connection do not, and it works for a cluster by kubeconfig.
+- Reasons, roles and operations are pure functions of a moment — so a capture, a recording and now give
+  the same answer and each is tested from a fixture.
+- Masking happens where an object enters (`k8sKeep`), not where it is shown — so nothing later can leak it.
+- Kept recordings are copies in their own folder — because the live one is trimmed.
 
 **Pitfalls**
-- Starting the tone at ok makes completed pods green; `props:null` renders an empty card.
-- A bad document must not drop the pods; `-n ""` is not cluster-scoped; a missing previous
-  container is a normal answer; Kubeadm frames are hidden until init.
-- Archives: secrets are single objects; `secrets/` is not a pod directory; refuse `..`; cut by
-  runes.
-- Browser: an archive log pane opens without a container name; pinned panes reset on a live/archive
-  switch; clear the model on a switch unless compare is set.
+- Journal time never runs backwards: a bookmark on an earlier moment has its time in `until`.
+- A lead sentence never holds an age, or every board would be a change.
+- An event that expires has not unhappened: a DELETED event is ignored.
+- An import is untrusted: known names only, size limits, every object decoded and masked again.
+- Compare by uid first, then by name; drop what differs only because the object is another one.
+- Starting the tone at ok makes completed pods green; a bad document must not drop the pods.
 
-**Check** — k3dstates_test.go (`TestCompletedPodIsDoneNotBad`,
-`TestAValueIsOnlyAStateWhenItsKeySaysSo`, `TestBoardFromACaptureMatchesTheLiveRules`,
-`TestUploadedArchivesAreHeldBriefly`, `TestLogArgsRejectAnythingThatIsNotAName`, …);
-`make smoke` ('k8s states: …'); browser smoke `K8sStates`.
+**Check** — k3dstates_test.go, k8s*_test.go over `app/testdata/k8sstates/*.tgz` and the fixtures they build;
+`make smoke` ('k8s …'); browser smoke `K8sStates`.
 
 ### Operator Debugger
 

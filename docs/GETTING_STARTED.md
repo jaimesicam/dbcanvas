@@ -293,7 +293,7 @@ unless the setting names a fixed `user@`.
 | [**Log Summary**](LOG_SUMMARY.md) | Several nodes' logs on one timeline, sorted by severity. |
 | [**Packets**](PACKETS.md) | Captures traffic on a node and decodes MySQL, PostgreSQL, MongoDB or Valkey. |
 | [**Stalk Summary**](STALK_SUMMARY.md) / [**MongoDB Diagnosis**](FTDC_SUMMARY.md) | Charts and findings from a pt-stalk archive or MongoDB diagnostic data. |
-| [**Kubernetes States**](KUBERNETES_STATES.md) | A live board of every object in a Kubernetes cluster — red when broken, highlighted when it changes. |
+| [**Kubernetes States**](KUBERNETES_STATES.md) | A board of every object in a Kubernetes cluster: red when broken and why, every change recorded, and the board as it was at any moment. |
 
 ## Saving a topology for next time
 

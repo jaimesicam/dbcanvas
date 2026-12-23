@@ -124,7 +124,7 @@ Also per engine:
 | Spock | no | no | no | no | yes | Activity, locks, pg_gather |
 | MongoDB replica sets and sharded clusters | yes | yes | yes | yes | yes | Activity, FTDC |
 | Valkey Cluster and Sentinel | no | no | no | no | yes | Config drift only |
-| Kubernetes (K3D) | no | no | no | no | no | Live object board, pod consoles, operator debugger |
+| Kubernetes (K3D) | no | no | no | no | no | Live object board with replay, pod consoles, operator debugger |
 
 Every node also has a console, a file manager, its log, start / stop / restart and rebuild.
 
@@ -307,7 +307,7 @@ cluster misbehave on purpose and show the impact live.
 | [**Log Summary**](docs/LOG_SUMMARY.md) | Several nodes' logs on one timeline, sorted into errors, warnings and the rest. |
 | [**Stalk Summary**](docs/STALK_SUMMARY.md) | Charts and recommendations from a pt-stalk capture. |
 | [**FTDC Summary**](docs/FTDC_SUMMARY.md) | Read MongoDB's diagnostic data. |
-| [**Kubernetes States**](docs/KUBERNETES_STATES.md) | A live board of every object in a Kubernetes cluster. |
+| [**Kubernetes States**](docs/KUBERNETES_STATES.md) | The board of a Kubernetes cluster as it happens: what is broken and why, who depends on it, every change recorded and replayed, logs and events in one stream. |
 | [**Operator Summary**](docs/OPERATOR_SUMMARY.md) | Read a pt-k8s-debug-collector dump. |
 | [**Operator Debugger**](docs/OPERATOR_DEBUGGER.md) | Set breakpoints in a running Kubernetes operator. |
 | [**Core dump**](docs/CORE_DUMP.md) | Take a core of a database server and read it: threads, waits, sessions, locks, the engine and the cluster, and a verdict that names its evidence. |

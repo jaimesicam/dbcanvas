@@ -36,6 +36,17 @@ dbcanvas members STACK CLUSTER settings|state|users|schema [--db NAME] [--all] [
                               what differs between the members of a cluster
 dbcanvas notebook ls | notebook run FILE|NAME [--stack STACK] [-o FILE]
                               the Database Explorer's notebooks
+dbcanvas k8s ls STACK|CLUSTER [FRAME] [--problems] [-n NAMESPACE] [--json]
+                              the objects of a Kubernetes cluster with their state
+dbcanvas k8s watch STACK|CLUSTER [FRAME] [--since 10m] [--no-follow] [--events] [--all]
+               [-n NAMESPACE] [--until ready|KIND/NAME] [--timeout 10m] [--json]
+                              every change in it, as it happens
+dbcanvas k8s why STACK|CLUSTER [FRAME] KIND/NAME [-n NAMESPACE] [--json]
+                              why an object is not healthy
+dbcanvas k8s record start STACK|CLUSTER [FRAME] [--for 8h] [--json]
+dbcanvas k8s record stop|status STACK|CLUSTER [FRAME] [--json]
+dbcanvas k8s record export STACK|CLUSTER [FRAME] [-o FILE] [--since 30m] [--name NAME] [--keep]
+                              keep recording it, and take the recording away
 dbcanvas versions [update|reset]
 dbcanvas doctor
 dbcanvas network check
@@ -44,7 +55,8 @@ dbcanvas version
 ```
 
 `STACK` is a stack's name or its ID, as `dbcanvas ls` shows them. `NODE` is a node's label
-(`ps-01`) or its ID. `dbcanvas COMMAND -h` prints one command's flags.
+(`ps-01`) or its ID. `FRAME` is a Kubernetes cluster's label or its ID; leave it out when the
+stack has one. `dbcanvas COMMAND -h` prints one command's flags.
 
 ## The service
 
@@ -55,7 +67,8 @@ nothing to install or enable:
   and returns the prompt at once. `dbcanvas`, `open`, `ls`, `export`, `up`, `down`, `rm`,
   `exec`, `cp`, `token` and `passwords` need it.
 - It stops by itself when no stack has containers and nothing has used it for 10 minutes
-  (`DBCANVAS_IDLE_GRACE` changes the wait). A stack that is deployed keeps it running until
+  (`DBCANVAS_IDLE_GRACE` changes the wait). A Kubernetes recording that is to go on, or a condition of
+  Kubernetes States that waits, keeps it running too. A stack that is deployed keeps it running until
   the stack's TTL ends.
 - `dbcanvas stop` stops it now. Stacks keep running; the next command starts it again.
 - After a reboot it is not running until a command needs it. Containers come back with Docker;
@@ -64,8 +77,8 @@ nothing to install or enable:
 - When Docker does not answer, `dbcanvas` and `ls` say so on stderr and go on (stacks can still
   be designed), and the commands that act on containers (`up`, `down`, `rm`, `exec`, `cp`,
   `datagen run`, `fill`, `drop`, `import`, `packets run`, `cleanup`, `queryrun run`,
-  `perfsim check`, `run`, `stop`) stop with how to start it. The service checks Docker every
-  15 seconds and says in the bell when it stops answering and when it is back.
+  `perfsim check`, `run`, `stop`, `k8s` on a cluster of a stack) stop with how to start it. The
+  service checks Docker every 15 seconds and says in the bell when it stops answering and when it is back.
 - When the `dbcanvas` file is replaced by a newer build, the service switches to it once no
   deploy is running and no browser tab is open.
 
@@ -238,9 +251,96 @@ local directory keeps the file's name. Directories are not copied: archive one o
 `dbcanvas exec … -- tar czf /tmp/x.tgz …` and copy the archive. The browser's file manager copies
 directories and between nodes.
 
+## Kubernetes clusters: `dbcanvas k8s`
+
+[Kubernetes States](KUBERNETES_STATES.md) from a terminal: the same board, the same record of
+changes and the same reasons as the page. These commands only read the cluster. They take the clusters of
+your stacks, K3D and Kubeadm; name the frame when a stack has several. A cluster that was added by
+kubeconfig stands in the same place by its name or as `kc:3`: `dbcanvas k8s ls kc:3 --problems`. Where a
+stack has the same name, the stack is meant.
+
+A state is `healthy`, `changing` (on its way somewhere, or short of what it wants), `broken` or
+`finished`: the page's green, amber, red and grey.
+
+### `dbcanvas k8s ls STACK|CLUSTER [FRAME]`
+
+Lists every object with its state, age, node and what it says of itself, and under the table what
+is in progress (a rolling update, a drain, a backup). `--problems` keeps only what is broken or
+changing, `-n` one namespace. `--json` prints the board as `GET /api/k8sstates/board` gives it, with
+the same objects left out.
+
+```sh
+dbcanvas k8s ls pxc-op --problems
+```
+
+### `dbcanvas k8s watch STACK|CLUSTER [FRAME]`
+
+Prints a line for every change until Ctrl-C: the time, the object, each value that changed with
+what it was, and who changed it.
+
+```console
+$ dbcanvas k8s watch pxc-op --since 10m
+Watching pxc-op · k3d-01. Ctrl-C ends.
+13:02:11  Node node-c                               Cordoned yes (new)  by kubectl-cordon
+13:02:12  Pod pxc/cluster1-pxc-2                    deleted
+13:02:14  Pod pxc/cluster1-pxc-2                    appeared, changing  by kube-controller-manager
+13:02:14  StatefulSet pxc/cluster1-pxc              Ready 2/3 (was 3/3), now changing  by kube-controller-manager
+```
+
+Changes go to standard output; everything about the watching itself (which cluster, a cluster that
+does not answer, a connection that was made again) goes to standard error. A stretch nobody
+watched is a line of its own, `not watched until 13:41:10`, followed by what had changed by then.
+
+| Flag | |
+| --- | --- |
+| `--since 10m` | Begin with the last while of the recording. The command says when the recording starts later than that. |
+| `--no-follow` | Print what is recorded, all of it or `--since`, and end. |
+| `--events` | Kubernetes events too. |
+| `--all` | Also the retries and counters that are left out otherwise. |
+| `-n NAMESPACE` | Only this namespace (so not the nodes, which are in none). |
+| `--until ready` | End with exit status 0 once nothing is broken or changing, and has stayed so for 5 seconds. With `-n`, in that namespace. `--until KIND/NAME` waits for one object to be healthy or finished. |
+| `--timeout 10m` | How long `--until` waits. Then it lists what is still not ready and exits with 3. Without it, there is no limit. |
+| `--json` | Each change as one line of JSON, an entry of `GET /api/k8sstates/entries`. |
+
+```sh
+# wait for the cluster to be ready again, in a script
+dbcanvas k8s watch pxc-op --until pxc/cluster1 --timeout 15m || dbcanvas k8s why pxc-op pxc/cluster1
+```
+
+### `dbcanvas k8s why STACK|CLUSTER [FRAME] KIND/NAME`
+
+Says why an object is not healthy in a sentence, the facts that rests on with where each was
+read, what would change it, the messages it was read from and which log to read next. `KIND` is
+written as for `kubectl`: `pod`, `pods` and `po` are the same, and so are `pvc`, `sts`, `svc`,
+`pxc`, `psmdb`. `-n` chooses the namespace when the name is in several.
+
+```sh
+dbcanvas k8s why pxc-op pod/cluster1-pxc-2
+```
+
+### `dbcanvas k8s record start|stop|status|export STACK|CLUSTER [FRAME]`
+
+A cluster's changes are recorded while somebody has it open, on the page or with `k8s watch`,
+and for 10 minutes after. `record start` keeps that going with nobody watching, for 2 hours or
+`--for` (1 minute to 48 hours); `record stop` ends it, and `record status` says until when it runs,
+what the recording holds and which recordings of this cluster were kept. A recording holds
+the last 2 hours (or as long as `--for` asked for) and at most 50 MiB.
+
+`record export` writes the recording as a file that Kubernetes States opens on this or any other
+DBCanvas. `--since 30m` takes only the last while, `-o` names the file (`-` for standard
+output), `--name` names the recording, and `--keep` also keeps it here. Secret values are not in it.
+
+```sh
+dbcanvas k8s record start pxc-op --for 8h
+./run-the-test.sh
+dbcanvas k8s record export pxc-op --name 'node drain' -o drain.k8srec.tar.gz
+dbcanvas k8s record stop pxc-op
+```
+
 ## Scripting
 
-- `--json` on `ls`, `status`, `up` and `exec` prints JSON instead of text. `dbcanvas status
+- `--json` on `ls`, `status`, `up`, `exec`, `k8s ls`, `k8s why` and `k8s record` prints JSON instead
+  of text, and on `k8s watch` one JSON object per line. `dbcanvas status
   --json` answers `{"running": false}` without starting the service.
 - `dbcanvas kinds` lists the compose kinds with their options, what they need and their
   `opt.` and `member.` fields, from the binary itself; `--json` prints the same as
@@ -500,6 +600,7 @@ Prints the version.
 | `0` | Success. |
 | `1` | The command failed; the reason is on standard error. `doctor` exits 1 when a check fails. |
 | `2` | A usage error: an unknown command or flag, or missing arguments. |
-| `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`; `perfsim run --wait`: the scenario was aborted. |
+| `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`; `perfsim run --wait`: the scenario was aborted; `k8s watch --until`: not ready within `--timeout`. |
 | `4`, `5` | `perfsim run --wait`: the scenario was invalid, or stopped. |
+| `130` | `k8s watch --until` was stopped with Ctrl-C before it was reached. Without `--until`, Ctrl-C ends it with `0`. |
 | any | `exec` exits with the command's own status (124 when `--timeout` stopped it). |

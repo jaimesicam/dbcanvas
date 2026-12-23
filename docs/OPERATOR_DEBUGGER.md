@@ -63,6 +63,14 @@ Each shows a one-line hint in the panel. On MySQL (Percona Server), **doReconcil
 actually happens. On PostgreSQL, **PostgresCluster Reconcile** is the loop that turns the
 `PostgresCluster` written by `Reconcile` into instances, Patroni and pgBackRest.
 
+## From Kubernetes States, and back
+
+**Operator debugger: its controller** in the menu of an object in [Kubernetes
+States](KUBERNETES_STATES.md#hand-offs), and **Why did this object change?** on a change the operator wrote,
+open this page on the code that handles the object. The debugger keeps no record of past passes, so it
+cannot show the one that made the change. **Stop there** sets a breakpoint for the next pass, and **Force a
+reconcile** makes one now. **Show it in States** leads back to the object.
+
 ## Read the state
 
 | Panel | What it does |

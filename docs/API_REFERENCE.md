@@ -753,9 +753,7 @@ the pod list and pod console are under [Nodes](#nodes).
 | Every object's state at once | `GET …/frames/{fid}/k3d/states` |
 | One container's log (or the previous run's) | `GET …/k3d/states/logs?namespace=&name=&container=&previous=1` |
 | One object as YAML | `GET …/k3d/states/manifest?kind=&namespace=&name=` |
-| States board from a kept cluster-dump | `POST /api/k8sstates/dumps/{did}` |
-| States board from an uploaded cluster-dump | `POST /api/k8sstates/upload` *(multipart)* |
-| From an archive: an object's YAML · a pod's files · any file | `GET /api/k8sstates/archive/manifest?dump=&kind=&namespace=&name=` · `/archive/logs?dump=&namespace=&name=&file=` · `/archive/files?dump=&path=` |
+| The board of [Kubernetes States](#kubernetes-states): reasons, changes, recordings, logs | `/api/k8sstates/…` |
 | RBAC users: list · create · delete | `GET`/`POST …/frames/{fid}/k3d/users` · `POST …/k3d/users/delete` |
 | A kubeconfig for one user | `GET …/k3d/users/{username}/kubeconfig` |
 | TLS Secrets, parsed and checked | `GET …/frames/{fid}/k3d/certs` |
@@ -825,6 +823,162 @@ curl -s -H "$AUTH" $API/stacks/1/frames/k3d-01/k3d/backups |
 started on demand) with the cluster's own backup credentials, and each answer includes
 the command it ran. Listing stops at the next `/` and pages with `after`. A larger
 download is refused with the command to copy it inside the cluster instead.
+
+### Kubernetes States
+
+The board, its recording and everything read from them. See [Kubernetes States](KUBERNETES_STATES.md).
+
+`src` names what is read: `live:<stack id>/<frame id>` for a running cluster of a stack, `kc:<id>` for a
+cluster added by its kubeconfig, `dump:<id>` for a capture, uploaded ones included, and `rec:<id>` for a
+kept recording. Times are milliseconds since 1970 unless said; 0 or absent is now, or an open end. The
+first request for a running cluster starts its recorder, except `GET …/keep`, which starts nothing. A
+capture has no recording: what needs one answers `409` or an empty list.
+
+| Board | API |
+| --- | --- |
+| Everything there is to look at, each with its `src` | `GET /api/k8sstates/sources` |
+| The board, now or at a moment (`dbcanvas k8s ls`) | `GET /api/k8sstates/board?src=[&at=]` |
+| Follow a running cluster (`dbcanvas k8s watch`) | `GET /api/k8sstates/ws?src=` *(WebSocket)* |
+| One object as YAML, secret values masked | `GET /api/k8sstates/object?src=&uid=[&at=]` |
+| Why an object is not healthy (`dbcanvas k8s why`) | `GET /api/k8sstates/why?src=&uid=[&at=]` |
+| Could a pod run on each node | `GET /api/k8sstates/fit?src=&uid=[&at=]` |
+| CPU, memory and volume use over the recording: pod, node or claim | `GET /api/k8sstates/usage?src=&uid=[&from=&to=]` |
+| What the other pages can do with the source | `GET /api/k8sstates/handoff?src=` |
+| What open labs expect to happen on the cluster, and whether it was seen | `GET /api/k8sstates/expected?src=` |
+
+| Changes and time | API |
+| --- | --- |
+| What changed (`dbcanvas k8s watch --no-follow`) · as CSV | `GET /api/k8sstates/entries?src=[&from=&to=&uid=&kind=&quiet=1]` · `GET /api/k8sstates/entries.csv?…` |
+| One change: before, after, difference, who, what followed | `GET /api/k8sstates/entry?src=&seq=` |
+| One object over the recording | `GET /api/k8sstates/history?src=&uid=` |
+| The strip: counts, named bursts, gaps, bookmarks | `GET /api/k8sstates/summary?src=[&from=&to=&n=240]` |
+| What changed since a moment, in one line | `GET /api/k8sstates/away?src=&since=` |
+| Two sources or moments, one over the other | `GET /api/k8sstates/compare?a=[&aAt=]&b=[&bAt=]` |
+| Bookmark a moment · write a note · delete either | `POST /api/k8sstates/bookmark?src=` `{"at", "text"}` · `POST /api/k8sstates/note?src=` `{"uid", "at", "text"}` · `DELETE /api/k8sstates/entry?src=&seq=` |
+| Send a window, a moment or an object to an investigation | `POST /api/k8sstates/evidence?src=` `{"investigation", "from", "to", "at", "uid", "name", "note"}` |
+
+| Recording | API |
+| --- | --- |
+| Whether a cluster is recorded, and what the recording holds (`dbcanvas k8s record status`) | `GET /api/k8sstates/keep?src=` |
+| Keep recording it with nobody watching, or stop (`dbcanvas k8s record start`, `stop`) | `POST /api/k8sstates/keep` `{"src", "on", "minutes"}` |
+| Kept recordings: list · keep one · rename · delete | `GET`/`POST /api/k8sstates/recordings` `{"src", "from", "to", "name"}` · `PATCH`/`DELETE /api/k8sstates/recordings/{rid}` |
+| Export one · import one | `GET /api/k8sstates/recordings/{rid}/export` · `POST /api/k8sstates/recordings/import` *(multipart `file`)* |
+| Tell me when: list · add · delete | `GET`/`POST /api/k8sstates/alarms?src=` · `DELETE /api/k8sstates/alarms?id=` |
+
+| Logs and events | API |
+| --- | --- |
+| Which logs there are, and which to open for an object | `GET /api/k8sstates/logsources?src=[&uid=&at=&seq=]` |
+| Logs, events and changes in time order | `GET /api/k8sstates/stream?src=&sources=[&from=&to=&around=&before=&after=&limit=&q=&level=&events=1&changes=1&quiet=1&scope=&uids=]` |
+| The same, followed | `GET /api/k8sstates/stream/ws?src=&sources=…` *(WebSocket)* |
+| The same, as a text file | `GET /api/k8sstates/stream/download?src=&sources=…` |
+| Read them in Log Summary | `POST /api/k8sstates/stream/logsummary?src=` `{"sources", "from", "to", "events"}` |
+| The operator's code that writes a line | `GET /api/k8sstates/logcode?src=&source=&text=` |
+| Events, grouped by reason and object | `GET /api/k8sstates/events?src=[&ns=&uid=&at=&from=&to=&type=&q=&buckets=40]` |
+
+| Clusters by kubeconfig, and captures | API |
+| --- | --- |
+| The clusters that were added | `GET /api/k8sstates/clusters` |
+| What contexts a kubeconfig has · add one of them | `POST /api/k8sstates/clusters/contexts` `{"kubeconfig"}` · `POST /api/k8sstates/clusters` `{"name", "kubeconfig", "context"}` |
+| Rename, or a new kubeconfig · test · forget | `PUT /api/k8sstates/clusters/{kid}` · `POST /api/k8sstates/clusters/{kid}/check` · `DELETE /api/k8sstates/clusters/{kid}` |
+| Upload a cluster-dump and keep it | `POST /api/k8sstates/upload` *(multipart `file`)* |
+| Board objects of a kept cluster-dump | `POST /api/k8sstates/dumps/{did}` |
+| From an archive: an object's YAML · a pod's files · any file | `GET /api/k8sstates/archive/manifest?dump=&kind=&namespace=&name=` · `GET /api/k8sstates/archive/logs?dump=&namespace=&name=&file=` · `GET /api/k8sstates/archive/files?dump=&path=` |
+
+```sh
+SRC=live:1/k3d-01
+curl -s -H "$AUTH" "$API/k8sstates/board?src=$SRC" | jq -r '.objects[] | select(.tone=="bad") | "\(.kind) \(.name): \(.summary)"'
+curl -s -H "$AUTH" "$API/k8sstates/entries?src=$SRC&from=$(( ($(date +%s) - 600) * 1000 ))" | jq '.entries'
+curl -s -H "$AUTH" -H 'Content-Type: application/json' \
+  -d "{\"src\":\"$SRC\",\"on\":true,\"minutes\":480}" $API/k8sstates/keep
+```
+
+Adding, changing, testing and forgetting a cluster by kubeconfig, and reading its contexts, need the
+owner or a token with the `admin` scope. A kubeconfig is never in an answer.
+
+**A board** is `{at, source, operator, operators[], clusterNamespace, objects[], namespaces[], kinds[],
+edges[], notes{}, roles{}, usage{}, metricsAt, metricsNote, nodes[], risks[], volumes[], operations[],
+warnings[]}`. `notes`, `roles` and `usage` go by `uid`.
+
+| Part | |
+| --- | --- |
+| object | `{uid, kind, namespace, name, tone, summary, owner, ownerUid, createdAt, labels, node, restarts, revision, props[], events[], eventsN, startupN, containers[]}`. `tone` is `ok`, `warn`, `bad`, `done` or empty and comes from the object's own status only. A property is `{key, value, tone}`. `events` are its newest warnings, `eventsN` how many there are, and `startupN` the probe failures of its start, which are in neither. `revision` is a pod's, or the newest of a StatefulSet. |
+| edge | `{from, to, type}`, read "from *type* to": `owns`, `runs on`, `mounts`, `uses`, `selects`, `serves`, `manages`, `made by`, `acts on` |
+| note | `{kind, text, detail, to, n}`: `because`, `affects`, `reason` or `stuck` |
+| role | `{role, writer, text, source, at}`: a database pod's role, whether it takes the writes, and where that was read |
+| usage | CPU in thousandths, memory and volumes in bytes: `cpu`, `cpuReq`, `cpuLimit`, `mem`, `memReq`, `memLimit`, `volUsed`, `volCap`, and the container nearest its limit as `cont`, `contMem`, `contMemLimit` |
+| operation | `{id, kind, title, since, ended, seen, wait, step, steps[], progress, stuck, failed, from, to, past, gapMs, uid, uids[], name, namespace}`. `kind` is `drain`, `update`, `version`, `scale`, `backup`, `restore`, `failover`, `restarts`, `resize` or `certificate`. `seen` false reads "looks like". |
+
+**An entry** of the changes is `{seq, t, op, uid, kind, ns, name, changes[], tone, wasTone, spec, by, byText,
+quiet, text, until, event, ref}`.
+
+- `op` is `add`, `mod` or `del`; `event` for a Kubernetes event; `gap` for a stretch from `t` to `until`
+  that nobody watched; `bookmark`, `note` or `mark` (what DBCanvas wrote: a condition that came true, a
+  capture taken, `Recording stopped`); `base` for what was there when the recording starts. A `gap` with a
+  `kind` is of that kind only.
+- A change is `{key, from, to, tone}`. `spec` says the settings changed. `by` is the program that wrote it
+  and `byText` the same in words. `quiet` is a retry or a counter.
+- A bookmark on an earlier moment has when it was written in `t` and the moment in `until`.
+- `entries` answers `{entries, from, to, bytes, cut, limits}`: `from` and `to` are the ends of the recording,
+  `cut` is true when only the newest 20,000 are in it, and `limits` is `{bytes, ms, entries}`.
+- `entry` answers `{entry, before, after, diff[], diffCut, by, byText, wrote[], changesBefore, followed[],
+  followedCut}`. A line of `diff` is `{op, text, n}` with `op` a space, `-`, `+` or `fold`.
+
+**The WebSocket** sends `hello` (state, recording, viewers, and the kinds that can be watched besides), then
+`board`, then a `delta` for each update: `objects`, `gone`, `entries`, `dropped`, and each other part of the
+board only when it changed, whole. `status`, `recording`, `viewers`, `kinds` and `dbreads` come when those
+change. A `read` token can follow, here and on `stream/ws`. The commands below other than `look` need the
+`write` scope, or control in a shared session; without it the answer is `{type: "refused", cmd, text}`. It
+takes:
+
+| Send | |
+| --- | --- |
+| `{"cmd": "look", "uid", "view"}` | what you have open, for the other viewers |
+| `{"cmd": "keep", "on", "minutes"}` | as `POST …/keep` |
+| `{"cmd": "kind", "kind": "<plural>.<group>", "on"}` | watch another custom resource, for everybody |
+| `{"cmd": "dbreads", "on"}` | ask the databases for their roles, on a cluster of a stack |
+
+**`keep`** answers `{src, label, running, state, text, viewers, recording}`. `running` is whether something
+records now, `state` is `watching`, `sampling` or `reconnecting` with the reason in `text`, and `recording`
+is `{from, to, entries, bytes, keep, keepUntil, limitBytes, limitMs, failed}`. `minutes` is at most 2880,
+and 120 when absent. The `POST` answers once the cluster has been read, or after 40 seconds when it does not
+answer; it is kept recording either way.
+
+**`why`** answers `{uid, lead, body, facts[], fixLead, fixes[], raw[], log, healthy}`. A fact is `{text, tone,
+detail, source, to}`. Each of `fixes` finishes the sentence `fixLead` begins, `raw` holds the messages it was
+read from, and `log` names a log to read next.
+
+**`compare`** answers `{a, b, sameSource, counts, objects[], entries[], leftOut[]}`. Each object also has `state`
+(`same`, `changed`, `added` or `gone`), `wasTone`, `changes[]` and `recreated`. `leftOut` names the kinds that
+only a capture, or only a watched cluster, can hold; they are in neither list.
+
+**`recordings`**: kept recordings take up to 2 GB together. Keeping or importing one that does not fit answers
+`409`.
+
+**`alarms`** takes one condition:
+
+| `kind` | With |
+| --- | --- |
+| `property` | `objKind`, `namespace`, `name`, `key`, `when` (`is`, `not` or `changes`), `value`. `Summary`, `Role` and `Writer` are keys too. |
+| `tone` | `objKind`, `namespace`, `name`, `when` (`ok` or `bad`) |
+| `operation` | `operation`, its id, and `title` |
+| `restart` | `namespace` and `name`, both optional; the name may hold `*` |
+| `object` | `objKind`, `when` (`appears` or `disappears`), `namespace` and `name` optional |
+
+`then` is `capture` or `stop` (end keep recording), and `repeat` keeps it after it came true. The answer says
+`already` when it is true now: then it waits for the next time.
+
+**`stream`** reads the newest lines, or those `around` a moment, `from`…`to`, or a page `before` or `after` a
+cursor.
+
+- `sources` is a comma-separated list of `<namespace>/<pod>/<container>`, with `:previous` for the run before
+  the last restart. On a capture the third part is a file of the pod. At most 40.
+- `limit` is 500, at most 5,000. `level` is `warn` or `error`, and worse. `q` is plain text, or `/…/` for a
+  regular expression. `scope` says whose events and changes: `related`, `ns` (default) or `all`.
+- It answers `{rows[], older, newer, from, to, sources[], notes[], clocks, untimed[], operator, levels}`. A row
+  is `{id, t, src, kind, level, text, json, read, uid, …}`, `t` in milliseconds with decimals. `older` and
+  `newer` are the cursors.
+- A container that cannot be read is a note in the answer, not an error.
+- The socket sends `hello`, `rows`, `source` and `note`, and takes nothing.
 
 ## All in One
 
@@ -1328,7 +1482,7 @@ Workload health, custom-resource status and operator errors from a
 | Capture and analyse in one request | `POST …/frames/{fid}/k3d/opsummary` |
 | Analyse a kept cluster-dump | `POST /api/opsummary/dumps/{did}` |
 | Every kept cluster-dump | `GET /api/opsummary/dumps` |
-| Upload a cluster-dump | `POST /api/opsummary/upload` *(multipart)* |
+| Upload a cluster-dump, analyse it and keep it | `POST /api/opsummary/upload` *(multipart)* |
 
 ## Diagnostic captures
 
@@ -1345,7 +1499,7 @@ Workload health, custom-resource status and operator errors from a
 | Start pg_gather · status · report | `POST …/nodes/{nid}/pggather` · `GET …/pggather` · `GET …/pggather/download` |
 | Start a Kubernetes cluster-dump · status | `POST`/`GET …/frames/{fid}/k3d/collect` |
 | Kept cluster-dumps for this cluster | `GET …/frames/{fid}/k3d/collect/dumps` |
-| Download · delete a kept cluster-dump | `GET /api/k8sdumps/{did}/download` · `DELETE /api/k8sdumps/{did}` |
+| Download · name · delete a kept or uploaded cluster-dump | `GET /api/k8sdumps/{did}/download` · `POST /api/k8sdumps/{did}/note` `{"note"}` · `DELETE /api/k8sdumps/{did}` |
 
 Kept archives outlive the node they came from, so you can compare before and after a
 node is recreated.

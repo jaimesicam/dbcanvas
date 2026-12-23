@@ -94,6 +94,11 @@ Passwords and stack secrets in the database are encrypted with the key in
 without it the database cannot be read. `dbcanvas rotate-key` re-encrypts everything under a new
 key. See [Configuration](CONFIGURATION.md#the-encryption-key).
 
+A kubeconfig added to [Kubernetes States](KUBERNETES_STATES.md#a-cluster-by-its-kubeconfig) is a
+credential: it is cut down to one context, encrypted the same way, never sent back, and only used to
+read. The recordings of Kubernetes clusters are files in the data folder. Secret values never reach them,
+and passwords in other objects are masked where a name gives them away.
+
 ## Exported ports
 
 Ports a node exports to the host are published on `127.0.0.1` (`CONTAINER_BIND_IP`). Setting

@@ -84,6 +84,10 @@ What to know about where the capture runs:
   tcpdump's tap point are never recorded. To see retransmissions and gaps at the server,
   inject loss on the client.
 
+**A pod.** In [Kubernetes States](KUBERNETES_STATES.md#hand-offs), **Packets: record this pod** opens this page
+filled in for a pod: its node, and a filter for its address. With a peer it is a path with one tap on the
+node of each.
+
 ## Decode a capture file you already have
 
 1. Click **Upload a capture**.

@@ -154,7 +154,7 @@ Most endpoints take and return JSON. The catalogue marks the others:
 | `403` | not permitted: a token scope or limit too narrow, an endpoint that refuses tokens, a control-socket-only endpoint, or a cross-site request |
 | `404` | no such stack, node, capture or token — or no such endpoint (a mistyped path, or the right path with the wrong method) |
 | `409` | wrong state for the request, for example the node is not running, or a stack name already in use |
-| `410` | the stack was deleted: `deleted` says when; kept 30 days. Also an uploaded Kubernetes archive or capture file that is no longer held |
+| `410` | the stack was deleted: `deleted` says when; kept 30 days. Also a Kubernetes capture or kept recording whose files are missing |
 | `421` | the request was addressed to a host name other than the port's own |
 | `502` | a node, Docker or an outside service did not answer |
 
