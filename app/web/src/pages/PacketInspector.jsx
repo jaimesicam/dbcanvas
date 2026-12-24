@@ -483,7 +483,7 @@ export default function PacketInspector() {
           ? 'tcpdump runs on every tapped node at once, each on the interface carrying its stack address (on every interface, -i any, where DBCanvas\'s own tools connect from inside the node, as on macOS), and the files are read as one capture on one clock.'
           : 'tcpdump runs inside the database node, the only place that sees what the server actually received: on the interface carrying its stack address, or on every interface (-i any) where DBCanvas\'s own tools connect from inside the node, as on macOS.'}
         action={
-          <Button variant="subtle" size="sm" onClick={() => setUploadOpen((v) => !v)} disabled={busy}>
+          <Button variant="subtle" size="sm" className="shrink-0 whitespace-nowrap" onClick={() => setUploadOpen((v) => !v)} disabled={busy}>
             <Icon.Upload size={14} /> Upload a capture
           </Button>
         }

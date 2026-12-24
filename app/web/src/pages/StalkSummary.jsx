@@ -1298,7 +1298,7 @@ function EventsCard({ events, dropped, errorLane }) {
   const tone = { crit: 'text-danger', warn: 'text-warning' }
   const shown = all ? events : events.slice(0, 12)
   return (
-    <Card title="Events" subtitle={`${events.length}${dropped ? '+' : ''} things that happened during the capture, from the status counters — marked on the charts below`}>
+    <Card title="Events" subtitle={`${events.length}${dropped ? '+' : ''} ${events.length === 1 && !dropped ? 'thing' : 'things'} that happened during the capture, from the status counters — marked on the charts below`}>
       <div className="p-3 text-xs">
         <table className="w-full">
           <tbody>
