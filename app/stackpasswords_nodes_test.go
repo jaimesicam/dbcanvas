@@ -218,7 +218,7 @@ func TestStackNodePasswordsVMHasNoDockerCommand(t *testing.T) {
 func TestStackNodePasswordsAllInOne(t *testing.T) {
 	t.Setenv("VALKEY_PASSWORD", "Pw~valkey")
 	design := `{"nodes":[{"id":"a","type":"aio","label":"box","aioInstances":[{"id":"1","kind":"pxc","name":"pxc01","members":2},
-	 {"id":"2","kind":"pg","name":"pg01","rootPassword":"Pw~own"},{"id":"3","kind":"valkey","name":"vk01"},{"id":"4","kind":"haproxy","name":"ha01"}]}]}`
+	 {"id":"2","kind":"pg","name":"pg01","rootPassword":"Pw~ignored"},{"id":"3","kind":"valkey","name":"vk01"},{"id":"4","kind":"haproxy","name":"ha01"}]}]}`
 	var n designNode
 	if n = buildDoc(Stack{Design: []byte(design)}).Nodes[0]; len(n.AIOInstances) != 4 {
 		t.Fatalf("the design's instances were not read: %+v", n)
@@ -227,15 +227,25 @@ func TestStackNodePasswordsAllInOne(t *testing.T) {
 	for i := range cfg.Instances {
 		cfg.Instances[i].Ready = true
 	}
+	// What an older node recorded: the MySQL family's only.
 	g := stackPwTestGroups(t, design, stackPwDeploy{node: "a", config: cfg, secrets: stackPwTestMySQL("rec")})
 	if len(g) != 3 || g[0].Name != "box / pxc01" || g[0].Kind != "PXC · 2 members" || g[1].Name != "box / pg01" || g[2].Name != "box / vk01" {
 		t.Fatalf("groups: %+v", g)
 	}
-	if x := stackPwFind(t, g[1], "postgres"); x.Password != "Pw~own" || strings.Contains(x.Use, stackPwFromSettings) {
-		t.Errorf("the instance's own password: %+v", x)
+	if x := stackPwFind(t, g[1], "postgres"); x.Password != pgFamilySecrets().SuperPassword || !strings.Contains(x.Use, stackPwFromSettings) {
+		t.Errorf("a password that is not recorded says so, and the design's is not used: %+v", x)
 	}
 	if x := stackPwFind(t, g[2], "default"); x.Password != "Pw~valkey" || !strings.Contains(x.Use, stackPwFromSettings) {
 		t.Errorf("a password that is not recorded says so: %+v", x)
+	}
+	rec := aioFamilySecrets()
+	rec.PGSuperPassword, rec.ValkeyPassword = "Pw~recPG", "Pw~recValkey"
+	g = stackPwTestGroups(t, design, stackPwDeploy{node: "a", config: cfg, secrets: rec})
+	if x := stackPwFind(t, g[1], "postgres"); x.Password != "Pw~recPG" || strings.Contains(x.Use, stackPwFromSettings) {
+		t.Errorf("a recorded password: %+v", x)
+	}
+	if x := stackPwFind(t, g[2], "default"); x.Password != "Pw~recValkey" || strings.Contains(x.Use, stackPwFromSettings) {
+		t.Errorf("a recorded password: %+v", x)
 	}
 	if g := stackPwTestGroups(t, design); len(g) != 1 || g[0].State != stackPwUndeployed {
 		t.Errorf("before deploy: %+v", g)
@@ -267,11 +277,13 @@ var stackPwCoverage = map[string]struct {
 	left     map[string]string // fields that are not listed, and why
 	leftType string            // why none of it is
 }{
-	"pxcSecrets":      {sample: pxcSecrets{}, node: "ps"},
-	"pgSecrets":       {sample: pgSecrets{}, node: "patroni"},
+	"aioSecrets": {sample: aioSecrets{}, node: "aio", left: map[string]string{
+		"ClusterCheckUser": "aioMySQLBaseline makes no such account", "ClusterCheckPassword": "aioMySQLBaseline makes no such account"}},
+	"pxcSecrets":      {sample: pxcSecrets{}, node: "ps", config: map[string]any{"monitoredBy": "pmm.example.net"}},
+	"pgSecrets":       {sample: pgSecrets{}, node: "patroni", config: map[string]any{"monitoredBy": "pmm.example.net"}},
 	"proxysqlSecrets": {sample: proxysqlSecrets{}, node: "proxysql"},
 	"pmmSecrets":      {sample: pmmSecrets{}, node: "pmm"},
-	"valkeySecrets":   {sample: valkeySecrets{}, node: "valkey"},
+	"valkeySecrets":   {sample: valkeySecrets{}, node: "valkey", config: map[string]any{"monitoredBy": "pmm.example.net"}},
 	"keycloakSecrets": {sample: keycloakSecrets{}, node: "keycloak"},
 	"sambaSecrets":    {sample: sambaSecrets{}, node: "sambaad"},
 	"seaweedSecrets":  {sample: seaweedSecrets{}, node: "seaweedfs"},
@@ -373,25 +385,37 @@ func TestStackNodePasswordsCoversEverySecret(t *testing.T) {
 			t.Fatalf("%s is given a %s", name, v.Type().Name())
 		}
 		want := map[string][]string{}
-		for i := range v.NumField() {
-			f := v.Type().Field(i)
+		for _, f := range reflect.VisibleFields(v.Type()) {
+			if f.Anonymous {
+				continue // its fields are among these
+			}
+			to := v.FieldByIndex(f.Index)
 			switch f.Type.Kind() {
 			case reflect.String:
 				want[f.Name] = []string{"V~" + f.Name}
-				v.Field(i).SetString(want[f.Name][0])
+				to.SetString(want[f.Name][0])
 			case reflect.Slice:
 				want[f.Name] = []string{"V~" + f.Name + "1", "V~" + f.Name + "2"}
-				v.Field(i).Set(reflect.ValueOf(want[f.Name]))
+				to.Set(reflect.ValueOf(want[f.Name]))
 			case reflect.Int:
-				v.Field(i).SetInt(3)
+				to.SetInt(3)
 			default:
 				t.Fatalf("%s.%s is a %s, which this test cannot fill in", name, f.Name, f.Type)
+			}
+		}
+		read := stackPwReaders[c.node]
+		if c.node == "aio" { // an instance of each product, on one node
+			read = func(p stackPwNode) (l stackPwList) {
+				for _, kind := range []string{"ps", "patroni", "psmdb", "valkey", "proxysql"} {
+					l = append(l, stackPwAIOAccounts(p, aioInstanceRuntime{Inst: kind + "01", Kind: kind}, aioInstance{Kind: kind, PMMNodeID: "pm"})...)
+				}
+				return l
 			}
 		}
 		p := newStackPwNode(designNode{ID: "n", Type: c.node}, Deployment{StackID: 1, NodeID: "n", ContainerID: "c0",
 			Config: mustJSON(c.config), Secrets: mustJSON(v.Interface())}, func(string, string) bool { return true })
 		var listed []string
-		for _, x := range stackPwReaders[c.node](p) {
+		for _, x := range read(p) {
 			listed = append(listed, x.User, x.Password)
 		}
 		for field, values := range want {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -81,7 +82,7 @@ func aioMongoMajorVersion(n designNode) (major, version string) {
 
 // aioProvisionMongo installs the MongoDB package set once, then brings up every
 // MongoDB instance and initiates any replica sets / sharded clusters.
-func (a *App) aioProvisionMongo(ctx context.Context, st Stack, n designNode, doc designDoc, id string, cfg aioConfig, fresh map[string]bool, sec pxcSecrets, pr *pxcProg, base, span int) error {
+func (a *App) aioProvisionMongo(ctx context.Context, st Stack, n designNode, doc designDoc, id string, cfg aioConfig, fresh map[string]bool, sec aioSecrets, pr *pxcProg, base, span int) error {
 	major, version := aioMongoMajorVersion(n)
 	dist := aioMongoDist(n)
 	instScript, env, what := mongoInstallStep(dist, n.OS, major, version, "")
@@ -152,6 +153,12 @@ func (a *App) aioProvisionMongo(ctx context.Context, st Stack, n designNode, doc
 	// user only applies before any user exists, and on a replica set it must run
 	// against the PRIMARY.
 	for _, in := range n.AIOInstances {
+		key := aioSanitizeInst(in.Name)
+		if !slices.ContainsFunc(members, func(m aioInstanceRuntime) bool {
+			return fresh[m.Inst] && firstNonEmpty(m.Group, m.Inst) == key
+		}) {
+			continue // already up, with its admin
+		}
 		switch in.Kind {
 		case "psmdb":
 			if err := a.aioMongoStandaloneAdmin(ctx, id, in, cfg, sec, pr, base+(span*2)/3); err != nil {
@@ -375,7 +382,7 @@ func aioMongoRSConfig(rs string, members []aioInstanceRuntime, configsvr bool) s
 }
 
 // aioMongoStandaloneAdmin creates the root user on a standalone instance.
-func (a *App) aioMongoStandaloneAdmin(ctx context.Context, id string, in aioInstance, cfg aioConfig, sec pxcSecrets, pr *pxcProg, pct int) error {
+func (a *App) aioMongoStandaloneAdmin(ctx context.Context, id string, in aioInstance, cfg aioConfig, sec aioSecrets, pr *pxcProg, pct int) error {
 	inst := aioSanitizeInst(in.Name)
 	var m aioInstanceRuntime
 	for _, x := range cfg.Instances {
@@ -387,21 +394,18 @@ func (a *App) aioMongoStandaloneAdmin(ctx context.Context, id string, in aioInst
 		return nil
 	}
 	pr.phase("Creating MongoDB admin user on "+inst, pct)
-	return a.aioMongoCreateAdmin(ctx, id, m.Ports.Client, in, sec, pr)
+	return a.aioMongoCreateAdmin(ctx, id, m.Ports.Client, sec, pr)
 }
 
-// aioMongoAdminPassword is the admin password of an All-in-One MongoDB instance that sets none
-// of its own: MONGODB_ADMIN_PASSWORD, as on every other MongoDB node.
+// aioMongoAdminPassword is the admin password a new All-in-One node gives its MongoDB
+// instances: MONGODB_ADMIN_PASSWORD, as on every other MongoDB node.
 func aioMongoAdminPassword() string { return envOr("MONGODB_ADMIN_PASSWORD", "admin_password") }
 
 // aioMongoCreateAdmin creates the root admin user via the localhost exception.
-func (a *App) aioMongoCreateAdmin(ctx context.Context, id string, port int, in aioInstance, sec pxcSecrets, pr *pxcProg) error {
-	pw := strings.TrimSpace(in.RootPassword)
-	if pw == "" {
-		pw = aioMongoAdminPassword()
-	}
+func (a *App) aioMongoCreateAdmin(ctx context.Context, id string, port int, sec aioSecrets, pr *pxcProg) error {
+	user, pw, _ := sec.mongoAdmin()
 	if err := a.runStep(ctx, id, aioMongoCreateAdminScript, []string{
-		fmt.Sprintf("PORT=%d", port), "ADMIN_USER=admin", "ADMIN_PW=" + pw,
+		fmt.Sprintf("PORT=%d", port), "ADMIN_USER=" + user, "ADMIN_PW=" + pw,
 	}, pr.logln); err != nil {
 		return fmt.Errorf("create admin user on port %d: %w", port, err)
 	}
@@ -410,7 +414,7 @@ func (a *App) aioMongoCreateAdmin(ctx context.Context, id string, port int, in a
 }
 
 // aioMongoInitRS initiates a plain replica set and creates its admin user.
-func (a *App) aioMongoInitRS(ctx context.Context, id string, in aioInstance, cfg aioConfig, sec pxcSecrets, pr *pxcProg, pct int) error {
+func (a *App) aioMongoInitRS(ctx context.Context, id string, in aioInstance, cfg aioConfig, sec aioSecrets, pr *pxcProg, pct int) error {
 	group := aioSanitizeInst(in.Name)
 	var members []aioInstanceRuntime
 	for _, m := range cfg.Instances {
@@ -427,7 +431,7 @@ func (a *App) aioMongoInitRS(ctx context.Context, id string, in aioInstance, cfg
 	}
 	// The admin user must be created on the PRIMARY, which rs.initiate makes the
 	// first member.
-	return a.aioMongoCreateAdmin(ctx, id, members[0].Ports.Client, in, sec, pr)
+	return a.aioMongoCreateAdmin(ctx, id, members[0].Ports.Client, sec, pr)
 }
 
 // aioMongoRunInit runs rs.initiate on the first member and waits for a PRIMARY.
@@ -447,7 +451,7 @@ func (a *App) aioMongoRunInit(ctx context.Context, id, rs string, members []aioI
 // aioMongoInitSharded assembles a sharded cluster: initiate the config replica
 // set, initiate each shard's replica set, create the admin user through mongos,
 // then add every shard.
-func (a *App) aioMongoInitSharded(ctx context.Context, id string, in aioInstance, cfg aioConfig, sec pxcSecrets, pr *pxcProg, pct int, startRouters func() error) error {
+func (a *App) aioMongoInitSharded(ctx context.Context, id string, in aioInstance, cfg aioConfig, sec aioSecrets, pr *pxcProg, pct int, startRouters func() error) error {
 	group := aioSanitizeInst(in.Name)
 	var mongos, config []aioInstanceRuntime
 	for _, m := range cfg.Instances {
@@ -483,14 +487,11 @@ func (a *App) aioMongoInitSharded(ctx context.Context, id string, in aioInstance
 
 	// The admin user is created through mongos, which stores it in the CONFIG
 	// servers — so it authenticates on the router and on every config member.
-	if err := a.aioMongoCreateAdmin(ctx, id, mongos[0].Ports.Client, in, sec, pr); err != nil {
+	if err := a.aioMongoCreateAdmin(ctx, id, mongos[0].Ports.Client, sec, pr); err != nil {
 		return err
 	}
 
-	pw := strings.TrimSpace(in.RootPassword)
-	if pw == "" {
-		pw = aioMongoAdminPassword()
-	}
+	user, pw, _ := sec.mongoAdmin()
 	var specs []string
 	for i := 0; i < len(shards); i++ {
 		var hosts []string
@@ -501,7 +502,7 @@ func (a *App) aioMongoInitSharded(ctx context.Context, id string, in aioInstance
 	}
 	if err := a.runStep(ctx, id, aioMongoAddShardsScript, []string{
 		fmt.Sprintf("PORT=%d", mongos[0].Ports.Client),
-		"ADMIN_USER=admin", "ADMIN_PW=" + pw,
+		"ADMIN_USER=" + user, "ADMIN_PW=" + pw,
 		"SHARDS=" + strings.Join(specs, " "),
 	}, pr.logln); err != nil {
 		return fmt.Errorf("add shards to %s: %w", in.Name, err)
@@ -519,7 +520,7 @@ func (a *App) aioMongoInitSharded(ctx context.Context, id string, in aioInstance
 	// shard's secondaries. The classic frame does the same thing, later, when it
 	// creates the PMM user (mongoPMMUserScript).
 	for i := 0; i < len(shards); i++ {
-		if err := a.aioMongoCreateAdmin(ctx, id, shards[i][0].Ports.Client, in, sec, pr); err != nil {
+		if err := a.aioMongoCreateAdmin(ctx, id, shards[i][0].Ports.Client, sec, pr); err != nil {
 			return fmt.Errorf("shard %d of %s: %w", i, in.Name, err)
 		}
 	}

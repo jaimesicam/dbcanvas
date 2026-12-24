@@ -133,15 +133,14 @@ type designNode struct {
 	// my.cnf (mysqltuning.go). A cluster's members take them from the frame.
 	mysqlTuning
 	// Standalone Percona Server node fields (Type=="ps"; ignored by other types).
-	PSMajor      string `json:"psMajor"`      // Percona Server "8.0" | "8.4"
-	PSVersion    string `json:"psVersion"`    // minor; "" → latest
-	GTID         bool   `json:"gtid"`         // enable GTID
-	RootPassword string `json:"rootPassword"` // "" → auto-generated
+	PSMajor      string `json:"psMajor"`   // Percona Server "8.0" | "8.4"
+	PSVersion    string `json:"psVersion"` // minor; "" → latest
+	GTID         bool   `json:"gtid"`      // enable GTID
 	CertTTLValue int    `json:"certTtlValue"`
 	CertTTLUnit  string `json:"certTtlUnit"`
 	// MariaDB node fields (Type=="mariadb" standalone; the "mariadbrepl" and
 	// "mariadbgalera" members take these from their frame). Reuses OS/OSVersion/Arch,
-	// GTID, RootPassword, PMMNodeID, UseProxy, GenerateCert/CertTTL and export above.
+	// GTID, PMMNodeID, UseProxy, GenerateCert/CertTTL and export above.
 	// Packages come from mariadb.org, whose repo is per major series.
 	MariaDBMajor   string `json:"mariadbMajor"`   // "10.6" | "10.11" | "11.4" | "11.8" | "12.3" | "13.0" | "13.1" | "13.2"| "10.11" | "11.4" | "11.8" | "12.3"
 	MariaDBVersion string `json:"mariadbVersion"` // minor; "" → latest
@@ -159,7 +158,7 @@ type designNode struct {
 	MySQLCEMajor   string `json:"mysqlceMajor"`   // "8.0" | "8.4"
 	MySQLCEVersion string `json:"mysqlceVersion"` // minor; "" → latest
 	// Standalone PS MongoDB node fields (Type=="psm"; reuses OS/OSVersion/Arch,
-	// RootPassword (admin pw), PMMNodeID, UseProxy, GenerateCert/CertTTL, export above).
+	// PMMNodeID, UseProxy, GenerateCert/CertTTL, export above).
 	PSMDBMajor   string `json:"psmdbMajor"`   // "6.0" | "7.0" | "8.0"
 	PSMDBVersion string `json:"psmdbVersion"` // minor; "" → latest
 	// MCACredentials adds the two MClusterAdmin accounts — madmin and madmin-ro —
@@ -185,7 +184,7 @@ type designNode struct {
 	VNCUser     string `json:"vncUser"`     // sudo login + VNC user ("" → "dbadmin")
 	VNCPassword string `json:"vncPassword"` // desktop/VNC password ("" → VNC_PASSWORD; capped at 8 chars)
 	// Valkey node fields (Type=="valkey" standalone / "valkeycluster" members). Reuses
-	// OS/OSVersion/Arch, RootPassword (default-user password), PMMNodeID, UseProxy,
+	// OS/OSVersion/Arch, PMMNodeID, UseProxy,
 	// ExportEnabled/HostPort above. Installed via percona-release (valkey-91 repo),
 	// not a pulled image.
 	ValkeyMajor   string `json:"valkeyMajor"`   // Valkey "9.1"
@@ -210,7 +209,7 @@ type designNode struct {
 	TLS bool `json:"tls"`
 	// Standalone PostgreSQL node fields (Type=="pg"; a single PostgreSQL instance,
 	// optionally backed up to SeaweedFS S3 via pgBackRest). Reuses OS/OSVersion/Arch,
-	// RootPassword (postgres superuser pw), PMMNodeID, UseProxy, GenerateCert/CertTTL,
+	// PMMNodeID, UseProxy, GenerateCert/CertTTL,
 	// ExportEnabled/ExportHostPort above.
 	PGMajor         string `json:"pgMajor"`         // Percona PostgreSQL "13".."19"
 	PGVersion       string `json:"pgVersion"`       // minor; "" → latest
@@ -321,7 +320,7 @@ type designNode struct {
 	// the stack entirely (elsewhere on the host, on the LAN, or a managed
 	// instance). SSDSN, when set, is handed to the driver verbatim and beats
 	// every other field — the escape hatch for a connection string dbcanvas
-	// does not model. SSPassword is stored the same way the RootPassword field
+	// does not model. SSPassword is stored the same way the VNCPassword field
 	// above already is; provisionStockSim moves it into the deployment's
 	// secrets and keeps it out of the non-secret config the node panel renders.
 	// SSAIONode and SSAIOInstance are the third connection mode. An All in One
@@ -399,7 +398,7 @@ type designNode struct {
 	// the target an association line reaches; "aio" an instance on an All in One
 	// node (PSAIONode, PSAIOInstance: the declared name, every member of a
 	// cluster instance included); "manual" one server by address, inside the
-	// stack or outside it. PSPassword is stored as RootPassword is and kept out
+	// stack or outside it. PSPassword is stored as VNCPassword is and kept out
 	// of exported templates. PSDatabase, on PostgreSQL, is a database to work in
 	// (in a perfsim schema) for an account that cannot create one. PSSplitReads
 	// sends the workload's reads to an HAProxy target's read port.
@@ -535,16 +534,15 @@ type designFrame struct {
 	W            float64 `json:"w"`
 	H            float64 `json:"h"`
 	// PXC cluster config.
-	OS           string `json:"os"`                // os family: "oraclelinux" | "ubuntu"
-	OSVersion    string `json:"osVersion"`         // e.g. "9" | "24.04"
-	Arch         string `json:"arch"`              // "amd64" | "arm64"
-	Runtime      string `json:"runtime,omitempty"` // "" or "docker", "vm": where its members run
-	SELinux      string `json:"selinux,omitempty"` // "", "enforcing", "permissive": its VM members' mode
-	PXCMajor     string `json:"pxcMajor"`          // "8.0" | "8.4" | "9.7"
-	PXCVersion   string `json:"pxcVersion"`        // minor (e.g. 8.0.45-36.1); "" → latest
-	RootPassword string `json:"rootPassword"`      // "" → auto-generated
-	PMMNodeID    string `json:"pmmNodeId"`         // PMM node that monitors this cluster (optional)
-	UseProxy     bool   `json:"useProxy"`          // route egress via the Intranet Squid proxy
+	OS         string `json:"os"`                // os family: "oraclelinux" | "ubuntu"
+	OSVersion  string `json:"osVersion"`         // e.g. "9" | "24.04"
+	Arch       string `json:"arch"`              // "amd64" | "arm64"
+	Runtime    string `json:"runtime,omitempty"` // "" or "docker", "vm": where its members run
+	SELinux    string `json:"selinux,omitempty"` // "", "enforcing", "permissive": its VM members' mode
+	PXCMajor   string `json:"pxcMajor"`          // "8.0" | "8.4" | "9.7"
+	PXCVersion string `json:"pxcVersion"`        // minor (e.g. 8.0.45-36.1); "" → latest
+	PMMNodeID  string `json:"pmmNodeId"`         // PMM node that monitors this cluster (optional)
+	UseProxy   bool   `json:"useProxy"`          // route egress via the Intranet Squid proxy
 	// RepositoryNodeID: the Repository node the members install Percona packages from — or, on a
 	// K3D frame, pull images through (registries.yaml) and take the operator source from.
 	RepositoryNodeID string `json:"repositoryNodeId"`
@@ -576,13 +574,13 @@ type designFrame struct {
 	ProxySQLSource  string `json:"proxysqlSource"`  // "" | "upstream-admin" | "upstream-native" (proxysqlsource.go)
 	Mode            string `json:"mode"`            // "singlewrite" | "loadbal"
 	// MySQL replication frame config (Type=="mysql"; reuses OS/OSVersion/Arch,
-	// RootPassword, PMMNodeID, OrchestratorNodeID, UseProxy, GTID, GenerateCert/CertTTL
+	// PMMNodeID, OrchestratorNodeID, UseProxy, GTID, GenerateCert/CertTTL
 	// above).
 	PSMajor   string `json:"psMajor"`   // Percona Server "8.0" | "8.4"
 	PSVersion string `json:"psVersion"` // minor; "" → latest
 	ReplMode  string `json:"replMode"`  // mysql: "async"|"semisync" · innodb: "innodbcluster"|"groupreplication"
 	// MariaDB frame config (Type=="mariadbrepl" replication | "mariadbgalera"
-	// Galera). Reuses OS/OSVersion/Arch, RootPassword, PMMNodeID,
+	// Galera). Reuses OS/OSVersion/Arch, PMMNodeID,
 	// OrchestratorNodeID, UseProxy, GTID, ReplMode, GenerateCert/CertTTL above.
 	MariaDBMajor   string `json:"mariadbMajor"`   // "10.6" | "10.11" | "11.4" | "11.8" | "12.3" | "13.0" | "13.1" | "13.2"| "10.11" | "11.4" | "11.8" | "12.3"
 	MariaDBVersion string `json:"mariadbVersion"` // minor; "" → latest
@@ -599,12 +597,12 @@ type designFrame struct {
 	MySQLCEMajor   string `json:"mysqlceMajor"`   // "8.0" | "8.4"
 	MySQLCEVersion string `json:"mysqlceVersion"` // minor; "" → latest
 	// InnoDB / Group Replication frame config (Type=="innodb"; reuses OS/OSVersion/
-	// Arch, RootPassword, PMMNodeID, UseProxy, GenerateCert/CertTTL, ReplMode above;
+	// Arch, PMMNodeID, UseProxy, GenerateCert/CertTTL, ReplMode above;
 	// GTID is always on). The Percona Server version comes from the PDPS repo.
 	PDPSRepo    string `json:"pdpsRepo"`    // percona-release repo, e.g. "pdps-84-lts"
 	MySQLRouter bool   `json:"mysqlRouter"` // install + run MySQL Router on each member
 	// PS MongoDB Sharded Cluster frame config (Type=="psmdb"; reuses OS/OSVersion/
-	// Arch, RootPassword, PMMNodeID, UseProxy, GenerateCert/CertTTL above). Fixed
+	// Arch, PMMNodeID, UseProxy, GenerateCert/CertTTL above). Fixed
 	// topology per setup; no replication config.
 	PSMDBMajor   string `json:"psmdbMajor"`   // "6.0" | "7.0" | "8.0"
 	PSMDBVersion string `json:"psmdbVersion"` // minor (e.g. 8.0.26-11); "" → latest
@@ -625,7 +623,7 @@ type designFrame struct {
 	// cluster (bighole.go).
 	BigHole bool `json:"bigHole"`
 	// Patroni PostgreSQL cluster frame config (Type=="patroni"; reuses OS/OSVersion/
-	// Arch, RootPassword (postgres superuser pw), PMMNodeID, UseProxy, GenerateCert/
+	// Arch, PMMNodeID, UseProxy, GenerateCert/
 	// CertTTL above). Each member co-locates PostgreSQL + Patroni + an etcd member.
 	PGMajor   string `json:"pgMajor"`   // Percona PostgreSQL "13".."19"
 	PGVersion string `json:"pgVersion"` // minor (e.g. 16.4); "" → latest
@@ -664,7 +662,7 @@ type designFrame struct {
 	// role-change callback actually fired.
 	EnableRoleChangeCallback bool `json:"enableRoleChangeCallback"`
 	// repmgr PostgreSQL cluster frame config (Type=="repmgr"; reuses OS/OSVersion/Arch,
-	// RootPassword (postgres superuser pw), PMMNodeID, UseProxy, GenerateCert/CertTTL,
+	// PMMNodeID, UseProxy, GenerateCert/CertTTL,
 	// PGMajor/PGVersion above). Each member runs PostgreSQL + repmgr (streaming
 	// replication + repmgrd failover); backups go to Barman cloud (→ SeaweedFS S3).
 	UseBarman bool `json:"useBarman"` // configure Barman cloud → SeaweedFS S3 (uses SeaweedFSNodeID)
@@ -681,7 +679,7 @@ type designFrame struct {
 	// into a full-mesh active-active (multi-master) logical-replication topology. No
 	// extra fields — the demo database + git ref are fixed/env-driven (see spock.go).
 	// Valkey cluster frame config (Type=="valkeycluster"; reuses OS/OSVersion/Arch,
-	// RootPassword (default-user password), PMMNodeID, UseProxy above). Installed via
+	// PMMNodeID, UseProxy above). Installed via
 	// percona-release (valkey-91 repo), not a pulled image. 3–7 shards, each a primary
 	// with ValkeyReplicas replicas (0–2).
 	ValkeyReplicas int `json:"valkeyReplicas"` // replicas per shard: 0 (all primaries), 1 or 2; locked once deployed

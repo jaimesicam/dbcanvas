@@ -75,10 +75,19 @@ type pxcSecrets struct {
 	// fields live here. See app/orchestrator.go.
 	OrchestratorUser     string `json:"orchestratorUser"`
 	OrchestratorPassword string `json:"orchestratorPassword"` // from ORCHESTRATOR_PASSWORD env
+	// PMMPassword is that of the 'pmm' account PMM reads the server with, made only where the server
+	// is monitored. "" on a node deployed before it was recorded (pmmAccountPassword).
+	PMMPassword string `json:"pmmUserPassword,omitempty"`
 }
 
 func pxcImage(os, osVersion, arch string) string {
 	return "dbcanvas-systemd:" + os + "-" + osVersion + "-" + archOr(arch) + "-" + imageRelease()
+}
+
+// pmmAccountPassword is the password of the account PMM reads a database with: the one its deployment
+// recorded, or the setting's for a new node and for one deployed before it was recorded.
+func pmmAccountPassword(recorded string) string {
+	return firstNonEmpty(recorded, envOr("PMM_PASSWORD", "pmm_password"))
 }
 
 // mysqlFamilySecrets builds the credential set for any MySQL-family engine (PXC,
@@ -97,6 +106,7 @@ func mysqlFamilySecrets() pxcSecrets {
 		ClusterUser: "cluster", ClusterPassword: envOr("CLUSTER_PASSWORD", "cluster_password"),
 		ClusterCheckUser: "clustercheck", ClusterCheckPassword: envOr("CLUSTERCHECK_PASSWORD", "cluster_password"),
 		OrchestratorUser: "orchestrator", OrchestratorPassword: envOr("ORCHESTRATOR_PASSWORD", "orchestrator_password"),
+		PMMPassword: pmmAccountPassword(""),
 	}
 }
 
@@ -975,7 +985,7 @@ func pxcPMMEnv(pmmFQDN, pmmUser, pmmPass string, sec pxcSecrets, node string) []
 		// DB_USER/DB_PW are root, used to create the dedicated 'pmm' account;
 		// PMM_PW is that account's password (PMM connects as 'pmm').
 		"DB_USER=" + dbUser, "DB_PW=" + sec.RootPassword,
-		"PMM_PW=" + envOr("PMM_PASSWORD", "pmm_password"),
+		"PMM_PW=" + pmmAccountPassword(sec.PMMPassword),
 		"NODE=" + node,
 	}
 }

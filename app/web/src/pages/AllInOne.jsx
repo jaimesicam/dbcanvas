@@ -861,63 +861,64 @@ const ENGINE_OF = { mysql: 'mysql', postgres: 'postgres', mongodb: 'mongodb' }
 
 const browserHost = () => (typeof location !== 'undefined' ? location.hostname : 'localhost')
 
+// signIn is the account a family's instances are reached with. Each product has keys of its own
+// in the node's secrets (aioSecrets in app/aio_secrets.go): adminPassword is MySQL's, and MongoDB
+// is given another one. pass is "" where the node was deployed before its password was recorded;
+// what is shown then says so (UNRECORDED), rather than leaving a gap or borrowing another's.
+function signIn(family, sec) {
+  switch (family) {
+    case 'mysql': return { user: sec.adminUser || 'admin', pass: sec.adminPassword || '' }
+    case 'postgres': return { user: sec.pgSuperUser || 'postgres', pass: sec.pgSuperPassword || '' }
+    case 'mongodb': return { user: sec.mongoAdminUser || 'admin', pass: sec.mongoAdminPassword || '' }
+    case 'valkey': return { user: 'default', pass: sec.valkeyPassword || '' }
+    default: return null
+  }
+}
+
+const UNRECORDED = 'Not recorded: this node was deployed by an older version of DBCanvas. Passwords in the stack’s toolbar lists it from the settings.'
+
+// clientLine is the command that opens an instance's client at an address. Without a password the
+// client asks for it.
+function clientLine(family, sec, host, port) {
+  const { user, pass } = signIn(family, sec) || {}
+  const at = `${user}${pass ? `:${pass}` : ''}@${host}:${port}`
+  switch (family) {
+    case 'mysql': return `mysql -h ${host} -P ${port} -u ${user} -p${pass ? `'${pass}'` : ''}`
+    case 'postgres': return `psql "postgresql://${at}/postgres"`
+    case 'mongodb': return `mongosh "mongodb://${at}/?authSource=admin"`
+    default: return `${host}:${port}`
+  }
+}
+
 // connectString is how to reach an instance from INSIDE the stack — the node's
 // own console, or any other node. Each carries the instance's port explicitly,
 // because none of them is where the client would look by default.
-export function connectString(r, sec) {
-  const p = r.ports?.client
-  switch (ENGINE_OF[r.family]) {
-    case 'mysql':
-      return `mysql -h ${r.fqdn} -P ${p} -u ${sec.adminUser || 'admin'} -p'${sec.adminPassword || ''}'`
-    case 'postgres':
-      return `psql "postgresql://postgres:${sec.superPassword || ''}@${r.fqdn}:${p}/postgres"`
-    case 'mongodb':
-      return `mongosh "mongodb://admin:${sec.adminPassword || ''}@${r.fqdn}:${p}/?authSource=admin"`
-    default:
-      return `${r.fqdn}:${p}`
-  }
-}
+export const connectString = (r, sec) => clientLine(r.family, sec, r.fqdn, r.ports?.client)
 
 // hostConnectString is the same instance reached from the machine running the
 // browser, valid only when the instance published a port.
-function hostConnectString(r, sec) {
-  const h = browserHost()
-  switch (ENGINE_OF[r.family]) {
-    case 'mysql':
-      return `mysql -h ${h} -P ${r.export} -u ${sec.adminUser || 'admin'} -p'${sec.adminPassword || ''}'`
-    case 'postgres':
-      return `psql "postgresql://postgres:${sec.superPassword || ''}@${h}:${r.export}/postgres"`
-    case 'mongodb':
-      return `mongosh "mongodb://admin:${sec.adminPassword || ''}@${h}:${r.export}/?authSource=admin"`
-    default:
-      return `${h}:${r.export}`
-  }
-}
+export const hostConnectString = (r, sec) => clientLine(r.family, sec, browserHost(), r.export)
 
 // credRows is the credential set actually relevant to the families present, so a
-// Valkey-only node is not shown a MySQL root password it does not have.
+// Valkey-only node is not shown a MySQL root password it does not have. A row without a
+// pass is a password the node did not record.
 export function credRows(rows, sec) {
   const fams = new Set(rows.map((r) => r.family))
   const out = []
+  const add = (family, label, note) => { if (fams.has(family)) out.push({ label, ...signIn(family, sec), note }) }
+  add('mysql', 'MySQL — network superuser', 'admin@\'%\' — use this over the network; root only works over the local socket.')
   if (fams.has('mysql')) {
-    out.push({ label: 'MySQL — network superuser', user: sec.adminUser || 'admin', pass: sec.adminPassword || '',
-      note: 'admin@\'%\' — use this over the network; root only works over the local socket.' })
     out.push({ label: 'MySQL — root (local socket)', user: sec.rootUser || 'root', pass: sec.rootPassword || '',
       note: 'From the console: aioctl connect <instance>.' })
     out.push({ label: 'MySQL — replication', user: sec.replUser || 'repl', pass: sec.replPassword || '', note: '' })
   }
-  if (fams.has('postgres')) {
-    out.push({ label: 'PostgreSQL — superuser', user: 'postgres', pass: sec.superPassword || '',
-      note: 'Shared by every PostgreSQL instance on this node.' })
+  add('postgres', 'PostgreSQL — superuser', 'Shared by every PostgreSQL instance on this node.')
+  if (rows.some((r) => r.kind === 'patroni' || r.kind === 'repmgr')) {
+    out.push({ label: 'PostgreSQL — replication', user: sec.pgReplUser || 'replicator', pass: sec.pgReplPassword || '', note: '' })
   }
-  if (fams.has('mongodb')) {
-    out.push({ label: 'MongoDB — root', user: 'admin', pass: sec.adminPassword || '',
-      note: 'authSource=admin.' })
-  }
-  if (fams.has('valkey')) {
-    out.push({ label: 'Valkey — requirepass', user: 'default', pass: sec.valkeyPassword || '', note: '' })
-  }
-  return out.filter((c) => c.pass)
+  add('mongodb', 'MongoDB — root', 'authSource=admin.')
+  add('valkey', 'Valkey — default user', 'The requirepass of every Valkey instance on this node.')
+  return out
 }
 
 // CopyLine is a one-line, copyable command. Long strings scroll rather than
@@ -957,6 +958,7 @@ function ConnectTab({ rows, sec, onConsole }) {
           </div>
           <CopyLine text={connectString(r, sec)} />
           {r.export > 0 && <CopyLine text={hostConnectString(r, sec)} label="from the host" />}
+          {!signIn(r.family, sec)?.pass && <div className="text-[10px] text-muted">The client asks for the password. {UNRECORDED}</div>}
         </div>
       ))}
       <Button variant="outline" size="sm" className="w-full" onClick={onConsole}>
@@ -977,14 +979,16 @@ function CredentialsTab({ rows, sec }) {
     <div className="space-y-3">
       <p className="text-xs text-muted">
         Shared across this node&apos;s instances of a family, exactly as a classic multi-node
-        cluster shares them — all from the node passwords (<code className="font-mono">dbcanvas passwords</code>).
+        cluster shares them. They are the ones this node was deployed with.
       </p>
       {creds.length === 0 && <div className="text-xs text-muted">No credentialed instances on this node.</div>}
       {creds.map((c) => (
         <div key={c.label} className="space-y-1">
           <div className="text-xs font-medium">{c.label}</div>
           {c.note && <div className="text-[10px] text-muted">{c.note}</div>}
-          <SecretRow label={c.user} value={c.pass} />
+          {c.pass
+            ? <SecretRow label={c.user} value={c.pass} />
+            : <div className="text-xs text-muted"><span className="font-mono">{c.user}</span> · {UNRECORDED}</div>}
         </div>
       ))}
     </div>

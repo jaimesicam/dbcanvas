@@ -140,14 +140,16 @@ func (a *App) dexHeldOn(t dexTarget, d Deployment, aio bool) []dexHeldAccount {
 			return nil
 		}
 		if cfg.MonitoredBy != "" {
-			out = append(out, dexHeldAccount{Name: "pmm", What: "monitoring, by PMM, reading only", pass: envOr("PMM_PASSWORD", "pmm_password")})
+			var sec valkeySecrets
+			json.Unmarshal(d.Secrets, &sec)
+			out = append(out, dexHeldAccount{Name: "pmm", What: "monitoring, by PMM, reading only", pass: pmmAccountPassword(sec.PMMPassword)})
 		}
 		return out
 	}
 	if aio {
 		switch engine {
-		case dexPostgres: // the family's accounts, not the node's MySQL-shaped secrets (aioInstanceCreds)
-			s := pgFamilySecrets()
+		case dexPostgres: // the node's other keys are MySQL's (aioSecrets)
+			s, _ := aioSecretsOf(d).pg()
 			return []dexHeldAccount{{Name: s.Super(), What: "administration", pass: s.SuperPassword}, {Name: s.ReplUser, What: "replication", pass: s.ReplPassword}}
 		case dexMongoDB:
 			return []dexHeldAccount{{Name: t.User, What: "administration", pass: t.Pass}}

@@ -178,7 +178,7 @@ func (a *App) aioProvisionMySQL(ctx context.Context, st Stack, n designNode, doc
 			continue
 		}
 		pr.phase(fmt.Sprintf("Preparing MySQL instance %s (%d/%d)", m.Inst, i+1, len(mysqls)), base+span/4)
-		if err := a.aioMySQLPrepare(ctx, id, n, m, major, version, pr); err != nil {
+		if err := a.aioMySQLPrepare(ctx, id, n, m, major, version, sec, pr); err != nil {
 			return err
 		}
 	}
@@ -332,13 +332,13 @@ func aioMembersOfFamily(cfg aioConfig, family string) []aioInstanceRuntime {
 
 // aioMySQLPrepare builds one instance: directories, my.cnf, an initialized
 // datadir, a systemd unit, and a started server.
-func (a *App) aioMySQLPrepare(ctx context.Context, id string, n designNode, m aioInstanceRuntime, major, version string, pr *pxcProg) error {
+func (a *App) aioMySQLPrepare(ctx context.Context, id string, n designNode, m aioInstanceRuntime, major, version string, sec pxcSecrets, pr *pxcProg) error {
 	l := aioLayout(m.Inst, m.Kind, m.Ports)
 
 	if err := a.runStep(ctx, id, l.mkdirScript(), nil, pr.logln); err != nil {
 		return fmt.Errorf("%s: create directories: %w", m.Inst, err)
 	}
-	cnf := aioMySQLCnf(l, m, n, major, version)
+	cnf := aioMySQLCnf(l, m, n, major, version, sec)
 	if err := a.engCtx(ctx).CopyFile(ctx, id, l.ConfDir, "my.cnf", 0o644, []byte(cnf)); err != nil {
 		return fmt.Errorf("%s: write my.cnf: %w", m.Inst, err)
 	}
@@ -395,7 +395,7 @@ func (a *App) aioMySQLPrepare(ctx context.Context, id string, n designNode, m ai
 
 // aioMySQLCnf renders one instance's my.cnf. Every path and port is the
 // instance's own; nothing here may be a product default.
-func aioMySQLCnf(l instLayout, m aioInstanceRuntime, n designNode, major, version string) string {
+func aioMySQLCnf(l instLayout, m aioInstanceRuntime, n designNode, major, version string, sec pxcSecrets) string {
 	mariadb := aioIsMariaDB(aioMySQLFlavorOfKind(m.Kind))
 	var b strings.Builder
 	fmt.Fprintf(&b, "# dbcanvas All-in-One — instance %s (%s). Generated; edits are lost on redeploy.\n", m.Inst, m.Kind)
@@ -446,7 +446,7 @@ func aioMySQLCnf(l instLayout, m aioInstanceRuntime, n designNode, major, versio
 		b.WriteString(aioMySQLGRSettings(m, n))
 	case shapeGalera:
 		if mariadb {
-			b.WriteString(aioMariaDBGaleraSettings(m, n, m.Group, aioPXCMembers(n, m.Group)))
+			b.WriteString(aioMariaDBGaleraSettings(m, n, m.Group, aioPXCMembers(n, m.Group), sec))
 		} else {
 			b.WriteString(aioPXCSettings(m, n, m.Group, aioPXCMembers(n, m.Group)))
 		}
@@ -1021,7 +1021,7 @@ func (a *App) aioGaleraBringUp(ctx context.Context, id string, n designNode, cfg
 				role = "seed"
 			}
 			pr.phase(fmt.Sprintf("Starting %s %s member %s (%s, %d/%d)", label, in.Name, m.Inst, role, i+1, len(members)), base+span/3)
-			if err := a.aioMySQLPrepare(ctx, id, n, m, major, "", pr); err != nil {
+			if err := a.aioMySQLPrepare(ctx, id, n, m, major, "", sec, pr); err != nil {
 				return err
 			}
 			// Wait for this member to join a PRIMARY component before starting the
@@ -1106,12 +1106,11 @@ func aioNodeHasGalera(n designNode) bool {
 // truncated and SST fails with a bare "Access denied". As in the PXC path every
 // address is pinned to this instance's own slot, because Galera's defaults are
 // per-host and the second member in a shared container could not otherwise bind.
-func aioMariaDBGaleraSettings(m aioInstanceRuntime, n designNode, cluster string, members []aioInstanceRuntime) string {
+func aioMariaDBGaleraSettings(m aioInstanceRuntime, n designNode, cluster string, members []aioInstanceRuntime, sec pxcSecrets) string {
 	var peers []string
 	for _, o := range members {
 		peers = append(peers, fmt.Sprintf("127.0.0.1:%d", o.Ports.Group))
 	}
-	sec := mysqlFamilySecrets()
 	var b strings.Builder
 	b.WriteString("wsrep_on=ON\n")
 	fmt.Fprintf(&b, "wsrep_provider=%s\n", mariadbGaleraProvider(n.OS))

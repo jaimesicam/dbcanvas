@@ -33,7 +33,7 @@ func aioPGMajor(in aioInstance) string { return ppgMajorOf(in.PGMajor) }
 
 // aioProvisionPG installs each distinct PostgreSQL major the node needs, then
 // brings up every pg instance.
-func (a *App) aioProvisionPG(ctx context.Context, st Stack, n designNode, doc designDoc, id string, cfg aioConfig, fresh map[string]bool, pr *pxcProg, base, span int) error {
+func (a *App) aioProvisionPG(ctx context.Context, st Stack, n designNode, doc designDoc, id string, cfg aioConfig, fresh map[string]bool, nodeSec aioSecrets, pr *pxcProg, base, span int) error {
 	if isDebianOS(n.OS) {
 		// Debian's PPG packaging is cluster-managed (pg_createcluster +
 		// postgresql@NN-main), a different model from the explicit initdb this
@@ -127,6 +127,7 @@ func (a *App) aioProvisionPG(ctx context.Context, st Stack, n designNode, doc de
 	}
 	pr.logln("vendor postgresql unit(s) masked — instances own their ports")
 
+	sec, _ := nodeSec.pg()
 	members := aioMembersOfFamily(cfg, famPG)
 	byInst := map[string]aioInstance{}
 	for _, in := range n.AIOInstances {
@@ -146,7 +147,7 @@ func (a *App) aioProvisionPG(ctx context.Context, st Stack, n designNode, doc de
 			continue // already provisioned; initdb/config would be a no-op at best
 		}
 		pr.phase(fmt.Sprintf("Preparing PostgreSQL instance %s (%d/%d)", m.Inst, i+1, len(members)), base+span/2)
-		if err := a.aioPGPrepare(ctx, id, n, in, m, pr); err != nil {
+		if err := a.aioPGPrepare(ctx, id, n, in, m, sec, pr); err != nil {
 			return err
 		}
 	}
@@ -157,15 +158,15 @@ func (a *App) aioProvisionPG(ctx context.Context, st Stack, n designNode, doc de
 	for _, in := range n.AIOInstances {
 		switch in.Kind {
 		case "repmgr":
-			if err := a.aioProvisionRepmgr(ctx, id, n, in, cfg, fresh, pr, base, span); err != nil {
+			if err := a.aioProvisionRepmgr(ctx, id, n, in, cfg, fresh, sec, pr, base, span); err != nil {
 				return err
 			}
 		case "patroni":
-			if err := a.aioProvisionPatroni(ctx, id, n, in, cfg, fresh, pr, base, span); err != nil {
+			if err := a.aioProvisionPatroni(ctx, id, n, in, cfg, fresh, sec, pr, base, span); err != nil {
 				return err
 			}
 		case "spock":
-			if err := a.aioProvisionSpock(ctx, id, n, in, cfg, fresh, pr, base, span); err != nil {
+			if err := a.aioProvisionSpock(ctx, id, n, in, cfg, fresh, sec, pr, base, span); err != nil {
 				return err
 			}
 		}
@@ -175,7 +176,7 @@ func (a *App) aioProvisionPG(ctx context.Context, st Stack, n designNode, doc de
 
 // aioPGPrepare initialises one instance's PGDATA, writes its config and unit,
 // starts it, and sets the superuser password.
-func (a *App) aioPGPrepare(ctx context.Context, id string, n designNode, in aioInstance, m aioInstanceRuntime, pr *pxcProg) error {
+func (a *App) aioPGPrepare(ctx context.Context, id string, n designNode, in aioInstance, m aioInstanceRuntime, sec pgSecrets, pr *pxcProg) error {
 	major := aioPGMajor(in)
 	l := aioLayout(m.Inst, m.Kind, m.Ports)
 	bin := pgBinDir(n.OS, major)
@@ -210,13 +211,9 @@ func (a *App) aioPGPrepare(ctx context.Context, id string, n designNode, in aioI
 		return fmt.Errorf("%s: start: %w", m.Inst, err)
 	}
 
-	pw := strings.TrimSpace(in.RootPassword)
-	if pw == "" {
-		pw = envOr("POSTGRES_PASSWORD", "postgres_password")
-	}
 	if err := a.runStep(ctx, id, aioPGPasswordScript, []string{
 		"BINDIR=" + bin, "RUNDIR=" + l.RunDir,
-		fmt.Sprintf("PORT=%d", m.Ports.Client), "PGPW=" + pw,
+		fmt.Sprintf("PORT=%d", m.Ports.Client), "PGPW=" + sec.SuperPassword,
 	}, pr.logln); err != nil {
 		return fmt.Errorf("%s: set superuser password: %w", m.Inst, err)
 	}
@@ -439,7 +436,7 @@ func aioRepmgrConf(l instLayout, m aioInstanceRuntime, nodeID int, bindir string
 
 // aioProvisionRepmgr brings up one repmgr cluster: initdb + register the primary,
 // then clone and register each standby from it.
-func (a *App) aioProvisionRepmgr(ctx context.Context, id string, n designNode, in aioInstance, cfg aioConfig, fresh map[string]bool, pr *pxcProg, base, span int) error {
+func (a *App) aioProvisionRepmgr(ctx context.Context, id string, n designNode, in aioInstance, cfg aioConfig, fresh map[string]bool, sec pgSecrets, pr *pxcProg, base, span int) error {
 	major := aioPGMajor(in)
 	bindir := pgBinDir(n.OS, major)
 	group := aioSanitizeInst(in.Name)
@@ -451,12 +448,6 @@ func (a *App) aioProvisionRepmgr(ctx context.Context, id string, n designNode, i
 	}
 	if len(members) == 0 {
 		return nil
-	}
-	// Same node-password credentials every other dbcanvas PostgreSQL engine uses,
-	// so accounts are identical across classic and All-in-One nodes.
-	sec := pgFamilySecrets()
-	if pw := strings.TrimSpace(in.RootPassword); pw != "" {
-		sec.SuperPassword = pw
 	}
 
 	for i, m := range members {
@@ -786,7 +777,7 @@ func aioPatroniYAML(l instLayout, m aioInstanceRuntime, in aioInstance, os strin
 // aioProvisionPatroni brings up one Patroni cluster: every etcd member first (a
 // quorum has to exist before any Patroni agent can elect a leader), then the
 // Patroni agents, which create and manage PostgreSQL themselves.
-func (a *App) aioProvisionPatroni(ctx context.Context, id string, n designNode, in aioInstance, cfg aioConfig, fresh map[string]bool, pr *pxcProg, base, span int) error {
+func (a *App) aioProvisionPatroni(ctx context.Context, id string, n designNode, in aioInstance, cfg aioConfig, fresh map[string]bool, sec pgSecrets, pr *pxcProg, base, span int) error {
 	group := aioSanitizeInst(in.Name)
 	var members []aioInstanceRuntime
 	for _, m := range cfg.Instances {
@@ -796,10 +787,6 @@ func (a *App) aioProvisionPatroni(ctx context.Context, id string, n designNode, 
 	}
 	if len(members) == 0 {
 		return nil
-	}
-	sec := pgFamilySecrets()
-	if pw := strings.TrimSpace(in.RootPassword); pw != "" {
-		sec.SuperPassword = pw
 	}
 
 	// Phase 1: the whole etcd cluster. Patroni cannot elect a leader without a
@@ -1015,7 +1002,7 @@ func aioSpockDSN(m aioInstanceRuntime, sec pgSecrets) string {
 
 // aioProvisionSpock builds PostgreSQL+Spock once, brings up each member on its
 // own port, then wires the full mesh.
-func (a *App) aioProvisionSpock(ctx context.Context, id string, n designNode, in aioInstance, cfg aioConfig, fresh map[string]bool, pr *pxcProg, base, span int) error {
+func (a *App) aioProvisionSpock(ctx context.Context, id string, n designNode, in aioInstance, cfg aioConfig, fresh map[string]bool, sec pgSecrets, pr *pxcProg, base, span int) error {
 	group := aioSanitizeInst(in.Name)
 	var members []aioInstanceRuntime
 	for _, m := range cfg.Instances {
@@ -1023,15 +1010,11 @@ func (a *App) aioProvisionSpock(ctx context.Context, id string, n designNode, in
 			members = append(members, m)
 		}
 	}
-	if len(members) == 0 {
-		return nil
+	if !aioAnyFresh(members, fresh) {
+		return nil // none, or the mesh is already up
 	}
 	major := aioPGMajor(in)
 	prefix := "/usr/pgsql-" + major
-	sec := pgFamilySecrets()
-	if pw := strings.TrimSpace(in.RootPassword); pw != "" {
-		sec.SuperPassword = pw
-	}
 
 	// One build serves every member of this major. Guarded on spock.so, so a
 	// redeploy — or a second Spock cluster on the same major — skips it.

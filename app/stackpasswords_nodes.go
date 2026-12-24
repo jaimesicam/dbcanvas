@@ -10,9 +10,9 @@ import (
 // stackpasswords_nodes.go — the accounts of a stack's ordinary nodes, for stackpasswords.go.
 //
 // They come from Deployment.Secrets: what the node was built with, whatever the settings say
-// now. A few accounts are made with a password no deployment records (PMM's own account on a
-// MySQL, PostgreSQL or Valkey server, and most of an All-in-One node's). Those are worked out
-// the way the provisioner did, and say so (stackPwFromSettings).
+// now. A node deployed by an older version did not record a few (PMM's own account on a MySQL,
+// PostgreSQL or Valkey server, and most of an All-in-One node's). Those are worked out the way
+// the provisioner did, and say so (stackPwFromSettings).
 //
 // Which accounts exist is each type's provisioning script, not its secrets struct: one struct
 // serves the whole MySQL family, and not every member of the family is given every account.
@@ -304,16 +304,25 @@ func stackPwMySQL(p stackPwNode) (l stackPwList) {
 	group := p.n.Type == "innodb" || p.n.Type == "mysqlceinnodb" // set up without mysqlBaselineScript
 	stackPwMySQLFamily(&l, s, func(user string) string { return p.exec(client + " -u" + user + " -p") }, p.n.Type != "pxc" && !group, !group)
 	if p.cfg.MonitoredBy != "" && len(l) > 0 {
-		l.add(stackPwPMMAccount(p.exec(client + " -upmm -p")))
+		l.add(stackPwPMMAccount(s.PMMPassword, p.exec(client+" -upmm -p")))
 	}
 	stackPwOIDC(&l, p)
 	return l
 }
 
-// stackPwPMMAccount is the account PMM reads a database with, where only the settings have it.
-func stackPwPMMAccount(command string) stackPwAccount {
-	return stackPwAccount{User: "pmm", Password: envOr("PMM_PASSWORD", "pmm_password"),
-		Use: "monitoring, by PMM" + stackPwFromSettings, Internal: true, Command: command}
+// stackPwPMMAccount is the account PMM reads a database with. A node deployed before its password was
+// recorded shows the setting's, and says so.
+func stackPwPMMAccount(recorded, command string) stackPwAccount {
+	return stackPwAccount{User: "pmm", Password: pmmAccountPassword(recorded),
+		Use: dexHeldPMM + stackPwUnrecorded(recorded), Internal: true, Command: command}
+}
+
+// stackPwUnrecorded is what an account's use ends with when its password was not recorded.
+func stackPwUnrecorded(recorded string) string {
+	if recorded == "" {
+		return stackPwFromSettings
+	}
+	return ""
 }
 
 func stackPwPostgres(p stackPwNode) (l stackPwList) {
@@ -332,7 +341,7 @@ func stackPwPostgres(p stackPwNode) (l stackPwList) {
 		l.add(stackPwAccount{User: s.ReplUser, Password: s.ReplPassword, Use: "replication", Internal: true})
 	}
 	if p.cfg.MonitoredBy != "" {
-		l.add(stackPwPMMAccount(client("pmm")))
+		l.add(stackPwPMMAccount(s.PMMPassword, client("pmm")))
 	}
 	stackPwOIDC(&l, p)
 	return l
@@ -384,7 +393,7 @@ func stackPwValkey(p stackPwNode) (l stackPwList) {
 	}
 	l.add(stackPwAccount{User: "default", Password: s.Password, Use: "administration and applications", Command: p.exec("valkey-cli --askpass")})
 	if p.cfg.MonitoredBy != "" {
-		l.add(stackPwPMMAccount(p.exec("valkey-cli --user pmm --askpass")))
+		l.add(stackPwPMMAccount(s.PMMPassword, p.exec("valkey-cli --user pmm --askpass")))
 	}
 	return l
 }
@@ -414,7 +423,8 @@ func stackPwPMM(p stackPwNode) (l stackPwList) {
 	l.add(stackPwAccount{User: s.AdminUser, Password: s.AdminPassword, Use: "PMM's web interface and API", Link: link})
 	if p.cfg.OIDC != nil && p.cfg.OIDC.Enabled { // pmmConfigureOIDC makes these two
 		for _, u := range []string{"alice", "bob"} {
-			l.add(stackPwAccount{User: u, Password: keycloakUserPassword(), Use: "signing in through Keycloak (a sample user there)" + stackPwFromSettings})
+			l.add(stackPwAccount{User: u, Password: firstNonEmpty(p.oidc, keycloakUserPassword()),
+				Use: "signing in through Keycloak (a sample user there)" + stackPwUnrecorded(p.oidc)})
 		}
 	}
 	return l
@@ -519,8 +529,8 @@ func stackPwClusterSync(p stackPwNode) (l stackPwList) {
 
 // stackPwAIO is an All-in-One node's accounts, a group for each database or cluster in it.
 //
-// The node records the MySQL family's accounts, which its proxies use too. Its other engines
-// are given the password set on the instance, or else the settings' (aioPGCluster and the like).
+// They are what the node recorded when it was deployed (aio_secrets.go). An older node recorded
+// only the MySQL family's, which its proxies use too; its other engines' come from the settings.
 func stackPwAIO(n designNode, d Deployment) []stackPwGroup {
 	p := newStackPwNode(n, d, nil)
 	base := stackPwGroup{ID: n.ID, Name: n.Label, Kind: stackPwKind("aio", "", false), Type: "aio",
@@ -528,7 +538,7 @@ func stackPwAIO(n designNode, d Deployment) []stackPwGroup {
 	designed := map[string]aioInstance{}
 	hasAccounts := false
 	for _, in := range n.AIOInstances {
-		designed[in.Name] = in
+		designed[aioSanitizeInst(in.Name)] = in
 		hasAccounts = hasAccounts || aioClientFor(aioFamilyOf(in.Kind)) != "sh" // HAProxy and Orchestrator have no accounts
 	}
 	if d.ContainerID == "" || len(d.Secrets) == 0 {
@@ -572,17 +582,9 @@ func stackPwAIO(n designNode, d Deployment) []stackPwGroup {
 }
 
 func stackPwAIOAccounts(p stackPwNode, m aioInstanceRuntime, in aioInstance) (l stackPwList) {
-	var s pxcSecrets
-	json.Unmarshal(p.dep.Secrets, &s)
+	s := aioSecretsOf(p.dep)
 	add := func(user, password, use string, internal bool, command string) {
 		l.add(stackPwAccount{User: user, Password: password, Use: use, Internal: internal, Command: p.exec(command)})
-	}
-	// An instance's own password is in the design; without one it was the settings'.
-	own := func(use string) string {
-		if strings.TrimSpace(in.RootPassword) != "" {
-			return use
-		}
-		return use + stackPwFromSettings
 	}
 	switch aioFamilyOf(m.Kind) {
 	case famMySQL:
@@ -591,29 +593,32 @@ func stackPwAIOAccounts(p stackPwNode, m aioInstanceRuntime, in aioInstance) (l 
 			client = "mariadb"
 		}
 		client += " --no-defaults --socket=" + aioLayout(m.Inst, m.Kind, m.Ports).Sock
-		stackPwMySQLFamily(&l, s, func(user string) string { return p.exec(client + " -u" + user + " -p") }, true, false)
-		if in.PMMNodeID != "" { // aioRegisterPMM gives it the monitor account's password
-			add("pmm", s.MonitorPassword, dexHeldPMM, true, client+" -upmm -p")
+		stackPwMySQLFamily(&l, s.pxcSecrets, func(user string) string { return p.exec(client + " -u" + user + " -p") }, true, false)
+		if in.PMMNodeID != "" {
+			add("pmm", s.pmmAccount(), dexHeldPMM, true, client+" -upmm -p")
 		}
 	case famPG:
-		pg := pgFamilySecrets()
+		pg, _ := s.pg()
+		note := stackPwUnrecorded(s.PGSuperPassword)
 		psql := "psql"
 		if dir := aioPGBinForInstance(p.dep, m); dir != "" {
 			psql = dir + "/psql"
 		}
-		add(pg.Super(), firstNonEmpty(strings.TrimSpace(in.RootPassword), pg.SuperPassword), own("administration"), false,
+		add(pg.Super(), pg.SuperPassword, "administration"+note, false,
 			fmt.Sprintf("%s -h 127.0.0.1 -p %d -U %s -d postgres -W", psql, m.Ports.Client, pg.Super()))
 		if m.Kind == "patroni" || m.Kind == "repmgr" {
-			l.add(stackPwAccount{User: pg.ReplUser, Password: pg.ReplPassword, Use: "replication" + stackPwFromSettings, Internal: true})
+			l.add(stackPwAccount{User: pg.ReplUser, Password: pg.ReplPassword, Use: "replication" + note, Internal: true})
 		}
 	case famMongo:
-		add("admin", firstNonEmpty(strings.TrimSpace(in.RootPassword), aioMongoAdminPassword()), own("administration"), false,
-			fmt.Sprintf("mongosh --port %d --authenticationDatabase admin -u admin -p", m.Ports.Client))
+		user, password, _ := s.mongoAdmin()
+		add(user, password, "administration"+stackPwUnrecorded(s.MongoAdminPassword), false,
+			fmt.Sprintf("mongosh --port %d --authenticationDatabase admin -u %s -p", m.Ports.Client, user))
 	case famValkey:
-		add("default", aioValkeyPassword(in), own("administration and applications"), false,
+		password, _ := s.valkey()
+		add("default", password, "administration and applications"+stackPwUnrecorded(s.ValkeyPassword), false,
 			fmt.Sprintf("valkey-cli -p %d --askpass", m.Ports.Client))
 		if in.PMMNodeID != "" {
-			add("pmm", s.MonitorPassword, dexHeldPMM, true, fmt.Sprintf("valkey-cli -p %d --user pmm --askpass", m.Ports.Client))
+			add("pmm", s.pmmAccount(), dexHeldPMM, true, fmt.Sprintf("valkey-cli -p %d --user pmm --askpass", m.Ports.Client))
 		}
 	case famProxy:
 		// Here the admin interface's account is the cluster one (aioProxySQLCnf).

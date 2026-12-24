@@ -87,6 +87,7 @@ type pgSecrets struct {
 	SuperPassword string `json:"superPassword"`
 	ReplUser      string `json:"replUser"`
 	ReplPassword  string `json:"replPassword"`
+	PMMPassword   string `json:"pmmUserPassword,omitempty"` // as in pxcSecrets
 }
 
 // pgFamilySecrets builds the credential set for any PostgreSQL engine (standalone
@@ -98,6 +99,7 @@ func pgFamilySecrets() pgSecrets {
 	return pgSecrets{
 		SuperUser: "postgres", SuperPassword: envOr("POSTGRES_PASSWORD", "postgres_password"),
 		ReplUser: "replicator", ReplPassword: envOr("REPL_PASSWORD", "repl_password"),
+		PMMPassword: pmmAccountPassword(""),
 	}
 }
 
@@ -991,7 +993,7 @@ func (a *App) patroniRegisterPMM(ctx context.Context, st Stack, n designNode, fr
 		"PMM_FQDN=" + pmmFQDN, "PMM_USER=" + pmmUser, "PMM_PASS=" + pmmPass, "PMM_URL=" + pmmServerURL(pmmFQDN, pmmUser, pmmPass),
 		// PMM connects as the dedicated 'pmm' role (created on the primary via local
 		// peer auth); PMM_PW is that role's password.
-		"PMM_PW=" + envOr("PMM_PASSWORD", "pmm_password"),
+		"PMM_PW=" + pmmAccountPassword(sec.PMMPassword),
 		"NODE=" + n.Label,
 		"QSFLAGS=" + pgQueryPMMFlags(pgQuerySourceFor(frame.Type, frame.PGQuerySource, frame.PMMNodeID)),
 	}

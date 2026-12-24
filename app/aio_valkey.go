@@ -24,7 +24,7 @@ import (
 
 // aioProvisionValkey installs the Valkey packages once, then brings up every
 // Valkey instance and forms any clusters.
-func (a *App) aioProvisionValkey(ctx context.Context, st Stack, n designNode, doc designDoc, id string, cfg aioConfig, fresh map[string]bool, pr *pxcProg, base, span int) error {
+func (a *App) aioProvisionValkey(ctx context.Context, st Stack, n designNode, doc designDoc, id string, cfg aioConfig, fresh map[string]bool, sec aioSecrets, pr *pxcProg, base, span int) error {
 	pr.phase("Installing Valkey", base)
 	instScript := valkeyInstallRHEL
 	if isDebianOS(n.OS) {
@@ -40,6 +40,7 @@ func (a *App) aioProvisionValkey(ctx context.Context, st Stack, n designNode, do
 	}
 	pr.logln("vendor valkey unit masked — instances own their ports")
 
+	pw, _ := sec.valkey()
 	domain := envOr("DOMAIN", "example.net")
 	baseDN := domainToDN(domain)
 	members := aioMembersOfFamily(cfg, famValkey)
@@ -63,7 +64,7 @@ func (a *App) aioProvisionValkey(ctx context.Context, st Stack, n designNode, do
 			continue
 		}
 		pr.phase(fmt.Sprintf("Preparing Valkey instance %s (%d/%d)", m.Inst, i+1, len(members)), base+span/2)
-		if err := a.aioValkeyPrepare(ctx, id, n, in, m, domain, baseDN, pr); err != nil {
+		if err := a.aioValkeyPrepare(ctx, id, n, in, m, domain, baseDN, pw, pr); err != nil {
 			return err
 		}
 	}
@@ -73,28 +74,20 @@ func (a *App) aioProvisionValkey(ctx context.Context, st Stack, n designNode, do
 		if in.Kind != "valkeycluster" {
 			continue
 		}
-		if err := a.aioValkeyFormCluster(ctx, id, in, cfg, pr, base+(span*3)/4); err != nil {
+		if err := a.aioValkeyFormCluster(ctx, id, in, cfg, fresh, pw, pr, base+(span*3)/4); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// aioValkeyPassword is an instance's default-user password (requirepass).
-func aioValkeyPassword(in aioInstance) string {
-	if pw := strings.TrimSpace(in.RootPassword); pw != "" {
-		return pw
-	}
-	return envOr("VALKEY_PASSWORD", "valkey_password")
-}
-
 // aioValkeyPrepare writes one instance's config and unit and starts it.
-func (a *App) aioValkeyPrepare(ctx context.Context, id string, n designNode, in aioInstance, m aioInstanceRuntime, domain, baseDN string, pr *pxcProg) error {
+func (a *App) aioValkeyPrepare(ctx context.Context, id string, n designNode, in aioInstance, m aioInstanceRuntime, domain, baseDN, pw string, pr *pxcProg) error {
 	l := aioLayout(m.Inst, m.Kind, m.Ports)
 	if err := a.runStep(ctx, id, l.mkdirScript(), nil, pr.logln); err != nil {
 		return fmt.Errorf("%s: create directories: %w", m.Inst, err)
 	}
-	conf := aioValkeyConf(l, m, in, domain, baseDN, n.OS)
+	conf := aioValkeyConf(l, m, in, domain, baseDN, n.OS, pw)
 	if err := a.engCtx(ctx).CopyFile(ctx, id, l.ConfDir, "valkey.conf", 0o640, []byte(conf)); err != nil {
 		return fmt.Errorf("%s: write valkey.conf: %w", m.Inst, err)
 	}
@@ -110,7 +103,7 @@ func (a *App) aioValkeyPrepare(ctx context.Context, id string, n designNode, in 
 		// (0640) and sits beside valkey.conf, which already holds the same
 		// requirepass — the MySQL equivalent is /root/.my.cnf.
 		EnvFile: fmt.Sprintf("AIO_INST=%s\nAIO_KIND=%s\nAIO_PORT=%d\nAIO_SOCKET=%s\nAIO_DATADIR=%s\nAIO_CNF=%s\nAIO_VALKEY_PW=%s\n",
-			m.Inst, m.Kind, m.Ports.Client, l.Sock, l.DataDir, l.ConfPath, aioValkeyPassword(in)),
+			m.Inst, m.Kind, m.Ports.Client, l.Sock, l.DataDir, l.ConfPath, pw),
 	}
 	if err := a.aioWriteUnit(ctx, id, l, spec); err != nil {
 		return err
@@ -123,8 +116,7 @@ func (a *App) aioValkeyPrepare(ctx context.Context, id string, n designNode, in 
 }
 
 // aioValkeyConf renders one instance's valkey.conf.
-func aioValkeyConf(l instLayout, m aioInstanceRuntime, in aioInstance, domain, baseDN, os string) string {
-	pw := aioValkeyPassword(in)
+func aioValkeyConf(l instLayout, m aioInstanceRuntime, in aioInstance, domain, baseDN, os, pw string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# dbcanvas All-in-One — instance %s (%s). Generated; edits are lost on redeploy.\n", m.Inst, m.Kind)
 	if in.UseLDAP {
@@ -166,13 +158,18 @@ func aioValkeyConf(l instLayout, m aioInstanceRuntime, in aioInstance, domain, b
 // aioValkeyFormCluster runs `valkey-cli --cluster create` across an instance's
 // members. All members live in this container, so they are addressed as
 // 127.0.0.1:<port> — the ports are the only thing distinguishing them.
-func (a *App) aioValkeyFormCluster(ctx context.Context, id string, in aioInstance, cfg aioConfig, pr *pxcProg, pct int) error {
+func (a *App) aioValkeyFormCluster(ctx context.Context, id string, in aioInstance, cfg aioConfig, fresh map[string]bool, pw string, pr *pxcProg, pct int) error {
 	group := aioSanitizeInst(in.Name)
 	var addrs []string
+	added := false
 	for _, m := range cfg.Instances {
 		if m.Group == group && m.Family == famValkey {
+			added = added || fresh[m.Inst]
 			addrs = append(addrs, fmt.Sprintf("127.0.0.1:%d", m.Ports.Client))
 		}
+	}
+	if len(addrs) > 0 && !added {
+		return nil // already formed
 	}
 	if len(addrs) < 3 {
 		return fmt.Errorf("valkey cluster %s needs at least 3 members, has %d", in.Name, len(addrs))
@@ -180,7 +177,7 @@ func (a *App) aioValkeyFormCluster(ctx context.Context, id string, in aioInstanc
 	pr.phase("Forming Valkey cluster "+in.Name, pct)
 	if err := a.runStep(ctx, id, aioValkeyClusterCreateScript, []string{
 		"ADDRS=" + strings.Join(addrs, " "),
-		"PW=" + aioValkeyPassword(in),
+		"PW=" + pw,
 	}, pr.logln); err != nil {
 		return fmt.Errorf("form valkey cluster %s: %w", in.Name, err)
 	}

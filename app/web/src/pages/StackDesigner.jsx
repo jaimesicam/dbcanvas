@@ -291,7 +291,7 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', psmdbMajor: '8.3', psmdbVersion: '',
-      rootPassword: '', pmmNodeId: '', useProxy: false,
+      pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
       enableOIDC: false, keycloakNodeId: '', oidcRealm: 'mongodb',
@@ -311,7 +311,7 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', psMajor: '8.4', psVersion: '',
-      rootPassword: '', gtid: true, pmmNodeId: '', useProxy: false,
+      gtid: true, pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
       enableOIDC: false, keycloakNodeId: '', oidcRealm: 'dbcanvas',
@@ -331,7 +331,7 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }, { id: 'ubuntu', label: 'Ubuntu' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', mariadbMajor: '13.2', mariadbVersion: '',
-      rootPassword: '', gtid: true, pmmNodeId: '', useProxy: false,
+      gtid: true, pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
     },
@@ -370,7 +370,7 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }, { id: 'ubuntu', label: 'Ubuntu' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', mysqlceMajor: '8.4', mysqlceVersion: '',
-      rootPassword: '', gtid: true, pmmNodeId: '', useProxy: false,
+      gtid: true, pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
     },
@@ -409,7 +409,7 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', pgMajor: '19', pgVersion: '',
-      rootPassword: '', pmmNodeId: '', useProxy: false,
+      pmmNodeId: '', useProxy: false,
       usePgBackRest: false, seaweedfsNodeId: '',
       enableVault: false, openbaoNodeId: '',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
@@ -593,7 +593,7 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', valkeyMajor: '9.1', valkeyVersion: '',
-      rootPassword: '', useLdap: false, pmmNodeId: '', useProxy: false,
+      useLdap: false, pmmNodeId: '', useProxy: false,
       exportEnabled: false, exportHostPort: 0,
     },
   },
@@ -4764,7 +4764,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const frame = {
       id: fid, type: 'pxc', label: nextClusterName(frames), x: fx, y: fy, w: 0, h: 0,
       os: 'oraclelinux', osVersion: '9', pxcMajor: '8.4', pxcVersion: '',
-      rootPassword: '', pmmNodeId: '', useProxy: false, gtid: true,
+      pmmNodeId: '', useProxy: false, gtid: true,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       enableVault: false, openbaoNodeId: '',
     }
@@ -4824,7 +4824,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const frame = {
       id: fid, type: 'mysql', label: nextNamedCluster(frames, 'psrepl'), x: fx, y: fy, w: 0, h: 0,
       os: 'oraclelinux', osVersion: '9', psMajor: '8.4', psVersion: '',
-      rootPassword: '', pmmNodeId: '', useProxy: false, gtid: true, replMode: 'async',
+      pmmNodeId: '', useProxy: false, gtid: true, replMode: 'async',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       enableVault: false, openbaoNodeId: '',
     }
@@ -4851,7 +4851,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const frame = {
       id: fid, type: 'innodb', label: nextNamedCluster(frames, 'innodb'), x: fx, y: fy, w: 0, h: 0,
       os: 'oraclelinux', osVersion: '9', pdpsRepo: '', replMode: 'innodbcluster',
-      rootPassword: '', pmmNodeId: '', useProxy: false, mysqlRouter: true,
+      pmmNodeId: '', useProxy: false, mysqlRouter: true,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
     }
     const used = new Set(nodes.filter((n) => n.type === 'innodb').map((n) => n.label))
@@ -4876,7 +4876,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const frame = {
       id: fid, type, label: nextNamedCluster(frames, prefix), x: fx, y: fy, w: 0, h: 0,
       os: 'oraclelinux', osVersion: '9',
-      rootPassword: '', pmmNodeId: '', useProxy: false,
+      pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       ...frameDefaults,
     }
@@ -5019,7 +5019,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       id: fid, type: 'psmdb', label: nextNamedCluster(frames, distNamePrefix('frame_psmdb', dist, 'psmdb')), x: fx, y: fy, w: 0, h: 0,
       ...(dist ? { distribution: dist } : {}),
       os: 'oraclelinux', osVersion: '9', psmdbMajor: dist === DIST_MDB ? '8.2' : '8.3', psmdbVersion: '',
-      psmdbSetup: setup, rootPassword: '', pmmNodeId: '', useProxy: false,
+      psmdbSetup: setup, pmmNodeId: '', useProxy: false,
       enablePBM: false, seaweedfsNodeId: '',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
     }
@@ -5061,7 +5061,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       id: fid, type: 'psmrs', label: nextNamedCluster(frames, distNamePrefix('frame_psmrs', dist, 'psmrs')), x: fx, y: fy, w: 0, h: 0,
       ...(dist ? { distribution: dist } : {}),
       os: 'oraclelinux', osVersion: '9', psmdbMajor: dist === DIST_MDB ? '8.2' : '8.3', psmdbVersion: '',
-      rootPassword: '', pmmNodeId: '', useProxy: false,
+      pmmNodeId: '', useProxy: false,
       enablePBM: false, seaweedfsNodeId: '',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
     }
@@ -5093,7 +5093,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       id: fid, type: 'patroni', label: nextNamedCluster(frames, distNamePrefix('frame_patroni', dist, 'patroni-cluster')), x: fx, y: fy, w: 0, h: 0,
       ...(dist ? { distribution: dist } : {}),
       os: 'oraclelinux', osVersion: '9', pgMajor: '19', pgVersion: '',
-      rootPassword: '', pmmNodeId: '', useProxy: false,
+      pmmNodeId: '', useProxy: false,
       usePgBackRest: false, seaweedfsNodeId: '',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
     }
@@ -5122,7 +5122,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const frame = {
       id: fid, type: 'repmgr', label: nextNamedCluster(frames, 'repmgr-cluster'), x: fx, y: fy, w: 0, h: 0,
       os: 'oraclelinux', osVersion: '9', pgMajor: '18', pgVersion: '',
-      rootPassword: '', pmmNodeId: '', useProxy: false,
+      pmmNodeId: '', useProxy: false,
       useBarman: false, usePgBackRest: false, seaweedfsNodeId: '',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
     }
@@ -5216,7 +5216,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const frame = {
       id: fid, type: 'valkeycluster', label: nextNamedCluster(frames, mode === 'sentinel' ? 'valkey-sentinel' : 'valkey-cluster'), x: fx, y: fy, w: 0, h: 0,
       os: 'oraclelinux', osVersion: '9', valkeyMajor: '9.1', valkeyVersion: '',
-      rootPassword: '', pmmNodeId: '', useProxy: false, useLdap: false, valkeyReplicas: 0, valkeyMode: mode,
+      pmmNodeId: '', useProxy: false, useLdap: false, valkeyReplicas: 0, valkeyMode: mode,
     }
     const used = new Set(nodes.filter((n) => n.type === 'valkeycluster').map((n) => n.label))
     const newNodes = []

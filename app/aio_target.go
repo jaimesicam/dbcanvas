@@ -126,28 +126,24 @@ func aioTargetableInstances(dep Deployment) []aioInstanceRuntime {
 
 // aioInstanceCreds resolves one instance's engine, port and network credentials.
 //
-// The credentials come from the node's stored secrets, which are shared across
-// the node's instances of a family — the same node-password accounts every
-// classic node uses, which is what makes an All-in-One instance behave like an
-// ordinary target once it has been resolved.
+// The credentials are the ones the node recorded when it was deployed, shared by
+// its instances of a family. A product an older node did not record a password for
+// is signed in to with the settings' (aio_secrets.go).
 func aioInstanceCreds(dep Deployment, m aioInstanceRuntime) (engine string, port int, user, pass string) {
 	engine = aioEngineForKind(m.Kind)
 	port = m.Ports.Client
 	switch engine {
 	case "mysql":
-		var s pxcSecrets
-		json.Unmarshal(dep.Secrets, &s)
+		s := aioSecretsOf(dep)
 		user, pass = s.AdminUser, s.AdminPassword
 		if user == "" {
 			user = "admin"
 		}
 	case "postgres":
-		// PostgreSQL instances are provisioned with the shared pgFamilySecrets
-		// superuser rather than the MySQL-shaped node secrets.
-		sec := pgFamilySecrets()
+		sec, _ := aioSecretsOf(dep).pg()
 		user, pass = sec.Super(), sec.SuperPassword
 	case "mongodb":
-		user, pass = "admin", aioMongoAdminPassword()
+		user, pass, _ = aioSecretsOf(dep).mongoAdmin()
 	}
 	return engine, port, user, pass
 }
@@ -185,14 +181,14 @@ func aioPMMClusterArgs(in aioInstance, m aioInstanceRuntime, cfg aioConfig) stri
 // client port at all: ProxySQL's is scraped over its ADMIN interface, and HAProxy's
 // over its stats listener. Handing either the client port yields a service that
 // registers and then never reports.
-func aioPMMTarget(dep Deployment, in aioInstance, m aioInstanceRuntime) (port int, user, pass string) {
+func aioPMMTarget(dep Deployment, m aioInstanceRuntime) (port int, user, pass string) {
 	switch aioFamilyOf(m.Kind) {
 	case famValkey:
 		// The instance's own requirepass, used to create the read-only pmm ACL user.
-		return m.Ports.Client, "", aioValkeyPassword(in)
+		pass, _ = aioSecretsOf(dep).valkey()
+		return m.Ports.Client, "", pass
 	case famProxy:
-		var s pxcSecrets
-		json.Unmarshal(dep.Secrets, &s)
+		s := aioSecretsOf(dep)
 		return m.Ports.Admin, s.ClusterUser, s.ClusterPassword
 	case famHAProxy:
 		return m.Ports.Admin, "", "" // stats listener; no credentials
@@ -235,8 +231,7 @@ func (a *App) aioDBConn(st Stack, dep Deployment, inst string) (dbConn, bool) {
 		// matches how root@localhost is granted.
 		c.Args = []string{"--socket=" + l.Sock}
 		// The Data Generator's MySQL path authenticates as root via MYSQL_PWD.
-		var s pxcSecrets
-		json.Unmarshal(dep.Secrets, &s)
+		s := aioSecretsOf(dep)
 		c.Super, c.Password = s.RootUser, s.RootPassword
 		if c.Super == "" {
 			c.Super = "root"
@@ -365,7 +360,7 @@ exit 0`
 // Best-effort per instance, matching how the classic provisioners treat PMM: a
 // monitoring failure should not fail a node whose databases are all up. Each
 // failure is reported in the deploy log rather than swallowed.
-func (a *App) aioRegisterPMM(ctx context.Context, st Stack, n designNode, doc designDoc, id string, cfg aioConfig, fresh map[string]bool, sec pxcSecrets, pr *pxcProg) {
+func (a *App) aioRegisterPMM(ctx context.Context, st Stack, n designNode, doc designDoc, id string, cfg aioConfig, fresh map[string]bool, sec aioSecrets, pr *pxcProg) {
 	byInst := map[string]aioInstance{}
 	for _, in := range n.AIOInstances {
 		if in.PMMNodeID == "" {
@@ -428,7 +423,7 @@ func (a *App) aioRegisterPMM(ctx context.Context, st Stack, n designNode, doc de
 			pr.logln(m.Inst + ": PMM server not available yet — monitoring not registered")
 			continue
 		}
-		port, dbUser, dbPass := aioPMMTarget(dep, in, m)
+		port, dbUser, dbPass := aioPMMTarget(dep, m)
 		l := aioLayout(m.Inst, m.Kind, m.Ports)
 		env := []string{
 			"ENGINE=" + engine,
@@ -436,7 +431,7 @@ func (a *App) aioRegisterPMM(ctx context.Context, st Stack, n designNode, doc de
 			"SOCK=" + l.Sock,
 			fmt.Sprintf("PORT=%d", port),
 			"PMM_URL=" + pmmServerURL(pmmFQDN, pmmUser, pmmPass),
-			"PMM_PW=" + sec.MonitorPassword,
+			"PMM_PW=" + sec.pmmAccount(),
 			"DB_USER=" + dbUser, "DB_PW=" + dbPass,
 			"CLUSTER_ARG=" + aioPMMClusterArgs(in, m, cfg),
 		}

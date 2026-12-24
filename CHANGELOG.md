@@ -9,6 +9,8 @@ What changed in each DBCanvas release, newest first. To upgrade, see
 <summary><b>Every password of a stack in one place</b></summary>
 
 **Passwords** in the stack's toolbar lists every account of the stack, by node or cluster, with its password, what it is for, and a command or link to sign in with. Passwords stay hidden until you show them, and can be copied without showing. The accounts of Kubernetes clusters are read from the operators' Secrets when you ask, OpenEverest's databases included. `dbcanvas passwords STACK [NODE]` prints the same list; `dbcanvas passwords` on its own still lists the settings. See [Every password of a stack](docs/STACKS.md#every-password-of-a-stack).
+
+Every database is deployed with the generated passwords: the `rootPassword` field a stack file could set on Valkey and on an All-in-One instance is ignored. Fixed: the All-in-One node's page shows the right password for PostgreSQL, MongoDB and Valkey, the commands suggested for a PostgreSQL operator cluster reach its primary, and an error from reading a Kubernetes cluster no longer includes what was read.
 </details>
 
 <details open>

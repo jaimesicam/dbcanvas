@@ -423,7 +423,6 @@ var catalogPostgresFamily = []catalogEntry{
 			pgcatSizing,
 			pgcatValkeyVersion,
 			[]catalogOption{
-				{Field: "rootPassword", Desc: "The default user's password (requirepass); \"\" uses the installation's VALKEY_PASSWORD."},
 				{Field: "useLdap", Desc: "Load the valkey-ldap module and authenticate against the Intranet's OpenLDAP (users under ou=People). Oracle Linux only."},
 				{Field: "useProxy", Desc: "Download packages through the Intranet's Squid proxy."},
 				pgcatRevalSummary,
@@ -457,7 +456,6 @@ var catalogPostgresFamily = []catalogEntry{
 			[]catalogOption{
 				{Field: "valkeyMode", Values: []string{"", "sentinel"}, Default: "", Desc: "\"\" is a Valkey Cluster (sharded). \"sentinel\" is one primary, the other members its replicas, and Valkey Sentinel on every member (port 26379) promoting a replica if the primary fails; 3–9 members, quorum a majority. Locked once deployed."},
 				{Field: "valkeyReplicas", Values: []string{"0", "1", "2"}, Default: 0, When: "valkeyMode is \"\"", Desc: "Replicas per shard. 0 makes every member a primary; with 1 or 2, valkey-cli --cluster create makes each shard a primary with that many replicas. Locked once deployed."},
-				{Field: "rootPassword", Desc: "The default user's password, shared by every member; \"\" uses the installation's VALKEY_PASSWORD."},
 				{Field: "useLdap", Desc: "Load the valkey-ldap module on every member and authenticate against the Intranet's OpenLDAP. Oracle Linux only."},
 				{Field: "useProxy", Desc: "Download packages through the Intranet's Squid proxy."},
 				pgcatRevalSummary,

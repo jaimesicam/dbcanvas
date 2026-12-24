@@ -552,7 +552,7 @@ func TestAIOFlavorVersionReadsThePerFlavorFields(t *testing.T) {
 func TestAIOMariaDBCnfUsesMariaDBDialect(t *testing.T) {
 	m := aioInstanceRuntime{Inst: "mariadb01", Kind: "mariadb", Group: "", Ports: aioPortsFor("mariadb", 0, 0)}
 	l := aioLayout(m.Inst, m.Kind, m.Ports)
-	cnf := aioMySQLCnf(l, m, designNode{AIOInstances: []aioInstance{{Kind: "mariadb", Name: "mariadb01", GTID: true}}}, "11.4", "")
+	cnf := aioMySQLCnf(l, m, designNode{AIOInstances: []aioInstance{{Kind: "mariadb", Name: "mariadb01", GTID: true}}}, "11.4", "", mysqlFamilySecrets())
 	for _, bad := range []string{"gtid_mode", "enforce_gtid_consistency", "mysqlx_port", "mysqlx_socket"} {
 		if strings.Contains(cnf, bad) {
 			t.Errorf("MariaDB config contains MySQL-only %q:\n%s", bad, cnf)
@@ -565,7 +565,7 @@ func TestAIOMariaDBCnfUsesMariaDBDialect(t *testing.T) {
 	}
 	// The Percona path must be unchanged.
 	pm := aioInstanceRuntime{Inst: "ps01", Kind: "ps", Ports: aioPortsFor("ps", 0, 0)}
-	ps := aioMySQLCnf(aioLayout(pm.Inst, pm.Kind, pm.Ports), pm, designNode{AIOInstances: []aioInstance{{Kind: "ps", Name: "ps01", GTID: true}}}, "8.0", "")
+	ps := aioMySQLCnf(aioLayout(pm.Inst, pm.Kind, pm.Ports), pm, designNode{AIOInstances: []aioInstance{{Kind: "ps", Name: "ps01", GTID: true}}}, "8.0", "", mysqlFamilySecrets())
 	if !strings.Contains(ps, "gtid_mode=ON") || !strings.Contains(ps, "mysqlx_port=") {
 		t.Errorf("Percona Server config changed:\n%s", ps)
 	}
@@ -578,7 +578,7 @@ func TestAIOMariaDBGaleraSettingsPinPortsAndQuoteAuth(t *testing.T) {
 		{Inst: "gal01-n1", Kind: "mariadbgalera", Ports: aioPortsFor("mariadbgalera", 0, 0)},
 		{Inst: "gal01-n2", Kind: "mariadbgalera", Ports: aioPortsFor("mariadbgalera", 0, 1)},
 	}
-	s := aioMariaDBGaleraSettings(members[0], designNode{OS: "oraclelinux"}, "gal01", members)
+	s := aioMariaDBGaleraSettings(members[0], designNode{OS: "oraclelinux"}, "gal01", members, mysqlFamilySecrets())
 	for _, want := range []string{
 		"wsrep_on=ON", "wsrep_sst_method=mariabackup",
 		"/usr/lib64/galera-4/libgalera_smm.so", "innodb_autoinc_lock_mode=2",
@@ -1001,7 +1001,7 @@ func TestAIOPMMTargetUsesTheRightPortPerKind(t *testing.T) {
 	} {
 		ports := aioPortsFor(tc.kind, 0, 0)
 		m := aioInstanceRuntime{Inst: tc.kind + "01", Kind: tc.kind, Ports: ports}
-		got, _, _ := aioPMMTarget(dep, aioInstance{Kind: tc.kind}, m)
+		got, _, _ := aioPMMTarget(dep, m)
 		if want := tc.want(ports); got != want {
 			t.Errorf("%s: PMM port = %d, want %d (client=%d admin=%d)", tc.kind, got, want, ports.Client, ports.Admin)
 		}
@@ -1055,7 +1055,7 @@ func TestAIOMySQLCnfAnnouncesTheInstancesOwnName(t *testing.T) {
 			FQDN: "cluster01-n2.example.net", Ports: ports,
 		}
 		n := designNode{AIOInstances: []aioInstance{{Kind: kind, Name: "cluster01", GTID: true}}}
-		cnf := aioMySQLCnf(aioLayout(m.Inst, m.Kind, ports), m, n, "11.4", "")
+		cnf := aioMySQLCnf(aioLayout(m.Inst, m.Kind, ports), m, n, "11.4", "", mysqlFamilySecrets())
 		if !strings.Contains(cnf, "report_host=cluster01-n2.example.net") {
 			t.Errorf("%s: config does not announce the instance's own name:\n%s", kind, cnf)
 		}

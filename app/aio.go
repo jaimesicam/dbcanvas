@@ -52,7 +52,6 @@ type aioInstance struct {
 	Distribution string `json:"distribution,omitempty"`
 
 	// Shared knobs.
-	RootPassword   string `json:"rootPassword"` // "" → from .env, like every classic node
 	GenerateCert   bool   `json:"generateCert"`
 	CertTTLValue   int    `json:"certTtlValue"`
 	CertTTLUnit    string `json:"certTtlUnit"`
@@ -360,17 +359,21 @@ func (a *App) provisionAIO(st Stack, n designNode, doc designDoc) {
 		Hostname: host, FQDN: fqdnOf(host, domain), UseProxy: n.UseProxy,
 		Flavor: flavor, Instances: members,
 	}
+	// What the PREVIOUS deploy actually built, and with which passwords. Read before
+	// the Upsert below replaces the stored config with this pass's plan — afterwards
+	// the old instance list is gone, and with it any way to tell an existing instance
+	// from a newly added one. For the same reason the row keeps the container and the
+	// instances built in it from the start: a deploy that stops before it reaches the
+	// container must not leave the next one taking them for new.
+	prev, _ := a.store.GetDeployment(st.ID, n.ID)
+	prevInstances := aioPrevInstances(prev)
+	aioKeepReady(members, prevInstances)
 	cfgJSON, _ := json.Marshal(cfg)
-	// What the PREVIOUS deploy actually built. Read before the Upsert below
-	// replaces the stored config with this pass's plan — afterwards the old
-	// instance list is gone, and with it any way to tell an existing instance from
-	// a newly added one.
-	prevInstances := aioPrevInstances(a, st, n.ID)
-	// Credentials are shared across the node's MySQL-family instances, exactly as
-	// a classic multi-node cluster shares them (all node passwords).
-	sec := mysqlFamilySecrets()
+	// One set of passwords for the node, recorded here and used by every provisioner
+	// (aio_secrets.go).
+	sec := aioKeptSecrets(prev)
 	secJSON, _ := json.Marshal(sec)
-	a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, State: DeployPending, Config: cfgJSON, Secrets: secJSON})
+	a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, ContainerID: prev.ContainerID, State: DeployPending, Config: cfgJSON, Secrets: secJSON})
 
 	ctx, endScope := a.deployScope(st.ID, a.nodeEngine(st, n.Type))
 	go func() {
@@ -397,6 +400,13 @@ func (a *App) provisionAIO(st Stack, n designNode, doc designDoc) {
 		// Instances already provisioned into that container must not be touched
 		// again: re-running a MySQL baseline would RESET a live server's GTID
 		// history, and re-running initdb/rs.initiate is at best wasted work.
+		if !reused {
+			// A new container has none of them, and is built with the passwords of today.
+			prevInstances = nil
+			aioKeepReady(members, nil)
+			sec = aioFamilySecrets()
+			secJSON, _ = json.Marshal(sec)
+		}
 		fresh := aioFreshInstances(prevInstances, members)
 		if reused {
 			pr.logln(fmt.Sprintf("reusing the running container; %d new instance(s) to provision", len(fresh)))
@@ -511,10 +521,9 @@ func (a *App) provisionAIO(st Stack, n designNode, doc designDoc) {
 }
 
 // aioPrevInstances is the set of instance names the last deploy provisioned.
-func aioPrevInstances(a *App, st Stack, nodeID string) map[string]bool {
+func aioPrevInstances(dep Deployment) map[string]bool {
 	out := map[string]bool{}
-	dep, err := a.store.GetDeployment(st.ID, nodeID)
-	if err != nil || dep.ContainerID == "" {
+	if dep.ContainerID == "" {
 		return out
 	}
 	for _, m := range aioRuntimeInstances(dep) {
@@ -523,6 +532,15 @@ func aioPrevInstances(a *App, st Stack, nodeID string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// aioKeepReady carries over to a new plan which of its members are already built. Without
+// it, adding an instance left the others looking unfinished: the tools stopped listing them
+// and the next deploy built them again.
+func aioKeepReady(members []aioInstanceRuntime, prev map[string]bool) {
+	for i := range members {
+		members[i].Ready = prev[members[i].Inst]
+	}
 }
 
 // aioMarkReady records that the named instances are now actually provisioned, so
@@ -647,20 +665,20 @@ func (a *App) aioCreateContainer(ctx context.Context, st Stack, n designNode, me
 // implementation lives in its own file (aio_mysql.go, …); unimplemented families
 // are reported rather than silently skipped, so a design can never look
 // "provisioned" when part of it was ignored.
-func (a *App) aioProvisionFamily(ctx context.Context, st Stack, n designNode, doc designDoc, id, family string, cfg aioConfig, fresh map[string]bool, sec pxcSecrets, pr *pxcProg, base, span int) error {
+func (a *App) aioProvisionFamily(ctx context.Context, st Stack, n designNode, doc designDoc, id, family string, cfg aioConfig, fresh map[string]bool, sec aioSecrets, pr *pxcProg, base, span int) error {
 	switch family {
 	case famMySQL:
-		return a.aioProvisionMySQL(ctx, st, n, doc, id, cfg, fresh, sec, pr, base, span)
+		return a.aioProvisionMySQL(ctx, st, n, doc, id, cfg, fresh, sec.pxcSecrets, pr, base, span)
 	case famPG:
-		return a.aioProvisionPG(ctx, st, n, doc, id, cfg, fresh, pr, base, span)
+		return a.aioProvisionPG(ctx, st, n, doc, id, cfg, fresh, sec, pr, base, span)
 	case famValkey:
-		return a.aioProvisionValkey(ctx, st, n, doc, id, cfg, fresh, pr, base, span)
+		return a.aioProvisionValkey(ctx, st, n, doc, id, cfg, fresh, sec, pr, base, span)
 	case famOrch:
-		return a.aioProvisionOrch(ctx, st, n, doc, id, cfg, fresh, sec, pr, base, span)
+		return a.aioProvisionOrch(ctx, st, n, doc, id, cfg, fresh, sec.pxcSecrets, pr, base, span)
 	case famMongo:
 		return a.aioProvisionMongo(ctx, st, n, doc, id, cfg, fresh, sec, pr, base, span)
 	case famProxy, famHAProxy:
-		return a.aioProvisionProxy(ctx, st, n, doc, id, family, cfg, fresh, sec, pr, base, span)
+		return a.aioProvisionProxy(ctx, st, n, doc, id, family, cfg, fresh, sec.pxcSecrets, pr, base, span)
 	}
 	return fmt.Errorf("All-in-One does not support %s instances yet", family)
 }

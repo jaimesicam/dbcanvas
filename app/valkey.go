@@ -124,7 +124,14 @@ type valkeyConfig struct {
 
 // valkeySecrets holds the default-user password (requirepass / masterauth).
 type valkeySecrets struct {
-	Password string `json:"password"`
+	Password    string `json:"password"`
+	PMMPassword string `json:"pmmUserPassword,omitempty"` // as in pxcSecrets
+}
+
+// valkeyFamilySecrets are the node passwords a Valkey server is built with, read again on every
+// deploy. There is no setting on the node that replaces them, as on every other database.
+func valkeyFamilySecrets() valkeySecrets {
+	return valkeySecrets{Password: envOr("VALKEY_PASSWORD", "valkey_password"), PMMPassword: pmmAccountPassword("")}
 }
 
 // valkeyConfFile renders valkey.conf. When ldap is set it loads the
@@ -252,12 +259,8 @@ func (a *App) provisionValkeyStandalone(st Stack, n designNode, doc designDoc) {
 	debian := isDebianOS(os)
 	image := pxcImage(os, osVersion, arch)
 
-	// Default-user password: node override, else the node password (re-read on every deploy).
-	pw := n.RootPassword
-	if pw == "" {
-		pw = envOr("VALKEY_PASSWORD", "valkey_password")
-	}
-	sec := valkeySecrets{Password: pw}
+	sec := valkeyFamilySecrets()
+	pw := sec.Password
 	secJSON, _ := json.Marshal(sec)
 
 	monitoredBy := ""
@@ -398,7 +401,7 @@ func (a *App) provisionValkeyStandalone(st Stack, n designNode, doc designDoc) {
 		}
 
 		// Install pmm-client only when this node is monitored by a PMM server.
-		a.valkeySetupPMM(ctx, st, doc, id, os, host, "", pw, n.PMMNodeID, pr)
+		a.valkeySetupPMM(ctx, st, doc, id, os, host, "", sec, n.PMMNodeID, pr)
 
 		a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, ContainerID: id, State: DeployRunning, Config: cfgJSON, Secrets: secJSON})
 		a.reconcileStackDNS(ctx, st.ID)
@@ -523,7 +526,7 @@ pmm-admin add valkey "$SVC" 127.0.0.1:6379 --username=pmm --password="$PMM_USER_
 // cluster is the cluster label ("" for a standalone); defaultPW is the Valkey
 // default-user (requirepass) password. Best-effort — the node stays up even
 // if monitoring can't be wired.
-func (a *App) valkeySetupPMM(ctx context.Context, st Stack, doc designDoc, containerID, os, host, cluster, defaultPW, pmmNodeID string, pr *pxcProg) {
+func (a *App) valkeySetupPMM(ctx context.Context, st Stack, doc designDoc, containerID, os, host, cluster string, sec valkeySecrets, pmmNodeID string, pr *pxcProg) {
 	if pmmNodeID == "" {
 		return
 	}
@@ -551,8 +554,8 @@ func (a *App) valkeySetupPMM(ctx context.Context, st Stack, doc designDoc, conta
 	}
 	env := []string{
 		"PMM_URL=" + pmmServerURL(pmmFQDN, pmmUser, pmmPass),
-		"DEFAULT_PW=" + defaultPW,
-		"PMM_USER_PW=" + envOr("PMM_PASSWORD", "pmm_password"),
+		"DEFAULT_PW=" + sec.Password,
+		"PMM_USER_PW=" + pmmAccountPassword(sec.PMMPassword),
 		"SVC=" + host, "CLUSTER_ARG=" + clusterArg,
 	}
 	if err := a.runStep(ctx, containerID, registerScript, env, pr.logln); err != nil {
@@ -628,12 +631,8 @@ func (a *App) provisionValkeyClusterFrame(st Stack, frame designFrame, doc desig
 	debian := isDebianOS(os)
 	image := pxcImage(os, osVersion, arch)
 
-	// Shared default-user password: frame override, else the node password (re-read on every deploy).
-	pw := frame.RootPassword
-	if pw == "" {
-		pw = envOr("VALKEY_PASSWORD", "valkey_password")
-	}
-	sec := valkeySecrets{Password: pw}
+	sec := valkeyFamilySecrets()
+	pw := sec.Password
 	secJSON, _ := json.Marshal(sec)
 
 	monitoredBy := ""
@@ -759,7 +758,7 @@ func (a *App) provisionValkeyClusterFrame(st Stack, frame designFrame, doc desig
 		for _, n := range members {
 			dep, _ := a.store.GetDeployment(st.ID, n.ID)
 			pr := progs[n.ID]
-			a.valkeySetupPMM(ctx, st, doc, dep.ContainerID, os, hosts[n.ID], frame.Label, pw, frame.PMMNodeID, pr)
+			a.valkeySetupPMM(ctx, st, doc, dep.ContainerID, os, hosts[n.ID], frame.Label, sec, frame.PMMNodeID, pr)
 			a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, ContainerID: dep.ContainerID, State: DeployRunning, Config: a.depConfig(st.ID, n.ID), Secrets: secJSON})
 			pr.phase("Running", 100)
 			pr.p.Message = "provisioned"

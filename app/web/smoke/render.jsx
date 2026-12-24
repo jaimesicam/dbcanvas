@@ -45,7 +45,7 @@ import { ROOT as SC_ROOT, INTERMEDIATE as SC_INT, LEAF as SC_LEAF } from './scra
 import { DnsTab, DnsRecordForm } from '../src/pages/IntranetManager.jsx'
 import { stackRelations, relationPorts } from '../src/lib/relations.js'
 import { Icon } from '../src/components/Icons.jsx'
-import { AllInOneForm, AllInOneManager, connectString, credRows, __tabsForTest } from '../src/pages/AllInOne.jsx'
+import { AllInOneForm, AllInOneManager, connectString, hostConnectString, credRows, __tabsForTest } from '../src/pages/AllInOne.jsx'
 import { TerminalProvider, consoleChoices, tabLabels } from '../src/terminal/TerminalProvider.jsx'
 import { AIO_KINDS, kindOf } from '../src/lib/aioPorts.js'
 import {
@@ -76,7 +76,7 @@ import { LiveStrip, ClusterTable, fixLayout, countOverlaps, footprints, tableHei
 import { HealthButton } from '../src/components/StackHistory.jsx'
 import { LiveDetailsBody } from '../src/components/LiveOverlay.jsx'
 import { RepositoryForm, RepositoryManager, RepositoryPicker, RepoContentEditor, GuideTab as RepoGuide, LogTab as RepoLog } from '../src/pages/Repository.jsx'
-import { CertsView, ReplicationView } from '../src/pages/K3DManager.jsx'
+import { CertsView, ReplicationView, pgPrimaryExec } from '../src/pages/K3DManager.jsx'
 import OperatorSummary, { Verdicts as OpVerdicts, Findings as OpFindings, Workloads as OpWorkloads, Pods as OpPods, CRs as OpCRs, Operators as OpOperators, Deployment as OpDeployment, Images as OpImages, Secrets as OpSecrets, Backups as OpBackups, Certs as OpCerts, Storage as OpStorage, Logs as OpLogs, Galera as OpGalera, PodSummaries as OpPodSummaries, BackupLogs as OpBackupLogs, Extras as OpExtras } from '../src/pages/OperatorSummary.jsx'
 import { PageVisibleProvider, usePolling, usePageVisible } from '../src/lib/usePolling.jsx'
 import { RefreshProvider, useRefresh } from '../src/lib/useRefresh.jsx'
@@ -451,7 +451,8 @@ const managerDep = {
   config: { hostname: 'aio1', flavor: 'ps', instances: runtime },
   secrets: {
     adminUser: 'admin', adminPassword: 'pw', rootUser: 'root', rootPassword: 'pw',
-    replUser: 'repl', replPassword: 'pw', superPassword: 'pw', valkeyPassword: 'pw',
+    replUser: 'repl', replPassword: 'pw', pgSuperUser: 'postgres', pgSuperPassword: 'pw', pgReplUser: 'replicator',
+    pgReplPassword: 'pw', mongoAdminUser: 'admin', mongoAdminPassword: 'pw', valkeyPassword: 'pw',
   },
 }
 
@@ -510,6 +511,41 @@ check('credential rows for every family present', () => {
     if (!r.label || !r.user || !r.pass) throw new Error(`incomplete credential row: ${JSON.stringify(r)}`)
   }
   return JSON.stringify(rows)
+})
+
+// Each product has its own password on the node. MongoDB's was shown as MySQL's admin password, and
+// PostgreSQL's was left empty in the command.
+const aioOwnSecrets = {
+  adminUser: 'admin', adminPassword: 'my-admin', rootUser: 'root', rootPassword: 'my-root', replUser: 'repl', replPassword: 'my-repl',
+  pgSuperUser: 'postgres', pgSuperPassword: 'pg-super', pgReplUser: 'replicator', pgReplPassword: 'pg-repl',
+  mongoAdminUser: 'admin', mongoAdminPassword: 'mongo-admin', valkeyPassword: 'vk-default',
+}
+check('All-in-One: every product is shown with its own password', () => {
+  const own = { mysql: 'my-admin', postgres: 'pg-super', mongodb: 'mongo-admin' }
+  const all = Object.values(aioOwnSecrets).filter((v) => v.includes('-'))
+  for (const r of runtime.filter((x) => own[x.family])) {
+    for (const line of [connectString(r, aioOwnSecrets), hostConnectString({ ...r, export: 40001 }, aioOwnSecrets)]) {
+      const has = all.filter((p) => line.includes(p))
+      if (has.length !== 1 || has[0] !== own[r.family]) throw new Error(`${r.kind}: ${line}`)
+    }
+  }
+  const pass = (label) => credRows(runtime, aioOwnSecrets).find((c) => c.label.startsWith(label))?.pass
+  const got = ['MySQL — network', 'MySQL — root', 'PostgreSQL — superuser', 'PostgreSQL — replication', 'MongoDB', 'Valkey'].map(pass).join()
+  if (got !== 'my-admin,my-root,pg-super,pg-repl,mongo-admin,vk-default') throw new Error(got)
+  return got
+})
+check('All-in-One: a password an older node did not record is neither empty nor another product’s', () => {
+  const { adminUser, adminPassword, rootUser, rootPassword, replUser, replPassword } = aioOwnSecrets
+  const old = { adminUser, adminPassword, rootUser, rootPassword, replUser, replPassword }
+  const line = (family) => connectString({ family, fqdn: 'x.example.net', ports: { client: 14000 } }, old)
+  if (line('postgres') !== 'psql "postgresql://postgres@x.example.net:14000/postgres"') throw new Error(line('postgres'))
+  if (line('mongodb') !== 'mongosh "mongodb://admin@x.example.net:14000/?authSource=admin"') throw new Error(line('mongodb'))
+  if (!line('mysql').endsWith("-p'my-admin'")) throw new Error(line('mysql'))
+  const others = runtime.filter((r) => ['postgres', 'mongodb', 'valkey'].includes(r.family))
+  const html = renderToString(<CredentialsTab rows={others} sec={old} />) + renderToString(<ConnectTab rows={others.filter((r) => r.family !== 'valkey')} sec={old} onConsole={noop} />)
+  if (/my-(admin|root|repl)/.test(html) || html.includes('undefined')) throw new Error('another product’s password is shown')
+  if (!html.includes('Passwords in the stack’s toolbar')) throw new Error('it does not say where the password is')
+  return html
 })
 
 // ---- MariaDB / MySQL Community designer forms ----
@@ -8554,6 +8590,13 @@ check('K3D certificate issuer field', () => {
     throw new Error('operators that do not read issuerConf show nothing')
   }
   return open
+})
+
+check('the PostgreSQL primary is found by label, not by a guessed pod name', () => {
+  const cmd = pgPrimaryExec('db', 'c1')
+  if (!cmd.includes('cluster=c1,') || !cmd.includes('role in (primary,master)') || cmd.includes('instance1')) throw new Error(cmd)
+  if (cmd.split('\n').slice(0, -1).some((l) => !l.endsWith(' \\'))) throw new Error('a line does not continue: ' + cmd)
+  return 'ok'
 })
 
 check('K3D host names field', () => {

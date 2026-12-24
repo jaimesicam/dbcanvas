@@ -139,7 +139,9 @@ so a restart of the node — container or VM — brings the cluster back.
 ## Change a deployed node
 
 Add an instance and redeploy: the new one is built in the existing container and the others are left
-alone. A deploy that failed part-way retries the unfinished instances.
+alone. A deploy that failed part-way retries the unfinished instances. The new instance gets the
+passwords the node was first deployed with, even if a [password setting](CONFIGURATION.md#node-passwords)
+changed since; the node's **Credentials** tab lists them.
 
 - **Removing** an instance from the design does not stop or delete it.
 - Publishing a new host port needs a destroy and redeploy (see [Ports](#ports)).

@@ -224,7 +224,7 @@ var tplPXCProxySQLPerfSimDesign = json.RawMessage(`{
     {"id":"tpl-perfsim","type":"perfsim","label":"perfsim-01","psMode":"linked","x":300,"y":240}
   ],
   "frames": [
-    {"id":"tpl-pxc","type":"pxc","label":"pxc-cluster-01","os":"oraclelinux","osVersion":"9","pxcMajor":"8.0","pxcVersion":"","gtid":true,"pmmNodeId":"tpl-pmm","rootPassword":"","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-pxc","type":"pxc","label":"pxc-cluster-01","os":"oraclelinux","osVersion":"9","pxcMajor":"8.0","pxcVersion":"","gtid":true,"pmmNodeId":"tpl-pmm","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [
     {"id":"tpl-edge-proxysql","from":{"node":"tpl-pxc","port":"left"},"to":{"node":"tpl-proxysql","port":"right"},"type":"directional"},
@@ -243,7 +243,7 @@ var tplPSReplOrchestratorDesign = json.RawMessage(`{
     {"id":"tpl-mysql-3","type":"mysql","label":"mysql-3","role":"secondary","frameId":"tpl-mysql-repl","exportEnabled":false,"exportHostPort":0,"x":830,"y":66}
   ],
   "frames": [
-    {"id":"tpl-mysql-repl","type":"mysql","label":"mysql-repl-01","os":"oraclelinux","osVersion":"9","psMajor":"8.0","psVersion":"","gtid":true,"replMode":"async","orchestratorNodeId":"tpl-orch","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-mysql-repl","type":"mysql","label":"mysql-repl-01","os":"oraclelinux","osVersion":"9","psMajor":"8.0","psVersion":"","gtid":true,"replMode":"async","orchestratorNodeId":"tpl-orch","pmmNodeId":"tpl-pmm","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -258,7 +258,7 @@ var tplInnoDBClusterDesign = json.RawMessage(`{
     {"id":"tpl-innodb-3","type":"innodb","label":"innodb-3","frameId":"tpl-innodb","exportEnabled":false,"exportHostPort":0,"x":830,"y":66}
   ],
   "frames": [
-    {"id":"tpl-innodb","type":"innodb","label":"innodb-cluster-01","os":"oraclelinux","osVersion":"9","pdpsRepo":"","replMode":"innodbcluster","mysqlRouter":true,"rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-innodb","type":"innodb","label":"innodb-cluster-01","os":"oraclelinux","osVersion":"9","pdpsRepo":"","replMode":"innodbcluster","mysqlRouter":true,"pmmNodeId":"tpl-pmm","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -274,7 +274,7 @@ var tplPatroniHAProxyDesign = json.RawMessage(`{
     {"id":"tpl-pg-3","type":"patroni","label":"patroni-3","frameId":"tpl-patroni","exportEnabled":false,"exportHostPort":0,"x":830,"y":66}
   ],
   "frames": [
-    {"id":"tpl-patroni","type":"patroni","label":"patroni-cluster-01","os":"oraclelinux","osVersion":"9","pgMajor":"16","pgVersion":"","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-patroni","type":"patroni","label":"patroni-cluster-01","os":"oraclelinux","osVersion":"9","pgMajor":"16","pgVersion":"","pmmNodeId":"tpl-pmm","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [
     {"id":"tpl-edge-haproxy","from":{"node":"tpl-haproxy","port":"right"},"to":{"node":"tpl-patroni","port":"left"},"type":"directional"}
@@ -307,7 +307,7 @@ var tplPSMRSPBMDesign = json.RawMessage(`{
     {"id":"tpl-seaweed","type":"seaweedfs","label":"seaweedfs-01","bucket":"backups","buckets":["backups"],"tls":false,"x":700,"y":220}
   ],
   "frames": [
-    {"id":"tpl-psmrs","type":"psmrs","label":"psmrs-01","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.0","psmdbVersion":"","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"enablePBM":true,"seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backups","generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-psmrs","type":"psmrs","label":"psmrs-01","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.0","psmdbVersion":"","pmmNodeId":"tpl-pmm","useProxy":false,"enablePBM":true,"seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backups","generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -324,7 +324,7 @@ var tplPSMDBShardedDesign = json.RawMessage(`{
     {"id":"tpl-s2r1","type":"psmdb","label":"s2r1","frameId":"tpl-psmdb","role":"shard","shard":2,"exportEnabled":false,"exportHostPort":0,"x":800,"y":110}
   ],
   "frames": [
-    {"id":"tpl-psmdb","type":"psmdb","label":"psmdb-sharded-01","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.0","psmdbVersion":"","psmdbSetup":"minimum","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"enablePBM":false,"seaweedfsNodeId":"","generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":540,"y":0,"w":300,"h":150}
+    {"id":"tpl-psmdb","type":"psmdb","label":"psmdb-sharded-01","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.0","psmdbVersion":"","psmdbSetup":"minimum","pmmNodeId":"tpl-pmm","useProxy":false,"enablePBM":false,"seaweedfsNodeId":"","generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":540,"y":0,"w":300,"h":150}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -339,7 +339,7 @@ var tplValkeyClusterDesign = json.RawMessage(`{
     {"id":"tpl-vk-3","type":"valkeycluster","label":"valkey-3","frameId":"tpl-valkey","exportEnabled":false,"exportHostPort":0,"x":830,"y":66}
   ],
   "frames": [
-    {"id":"tpl-valkey","type":"valkeycluster","label":"valkey-cluster-01","os":"oraclelinux","osVersion":"9","valkeyMajor":"9.1","valkeyVersion":"","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-valkey","type":"valkeycluster","label":"valkey-cluster-01","os":"oraclelinux","osVersion":"9","valkeyMajor":"9.1","valkeyVersion":"","pmmNodeId":"tpl-pmm","useProxy":false,"x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -556,10 +556,10 @@ var tplAIOPlaygroundDesign = json.RawMessage(`{
      "aioPsMajor":"8.0","aioPsVersion":"","aioPxcMajor":"8.0","aioPxcVersion":"",
      "aioPsmdbMajor":"8.0","aioValkeyMajor":"9.1","aioProxysqlMajor":"2",
      "aioInstances":[
-       {"id":"inst-ps","kind":"ps","name":"ps01","members":1,"pmmNodeId":"tpl-pmm","rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
-       {"id":"inst-pg","kind":"pg","name":"pg01","members":1,"pmmNodeId":"tpl-pmm","pgMajor":"16","pgVersion":"","rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
-       {"id":"inst-psmdb","kind":"psmdb","name":"psmdb01","members":1,"pmmNodeId":"tpl-pmm","rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
-       {"id":"inst-valkey","kind":"valkey","name":"valkey01","members":1,"pmmNodeId":"tpl-pmm","rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"}
+       {"id":"inst-ps","kind":"ps","name":"ps01","members":1,"pmmNodeId":"tpl-pmm","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
+       {"id":"inst-pg","kind":"pg","name":"pg01","members":1,"pmmNodeId":"tpl-pmm","pgMajor":"16","pgVersion":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
+       {"id":"inst-psmdb","kind":"psmdb","name":"psmdb01","members":1,"pmmNodeId":"tpl-pmm","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
+       {"id":"inst-valkey","kind":"valkey","name":"valkey01","members":1,"pmmNodeId":"tpl-pmm","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"}
      ],"x":300,"y":40}
   ],
   "frames": [],

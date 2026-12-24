@@ -676,7 +676,7 @@ func (a *App) pgRegisterPMM(ctx context.Context, st Stack, n designNode, doc des
 		"PMM_FQDN=" + pmmFQDN, "PMM_USER=" + pmmUser, "PMM_PASS=" + pmmPass, "PMM_URL=" + pmmServerURL(pmmFQDN, pmmUser, pmmPass),
 		// PMM connects as the dedicated 'pmm' role (created via local peer auth);
 		// PMM_PW is that role's password.
-		"PMM_PW=" + envOr("PMM_PASSWORD", "pmm_password"),
+		"PMM_PW=" + pmmAccountPassword(sec.PMMPassword),
 		"NODE=" + n.Label,
 		"QSFLAGS=" + pgQueryPMMFlags(pgQuerySourceFor("pg", n.PGQuerySource, n.PMMNodeID)),
 	}

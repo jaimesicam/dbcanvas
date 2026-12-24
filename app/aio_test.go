@@ -317,7 +317,7 @@ func TestAIOMySQLCnfIsInstanceScoped(t *testing.T) {
 	plan := aioPlan(n, "example.net", "aio1")
 	for _, m := range plan {
 		l := aioLayout(m.Inst, m.Kind, m.Ports)
-		cnf := aioMySQLCnf(l, m, n, "8.0", "")
+		cnf := aioMySQLCnf(l, m, n, "8.0", "", mysqlFamilySecrets())
 		if strings.Contains(cnf, "port=3306") || strings.Contains(cnf, "=3306\n") {
 			t.Errorf("%s my.cnf uses the default port:\n%s", m.Inst, cnf)
 		}
@@ -493,7 +493,7 @@ func TestAIOValkeyClusterPortStaysInSlot(t *testing.T) {
 	}}
 	for _, m := range aioPlan(n, "example.net", "aio1") {
 		l := aioLayout(m.Inst, m.Kind, m.Ports)
-		conf := aioValkeyConf(l, m, n.AIOInstances[0], "example.net", "dc=example,dc=net", "oraclelinux")
+		conf := aioValkeyConf(l, m, n.AIOInstances[0], "example.net", "dc=example,dc=net", "oraclelinux", "pw")
 		if !strings.Contains(conf, fmt.Sprintf("cluster-port %d", m.Ports.Group)) {
 			t.Errorf("%s: cluster-port not pinned to the slot:\n%s", m.Inst, conf)
 		}
@@ -649,7 +649,7 @@ func TestAIOCtlRunsPostStartHook(t *testing.T) {
 	}}
 	for _, m := range aioPlan(n, "example.net", "aio1") {
 		l := aioLayout(m.Inst, m.Kind, m.Ports)
-		cnf := aioMySQLCnf(l, m, n, "8.0", "")
+		cnf := aioMySQLCnf(l, m, n, "8.0", "", mysqlFamilySecrets())
 		if !strings.Contains(cnf, "group_replication_start_on_boot=OFF") {
 			t.Errorf("%s: start_on_boot should be OFF", m.Inst)
 		}

@@ -33,12 +33,13 @@ func (a *App) pmmConfigureOIDC(ctx context.Context, st Stack, n designNode, doc 
 	redirect := rootURL + "login/generic_oauth"
 	clientID := "pmm"
 
+	samplePW := keycloakUserPassword()
 	secret, err := a.ensureKeycloakClient(ctx, kcID, adminPW, kcClientSpec{
 		Realm: realm, ClientID: clientID, Public: false, StdFlow: true, Redirect: []string{redirect},
 		GroupsClaim: true, Groups: []string{"pmm-admins", "pmm-viewers"},
 		Users:    []kcSampleUser{{"alice", "Alice", "Admin", "pmm-admins"}, {"bob", "Bob", "Viewer", "pmm-viewers"}},
 		Domain:   domain,
-		SamplePW: keycloakUserPassword(),
+		SamplePW: samplePW,
 	})
 	if err != nil {
 		return fmt.Errorf("keycloak client: %w", err)
@@ -48,6 +49,7 @@ func (a *App) pmmConfigureOIDC(ctx context.Context, st Stack, n designNode, doc 
 		return err
 	}
 	a.persistConfigKey(st, n.ID, "oidc", oidcInfo{Enabled: true, Realm: realm, Issuer: issuer, ClientID: clientID, LoginURL: rootURL + "login"})
+	a.persistSecretKey(st, n.ID, "oidcSamplePassword", samplePW)
 	logln("Grafana generic OAuth configured (Sign in with Keycloak at " + rootURL + ")")
 	return nil
 }
