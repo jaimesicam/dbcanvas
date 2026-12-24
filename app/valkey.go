@@ -464,10 +464,21 @@ func systemdImageArch(image string) string {
 // refuse the translator's syscalls (a fatal signal, SIGSYS), and
 // MemoryDenyWriteExecute refuses its code cache. A drop-in clears those three
 // for this unit only, as the Intranet does for its daemons; on a native host
-// the unit is left exactly as packaged.
+// the unit keeps the package's limits.
+//
+// The server writes its own configuration file: CONFIG REWRITE, and a server that Sentinel
+// promotes or points at a new primary. It writes a new file beside the old one, so its user needs
+// the directory, which belongs to root on Oracle Linux; and the server's unit there, unlike
+// Sentinel's, has ProtectSystem=full without an exception for it.
 const valkeyStartScript = `set -e
+chgrp valkey /etc/valkey
+chmod g+rwx /etc/valkey
+install -d "/etc/systemd/system/${SERVICE}.service.d"
+cat > "/etc/systemd/system/${SERVICE}.service.d/10-dbcanvas-config.conf" <<'UNIT'
+[Service]
+ReadWritePaths=/etc/valkey
+UNIT
 if [ -n "$EMULATED" ]; then
-  install -d "/etc/systemd/system/${SERVICE}.service.d"
   cat > "/etc/systemd/system/${SERVICE}.service.d/10-dbcanvas-emulation.conf" <<'UNIT'
 [Service]
 MemoryDenyWriteExecute=no
@@ -476,8 +487,8 @@ SystemCallArchitectures=
 Restart=always
 RestartSec=2
 UNIT
-  systemctl daemon-reload
 fi
+systemctl daemon-reload
 systemctl enable "$SERVICE" >/dev/null 2>&1 || true
 systemctl reset-failed "$SERVICE" 2>/dev/null || true
 systemctl restart "$SERVICE"

@@ -63,3 +63,13 @@ func TestValkeySentinelMemberConf(t *testing.T) {
 		}
 	}
 }
+
+// A server Sentinel promotes writes its new role to its own configuration file, so its unit and
+// its user both have to be able to write there.
+func TestValkeyCanRewriteItsConfig(t *testing.T) {
+	for _, want := range []string{"chgrp valkey /etc/valkey", "chmod g+rwx /etc/valkey", "ReadWritePaths=/etc/valkey", "\nsystemctl daemon-reload\n"} {
+		if !strings.Contains(valkeyStartScript, want) {
+			t.Errorf("the start script lacks %q", want)
+		}
+	}
+}
