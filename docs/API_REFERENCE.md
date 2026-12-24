@@ -399,9 +399,9 @@ takes.
 - OpenBao runs only on Oracle Linux 9 and the VNC desktop only on Ubuntu 24.04.
 - Only one each of `intranet`, `keycloak`, `openbao` and `vnc` per stack.
 - Patroni and repmgr clusters need at least 3 members.
-- Not composable: Kubeadm clusters, All in One, Stock Market Sim, Pager Panic, Cluster
-  Cadet, Linux Client, Repository and Ceph nodes. Add them with the design endpoints, or
-  start from a template. A K3D cluster is the kind `k3d`.
+- Not composable: All in One, Stock Market Sim, Pager Panic, Cluster Cadet, Repository and
+  Ceph nodes. Add them with the design endpoints, or start from a template. A K3D cluster is
+  the kind `k3d`, a Kubeadm cluster `kubeadm` and a Linux Client `linuxclient`.
 
 **Any other option** by its design-catalogue name: `"options"` sets fields on the node
 (or a cluster's frame) and `"memberOptions"` on every member. They are checked like

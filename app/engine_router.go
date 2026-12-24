@@ -195,7 +195,7 @@ func vmCapableType(typ string) bool {
 }
 
 // vmPackageTypes are the package-built node types outside compose's kinds that could run as a VM.
-var vmPackageTypes = map[string]bool{"aio": true, "linuxclient": true}
+var vmPackageTypes = map[string]bool{"aio": true}
 
 // vmTypeEnabled reports whether a node or cluster of this type may run as a VM now.
 func vmTypeEnabled(typ string) bool {

@@ -540,10 +540,8 @@ type composeKind struct {
 // the reason. Listed rather than omitted so the error can say why and what to do
 // instead — "unknown kind" would be a lie.
 var unsupportedKinds = map[string]string{
-	"kubeadm":     "a Kubeadm frame is a Kubernetes cluster, not a database: draw it on the canvas",
-	"aio":         "an All-in-One node is a list of per-instance configurations",
-	"stocksim":    "the Stock Market Sim has three connection modes and a dozen lab knobs",
-	"linuxclient": "a core-dump host needs host directory paths and the crashed build's version",
+	"aio":      "an All-in-One node is a list of per-instance configurations",
+	"stocksim": "the Stock Market Sim has three connection modes and a dozen lab knobs",
 }
 
 var composeKinds = []composeKind{
@@ -554,6 +552,12 @@ var composeKinds = []composeKind{
 			"opt.k3dOperator=pxc|ps|psmdb|pg|cnpg|pgo|everest (\"\" for plain Kubernetes), " +
 			"opt.k3dOperatorVer=, opt.k3dK3sVersion=, opt.k3dCpus=, opt.k3dMemoryGb=. " +
 			"Every other K3D setting is an opt. too, by its design name (the design catalogue's k3d frame)."},
+
+	{Kind: "kubeadm", Type: "kubeadm", Frame: true, Members: 3, MinMembers: 1, MaxMembers: kubeadmMaxNodes,
+		ImageOnly: true, PinOS: [2]string{"ubuntu", "24.04"},
+		About: "A Kubernetes cluster built with kubeadm: \"count\" is a control plane and up to 3 workers. " +
+			"opt.kubeadmVersion=vX.Y.Z (\"\" is the newest, previous the minor before it), " +
+			"opt.kubeadmCni=flannel|cilium (\"\" is Calico), opt.kubeadmStage=initialized|prepared (\"\" is a ready cluster)."},
 
 	{Kind: "intranet", Type: "intranet", NoSizing: true, Singleton: true, ImageOnly: true,
 		About: "DNS, mail, OpenLDAP, a Squid proxy and the certificate authority. Every stack needs one; compose adds it for you."},
@@ -631,6 +635,10 @@ var composeKinds = []composeKind{
 	{Kind: "openbao", Type: "openbao", NoSizing: true, Singleton: true, PinOS: [2]string{"oraclelinux", "9"}, About: "OpenBao, for data-at-rest encryption keys."},
 	{Kind: "sambaad", Type: "sambaad", NoSizing: true, PinOS: [2]string{"ubuntu", "24.04"}, About: "Samba AD DC, as a directory and Kerberos realm."},
 	{Kind: "vnc", Type: "vnc", NoSizing: true, Singleton: true, PinOS: [2]string{"ubuntu", "24.04"}, About: "An Ubuntu desktop with a browser and the database clients."},
+
+	{Kind: "linuxclient", Type: "linuxclient",
+		About: "A bare host. Its tools are options: opt.lcMysqlClient, opt.lcMongosh, opt.lcPsql, opt.lcKubectl and the rest " +
+			"(=true each), or core-dump analysis with opt.gdbEnabled=true and the directories and build it reads."},
 
 	// --- clusters -----------------------------------------------------------
 	{Kind: "pxc", Type: "pxc", CanShape: true, Frame: true, Members: 3, MinMembers: 1, MaxMembers: 9,

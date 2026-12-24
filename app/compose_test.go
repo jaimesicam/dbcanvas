@@ -1631,6 +1631,50 @@ func TestComposeK3D(t *testing.T) {
 	}
 }
 
+// A Kubeadm cluster and a Linux Client compose from one line each, their settings by design name.
+func TestComposeKubeadmAndLinuxClient(t *testing.T) {
+	compose := func(entries ...string) (designDoc, error) {
+		var nodes []composeNodeSpec
+		for _, e := range entries {
+			spec, err := parseComposeNode(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(spec)
+			var s composeNodeSpec
+			if err := json.Unmarshal(raw, &s); err != nil {
+				t.Fatal(err)
+			}
+			nodes = append(nodes, s)
+		}
+		doc, _, _, _, err := buildCompose(composeSpec{Name: "k", Nodes: nodes})
+		return doc, err
+	}
+	doc, err := compose("kubeadm:4,memoryGb=3,opt.kubeadmCni=cilium", "linuxclient,name=tools,os=debian13,opt.lcMysqlClient=true,opt.lcMysqlMajor=8.4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Frames) != 1 || doc.Frames[0].Type != "kubeadm" || doc.Frames[0].KubeadmCNI != "cilium" || doc.Frames[0].OS != "ubuntu" {
+		t.Fatalf("frames %+v", doc.Frames)
+	}
+	members := kubeadmMembers(doc.Frames[0], doc)
+	if len(members) != 4 || members[0].MemoryGB != 3 {
+		t.Fatalf("members %+v", members)
+	}
+	if out := kubeadmShapeIssues(doc.Frames[0], doc); len(out) > 0 && !strings.Contains(out[0].Message, "catalog") {
+		t.Errorf("a composed cluster has issues: %+v", out)
+	}
+	lc := nodesOfType(doc, "linuxclient")
+	if len(lc) != 1 || lc[0].Label != "tools" || lc[0].OS != "debian" || !lc[0].LCMySQLClient || lc[0].LCMySQLMajor != "8.4" {
+		t.Fatalf("linux client %+v", lc)
+	}
+	for _, bad := range []string{"kubeadm:5", "kubeadm,os=el9", "kubeadm,opt.kubeadmCni=none", "linuxclient,version=9"} {
+		if _, err := compose(bad); err == nil {
+			t.Errorf("%s was accepted", bad)
+		}
+	}
+}
+
 func TestDefaultPDPSRepo(t *testing.T) {
 	repos := []string{"pdps-8.0", "pdps-8.4.11", "pdps-84-lts", "pdps-8x-innovation", "pdps-9.7.2", "pdps-97-lts"}
 	if got := defaultPDPSRepo(repos); got != "pdps-97-lts" {

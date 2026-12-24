@@ -702,7 +702,7 @@ build of that line in the version catalogue, and `up --dry-run` shows what it re
 `mariadb-galera`, `pg`, `pg-pgdg`, `patroni`, `pg-stream`, `repmgr`, `spock`, `psmdb`, `psmrs`,
 `mdb`, `mdb-rs`, `valkey`, `valkey-cluster`, `valkey-sentinel`, `proxysql`, `haproxy`,
 `pgbouncer`, `orchestrator`, `pmm`, `seaweedfs`, `keycloak`, `openbao`, `sambaad`, `vnc`, `k3d`,
-`perfsim` and `mclusteradmin`.
+`kubeadm`, `linuxclient`, `perfsim` and `mclusteradmin`.
 
 A `pmm` entry serves HTTPS with a certificate from the Intranet CA by default (`pmm,cert` means
 the same); `pmm,opt.generateCert=false` keeps PMM's own self-signed certificate. `up` on an
@@ -717,6 +717,13 @@ cluster on two k3s nodes:
 ```sh
 dbcanvas up k8s-lab --node 'k3d:2,opt.k3dOperator=pxc,opt.k3dOperatorVer=1.20.0' --ttl 8h --wait
 dbcanvas exec k8s-lab k3d-1 -- kubectl get pods -A
+```
+
+A Kubeadm cluster (a control plane and up to three workers) and a Linux Client with its tools are
+composed the same way:
+
+```sh
+dbcanvas up kube-lab --node 'kubeadm:3,opt.kubeadmCni=cilium' --node 'linuxclient,opt.lcKubectl=true,opt.lcHelm=true' --wait
 ```
 
 `dbcanvas kinds` lists the fields each kind takes, as `opt.:` and, for a cluster, `member.:`.
