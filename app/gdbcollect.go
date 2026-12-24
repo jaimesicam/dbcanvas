@@ -87,11 +87,20 @@ type coreCollected struct {
 	SourceLabel string `json:"sourceLabel,omitempty"`
 	At          string `json:"at,omitempty"`
 	ID          string `json:"id,omitempty"`
+	// Name is the core's name on the hidden analysis client when it is not its file name: another
+	// core of the same name, from another server, is read on that client (coreRecordCollected).
+	Name string `json:"name,omitempty"`
+	// ServerOS is the system the server ran on, as its os-release says it ("rhel 9.6"), when the
+	// bundle or the user said it. OS and OSVersion are the analysis client's (corefit.go).
+	ServerOS string `json:"serverOs,omitempty"`
 	// WriterAt: the DBCanvas core writer's clock when it took this live core (writer.json beside
 	// it), RFC 3339, so the Cores list dates a collected core by when it was taken, not when it
 	// was copied, before any reader ran.
 	WriterAt string `json:"writerAt,omitempty"`
 }
+
+// clientName is the core's name in /coredumps on the hidden analysis client that reads it.
+func (c coreCollected) clientName() string { return firstNonEmpty(c.Name, c.Core) }
 
 // coreEngineNames are the process names of an engine's server, for the node's scripts.
 const coreEngineNames = `case "${ENGINE:-mysql}" in
@@ -102,15 +111,6 @@ const coreEngineNames = `case "${ENGINE:-mysql}" in
 esac
 `
 
-// coreListScript prints "<bytes>\t<mtime>\t<path>" for every core file in the places a
-// crashing server of $ENGINE (mysql when unset) leaves one: the server's working directory
-// (a relative core_pattern: PostgreSQL's data directory, MongoDB's dbPath, Valkey's dir), the
-// engine's usual data directories, systemd-coredump's and apport's stores, and /var/crash, where
-// Take a core writes.
-const coreListScript = coreEngineNames + `D=""
-case "${ENGINE:-mysql}" in
-  postgres) D="/var/lib/pgsql/*/data /var/lib/postgresql/*/main /var/lib/pgsql/data" ;;
-  mongodb) D="/var/lib/mongo /var/lib/mongodb" ;;
 // coreOwnerFn is ownedcore FILE: whether a core in a directory every program's cores go to is one
 // of $NAMES (coreEngineNames). Its name often says so (systemd-coredump's and apport's names hold
 // the program), but core_pattern's %e is the name of the thread that crashed: InnoDB's own abort
@@ -132,6 +132,15 @@ ownedcore() {
 }
 `
 
+// coreListScript prints "<bytes>\t<mtime>\t<path>" for every core file in the places a
+// crashing server of $ENGINE (mysql when unset) leaves one: the server's working directory
+// (a relative core_pattern: PostgreSQL's data directory, MongoDB's dbPath, Valkey's dir), the
+// engine's usual data directories, systemd-coredump's and apport's stores, and /var/crash, where
+// Take a core writes.
+const coreListScript = coreEngineNames + `D=""
+case "${ENGINE:-mysql}" in
+  postgres) D="/var/lib/pgsql/*/data /var/lib/postgresql/*/main /var/lib/pgsql/data" ;;
+  mongodb) D="/var/lib/mongo /var/lib/mongodb" ;;
   valkey) D="/var/lib/valkey /var/lib/redis" ;;
   *) D="$(my_print_defaults mysqld 2>/dev/null | sed -n 's/^--datadir=//p' | tail -1) /var/lib/mysql" ;;
 esac

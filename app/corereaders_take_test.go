@@ -103,7 +103,7 @@ func TestCoreTakeRecordsFromClient(t *testing.T) {
 	}
 	_ = os.MkdirAll(filepath.Join(d, "core.live.beside"), 0o755) // no record: not listed
 	cmd := exec.Command("sh", "-c", coreTakeRecordsScript)
-	d2 := t.TempDir() // a collected core's host directory, not linked into /coredumps yet
+	d2 := t.TempDir() // a collected core's host directory, not linked into /coredumps yet: named by its path
 	other := "core.mysqld.27.aa.4100.1797947800000000"
 	_ = os.MkdirAll(filepath.Join(d2, other+".beside"), 0o755)
 	_ = os.WriteFile(filepath.Join(d2, other+".beside", "taken-by.txt"), []byte("by=dbcanvas\nkind=abort\npid=4100\nat=1797947799\n"), 0o644)
@@ -113,7 +113,7 @@ func TestCoreTakeRecordsFromClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := parseCoreTakeRecords(string(out))
-	if len(m) != 2 || !m[other].isAbort() || !m[core].isAbort() || !m[core].Precise || m[core].PID != 23124 {
+	if len(m) != 2 || !m[d2+"/"+other].isAbort() || !m[core].isAbort() || !m[core].Precise || m[core].PID != 23124 {
 		t.Fatalf("records %+v from:\n%s", m, out)
 	}
 	coreTakeRecords.Store("ctr-test", coreTakeRecordsAt{m: m, at: time.Now()})

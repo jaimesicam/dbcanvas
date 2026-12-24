@@ -269,16 +269,17 @@ func (a *App) coreIDForDir(dir, name string) string {
 	return ""
 }
 
-// coreDirOf is the host directory a core of a target lies in: the target's mounted directory on
-// a Linux Client; on a hidden analysis client, which mounts all of GDB_MOUNT_ROOT, the directory
-// the core was collected (or uploaded) to. A Query Runner take records that directory.
-func coreDirOf(tgt gdbTarget, core string) string {
+// coreFileOf is the host directory a core of a target lies in and its file name there: the
+// target's mounted directory on a Linux Client; on a hidden analysis client, which mounts all of
+// GDB_MOUNT_ROOT, the directory the core was collected (or uploaded) to, and the file name it has
+// there (the client may know it by another: coreRecordCollected). A Query Runner take records both.
+func coreFileOf(tgt gdbTarget, core string) (dir, file string) {
 	if tgt.Hidden {
-		if _, dir := coreHelperSource(tgt.StackID, tgt.NodeID, core); dir != "" {
-			return dir
+		if c, ok := coreHelperRecord(tgt.StackID, tgt.NodeID, core); ok && c.CoreDir != "" {
+			return path.Clean(c.CoreDir), c.Core
 		}
 	}
-	return tgt.CoreDir
+	return tgt.CoreDir, core
 }
 
 // qrExpectLine is an expectation as the run's check names it ("alter waited ms > 5000").

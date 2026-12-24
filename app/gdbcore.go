@@ -298,10 +298,7 @@ func gdbReleaseRepo(product, major string) string {
 // without guessing, and that question is half of what goes wrong here.
 // gdbToolPackages: gdb, eu-unstrip (elfutils), readelf (binutils) and file(1), which the cores
 // listing checks a core with (MySQL re-test 4: "file(1) is not installed" on every core).
-func gdbToolPackages(os string) []string {
-	if isDebianOS(os) {
-		return []string{"gdb", "elfutils", "file"}
-	}
+func gdbToolPackages() []string {
 	return []string{"gdb", "elfutils", "binutils", "file"}
 }
 
@@ -348,7 +345,7 @@ func gdbInstallEnv(product, os, major, version string) []string {
 		"VER=" + version,
 		"PKGS=" + strings.Join(gdbPackages(product, os, major), " "),
 		"OPT=" + strings.Join(opt, " "),
-		"TOOLS=" + strings.Join(gdbToolPackages(os), " "),
+		"TOOLS=" + strings.Join(gdbToolPackages(), " "),
 		"DEBUG=" + strings.Join(gdbRequiredDebug(product, os, major), " "),
 	}
 }
@@ -741,6 +738,13 @@ insysroot() {
   case "$1" in /usr/*) alt=${1#/usr} ;; *) alt=/usr$1 ;; esac
   [ -e "$S$1" ] || [ -e "$S$alt" ] || [ -e "$S/${1##*/}" ]
 }
+# The dynamic loader is named without its directory in an arm64 core.
+loader() {
+  for p in "$S/$1" "$S/lib/$1" "$S/lib64/$1" "$S"/usr/lib*/"$1" "$S"/usr/lib/*/"$1" "$S"/lib/*/"$1"; do
+    [ -e "$p" ] && return 0
+  done
+  return 1
+}
 cd ` + gdbCoreMount + ` 2>/dev/null || exit 0
 for f in *; do
   [ -f "$f" ] || continue
@@ -772,7 +776,7 @@ for f in *; do
       case "$name" in
         *mysqld*|*/usr/sbin/*|*/postgres|*/postmaster|*/mongod|*/mongos|*/valkey-server|*/redis-server) printf 'buildid\t%s\n' "$bid" ;;
       esac
-      if [ "$obj" != "-" ] || { case "$name" in /*) insysroot "$name" ;; *) false ;; esac; }; then
+      if [ "$obj" != "-" ] || { case "$name" in /*) insysroot "$name" ;; ld-*) loader "$name" ;; *) false ;; esac; }; then
         printf 'found\t1\n'
       else
         printf 'missing\t%s\n' "$name"

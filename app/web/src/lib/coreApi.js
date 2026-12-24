@@ -93,6 +93,9 @@ export const httpCoreApi = {
   //   DELETE …/{id} cancels one or removes the uploaded core and its readers' results.
   uploads: () => request('GET', '/api/gdb/uploads'),
   upload: (id) => request('GET', `/api/gdb/uploads/${enc(id)}`),
+  // PATCH /api/gdb/uploads/{id} { product, version, os, osVersion } ('' = as detected) → the upload,
+  // with `fit`: { ok, standIn?, server?, client?, text? }, whether an analysis client can be built.
+  correctUpload: (id, build) => request('PATCH', `/api/gdb/uploads/${enc(id)}`, build),
   removeUpload: (id) => request('DELETE', `/api/gdb/uploads/${enc(id)}`),
   // GET …/compare?with={other} → { a, b: { id, name, node, source, engine, version, buildId, pid, at },
   //   sameBuild, sameServer, sameProcess, swapped?, between_s, summary: [{ text, evidence?, tone? }],

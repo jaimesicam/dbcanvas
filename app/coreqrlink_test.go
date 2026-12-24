@@ -128,7 +128,7 @@ func TestCoreQRLinkOnHiddenClient(t *testing.T) {
 	if tgt.CoreDir == c.CoreDir {
 		t.Fatal("the test needs the hidden client's mount root to differ from the core's directory")
 	}
-	if got := coreQRLinkFor(coreDirOf(tgt, c.Core), c.Core); got == nil || got.RunID != "r9" {
+	if got := coreQRLinkFor(coreFileOf(tgt, c.Core)); got == nil || got.RunID != "r9" {
 		t.Errorf("takenBy on the hidden client: %+v", got)
 	}
 	if e := coreListEntryOf(nil, tgt, gdbCore{Name: c.Core}); e.TakenBy == nil || e.TakenBy.RunID != "r9" {

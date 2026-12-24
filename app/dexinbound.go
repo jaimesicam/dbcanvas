@@ -440,12 +440,8 @@ func dexInOwners(s *actSnapshot) {
 
 // dexInCoreNode is the id of the node a core on a hidden analysis client was taken from.
 func dexInCoreNode(stackID int64, nid, core string) string {
-	for _, c := range coreHelpers.collected() {
-		if c.StackID == stackID && c.Core == core && coreHelperNodeID(coreHelperKeyOf(c)) == nid {
-			return c.SourceNode
-		}
-	}
-	return ""
+	c, _ := coreHelperRecord(stackID, nid, core)
+	return c.SourceNode
 }
 
 // dexInCite is a log record as an investigation cites it: its message, and what follows it where

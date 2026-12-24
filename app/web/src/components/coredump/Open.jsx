@@ -9,7 +9,7 @@ import { StatusPill } from '../StatusPill.jsx'
 import { useDialog } from '../Dialog.jsx'
 import { formatBytes } from '../../lib/gdbApi.js'
 import { classLabel, CLASS_TONE, clock } from '../../lib/coreModel.js'
-import { UploadCore, NeedsClient } from './Upload.jsx'
+import { UploadCore, NeedsClient, CorrectBuild } from './Upload.jsx'
 import { PodCore } from './PodCore.jsx'
 
 const HOWS = [
@@ -211,7 +211,7 @@ export function TakeCore({ nodes, api, onTaken, onByHand }) {
 const HOW_WORD = { crash: 'crash', live: 'live', abort: 'abort', upload: 'upload', uploaded: 'uploaded' }
 
 // CoresList: every core, with the verdict line its readers reached.
-export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh, onRemoveUpload }) {
+export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh, onRemoveUpload, onCorrect }) {
   const list = cores || []
   return (
     <Card title="Cores" subtitle={`${list.length} · the summary line is the verdict each core’s readers reached`} className="min-w-0 flex-[1.4] basis-[40rem]"
@@ -238,7 +238,9 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh, 
                 // analysis client already has, and the Stack tab is today's debugger.
                 const ready = c.state === 'ready' || c.state === 'limited' || !c.state
                 // An uploaded core no analysis client mounts yet has no gdb to open it in.
-                const openable = c.state !== 'preparing' && !(c.upload && c.stackId == null)
+                const openable = c.state !== 'preparing' && !(c.upload && !c.stackId)
+                const fit = c.upload?.fit
+                const noFit = fit?.ok === false && c.state !== 'preparing' && !ready
                 return (
                   <tr key={c.id || c.name} className={`border-b align-top last:border-0 ${openId && openId === c.id ? 'bg-primary/10' : ''}`}>
                     {/* systemd-coredump's names run to 90 characters: they break anywhere rather than
@@ -249,23 +251,31 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh, 
                       ) : <span className="break-all font-mono text-fg">{c.name}</span>}
                       <div className="text-muted">{[c.product, c.version].filter(Boolean).join(' ')}</div>
                       <div className="text-muted">{[c.node, c.client === 'hidden' ? null : (c.nodeKind === 'vm' ? 'VM' : c.nodeKind)].filter(Boolean).join(' · ')}{c.how ? <> · <span className="text-fg">{HOW_WORD[c.how] || c.how}</span></> : null}</div>
+                      {c.file && c.file !== c.name && <div className="break-normal text-muted">file {c.file}: a core of that name is on this analysis client already</div>}
                       {c.note && c.state === 'new' && <div className="text-muted">{c.note}</div>}
                     </td>
                     <td className="min-w-[10rem] break-words px-2 py-2">
                       {c.verdict?.class && ready && <StatusPill tone={CLASS_TONE[c.verdict.class] || 'muted'} label={classLabel(c.verdict.class)} />}
                       {c.verdict?.line && <div className="mt-0.5 text-fg">{c.verdict.line}</div>}
+                      {c.state === 'failed' && c.why && <div className="text-danger">{c.why}</div>}
+                      {ready && c.stackId && c.build && c.buildIdMatch === false && <div className="text-danger">The server program on its analysis client is another build than the one that wrote this core: what the readers say is not reliable.{c.upload ? ' Correct the build.' : ''}</div>}
+                      {noFit && <div className="text-fg">{fit.text}</div>}
+                      {fit?.ok && fit.standIn && <div className="mt-0.5 text-muted" title={fit.text}>{`${fit.client} stands in for ${fit.server}`}</div>}
                     </td>
                     <td className="whitespace-nowrap px-2 py-2 text-right font-mono">{c.size ? formatBytes(c.size) : ''}</td>
                     <td className="whitespace-nowrap px-2 py-2 font-mono">{c.at ? clock(c.at).slice(0, 5) : ''}</td>
                     <td className="px-4 py-2">
                       {c.state === 'preparing' ? <StatusPill tone="progress" label={`Preparing…${c.progress != null ? ` ${Math.round(c.progress)} %` : ''}`} />
-                        : c.state === 'failed' ? <StatusPill tone="danger" label="Failed" title={c.why} />
+                        : c.state === 'failed' ? (
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <StatusPill tone="danger" label="Failed" title={c.why} />
+                            {!noFit && <Button size="sm" variant="outline" onClick={() => onAnalyse?.(c)}>Try again</Button>}
+                          </span>
+                        )
                           : c.state === 'new' ? (
                             <span className="flex flex-wrap items-center gap-1.5">
-                              <Button size="sm" variant="outline" onClick={() => onAnalyse?.(c)}>Analyse</Button>
-                              {c.upload && c.stackId == null && onRemoveUpload && (
-                                <ConfirmButton size="sm" variant="ghost" confirmLabel="Remove?" onConfirm={() => onRemoveUpload(c)} title="Delete the uploaded core from the Docker host">Remove</ConfirmButton>
-                              )}
+                              {noFit ? <StatusPill tone="warning" label="No fitting client" title={fit.text} />
+                                : <Button size="sm" variant="outline" onClick={() => onAnalyse?.(c)}>Analyse</Button>}
                               {c.upload?.check?.buildIdMatch === false && <span className="block w-full text-danger">binary of another build</span>}
                               {c.upload?.check?.missing?.length > 0 && <span className="block w-full text-warning" title={c.upload.check.missing.join('\n')}>{`${c.upload.check.missing.length} librar${c.upload.check.missing.length === 1 ? 'y' : 'ies'} missing`}</span>}
                             </span>
@@ -278,6 +288,12 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh, 
                                 {c.engine === 'mongodb' && c.types && <span className="mt-1 block text-muted">with types (reduced debug file)</span>}
                               </span>
                             )}
+                      {c.upload && c.state !== 'preparing' && (onCorrect || onRemoveUpload) && (
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {onCorrect && <Button size="sm" variant="ghost" onClick={() => onCorrect(c)} title="Say the product, version or operating system, and analyse it again">Correct the build</Button>}
+                          {onRemoveUpload && <ConfirmButton size="sm" variant="ghost" confirmLabel="Remove?" onConfirm={() => onRemoveUpload(c)} title="Delete the uploaded core from the Docker host">Remove</ConfirmButton>}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 )
@@ -365,11 +381,14 @@ export function CoresHome({ data, error, api, openId, onOpen, onRefresh, onByHan
   const [uploading, setUploading] = useState(false)
   const [need, setNeed] = useState(null) // Analyse on an uploaded core that needs an analysis client
   const [removeErr, setRemoveErr] = useState('')
+  const [correct, setCorrect] = useState(null) // the uploaded core whose build is being corrected
   const analyse = async (c, opts) => {
-    setNeed(null)
+    setNeed(null); setRemoveErr('')
+    if (!c) { onRefresh?.(); return }
     try { await api.analyse(c.id, opts); onRefresh?.() } catch (e) {
       // the list says the state; an uploaded core may first need its analysis client
       if (e?.data?.needsClient) setNeed({ ...e.data, error: e.message })
+      else { setRemoveErr(e.message); onRefresh?.() }
     }
   }
   const removeUpload = async (c) => {
@@ -380,17 +399,19 @@ export function CoresHome({ data, error, api, openId, onOpen, onRefresh, onByHan
     <div className="space-y-3">
       {api?.uploads && (
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className="mr-auto text-xs text-muted">Take a core of a node here, or open one a customer sent.</span>
+          <span className="mr-auto text-xs text-muted">Take a core of a node here, or open one from another server.</span>
           <Button variant="outline" aria-expanded={uploading} onClick={() => setUploading((v) => !v)}>Upload a core</Button>
         </div>
       )}
       {pod && <PodCore pod={pod} onUpload={api?.uploads ? () => setUploading(true) : undefined} onClose={onPodDone} />}
       {uploading && <UploadCore api={api} onDone={() => onRefresh?.()} onClose={() => setUploading(false)} />}
+      {correct && <CorrectBuild key={correct.id} core={correct} api={api} onAnalyse={analyse} onClose={() => setCorrect(null)} />}
       {need && <NeedsClient need={need} onClose={() => setNeed(null)} />}
       {removeErr && <p role="alert" className="text-xs text-danger">{removeErr}</p>}
       <div className="flex flex-wrap items-start gap-3">
         <TakeCore nodes={data?.nodes} api={api} onTaken={onRefresh} onByHand={onByHand} />
-        <CoresList cores={data?.cores} error={error} openId={openId} onOpen={onOpen} onAnalyse={analyse} onRefresh={onRefresh} onRemoveUpload={api?.removeUpload ? removeUpload : undefined} />
+        <CoresList cores={data?.cores} error={error} openId={openId} onOpen={onOpen} onAnalyse={analyse} onRefresh={onRefresh} onRemoveUpload={api?.removeUpload ? removeUpload : undefined}
+          onCorrect={api?.correctUpload ? setCorrect : undefined} />
       </div>
       {api?.clients && <AnalysisClients api={api} data={data} onChanged={onRefresh} />}
       <div className="flex flex-wrap items-start gap-3">

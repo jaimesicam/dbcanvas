@@ -83,7 +83,7 @@ brackets) uses the environment's value.
 | `CORE_CLIENT_IDLE` | `2h` | How long an analysis client that **Analyse** built may sit unused before it is removed (minutes, or a duration such as `90m`; `0` keeps it). See [Core dump](CORE_DUMP.md#the-analysis-client). |
 | `CORE_CLIENT_MEMORY_GB` | `8` (MySQL, PXC, MongoDB), `4` | The memory limit of an analysis client that **Analyse** builds, never more than the Docker host's memory minus 2 GB. |
 | `CORE_INSTALL_STALL` | `10m` | How long the downloads of an analysis client may stand still before its build gives up (minutes or a duration; `0` never gives up). |
-| `CORE_UPLOAD_MAX_BYTES` | `32G` | The largest core upload (bytes, or with a `K`, `M`, `G` or `T` suffix). See [Core dump](CORE_DUMP.md#upload-a-core-from-a-customer). |
+| `CORE_UPLOAD_MAX_BYTES` | `32G` | The largest core upload (bytes, or with a `K`, `M`, `G` or `T` suffix). See [Core dump](CORE_DUMP.md#upload-a-core-from-another-server). |
 | `CORE_UPLOAD_MAX_UNPACKED` | four times the upload limit | The most an uploaded core may unpack to. |
 | `CORE_UPLOAD_DIR` | `~/.dbcanvas/core-uploads` | Where uploaded cores are kept. |
 | `EXPERIMENTAL` | `off` | `on` also offers unfinished features, which are not documented. |

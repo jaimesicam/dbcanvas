@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -130,10 +131,11 @@ type coreTakeRecordsAt struct {
 
 var coreTakeRecords sync.Map // container → coreTakeRecordsAt
 
+// A record in one of $D's directories is named by its whole path, one in $M by the core's name.
 const coreTakeRecordsScript = `for f in "$M"/*.beside/taken-by.txt $(for d in ${D:-}; do printf '%s ' "$d"/*.beside/taken-by.txt; done); do
   [ -f "$f" ] || continue
   d=${f%/taken-by.txt}
-  printf '@@CORE %s\n' "${d##*/}"
+  printf '@@CORE %s\n' "${d#"$M"/}"
   head -c 4096 "$f"
   echo
 done`
@@ -175,18 +177,26 @@ func (a *App) coreTakeRecordsLoad(ctx context.Context, tgt gdbTarget) {
 // coreTakeRecordFor is a core's take record: beside it on the host (an upload, a test), else as
 // last read from its analysis client.
 func coreTakeRecordFor(tgt gdbTarget, core string) *coreTakeRecord {
-	if r := readCoreTakeRecord(coreDirOf(tgt, core), core); r != nil {
+	if r := readCoreTakeRecord(coreFileOf(tgt, core)); r != nil {
 		return r
 	}
 	if v, ok := coreTakeRecords.Load(tgt.ContainerID); ok {
-		return v.(coreTakeRecordsAt).m[core]
+		m := v.(coreTakeRecordsAt).m
+		if r := m[core]; r != nil {
+			return r
+		}
+		// not linked in yet: by its directory (two servers' cores can have one file name)
+		dir, file := coreFileOf(tgt, core)
+		if rel, err := coreHelperRel(path.Join(dir, file)); tgt.Hidden && err == nil {
+			return m[coreHelperRoot+"/"+rel]
+		}
 	}
 	return nil
 }
 
 // coreTakeRecordOn reads the client's records first when they are not fresh (the verdict).
 func (a *App) coreTakeRecordOn(ctx context.Context, tgt gdbTarget, core string) *coreTakeRecord {
-	if r := readCoreTakeRecord(coreDirOf(tgt, core), core); r != nil {
+	if r := readCoreTakeRecord(coreFileOf(tgt, core)); r != nil {
 		return r
 	}
 	a.coreTakeRecordsLoad(ctx, tgt)

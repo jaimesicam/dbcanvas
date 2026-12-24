@@ -123,7 +123,7 @@ func TestCoreHowAndAt(t *testing.T) {
 	if how, _ = coreHowAndAt("core.mysqld.1.2", "SIGSEGV", "", "", nil); how != "crash" {
 		t.Errorf("listing signal: %s", how)
 	}
-	if how, _ = coreHowAndAt("core.mysqld.1.2", "", "", "", nil); how != "live" {
+	if how, _ = coreHowAndAt("core.mysqld.1.2", "", "", "", nil); how != "" {
 		t.Errorf("nothing known: %s", how)
 	}
 	// B14 / PXC 8 re-test: a live core no reader has touched (h3: writer 06:12:51.5, collected

@@ -19,7 +19,7 @@ export const FIX_CORES = {
       verdict: { class: 'snapshot', line: 'PRIMARY · 2 operations wait for a collection lock held by an index build' }, readers: { done: 7, total: 7 } },
     { id: 'fx:valkey', name: 'core.valkey-server.1', engine: 'valkey', product: 'Valkey', version: '8.1', node: 'vk-01', nodeKind: 'container', how: 'live', size: 96e6, at: T('09:27:00'), state: 'ready', binary: '/usr/bin/valkey-server',
       verdict: { class: 'snapshot', line: 'main thread inside a Lua script for 28 s; 112 clients queued; 1 replica 4 MB behind' }, readers: { done: 6, total: 6 } },
-    { id: 'fx:5530', name: 'core.mysqld.5530', engine: 'mysql', product: 'Percona Server', version: '8.0.43', node: 'customer upload', nodeKind: '', how: 'crash', size: 6.2e9, at: T('09:12:00'), state: 'preparing', progress: 60,
+    { id: 'fx:5530', name: 'core.mysqld.5530', engine: 'mysql', product: 'Percona Server', version: '8.0.43', node: 'upload from db7', nodeKind: '', how: 'crash', size: 6.2e9, at: T('09:12:00'), state: 'preparing', progress: 60,
       verdict: { class: 'signal', line: 'building the analysis client: debug packages 3 of 5' },
       steps: [
         { id: 'identify', title: 'Identify the build', text: 'mysqld of Percona Server, 8.0.43-34, x86_64', state: 'done' },
@@ -680,6 +680,7 @@ export const FIXTURE_API = {
   // Upload a core: nothing uploaded in the fixtures; an upload is refused with what to do.
   uploads: () => later({ uploads: [], limit: 32 * 2 ** 30, unpackedLimit: 128 * 2 ** 30 }),
   upload: () => Promise.reject(Object.assign(new Error('no such upload'), { status: 404 })),
+  correctUpload: (id, build) => later({ id, state: 'done', fields: build, build, fit: { ok: true } }),
   removeUpload: (id) => later({ removed: id }),
   compareMembers: () => later(FIX_MEMBERS),
   clients: () => later([]),

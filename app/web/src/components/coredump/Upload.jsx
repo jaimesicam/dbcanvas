@@ -12,7 +12,7 @@ import { sendHandoff } from '../../lib/handoff.js'
 import { stackApi } from '../../lib/stackApi.js'
 
 const PRODUCTS = [['', 'Detect'], ['ps', 'Percona Server for MySQL'], ['pxc', 'Percona XtraDB Cluster'], ['ppg', 'PostgreSQL (Percona)'], ['psmdb', 'Percona Server for MongoDB'], ['valkey', 'Percona Valkey']]
-const OSES = [['', 'Detect'], ['oraclelinux', 'Oracle Linux'], ['rocky', 'Rocky Linux'], ['ubuntu', 'Ubuntu'], ['debian', 'Debian']]
+const NO_FIELDS = { product: '', version: '', os: '', osVersion: '' }
 const STEP_WORD = { receiving: 'Sending', queued: 'Waiting', unpacking: 'Unpacking', checking: 'Checking', placing: 'Copying to the analyzer’s directory', done: 'Done', failed: 'Failed' }
 const COLLECT = 'sudo ./dbcanvas-core-collect.sh --core /path/to/core    # or --take for a live core'
 
@@ -39,11 +39,88 @@ function FilePick({ label, hint, accept, file, onPick, multiple }) {
   )
 }
 
+// SameSystem: why the operating system of the server matters, and what stands in for what.
+export function SameSystem({ className = '' }) {
+  return (
+    <p className={`text-xs text-muted ${className}`}>
+      <b className="text-fg">A core is best read on the operating system, the release and the CPU architecture of the server that wrote it.</b>{' '}
+      gdb needs the very program that ran, the libraries it had loaded and the debug packages built with them, and each release has its own. So the
+      analysis client is built from DBCanvas’s image of that system. For RHEL, Rocky Linux, AlmaLinux and CentOS Stream it is Oracle Linux of the same
+      major version, which installs the same database packages. The build ids say whether the files are the right ones.
+    </p>
+  )
+}
+
+// BuildFields: product, version, OS and release, each "Detect" unless said. The systems, and the
+// releases of each, are the ones a client can be built for (GET /api/gdb/uploads, `systems`).
+export function BuildFields({ fields, onChange, systems = [] }) {
+  const set = (o) => onChange({ ...fields, ...o })
+  const sys = systems.find((s) => s.id === fields.os)
+  return (
+    <div className="grid gap-2 sm:grid-cols-4">
+      <label>Product<select className={`${inputCls} mt-1 w-full`} value={fields.product} onChange={(e) => set({ product: e.target.value })}>
+        {PRODUCTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+      <label>Version<input className={`${inputCls} mt-1 w-full font-mono`} placeholder="Detect, or 8.4.13-13.1" value={fields.version} onChange={(e) => set({ version: e.target.value.trim() })} /></label>
+      <label>OS of the server<select className={`${inputCls} mt-1 w-full`} value={fields.os}
+        onChange={(e) => { const n = systems.find((s) => s.id === e.target.value); set({ os: e.target.value, osVersion: n?.versions.includes(fields.osVersion) ? fields.osVersion : '' }) }}>
+        <option value="">Detect</option>
+        {systems.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+      <label>OS version<select className={`${inputCls} mt-1 w-full`} value={fields.osVersion} disabled={!sys} onChange={(e) => set({ osVersion: e.target.value })}>
+        <option value="">Detect</option>
+        {(sys?.versions || []).map((v) => <option key={v} value={v}>{v}</option>)}</select></label>
+    </div>
+  )
+}
+
+// CorrectBuild: an uploaded core whose analysis client could not be built, or was built for the
+// wrong server: say the build and analyse it again, without uploading it again.
+export function CorrectBuild({ core, api, onAnalyse, onClose, initialSystems }) {
+  const [up, setUp] = useState(core.upload || {})
+  const b = up.build || {}
+  const [fields, setFields] = useState({ ...NO_FIELDS, ...(up.fields || {}) })
+  const [systems, setSystems] = useState(initialSystems || [])
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    let live = true
+    api.uploads?.().then((r) => { if (live && r?.systems) setSystems(r.systems) }).catch(() => {})
+    return () => { live = false }
+  }, [api])
+  const go = async () => {
+    setBusy(true); setMsg('')
+    try {
+      const r = await api.correctUpload(up.id, { product: fields.product, version: fields.version, os: fields.os, osVersion: fields.osVersion })
+      setUp((u) => ({ ...u, build: r.build, fit: r.fit, fields: r.fields }))
+      if (r?.fit?.ok === false) { setMsg(r.fit.text); onAnalyse?.(null); return }
+      await onAnalyse?.({ ...core, id: r.coreId })
+      onClose?.()
+    } catch (e) { setMsg(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <Card title={<>Correct the build of <span className="font-mono">{core.file || core.name}</span></>} className="min-w-0 basis-full"
+      subtitle="The core stays where it is. What was read with the other build is dropped."
+      action={onClose && <Button size="sm" variant="ghost" onClick={onClose} disabled={busy}>Close</Button>}>
+      <div className="space-y-3 text-xs">
+        {core.state === 'failed' && core.why && <p className="break-words"><b className="text-danger">It failed:</b> {core.why}</p>}
+        <p className="text-muted">
+          Now: <b className="text-fg">{`${PRODUCT_LABEL[b.product] || b.product || 'product unknown'} ${b.version || b.major || '(version unknown)'}`}</b>
+          {up.fit?.server ? ` from ${up.fit.server}` : ', operating system unknown'}{b.arch ? `, ${b.arch}` : ''}. Leave what is right on Detect.
+        </p>
+        <BuildFields fields={fields} onChange={setFields} systems={systems} />
+        <SameSystem />
+        {msg && <p role="alert" className="text-danger">{msg}</p>}
+        <Button size="sm" onClick={go} disabled={busy} why="Working">{busy ? 'Working…' : 'Analyse with this build'}</Button>
+      </div>
+    </Card>
+  )
+}
+
 // UploadCore: pick, send, follow the server's job, show the check.
 export function UploadCore({ api, onDone, onClose }) {
   const [mode, setMode] = useState('bundle')
   const [files, setFiles] = useState({ bundle: null, core: null, binary: null, libs: null, options: [] })
-  const [fields, setFields] = useState({ product: '', version: '', os: '', osVersion: '' })
+  const [fields, setFields] = useState(NO_FIELDS)
+  const [systems, setSystems] = useState([])
   const [phase, setPhase] = useState('pick') // pick | sending | server | done | failed
   const [sent, setSent] = useState([0, 0])
   const [rec, setRec] = useState(null)
@@ -58,6 +135,7 @@ export function UploadCore({ api, onDone, onClose }) {
     api.uploads?.().then((r) => {
       if (!live) return
       setLimit(r?.limit || 0)
+      setSystems(r?.systems || [])
       setPending((r?.uploads || []).filter((u) => u.state === 'receiving' || u.state === 'failed'))
     }).catch(() => {})
     return () => { live = false; ctl.current?.abort() }
@@ -119,7 +197,7 @@ export function UploadCore({ api, onDone, onClose }) {
 
   const busy = phase === 'sending' || phase === 'server'
   return (
-    <Card title="Upload a core" subtitle="A core from a server DBCanvas does not run: the collector’s bundle, or the core and its binary."
+    <Card title="Upload a core" subtitle="A core from another server, one DBCanvas does not run: the collector’s bundle, or the core and its binary."
       className="min-w-0 basis-full" action={onClose && <Button size="sm" variant="ghost" onClick={onClose} disabled={phase === 'sending'}>Close</Button>}>
       <div className="space-y-3 text-sm">
         {(phase === 'pick' || phase === 'failed') && (
@@ -149,17 +227,11 @@ export function UploadCore({ api, onDone, onClose }) {
                   hint={files.options.length ? files.options.map((f) => f.name).join(', ') + ' · masked on arrival' : 'my.cnf, postgresql.conf, mongod.conf…: passwords in them are masked on arrival.'} />
               </div>
             )}
+            <SameSystem />
             <details className="rounded-lg border px-3 py-2 text-xs">
               <summary className="cursor-pointer text-muted">The build, when the bundle cannot say it</summary>
-              <div className="mt-2 grid gap-2 sm:grid-cols-4">
-                <label>Product<select className={`${inputCls} mt-1 w-full`} value={fields.product} onChange={(e) => setFields({ ...fields, product: e.target.value })}>
-                  {PRODUCTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
-                <label>Version<input className={`${inputCls} mt-1 w-full font-mono`} placeholder="8.0.43-34.1" value={fields.version} onChange={(e) => setFields({ ...fields, version: e.target.value.trim() })} /></label>
-                <label>OS<select className={`${inputCls} mt-1 w-full`} value={fields.os} onChange={(e) => setFields({ ...fields, os: e.target.value })}>
-                  {OSES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
-                <label>OS version<input className={`${inputCls} mt-1 w-full font-mono`} placeholder="9" value={fields.osVersion} onChange={(e) => setFields({ ...fields, osVersion: e.target.value.trim() })} /></label>
-              </div>
-              <p className="mt-2 text-muted">The debug packages are per build: an el8 and an el9 build of one version are different binaries.</p>
+              <div className="mt-2"><BuildFields fields={fields} onChange={setFields} systems={systems} /></div>
+              <p className="mt-2 text-muted">The debug packages are per build: an el8 and an el9 build of one version are different binaries. It can also be corrected after the upload.</p>
             </details>
             <div className="flex flex-wrap items-center gap-3">
               <Button onClick={() => start(null)} disabled={!ready || tooBig || empty} why={tooBig ? 'Larger than the upload limit' : empty ? 'A file is empty' : mode === 'bundle' ? 'Pick the bundle' : 'Pick the core and the binary'}>
@@ -245,11 +317,14 @@ export function UploadResult({ rec }) {
         {line(true, rec.masked ? `${rec.masked} value${rec.masked === 1 ? '' : 's'} masked in the option files and the command line beside the core.` : 'Nothing to mask beside the core.')}
       </ul>
       <p>
-        Analysis client: <b>{`${PRODUCT_LABEL[b.product] || b.product || 'product unknown'} ${b.version || b.major || '(version unknown)'}`}</b>{` on ${b.os || '(OS unknown)'} ${b.osVersion || ''}${b.arch ? ` (${b.arch})` : ''}.`}
+        {rec.fit?.ok === false ? 'Server' : 'Analysis client'}: <b>{`${PRODUCT_LABEL[b.product] || b.product || 'product unknown'} ${b.version || b.major || '(version unknown)'}`}</b>
+        {` on ${(rec.fit?.ok === false ? rec.fit.server : rec.fit?.client) || (b.os ? `${b.os} ${b.osVersion || ''}`.trim() : '(OS unknown)')}${b.arch ? ` (${b.arch})` : ''}.`}
         {' '}<span className="text-muted">In <span className="font-mono">{b.coreDir}</span>.</span>
       </p>
       {(rec.notes || []).length > 0 && <ul className="list-disc pl-5 text-muted">{rec.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-      {rec.state === 'done' && <p className="text-muted">It is in the Cores list. <b className="text-fg">Analyse</b> prepares an analysis client for it.</p>}
+      {rec.fit?.text && <p className={rec.fit.ok ? 'text-muted' : 'text-warning'}>{rec.fit.text}</p>}
+      {rec.state === 'done' && rec.fit?.ok === false && <p className="text-muted">It is in the Cores list, where <b className="text-fg">Correct the build</b> changes this.</p>}
+      {rec.state === 'done' && rec.fit?.ok !== false && <p className="text-muted">It is in the Cores list. <b className="text-fg">Analyse</b> prepares an analysis client for it.</p>}
     </div>
   )
 }

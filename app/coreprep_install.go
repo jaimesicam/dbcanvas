@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -69,7 +70,7 @@ func parseCorePkgLine(name string, required bool, out string) corePkgState {
 
 // corePrepTools are the packages the client needs whatever the engine.
 func corePrepTools(p coreDebugPlan, debian bool) []string {
-	t := gdbToolPackages(map[bool]string{true: "debian", false: "el"}[debian])
+	t := gdbToolPackages()
 	if !debian {
 		t = append(t, "curl")
 		if p.Types == "mongodb-thin" {
@@ -80,6 +81,20 @@ func corePrepTools(p coreDebugPlan, debian bool) []string {
 		}
 	}
 	return t
+}
+
+var coreInstallLocks sync.Map // analysis client → *sync.Mutex
+
+// coreInstallTurn waits until no other core's packages are being installed on a client; waiting is
+// called when it has to. It returns what ends the turn.
+func coreInstallTurn(cid string, waiting func()) func() {
+	l, _ := coreInstallLocks.LoadOrStore(cid, &sync.Mutex{})
+	mu := l.(*sync.Mutex)
+	if !mu.TryLock() {
+		waiting()
+		mu.Lock()
+	}
+	return mu.Unlock
 }
 
 func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState, in corePrepInput,
@@ -123,6 +138,10 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 		}}
 	}
 	setN(0, "")
+
+	// One install at a time per client: apt does not wait for its own lock, so the second of two
+	// cores prepared at once was left without its debug packages. It finds them installed now.
+	defer coreInstallTurn(cid, func() { setN(0, "waits for another core's packages on this analysis client") })()
 
 	// The server and the tools.
 	run0 := runFor(p.Server[0]+" and the tools", 1)
@@ -207,7 +226,7 @@ func (a *App) corePrepInstall(ctx context.Context, cid string, st *corePrepState
 		end(corePrepInstall, "warn", fmt.Sprintf("%s %s; no debug package for this OS: symbols only", p.Server[0], vr), t0)
 		st.set(func() { st.SymbolsOnly = true })
 	default:
-		end(corePrepInstall, "done", fmt.Sprintf("%s %s and %d debug package(s), verified with rpm -q%s", p.Server[0], vr, len(debs), each), t0)
+		end(corePrepInstall, "done", fmt.Sprintf("%s %s and %d debug package(s), verified with %s%s", p.Server[0], vr, len(debs), map[bool]string{true: "dpkg", false: "rpm -q"}[debian], each), t0)
 		st.set(func() { st.DebugDir = "/usr/lib/debug" })
 	}
 	if p.Mode == "symbols" {

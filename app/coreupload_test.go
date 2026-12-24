@@ -590,7 +590,7 @@ func TestCoreUploadDeleteAndAnalyse(t *testing.T) {
 	req.SetPathValue("core", v.CoreID)
 	w := httptest.NewRecorder()
 	app.handleCoreAnalyse(w, withPrincipal(req, principal{User: user}))
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"needsClient":true`) || !strings.Contains(w.Body.String(), "rocky 8") {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"needsClient":true`) || !strings.Contains(w.Body.String(), "Oracle Linux 8") {
 		t.Errorf("analyse: %d %s", w.Code, w.Body)
 	}
 	// some results of the readers

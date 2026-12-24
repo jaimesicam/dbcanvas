@@ -1760,7 +1760,7 @@ a core's `id` in `GET /api/gdb/cores`.
 | Wait for a node's next crash: `{stackId, nodeId}` · stop waiting | `POST /api/gdb/cores/arm` · `DELETE /api/gdb/cores/arm?stackId=&nodeId=` |
 | The cores on a node · collect them | `GET …/nodes/{nid}/cores` · `POST …/nodes/{nid}/cores/collect` |
 | Upload a core *(multipart, or raw pieces)* | `POST /api/gdb/cores/upload` |
-| The uploads · one · cancel or remove it | `GET /api/gdb/uploads` · `GET /api/gdb/uploads/{id}` · `DELETE /api/gdb/uploads/{id}` |
+| The uploads · one · correct its build `{product, version, os, osVersion}` · cancel or remove it | `GET /api/gdb/uploads` · `GET /api/gdb/uploads/{id}` · `PATCH /api/gdb/uploads/{id}` · `DELETE /api/gdb/uploads/{id}` |
 | The collected cores · delete one | `GET /api/gdb/collected` · `DELETE /api/gdb/collected/{name}` |
 | Prepare a core's analysis client and run the quick readers | `POST /api/gdb/cores/{core}/analyse` |
 | What happened | `GET /api/gdb/cores/{core}/verdict` |

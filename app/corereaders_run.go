@@ -1026,7 +1026,7 @@ func (a *App) handleCoreVerdict(w http.ResponseWriter, r *http.Request) {
 	}
 	v := buildCoreVerdict(in)
 	v.Beside = a.coreBesideCached(r.Context(), tgt, cs.id.Core)
-	v.TakenBy = coreQRAnnotate(coreQRLinkFor(coreDirOf(tgt, cs.id.Core), cs.id.Core), in.Waits)
+	v.TakenBy = coreQRAnnotate(coreQRLinkFor(coreFileOf(tgt, cs.id.Core)), in.Waits)
 	writeJSON(w, http.StatusOK, v)
 }
 

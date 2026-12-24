@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-// coreupload.go — "Upload a core": a customer's core, from the kit's collector bundle
+// coreupload.go — "Upload a core": a core from another server, from the kit's collector bundle
 // (core-bundle-<host>-<time>.tar.zst, .tar.gz or .tar) or as a bare core and its server binary
 // (with an optional tarball of the libraries), brought to the same place and the same layout as a
 // core DBCanvas collected from one of its own nodes:
@@ -112,7 +112,7 @@ var coreUploadFields = map[string]*regexp.Regexp{
 	"product":   regexp.MustCompile(`^(ps|pxc|ppg|psmdb|valkey)$`),
 	"version":   regexp.MustCompile(`^[0-9][0-9A-Za-z._+~-]{0,40}$`),
 	"major":     regexp.MustCompile(`^[0-9][0-9.]{0,8}$`),
-	"os":        regexp.MustCompile(`^(oraclelinux|rocky|centos|ubuntu|debian)$`),
+	"os":        regexp.MustCompile(`^(oraclelinux|rhel|rocky|almalinux|centos|ubuntu|debian)$`),
 	"osVersion": regexp.MustCompile(`^[0-9][0-9.]{0,8}$`),
 	"arch":      regexp.MustCompile(`^(amd64|arm64)$`),
 }
@@ -142,7 +142,9 @@ type coreUpload struct {
 	At       string           `json:"at,omitempty"`     // when the core was collected, from the bundle
 	Store    string           `json:"store,omitempty"`  // the directory under GDB_MOUNT_ROOT/dbcanvas
 	Check    *coreUploadCheck `json:"check,omitempty"`
-	Build    *coreCollected   `json:"build,omitempty"` // what the analysis client is built as
+	Build    *coreCollected   `json:"build,omitempty"`    // what the analysis client is built as
+	Detected *coreCollected   `json:"detected,omitempty"` // Build before anything was told
+	Fit      *coreFit         `json:"fit,omitempty"`      // whether a client can be built for it (corefit.go); not kept
 	Notes    []string         `json:"notes,omitempty"`
 	Masked   int              `json:"masked"` // values masked beside the core
 	Skipped  int              `json:"skipped,omitempty"`
@@ -182,6 +184,9 @@ func coreUploadGet(id string) *coreUpload {
 	u := &coreUpload{}
 	if json.Unmarshal(b, u) != nil || u.ID != id {
 		return nil
+	}
+	if u.Build != nil {
+		coreNormalizeOS(u.Build)
 	}
 	switch u.State {
 	case "queued", "unpacking", "checking", "placing":
@@ -228,6 +233,7 @@ func (u *coreUpload) view() coreUpload {
 // save writes the record. Called with coreUploadsMu not held.
 func (u *coreUpload) save() {
 	v := u.view()
+	v.Fit = nil
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return
@@ -848,37 +854,8 @@ func (a *App) coreUploadRunJob(ctx context.Context, u *coreUpload, dir string) e
 		return coreUploadErr{"mask the files beside the core: " + err.Error()}
 	}
 	build, notes := detectUploadBuild(beside, libs, chk, facts)
-	for k, val := range v.Fields {
-		if val == "" {
-			continue
-		}
-		switch k {
-		case "product":
-			build.Product = val
-			build.Engine = coreEngineOfProduct(val)
-		case "version":
-			build.Version = val
-		case "major":
-			build.Major = val
-		case "os":
-			build.OS = val
-		case "osVersion":
-			build.OSVersion = val
-		case "arch":
-			build.Arch = val
-		}
-	}
-	if v.Fields["version"] != "" || v.Fields["product"] != "" {
-		if v.Fields["major"] == "" && build.Version != "" {
-			build.Major = coreMajorOf(build.Product, build.Version)
-		}
-		notes = append(notes, "the build was told with the upload")
-	}
-	if build.Binary == "" && build.Product != "" {
-		build.Binary = gdbBinaryNameOf(build.Product)
-	}
 	host := readKV(filepath.Join(beside, "host.txt"))
-	hostName := sanitizeName(firstNonEmpty(host["host"], "customer"))
+	hostName := sanitizeName(firstNonEmpty(host["host"], "server"))
 	if len(hostName) > 40 {
 		hostName = hostName[:40]
 	}
@@ -896,12 +873,15 @@ func (a *App) coreUploadRunJob(ctx context.Context, u *coreUpload, dir string) e
 		return nil
 	})
 	build.Libs = chk.Libraries
+	detected := build
+	notes = append(notes, coreTellBuild(&build, v.Fields)...)
 	at := ""
 	if t, err := time.Parse("20060102T150405Z", host["collected"]); err == nil {
 		at = t.UTC().Format(time.RFC3339)
 	}
 	u.set(func(u *coreUpload) {
 		u.Core, u.Check, u.Build, u.Notes, u.Masked, u.Host, u.At, u.Store, u.Libs, u.Bytes = coreName, chk, &build, notes, masked, host["host"], at, store, nlibs, chk.Bytes
+		u.Detected = &detected
 		u.BesideOK = coreDirHasFiles(beside)
 		u.CoreID = "upload~" + u.ID + "~" + coreName
 	})
@@ -1166,9 +1146,9 @@ func (a *App) handleCoreUploads(w http.ResponseWriter, r *http.Request) {
 	}
 	list := []coreUpload{}
 	for _, u := range coreUploadAll() {
-		list = append(list, u.view())
+		list = append(list, a.coreUploadView(r.Context(), u))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"uploads": list, "limit": coreUploadMaxBytes(), "unpackedLimit": coreUploadMaxUnpacked(), "parts": coreUploadPartNames})
+	writeJSON(w, http.StatusOK, map[string]any{"uploads": list, "systems": coreSystems(loadImagesCatalog()), "limit": coreUploadMaxBytes(), "unpackedLimit": coreUploadMaxUnpacked(), "parts": coreUploadPartNames})
 }
 
 // GET /api/gdb/uploads/{id}
@@ -1182,7 +1162,136 @@ func (a *App) handleCoreUploadStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such upload")
 		return
 	}
-	writeJSON(w, http.StatusOK, u.view())
+	writeJSON(w, http.StatusOK, a.coreUploadView(r.Context(), u))
+}
+
+// coreUploadView is an upload as the page gets it: with whether an analysis client fits its build.
+func (a *App) coreUploadView(ctx context.Context, u *coreUpload) coreUpload {
+	v := u.view()
+	if v.Build != nil && v.State == "done" {
+		f := a.coreFitNow(ctx, *v.Build)
+		v.Fit = &f
+	}
+	return v
+}
+
+// PATCH /api/gdb/uploads/{id}: the build of an uploaded core is corrected: {product, version,
+// major, os, osVersion}, each as it can be told with the upload; one left out or empty is what
+// was detected. The core goes back to the state it had before Analyse: what the readers found
+// with the other build is dropped, and an analysis client that could not be built for it too.
+// Refused while the core is being prepared or read.
+func (a *App) handleCoreUploadBuild(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	u := coreUploadGet(r.PathValue("id"))
+	if u == nil {
+		writeErr(w, http.StatusNotFound, "no such upload")
+		return
+	}
+	var told map[string]string
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&told); err != nil {
+		writeErr(w, http.StatusBadRequest, "send the build as a JSON object of strings: product, version, major, os, osVersion")
+		return
+	}
+	for k, val := range told {
+		val = strings.TrimSpace(val)
+		told[k] = val
+		if re, ok := coreUploadFields[k]; !ok || k == "arch" || (val != "" && !re.MatchString(val)) {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("%s %q is not one an analysis client can be built as", coreQuoteName(k), coreQuoteName(val)))
+			return
+		}
+	}
+	v := u.view()
+	if v.State != "done" || v.Build == nil {
+		writeErr(w, http.StatusConflict, "the upload is "+v.State+": its build can be corrected when it is done")
+		return
+	}
+	ids := []string{v.CoreID}
+	for _, c := range coreHelpers.collected() {
+		if c.CoreDir != v.Build.CoreDir {
+			continue
+		}
+		if a.coreHelperCoreBusy(c) {
+			writeErr(w, http.StatusConflict, "the core is being prepared or read: wait until that ends (or cancel its readers), then correct the build")
+			return
+		}
+		ids = append(ids, c.ID)
+	}
+	base := v.Detected
+	if base == nil {
+		base = v.Build // uploaded before what was detected was kept
+	}
+	build := *base
+	notes := coreTellBuild(&build, told)
+	a.coreHelpersDropDir(path.Dir(v.Build.CoreDir))
+	coreForgetResults(ids)
+	u.set(func(u *coreUpload) {
+		if u.Detected == nil {
+			u.Detected = u.Build
+		}
+		u.Build, u.Fields = &build, told
+		kept := u.Notes[:0:0]
+		for _, n := range u.Notes {
+			if n != coreToldNote {
+				kept = append(kept, n)
+			}
+		}
+		u.Notes = append(kept, notes...)
+	})
+	writeJSON(w, http.StatusOK, a.coreUploadView(r.Context(), u))
+}
+
+const coreToldNote = "the build was told by hand"
+
+// coreTellBuild puts what was told over what was detected. An OS told without its version keeps
+// the detected version when that is of the same family, and has none otherwise.
+func coreTellBuild(build *coreCollected, told map[string]string) []string {
+	any := false
+	for k, val := range told {
+		if val == "" {
+			continue
+		}
+		any = true
+		switch k {
+		case "product":
+			build.Product = val
+			build.Engine = coreEngineOfProduct(val)
+		case "version":
+			build.Version = val
+		case "major":
+			build.Major = val
+		case "arch":
+			build.Arch = val
+		}
+	}
+	if id, ver := told["os"], told["osVersion"]; id != "" || ver != "" {
+		was, wasVer, _ := strings.Cut(build.ServerOS, " ")
+		if was == "" {
+			was, wasVer = build.OS, build.OSVersion
+		}
+		if id == "" {
+			id = was
+		}
+		if ver == "" {
+			if a, _ := coreOSOf(id, ""); a != "" && a == build.OS {
+				ver = wasVer
+			}
+		}
+		build.ServerOS = strings.TrimSpace(id + " " + ver)
+		build.OS, build.OSVersion = coreOSOf(id, ver)
+	}
+	if told["major"] == "" && (told["version"] != "" || told["product"] != "") && build.Version != "" {
+		build.Major = coreMajorOf(build.Product, build.Version)
+	}
+	if build.Binary == "" && build.Product != "" {
+		build.Binary = gdbBinaryNameOf(build.Product)
+	}
+	if !any {
+		return nil
+	}
+	return []string{coreToldNote}
 }
 
 // DELETE /api/gdb/uploads/{id}: an unfinished upload is cancelled and its pieces removed; a
@@ -1331,15 +1440,17 @@ func (a *App) coreUploadClients(v coreUpload) []coreUploadClient {
 
 // coreUploadRef is what an entry of the cores list says about the upload it came from.
 type coreUploadRef struct {
-	ID         string           `json:"id"`
-	Host       string           `json:"host,omitempty"`
-	UploadedAt string           `json:"uploadedAt,omitempty"`
-	By         string           `json:"by,omitempty"`
-	Store      string           `json:"store,omitempty"`
-	Check      *coreUploadCheck `json:"check,omitempty"`
-	Build      *coreCollected   `json:"build,omitempty"`
-	Notes      []string         `json:"notes,omitempty"`
-	Masked     int              `json:"masked"`
+	ID         string            `json:"id"`
+	Host       string            `json:"host,omitempty"`
+	UploadedAt string            `json:"uploadedAt,omitempty"`
+	By         string            `json:"by,omitempty"`
+	Store      string            `json:"store,omitempty"`
+	Check      *coreUploadCheck  `json:"check,omitempty"`
+	Build      *coreCollected    `json:"build,omitempty"`
+	Fit        *coreFit          `json:"fit,omitempty"`    // whether an analysis client can be built for it
+	Fields     map[string]string `json:"fields,omitempty"` // what was told of the build
+	Notes      []string          `json:"notes,omitempty"`
+	Masked     int               `json:"masked"`
 }
 
 // coreUploadEntries marks the cores of the list that came from an upload (how "uploaded"), and
@@ -1359,11 +1470,11 @@ func coreUploadEntries(out []coreListEntry, tgts []gdbTarget, reg *coreRegistry)
 			continue
 		}
 		ref := &coreUploadRef{ID: v.ID, Host: v.Host, UploadedAt: v.Finished, By: v.By, Store: v.Store,
-			Check: v.Check, Build: v.Build, Notes: v.Notes, Masked: v.Masked}
+			Check: v.Check, Build: v.Build, Fields: v.Fields, Notes: v.Notes, Masked: v.Masked}
 		mounted := false
 		for i := range out {
 			e := &out[i]
-			if e.Name == v.Core && (dirOf[fmt.Sprintf("%d/%s", e.StackID, e.NodeID)] == v.Build.CoreDir || (e.dir != "" && e.dir == path.Clean(v.Build.CoreDir))) {
+			if firstNonEmpty(e.File, e.Name) == v.Core && (dirOf[fmt.Sprintf("%d/%s", e.StackID, e.NodeID)] == v.Build.CoreDir || (e.dir != "" && e.dir == path.Clean(v.Build.CoreDir))) {
 				e.How, e.Upload, mounted = "uploaded", ref, true
 			}
 		}
@@ -1442,14 +1553,18 @@ func (a *App) coreUploadAnalyse(w http.ResponseWriter, r *http.Request) bool {
 			}
 		}
 	}
+	if f := a.coreFitNow(r.Context(), *v.Build); !f.OK {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": f.Text, "fit": f})
+		return true
+	}
 	if coreUploadAnalyseHook != nil {
 		return coreUploadAnalyseHook(a, w, r, *v.Build)
 	}
 	b := v.Build
 	writeJSON(w, http.StatusConflict, map[string]any{
-		"error": fmt.Sprintf("%s needs an analysis client built for %s %s on %s %s (%s), mounting %s and %s: add one to a stack, deploy it, then Analyse",
+		"error": fmt.Sprintf("%s needs an analysis client built for %s %s on %s (%s), mounting %s and %s: add one to a stack, deploy it, then Analyse",
 			v.Core, firstNonEmpty(gdbProductLabel(b.Product), "the server"), firstNonEmpty(b.Version, b.Major, "(version unknown)"),
-			firstNonEmpty(b.OS, "(OS unknown)"), b.OSVersion, firstNonEmpty(b.Arch, "?"), b.CoreDir, b.LibDir),
+			coreOSName(b.OS, b.OSVersion), firstNonEmpty(b.Arch, "?"), b.CoreDir, b.LibDir),
 		"needsClient": true, "where": b})
 	return true
 }

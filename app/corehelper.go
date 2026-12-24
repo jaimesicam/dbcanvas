@@ -78,6 +78,7 @@ func (k coreHelperKey) String() string {
 
 // coreHelperKeyOf is the build of a collected core.
 func coreHelperKeyOf(w coreCollected) coreHelperKey {
+	coreNormalizeOS(&w)
 	k := coreHelperKey{Product: w.Product, Version: w.Version, OS: w.OS, OSVersion: w.OSVersion, Arch: archOr(w.Arch)}
 	if k.Product == "" {
 		k.Product = coreProductOfEngine(w.Engine, false)
@@ -184,9 +185,17 @@ func (g *coreHelperReg) load() {
 			h.State, h.Why = "failed", "DBCanvas stopped while the analysis client was being built"
 			h.Step.State, h.Step.Detail = "failed", h.Why
 		}
+		if _, known := coreELServers[h.Key.OS]; known && h.ContainerID == "" {
+			continue // a client of an image there is none of: its cores are read on its stand-in (corefit.go)
+		}
 		g.helpers[h.key()] = h
 	}
 	g.cores = f.Cores
+	for i := range g.cores {
+		if c := &g.cores[i]; coreNormalizeOS(c) {
+			c.ID = coreID{StackID: c.StackID, NodeID: coreHelperNodeID(coreHelperKeyOf(*c)), Core: c.clientName()}.String()
+		}
+	}
 }
 
 // save writes the file; mu held.
@@ -320,16 +329,20 @@ func (g *coreHelperReg) forgetStack(stackID int64) {
 
 // coreRecordCollected records a core a job brought under GDB_MOUNT_ROOT (or a bundle uploaded
 // there), so the Cores list shows it with Analyse, and sets its id: the core on the stack's hidden
-// client for its build. A core recorded again (collected again) replaces the record.
+// client for its build. A core recorded again (collected again) replaces the record; one of
+// another directory whose file name is taken on that client gets a name of its own there
+// (core.mysqld.7-2), because the client keeps its cores, and their results, by name.
 func coreRecordCollected(w *coreCollected) {
 	if w == nil || w.StackID <= 0 || w.Core == "" || w.CoreDir == "" {
 		return
 	}
-	w.ID = coreID{StackID: w.StackID, NodeID: coreHelperNodeID(coreHelperKeyOf(*w)), Core: w.Core}.String()
 	g := coreHelpers
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.load()
+	nid := coreHelperNodeID(coreHelperKeyOf(*w))
+	w.Name = g.nameFor(*w, nid)
+	w.ID = coreID{StackID: w.StackID, NodeID: nid, Core: w.clientName()}.String()
 	out := g.cores[:0]
 	for _, c := range g.cores {
 		if c.ID == w.ID || (c.CoreDir == w.CoreDir && c.Core == w.Core) {
@@ -339,6 +352,41 @@ func coreRecordCollected(w *coreCollected) {
 	}
 	g.cores = append(out, *w)
 	g.save()
+}
+
+// nameFor is the name a core gets on its client when its file name is taken there by a core of
+// another directory, else "". The name it was given before is kept. mu held.
+func (g *coreHelperReg) nameFor(w coreCollected, nid string) string {
+	taken := map[string]bool{}
+	for _, c := range g.cores {
+		if c.StackID != w.StackID || coreHelperNodeID(coreHelperKeyOf(c)) != nid {
+			continue
+		}
+		if c.CoreDir == w.CoreDir && c.Core == w.Core {
+			w.Name = c.Name
+			continue
+		}
+		taken[c.clientName()] = true
+	}
+	host := path.Join(w.CoreDir, w.Core)
+	if h := g.helpers[fmt.Sprintf("%d/%s", w.StackID, nid)]; h != nil {
+		for name, p := range h.Cores {
+			if p != host {
+				taken[name] = true
+			}
+		}
+	}
+	if w.Name != "" && !taken[w.Name] {
+		return w.Name
+	}
+	if !taken[w.Core] {
+		return ""
+	}
+	for i := 2; ; i++ {
+		if n := fmt.Sprintf("%s-%d", w.Core, i); !taken[n] {
+			return n
+		}
+	}
 }
 
 // collected returns the recorded cores (copies).
@@ -367,11 +415,32 @@ func (a *App) coreHelpersDropDir(dir string) {
 	keep := g.cores[:0]
 	for _, c := range g.cores {
 		if c.CoreDir == dir || strings.HasPrefix(c.CoreDir, dir+"/") {
+			// and how far its preparation got
+			nid, cp := coreHelperNodeID(coreHelperKeyOf(c)), coreClientPath(c.clientName())
+			corePrepStates.Delete(coreHelperPendingID(c.StackID, nid) + "\x00" + cp)
+			if h := g.helpers[fmt.Sprintf("%d/%s", c.StackID, nid)]; h != nil && h.ContainerID != "" {
+				corePrepStates.Delete(h.ContainerID + "\x00" + cp)
+				coreFactsSeen.Delete(h.ContainerID + "\x00" + cp)
+				coreBesideCache.Delete(h.ContainerID + "\x00" + c.clientName())
+			}
 			continue
 		}
 		keep = append(keep, c)
 	}
 	g.cores = keep
+	for k, h := range g.helpers {
+		// a client that could not be built, for a core that is gone or is of another build now
+		if h.State != "failed" || h.ContainerID != "" {
+			continue
+		}
+		used := false
+		for _, c := range g.cores {
+			used = used || (c.StackID == h.StackID && coreHelperNodeID(coreHelperKeyOf(c)) == h.NodeID)
+		}
+		if !used {
+			delete(g.helpers, k)
+		}
+	}
 	type unlink struct {
 		cid   string
 		names []string
@@ -394,7 +463,10 @@ func (a *App) coreHelpersDropDir(dir string) {
 	eng := coreHelperEng(a)
 	for _, u := range todo {
 		ctx, cancel := context.WithTimeout(withEngine(context.Background(), eng), 20*time.Second)
-		args := []string{"sh", "-c", `for n in "$@"; do rm -f "/coredumps/$n" "/coredumps/$n.beside"; done`, "sh"}
+		args := []string{"sh", "-c", `for n in "$@"; do
+  rm -f "/coredumps/$n" "/coredumps/$n.beside"
+  rm -rf "/coredumps/$n.readers" "/var/tmp/dbcanvas-core-readers/$n.readers" "` + coreStateDir + `/$n.readers"
+done`, "sh"}
 		_, _ = eng.Exec(ctx, u.cid, append(args, u.names...), nil)
 		cancel()
 	}
@@ -591,6 +663,12 @@ func (a *App) coreHelperAnalyse(w http.ResponseWriter, r *http.Request, id coreI
 		a.handleCoreAnalyse(w, r)
 		return
 	}
+	if c.SourceLabel == "upload" {
+		if f := a.coreFitNow(r.Context(), c); !f.OK {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": f.Text, "fit": f})
+			return
+		}
+	}
 	if started := a.coreHelperStart(st, c, body.WithTypes); !started {
 		writeJSON(w, http.StatusAccepted, map[string]any{"core": id.String(), "state": "preparing", "already": true})
 		return
@@ -633,8 +711,8 @@ func coreHelperUploadAnalyse(a *App, w http.ResponseWriter, r *http.Request, bui
 	}
 	if st.ID == 0 {
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": fmt.Sprintf("%s needs an analysis client for %s %s on %s %s (%s). Analyse builds one in a stack, and there is no stack: create one (it needs no nodes), or add that Linux Client to a stack",
-				build.Core, gdbProductLabel(build.Product), build.Version, build.OS, build.OSVersion, build.Arch),
+			"error": fmt.Sprintf("%s needs an analysis client for %s %s on %s (%s). Analyse builds one in a stack, and there is no stack: create one (it needs no nodes), or add that Linux Client to a stack",
+				build.Core, gdbProductLabel(build.Product), build.Version, coreOSName(build.OS, build.OSVersion), build.Arch),
 			"needsClient": true, "where": build})
 		return true
 	}
@@ -668,7 +746,7 @@ func coreHelperUploadAnalyse(a *App, w http.ResponseWriter, r *http.Request, bui
 func (a *App) coreHelperStart(st Stack, c coreCollected, withTypes bool) bool {
 	key := coreHelperKeyOf(c)
 	nid := coreHelperNodeID(key)
-	cp := coreClientPath(c.Core)
+	cp := coreClientPath(c.clientName())
 	corePrepStart.Lock()
 	h, _ := coreHelpers.get(st.ID, nid)
 	for _, k := range []string{coreHelperPendingID(st.ID, nid), h.ContainerID} {
@@ -706,7 +784,7 @@ func (a *App) coreHelperRun(ctx context.Context, st Stack, c coreCollected, with
 	ctx = withEngine(ctx, coreHelperEng(a))
 	key := coreHelperKeyOf(c)
 	nid := coreHelperNodeID(key)
-	cp := coreClientPath(c.Core)
+	cp := coreClientPath(c.clientName())
 	pending := coreHelperPendingID(st.ID, nid)
 	setPending := func(state, detail string) {
 		corePrepMu.Lock()
@@ -751,11 +829,11 @@ func (a *App) coreHelperRun(ctx context.Context, st Stack, c coreCollected, with
 	corePrepMu.Unlock()
 
 	prep := a.corePrepare(ctx, cid, corePrepInput{Core: cp, Product: key.Product, Major: c.Major, Version: key.Version,
-		OS: key.OS, Beside: coreBesideDir(c.Core), WithTypes: withTypes, Client: &step, Proxy: h.Proxy}, nil)
+		OS: key.OS, Beside: coreBesideDir(c.clientName()), WithTypes: withTypes, Client: &step, Proxy: h.Proxy}, nil)
 	a.coreHelperResolveBinary(ctx, st.ID, nid, cid, key, c.Major)
 	h, _ = coreHelpers.get(st.ID, nid)
 	tgt := coreHelperTarget(st, h)
-	a.coreAfterPrepare(tgt, coreID{StackID: st.ID, NodeID: nid, Core: c.Core}, prep)
+	a.coreAfterPrepare(tgt, coreID{StackID: st.ID, NodeID: nid, Core: c.clientName()}, prep)
 	return prep
 }
 
@@ -983,7 +1061,7 @@ func coreHelperRel(p string) (string, error) {
 
 // coreHelperAttach links a recorded core into the client.
 func (a *App) coreHelperAttach(ctx context.Context, stackID int64, nid, cid string, c coreCollected) error {
-	if err := gdbSafeCoreName(c.Core); err != nil {
+	if err := gdbSafeCoreName(c.clientName()); err != nil {
 		return err
 	}
 	host := path.Join(c.CoreDir, c.Core)
@@ -999,7 +1077,7 @@ func (a *App) coreHelperAttach(ctx context.Context, stackID int64, nid, cid stri
 	}
 	eng := coreHelperEng(a)
 	out, err := engScript(withEngine(ctx, eng), eng, cid, coreHelperAttachScript,
-		[]string{"ROOT=" + coreHelperRoot, "REL=" + rel, "NAME=" + c.Core, "LIBS=" + libs, "HOSTPATH=" + host})
+		[]string{"ROOT=" + coreHelperRoot, "REL=" + rel, "NAME=" + c.clientName(), "LIBS=" + libs, "HOSTPATH=" + host})
 	if err != nil {
 		return fmt.Errorf("link the core into the analysis client: %w", err)
 	}
@@ -1007,7 +1085,7 @@ func (a *App) coreHelperAttach(ctx context.Context, stackID int64, nid, cid stri
 		if h.Cores == nil {
 			h.Cores = map[string]string{}
 		}
-		h.Cores[c.Core] = host
+		h.Cores[c.clientName()] = host
 		if strings.Contains(out, "sysroot=") {
 			h.Sysroot = c.LibDir
 		}
@@ -1044,12 +1122,12 @@ func (a *App) coreHelperPendingEntries(reg *coreRegistry, seen map[string]bool, 
 		}
 		tgt := coreHelperTarget(st, h)
 		tgt.ContainerID = coreHelperPendingID(st.ID, nid)
-		if s := corePrepSnapshot(tgt.ContainerID, coreClientPath(c.Core)); s == nil && h.ContainerID != "" {
+		if s := corePrepSnapshot(tgt.ContainerID, coreClientPath(c.clientName())); s == nil && h.ContainerID != "" {
 			tgt.ContainerID = h.ContainerID // linked once, on a client since removed
 		}
 		// Dated by the core writer's clock (a live core) or systemd-coredump's name, not by when
 		// it was collected (PXC re-test 4: q1/q2 showed the collection time before Analyse).
-		e := coreListEntryOf(reg, tgt, gdbCore{Name: c.Core, Size: c.CoreBytes, Modified: c.At, WriterAt: c.WriterAt, BuildIDMatch: true})
+		e := coreListEntryOf(reg, tgt, gdbCore{Name: c.clientName(), Size: c.CoreBytes, Modified: c.At, WriterAt: c.WriterAt, BuildIDMatch: true})
 		e.Node, e.Client, e.dir = c.SourceLabel, "hidden", path.Clean(c.CoreDir)
 		if e.Node == "" {
 			e.Node = c.SourceNode
@@ -1066,18 +1144,18 @@ func (a *App) coreHelperPendingEntries(reg *coreRegistry, seen map[string]bool, 
 	return out
 }
 
-// coreHelperSource is the node a core on a hidden client came from, for the list, and the host
-// directory it was recorded in.
-func coreHelperSource(stackID int64, nid, core string) (label, dir string) {
+// coreHelperRecord is the record of a core on a hidden client, by its name there. A core that is
+// linked in but has no record any more is told by the client's own list: its directory and file.
+func coreHelperRecord(stackID int64, nid, name string) (coreCollected, bool) {
 	for _, c := range coreHelpers.collected() {
-		if c.StackID == stackID && c.Core == core && coreHelperNodeID(coreHelperKeyOf(c)) == nid {
-			if c.SourceLabel != "" {
-				return c.SourceLabel, path.Clean(c.CoreDir)
-			}
-			return c.SourceNode, path.Clean(c.CoreDir)
+		if c.StackID == stackID && c.clientName() == name && coreHelperNodeID(coreHelperKeyOf(c)) == nid {
+			return c, true
 		}
 	}
-	return "", ""
+	if h, ok := coreHelpers.get(stackID, nid); ok && h.Cores[name] != "" {
+		return coreCollected{StackID: stackID, CoreDir: path.Dir(h.Cores[name]), Core: path.Base(h.Cores[name])}, true
+	}
+	return coreCollected{}, false
 }
 
 // ---------------------------------------------------------------- idle removal
@@ -1116,6 +1194,28 @@ func (a *App) coreHelperBusy(h coreHelper) bool {
 		busy = len(sess.subs) > 0
 		sess.submu.Unlock()
 	}
+	return busy
+}
+
+// coreHelperCoreBusy: a recorded core is being prepared, or a reader is queued or running on it.
+func (a *App) coreHelperCoreBusy(c coreCollected) bool {
+	nid := coreHelperNodeID(coreHelperKeyOf(c))
+	h, _ := coreHelpers.get(c.StackID, nid)
+	for _, k := range []string{coreHelperPendingID(c.StackID, nid), h.ContainerID} {
+		if s := corePrepSnapshot(k, coreClientPath(c.clientName())); k != "" && s != nil && s.Status == "running" {
+			return true
+		}
+	}
+	busy := false
+	coreRunStates.Range(func(k, v any) bool {
+		if ks, _ := k.(string); strings.HasPrefix(ks, c.ID+"@") {
+			cs := v.(*coreRunState)
+			cs.mu.Lock()
+			busy = cs.working || len(cs.queue) > 0
+			cs.mu.Unlock()
+		}
+		return !busy
+	})
 	return busy
 }
 

@@ -337,7 +337,7 @@ import { GenericSection as CoreSection, ReaderBlock as CoreReaderBlock, Marked a
 import { CoresHome, TakeCore, CoresList, Preparing as CorePreparing, AnalysisClients as CoreAnalysisClients, clientAction as coreClientAction, Armed as CoreArmed } from '../src/components/coredump/Open.jsx'
 import { HitCore as PktHitCore } from '../src/components/packets/Recorder.jsx'
 import { ByHandView as CoreByHand } from '../src/components/coredump/ByHand.jsx'
-import { UploadCore, UploadResult as CoreUploadResult, NeedsClient as CoreNeedsClient } from '../src/components/coredump/Upload.jsx'
+import { UploadCore, UploadResult as CoreUploadResult, NeedsClient as CoreNeedsClient, CorrectBuild as CoreCorrectBuild } from '../src/components/coredump/Upload.jsx'
 import { uploadKey as coreUploadKey } from '../src/lib/coreUpload.js'
 import { CoreTabs, CoreWorkspace, linkTarget as coreLinkTarget } from '../src/components/coredump/CoreViews.jsx'
 import { ComparePicker as CoreComparePicker, CompareView as CoreCompareView, cmpAnchor, MembersPicker as CoreMembersPicker, MembersView as CoreMembersView, membersOf as coreMembersOf, behindLabel as coreBehindLabel } from '../src/components/coredump/Compare.jsx'
@@ -5056,7 +5056,7 @@ check('core dump: Upload a core — pickers, the check (build id, missing librar
   for (const want of ['Collector bundle', 'Core and binary', 'dbcanvas-core-collect.sh', 'role="radiogroup"']) {
     if (!up.includes(want)) throw new Error(`upload: no "${want}"`)
   }
-  const rec = { state: 'done', host: 'db7', masked: 2, notes: ['the build was told with the upload'],
+  const rec = { state: 'done', host: 'db7', masked: 2, notes: ['the build was told by hand'],
     check: { core: 'core.mysqld.5530', bytes: 6.2e9, arch: 'amd64', signal: 'SIGSEGV', buildIdMatch: false, coreBuildId: 'aaaa', binaryBuildId: 'bbbb', binary: 'usr/sbin/mysqld', exe: '/usr/sbin/mysqld', libraries: 3, objects: 5, missing: ['/usr/lib64/libssl.so.3', '/usr/lib64/libcrypto.so.3'] },
     build: { product: 'ps', version: '8.0.43-34.1', os: 'oraclelinux', osVersion: '9', arch: 'amd64', coreDir: '/srv/coredumps/dbcanvas/upload-db7/cores' } }
   const res = renderToString(<CoreUploadResult rec={rec} />)
@@ -5064,16 +5064,36 @@ check('core dump: Upload a core — pickers, the check (build id, missing librar
     if (!res.includes(want)) throw new Error(`result: no "${want}"`)
   }
   if (coreUploadKey('options', 'C:\\etc\\my cnf') !== 'options--my-cnf' || coreUploadKey('core', 'x') !== 'core') throw new Error('upload keys differ from the server')
-  const list = renderToString(<CoresList cores={[{ id: 'upload~up-1~core.1', name: 'core.1', how: 'uploaded', state: 'new', node: 'upload from db7', upload: { id: 'up-1', check: { buildIdMatch: false, missing: ['/lib/x.so'] } } }]} onAnalyse={noop} onRemoveUpload={noop} />)
+  const list = renderToString(<CoresList cores={[{ id: 'upload~up-1~core.1', stackId: 0, name: 'core.1', how: 'uploaded', state: 'new', node: 'upload from db7', upload: { id: 'up-1', check: { buildIdMatch: false, missing: ['/lib/x.so'] } } }]} onOpen={noop} onAnalyse={noop} onRemoveUpload={noop} />)
   for (const want of ['uploaded', 'Remove', 'binary of another build', '1 library missing']) {
     if (!list.includes(want)) throw new Error(`list: no "${want}"`)
   }
+  if (list.includes('>core.1</button>')) throw new Error('an uploaded core no client mounts cannot be opened')
   return renderToString(<CoreNeedsClient need={{ error: 'core.1 needs an analysis client built for Percona Server 8.0.43', where: { coreDir: '/x', libDir: '/y' } }} />)
+})
+
+check('core dump: an uploaded core — no fitting client, a stand-in, a failure with its reason, correcting the build', () => {
+  const up = (fit) => ({ id: 'up-1', fields: { os: 'ubuntu', osVersion: '24.04' }, build: { product: 'ps', version: '8.4.13-13-1', arch: 'arm64' }, fit })
+  const row = (o) => renderToString(<CoresList cores={[{ id: 'x', stackId: 0, name: 'core.mysqld.7', how: 'uploaded', node: 'upload from db7', ...o }]} onAnalyse={noop} onRemoveUpload={noop} onCorrect={noop} />)
+  const no = row({ state: 'new', upload: up({ ok: false, server: 'Ubuntu 20.04', text: 'The server ran Ubuntu 20.04, and there is no image of it.' }) })
+  if (!no.includes('The server ran Ubuntu 20.04') || !no.includes('No fitting client') || no.includes('>Analyse<')) throw new Error('a core no client fits offers Analyse')
+  const stand = row({ state: 'new', upload: up({ ok: true, standIn: true, server: 'Red Hat Enterprise Linux 9.6', client: 'Oracle Linux 9', text: 'why' }) })
+  if (!stand.includes('Oracle Linux 9 stands in for Red Hat Enterprise Linux 9.6') || !stand.includes('>Analyse<')) throw new Error('the stand-in is not named')
+  const failed = row({ state: 'failed', stackId: 3, why: 'Build the analysis client: the image is not on this host', upload: up({ ok: true }) })
+  for (const want of ['Build the analysis client: the image is not on this host</div>', 'Try again', 'Correct the build', 'Remove']) if (!failed.includes(want)) throw new Error(`failed: no "${want}"`)
+  const two = row({ state: 'ready', stackId: 3, name: 'core.mysqld.7-2', file: 'core.mysqld.7', upload: up({ ok: true }) })
+  if (!two.includes('core.mysqld.7-2') || !two.includes('a core of that name is on this analysis client already')) throw new Error('the second core of one name')
+  const other = row({ state: 'ready', stackId: 3, build: 'aa', buildIdMatch: false, upload: up({ ok: true }) })
+  if (!other.includes('another build than the one that wrote this core') || two.includes('another build than')) throw new Error('a client of another build is not said')
+  const systems = [{ id: 'rhel', label: 'RHEL, Rocky Linux', versions: ['10', '9', '8'] }, { id: 'ubuntu', label: 'Ubuntu', versions: ['24.04', '22.04'] }]
+  const c = renderToString(<CoreCorrectBuild core={{ name: 'core.mysqld.7', state: 'failed', why: 'no image', upload: up({ ok: true, server: 'Ubuntu 24.04' }) }} api={FIXTURE_API} initialSystems={systems} />)
+  for (const want of ['It failed:', 'no image', 'RHEL, Rocky Linux', '22.04', 'A core is best read on the operating system', 'Analyse with this build']) if (!c.includes(want)) throw new Error(`correct: no "${want}"`)
+  return c
 })
 
 check('core dump: By hand per engine, tabs, and the workspace before its data', () => {
   const html = renderToString(<CoreByHand registry={FIX_REGISTRY} api={FIXTURE_API} engine="galera" />)
-  for (const want of ['role="tablist"', 'galera.state', '/api/gdb/kit?engine=galera', 'On a customer']) {
+  for (const want of ['role="tablist"', 'galera.state', '/api/gdb/kit?engine=galera', 'On another machine, without DBCanvas']) {
     if (!html.includes(want.replace(/&/g, '&amp;').replace(/’/g, '’'))) throw new Error(`no "${want}"`)
   }
   const tabs = renderToString(<CoreTabs views={coreViewsFor(mergeReaders(FIX_REGISTRY, FIX_READERS['fx:2291']))} view="cluster" onView={noop} />)
@@ -5242,6 +5262,20 @@ check('core dump: a gdb snippet shows its commands and a copy, collapsed by defa
   // Collapsed, so the body (and its Copy) is not in the markup until opened.
   if (html.includes('Global_THD_manager')) throw new Error('the snippet should start collapsed')
   return html
+})
+
+check('core dump: the Server tab says what the Overview says of a hang, and no build id is no other build', () => {
+  const data = { meta: { version: '8.4.13-13' }, sessions: [], innodb: { transactions: [] }, binlog: {}, errorLog: [] }
+  const st = { status: 'ready', core: 'c', signal: 'SIGABRT', verdict: { headline: 'SIGABRT — Aborted', fault: true } }
+  const html = (overview) => renderToString(<GdbServerState state={st} busy={false} data={data} error="" onThread={noop} overview={overview} />)
+  const hung = html({ class: 'hang-abort', line: 'Hung, then aborted: 36 sessions wait for the log flusher' })
+  if (!hung.includes('Hung, then aborted: 36 sessions') || hung.includes('genuine crash')) throw new Error('the Server tab contradicts the Overview')
+  if (!html({ class: 'signal', line: 'The process stopped on SIGABRT.' }).includes('genuine crash')) throw new Error('a crash is no longer called one')
+  const cores = [{ name: 'core.1', size: 1, buildId: 'aa', buildIdMatch: false }]
+  const row = (target) => renderToString(<GdbCores cores={cores} open="" busy="" target={target} onOpen={noop} />)
+  if (row({ buildId: '' }).includes('different build')) throw new Error('an unknown build id is called another build')
+  if (!row({ buildId: 'bb' }).includes('different build')) throw new Error('another build is not marked')
+  return hung
 })
 
 check('core dump: every server-state section carries its own gdb', () => {

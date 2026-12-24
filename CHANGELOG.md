@@ -108,9 +108,13 @@ Fixed: on newly deployed Valkey nodes, a role changed by Sentinel is written to 
 </details>
 
 <details>
-<summary><b>Core dump: crash cores are kept and caught on Ubuntu VM nodes</b></summary>
+<summary><b>Core dump: a core from RHEL, Rocky Linux or AlmaLinux, and a build you can correct</b></summary>
 
-Fixed: **Wait for the next crash** also catches a core whose crashed thread has a name of its own, such as InnoDB's abort after a long semaphore wait. **Keep core dumps** works on **Ubuntu VM nodes**: DBCanvas turns off apport there, which keeps no core of a database, and the cores are in `/var/lib/dbcanvas-crash`. See [Core dump](docs/CORE_DUMP.md).
+A core is best read on the operating system, release and CPU architecture of the server that wrote it, and the Core dump page now says so and why. For **RHEL, Rocky Linux, AlmaLinux and CentOS Stream** the analysis client is **Oracle Linux of the same major version**, which installs the same server packages; before, Analyse failed on such a core. For a system or release there is no image of, the page says so before Analyse, with what to do instead.
+
+A failed analysis shows its reason in the list, with **Try again** and **Correct the build**: change the product, version or operating system of an uploaded core without uploading it again. Fixed: two uploaded cores with the same file name are listed and opened as two cores. On an **Ubuntu** analysis client, the Stack tab no longer calls the right server program a different build, and two cores prepared at once both get their debug packages. The Server tab gives the Overview's verdict on a hang instead of calling it a crash.
+
+Fixed: **Wait for the next crash** also catches a core whose crashed thread has a name of its own, such as InnoDB's abort after a long semaphore wait. **Keep core dumps** works on **Ubuntu VM nodes**: DBCanvas turns off apport there, which keeps no core of a database, and the cores are in `/var/lib/dbcanvas-crash`. See [Core dump](docs/CORE_DUMP.md#the-same-system-as-the-server).
 </details>
 
 <details>

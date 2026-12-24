@@ -39,7 +39,7 @@ export function ByHandView({ registry, api, engine: startEngine, reader: startRe
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-xs text-muted">
-          Everything the page shows comes from a reader: one question, one gdb script that runs without DBCanvas. Take them to a customer’s machine.
+          Everything the page shows comes from a reader: one question, one gdb script that runs without DBCanvas, also on another machine.
         </p>
         <a href={kitUrl(cur?.id)} download className="ui-btn inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface2">
           <Icon.Package size={13} /> Download the {cur?.label || ''} kit
@@ -103,7 +103,7 @@ export function ByHandView({ registry, api, engine: startEngine, reader: startRe
           </Card>
         )}
       </div>
-      <Card title="On a customer’s machine, without DBCanvas">
+      <Card title="On another machine, without DBCanvas">
         <ol className="grid gap-3 text-xs md:grid-cols-3">
           <li>
             <div className="mb-1 font-medium text-fg">1 · Collect</div>

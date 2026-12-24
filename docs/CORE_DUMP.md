@@ -26,7 +26,8 @@ analyzer** in the panel of a Linux Client set up for it.
   | **Preparing… n %** | The preparation is running; its steps are listed under **Preparing** (see [Preparing the analysis client](#preparing-the-analysis-client)). |
   | **Read** | Prepared, or already read. The number of readers that have a result is shown. |
   | **Read · limited** | Readable without some of what the build needs, for example symbols only. Hover for why. |
-  | **Failed** | Not even the core check could run. Hover for why. |
+  | **Failed** | The analysis client could not be built, or not even the core check could run. The reason is in the row; **Try again** repeats it, and **Correct the build** changes what an uploaded core is read with. |
+  | **No fitting client** | An uploaded core from a system or release DBCanvas has no image of. The row says which, and what to do (see [The same system as the server](#the-same-system-as-the-server)). |
 
 - Below, the cores on your database nodes that can be collected to an analysis client, the cores
   already collected, and the mounted directory of the selected analysis client.
@@ -96,11 +97,11 @@ collected:
 The list says "checked when you take" until DBCanvas has looked at the node; the take itself
 checks, and refuses with the reason.
 
-**Beside the core.** The collector writes what a core cannot hold into `<core>.beside/` next to it
 The last part of a core's name is not always the server's: `%e` in `core_pattern` is the name of the
 thread that crashed, so the core of InnoDB's own abort is `core.ib_srv_err.28219.…`. DBCanvas
 reads from the core itself which program it is of.
 
+**Beside the core.** The collector writes what a core cannot hold into `<core>.beside/` next to it
 (`/var/crash` on the node): the error log's last lines, option files with secrets masked,
 `grastate.dat` and `gvwstate.dat`, `/proc` of the process (open files, each thread's system call,
 limits, maps, `coredump_filter`), `core_pattern`, the kernel log and the journal. For an abort,
@@ -197,6 +198,34 @@ its bundle like the data.
 The core is read with gdb on an **analysis client**: a container with the OS and architecture of
 the server that crashed, its exact server package, gdb and the debug packages.
 
+### The same system as the server
+
+A core is best read on the operating system, the release and the CPU architecture of the server
+that wrote it. A core holds the memory of the process and little of its program: gdb takes the
+code, the function names and the types from files, and they must be the very ones that ran.
+
+- **The program.** One version is compiled separately for every release: `8.4.13-13.1.el8`,
+  `8.4.13-13.1.el9` and `8.4.13-13-1.noble` are three programs, with their functions and structures
+  at different places.
+- **The libraries.** The C library and the others the process had loaded are the system's own. With
+  another release's, a stack that passes through them is wrong or stops there.
+- **The debug packages.** They are built with the program and fit that build only, and each system
+  installs them from its own repository.
+- **The architecture.** Registers, stack layout and program all differ between amd64 and arm64. A
+  core of the other one can still be read, by a gdb that runs emulated.
+
+The **build id**, a number the linker writes into every program and library, says whether a file is
+the one that ran. The core holds the ids, and DBCanvas compares them.
+
+So the client is built from DBCanvas's image of the server's own system where there is one:
+
+| The server ran | The client runs | Why |
+| --- | --- | --- |
+| Oracle Linux 8, 9, 10 · Ubuntu 22.04, 24.04 · Debian 12, 13 | the same | |
+| RHEL, Rocky Linux, AlmaLinux or CentOS Stream 8, 9, 10 | Oracle Linux of the same major version, as a **stand-in** | They are rebuilds of one system and install the same `el8`, `el9` or `el10` server packages, so the program and its debug files are the same builds. Their own system libraries can differ: those are read from the files that came with the core. The page names the stand-in |
+| Another release (Ubuntu 20.04, RHEL 7) or another system | none | There is no image of it, and no other one fits. The page says so before **Analyse**. Read the core on a machine with that system, with [the kit](#by-hand-and-the-kit) |
+| Another architecture than the Docker host's | the core's own architecture, emulated | When the Docker host cannot run its containers, the page says so before **Analyse** |
+
 **For a core of one of your nodes, DBCanvas builds it.** A core collected from a node, taken with
 **Take a core** or by the Query Runner, appears on the **Cores** list with **Analyse**, and so
 does one uploaded as a bundle into a stack. **Analyse** builds the stack's analysis client for
@@ -237,13 +266,13 @@ fetches with the address each went to; and the **install log** lines since the c
 
 A CentOS 7 core gets no built client (there is no image to build one from): add a Linux Client.
 
-## Upload a core from a customer
+## Upload a core from another server
 
 A core from a server DBCanvas does not run comes in through **Upload a core** on the Cores view.
 It lands where a collected core lands, in the same layout, so an analysis client mounts it and
 **Analyse** prepares it the same way.
 
-**On the customer's database host**, as root, run the collector from the kit (By hand, **Download
+**On the database host**, as root, run the collector from the kit (By hand, **Download
 the kit**, or `GET /api/gdb/kit?engine=…`):
 
 ```sh
@@ -287,7 +316,8 @@ Then DBCanvas, with the progress on the page:
 4. **Works out the build** the analysis client needs: the engine (PXC when Galera is loaded), the
    exact version from the package (`pkgver` in `host.txt`, then `package.txt`, then the binary's
    own version string), the OS from `os-release`, the architecture from the core. What it cannot
-   tell it says; give it in **The build, when the bundle cannot say it**.
+   tell it says; give it in **The build, when the bundle cannot say it**, or afterwards with
+   **Correct the build**. The OS list offers what a client can be built for.
 5. **Places** it under `GDB_MOUNT_ROOT/dbcanvas/upload-<host>-<time>-<id>/`: `cores/<core>`,
    `cores/<core>.beside/` and `libs/` (the crashed host's paths).
 
@@ -296,7 +326,17 @@ Linux Client that mounts that directory when there is one; otherwise it records 
 stack (`{"stackId": …}` in the request, else your newest stack) and builds or reuses that stack's
 analysis client for its build (see [The analysis client](#the-analysis-client)). With no stack at
 all, the page says which product, version, OS and architecture it needs and offers to add that
-Linux Client to a stack. **Remove** on the row deletes the uploaded core and its readers' results
+Linux Client to a stack.
+
+**Correct the build** on the row changes the product, the version, the OS or its release of an
+uploaded core, and analyses it again; the core is not uploaded again. What is left on **Detect**
+stays as found. What was read with the other build is dropped. It is refused while the core is
+being prepared or read, and while a deployed Linux Client mounts it.
+
+Two servers often write cores of the same name (`core.mysqld.7`). When both are read on one client,
+the second is listed there as `core.mysqld.7-2`, with its file name below it.
+
+**Remove** on the row deletes the uploaded core and its readers' results
 (refused while a deployed Linux Client mounts it; a built client lets it go).
 
 ## Setting up an analysis client
@@ -507,7 +547,7 @@ id like any other. An uploaded core that no analysis client reads yet is `upload
 | `POST /api/gdb/cores/take` | take a core: `{stackId, nodeId, kind: live\|abort, confirm, pid, dryRun}`. `dryRun` answers with the size, the pause, the warnings and whether an abort is offered |
 | `POST /api/gdb/cores/arm` | wait for the next crash on a node: `{stackId, nodeId}` → `{armed, message}`; 409 with the reason on a container whose core would land outside it |
 | `DELETE /api/gdb/cores/arm?stackId=&nodeId=` | stop waiting and put back what arming changed (the body `{stackId, nodeId}` works too) → `{disarmed, restored: [...]}`; 404 when the node is not armed |
-| `POST /api/gdb/cores/{core}/analyse` | prepare the analysis client for this core, then run the quick readers (202). For a core no client reads yet, the stack's client for its build is built or reused first (the step **Build the analysis client**); while it has no container, the endpoints that need gdb answer 409 with what it is doing, and the reads of results answer from the DBCanvas host. Body `{"withTypes": true}` builds MongoDB's reduced debug file first (a download of about 3 GB; the Cores list's **Read with types** does this). Analyse again runs once more every reader, of any cost, that failed, read nothing or read only part of the core (ok with errors) |
+| `POST /api/gdb/cores/{core}/analyse` | prepare the analysis client for this core, then run the quick readers (202). For a core no client reads yet, the stack's client for its build is built or reused first (the step **Build the analysis client**); while it has no container, the endpoints that need gdb answer 409 with what it is doing, and the reads of results answer from the DBCanvas host. Body `{"withTypes": true}` builds MongoDB's reduced debug file first (a download of about 3 GB; the Cores list's **Read with types** does this). For an uploaded core no client can be built for: 409 with `error` and `fit`. Analyse again runs once more every reader, of any cost, that failed, read nothing or read only part of the core (ok with errors) |
 | `GET /api/gdb/readers` | the registry; `?core=` or `?product=` marks which readers apply |
 | `GET /api/gdb/readers/{rid}/script` | the stand-alone script, as text (`?download=1` to save it) |
 | `GET /api/gdb/kit?engine=` | a `.tar.gz` with every reader for that engine and the kit's own files |
@@ -523,8 +563,9 @@ id like any other. An uploaded core that no analysis client reads yet is `upload
 | `GET /api/gdb/cores/{core}/verdict` | what happened: a class, a paragraph whose sentences name their reader, when the core was taken, tiles, `beside` (the files collected beside the core), and `takenBy` when a Query Runner run took it |
 | `GET /api/gdb/compare?cores=a,b,c` | cores of several Galera members at one moment (see [Members of one cluster](#members-of-one-cluster)): `{members: [{core, name, uuid, seqno, safe_to_bootstrap, file_seqno, last_committed, last_applied, position, position_from, view_status, view_conf_id, view_size, view_members, peers, missing, evidence, taken, taken_from, non_primary_since}], peers, answer: {text, node, core, seqno, equal}, warnings, spread_s}`. 2 to 9 cores; 400 for a malformed or repeated core, 422 for a core that is not MySQL/Galera |
 | `GET /api/gdb/cores/{core}/compare?with={other}` | two cores of one engine compared (see [Comparing two cores](#comparing-two-cores)): `{a, b, sameBuild, sameServer, sameProcess, between_s, summary: [{text, evidence}], readers: [{id, changes}], roots: {persisting, new, resolved}, onlyA, onlyB}`. 400 when `with` is missing, malformed or the same core; 422 for cores of different engines |
-| `POST /api/gdb/cores/upload` | upload a core (see [Upload a core from a customer](#upload-a-core-from-a-customer)). Multipart in one request: file parts `bundle`, or `core` and `binary` (`libs`, `beside`, `options`, `errorlog` optional), fields `product`, `version`, `os`, `osVersion`, `arch` when the bundle cannot say them; 202 with the upload. Or raw pieces, resumable: the body is one piece, `?part=…&name=…&offset=<bytes of this file already sent>[&upload=<id>][&done=1][&finish=1]`; a piece past what arrived is refused (409) with what did arrive. Over `CORE_UPLOAD_MAX_BYTES`: 413 |
-| `GET /api/gdb/uploads`, `GET /api/gdb/uploads/{id}` | the uploads: `state` receiving, queued, unpacking, checking, placing, done or failed, `step`, `progress`, `received` per file, and when checked `check` (`buildIdMatch`, `missing`, `mismatched`, `truncated`, `warnings`), `build` (product, version, OS, architecture, `coreDir`, `libDir`), `notes`, `masked`, `coreId` |
+| `POST /api/gdb/cores/upload` | upload a core (see [Upload a core from another server](#upload-a-core-from-another-server)). Multipart in one request: file parts `bundle`, or `core` and `binary` (`libs`, `beside`, `options`, `errorlog` optional), fields `product`, `version`, `os`, `osVersion`, `arch` when the bundle cannot say them; 202 with the upload. Or raw pieces, resumable: the body is one piece, `?part=…&name=…&offset=<bytes of this file already sent>[&upload=<id>][&done=1][&finish=1]`; a piece past what arrived is refused (409) with what did arrive. Over `CORE_UPLOAD_MAX_BYTES`: 413 |
+| `GET /api/gdb/uploads`, `GET /api/gdb/uploads/{id}` | the uploads: `state` receiving, queued, unpacking, checking, placing, done or failed, `step`, `progress`, `received` per file, and when checked `check` (`buildIdMatch`, `missing`, `mismatched`, `truncated`, `warnings`), `build` (product, version, OS, architecture, `coreDir`, `libDir`), `notes`, `masked`, `coreId`, and `fit`: whether a client can be built (`ok`, `standIn`, `server`, `client`, `text`). The list also has `systems`: the operating systems and releases a client can be built for |
+| `PATCH /api/gdb/uploads/{id}` | correct the build of an uploaded core: `{"product", "version", "os", "osVersion"}`, empty for what was detected → the upload with its new `build`, `fit` and `coreId`. 409 while the core is being prepared or read, or a deployed analysis client mounts it |
 | `DELETE /api/gdb/uploads/{id}` | cancel an unfinished upload, or remove an uploaded core and its readers' results (409 while a deployed analysis client mounts it) |
 
 Readers run in their own batch gdb (`gdb -batch`) on exactly the core asked for, never in the

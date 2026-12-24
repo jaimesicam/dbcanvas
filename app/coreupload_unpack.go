@@ -752,30 +752,6 @@ func coreBinaryVersion(binPath, engine string) string {
 	}
 }
 
-// coreOSOf maps os-release's ID and VERSION_ID to the OS and version an analysis client is
-// deployed as.
-func coreOSOf(id, ver string) (string, string) {
-	id = strings.ToLower(strings.TrimSpace(id))
-	ver = strings.TrimSpace(ver)
-	major := ver
-	if i := strings.Index(ver, "."); i > 0 {
-		major = ver[:i]
-	}
-	switch id {
-	case "ol", "oracle", "oraclelinux":
-		return "oraclelinux", major
-	case "rhel", "centos", "almalinux", "rocky":
-		return "rocky", major
-	case "ubuntu":
-		return "ubuntu", ver
-	case "debian":
-		return "debian", major
-	case "amzn":
-		return "", ""
-	}
-	return "", ""
-}
-
 // readKV reads key=value lines.
 func readKV(p string) map[string]string {
 	out := map[string]string{}
@@ -855,13 +831,14 @@ func detectUploadBuild(beside, libDir string, chk *coreUploadCheck, facts *coreF
 		out.Major = coreMajorOf(out.Product, out.Version)
 	}
 	if id, ver, ok := strings.Cut(host["os"], " "); ok || id != "" {
+		out.ServerOS = strings.TrimSpace(strings.ToLower(id) + " " + ver)
 		out.OS, out.OSVersion = coreOSOf(id, ver)
 	}
 	if out.OS == "" {
 		if m := coreELDist.FindStringSubmatch(pkgver); m != nil {
 			out.OS, out.OSVersion = "oraclelinux", m[1]
 			notes = append(notes, "the OS is taken from the package's release (el"+m[1]+"): an EL build, analysed on Oracle Linux "+m[1])
-		} else {
+		} else if out.ServerOS == "" {
 			notes = append(notes, "the OS the server ran on could not be told: say it (an el8 and an el9 build are different binaries)")
 		}
 	}

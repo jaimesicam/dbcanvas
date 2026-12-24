@@ -545,7 +545,7 @@ export default function CoreDumpAnalyzer() {
             </nav>
           )}
           stack={stackView}
-          server={sessionOnOpen ? <ServerStateView state={state} busy={serverBusy} data={serverState} error={serverErr} onThread={openThread} opens={opens} /> : null}
+          server={sessionOnOpen ? <ServerStateView state={state} busy={serverBusy} data={serverState} error={serverErr} onThread={openThread} opens={opens} overview={cored?.verdict} /> : null}
         />
       ) : homeByHand ? (
         <div className="space-y-3">
@@ -798,7 +798,7 @@ export function GdbSnippet({ label, code, plural = false }) {
   )
 }
 
-export function ServerStateView({ state, busy, data, error, onThread, opens }) {
+export function ServerStateView({ state, busy, data, error, onThread, opens, overview }) {
   if (state?.status !== 'ready') {
     return <Card className="p-6 text-sm text-muted">Open a core to read the server's state from it.</Card>
   }
@@ -832,7 +832,7 @@ export function ServerStateView({ state, busy, data, error, onThread, opens }) {
   const gap = lsnGap(data.innodb)
   const binlog = data.binlog
   const running = (data.sessions || []).filter((s) => !isIdleSession(s))
-  const verdict = serverVerdict(data, state)
+  const verdict = serverVerdict(data, state, overview)
   const crashRef = crashTimeRef(data)
 
   return (
@@ -1461,7 +1461,7 @@ export function CrashSummary({ opens, state, frames, core, onExpand, onWatch }) 
         {state.target?.status && state.target.status !== 'ready' && (
           <span className="text-warning"> {state.target.status}.</span>
         )}
-        {core && !core.buildIdMatch && core.buildId && (
+        {core && !core.buildIdMatch && core.buildId && state.target?.buildId && (
           <span className="text-danger"> The installed binary is a different build from the one that
             crashed — this backtrace is not trustworthy.</span>
         )}
@@ -1604,7 +1604,7 @@ export function CoreList({ cores, open, busy, target, onOpen }) {
       ) : (
         <div className="space-y-1">
           {cores.map((c) => {
-            const bad = c.buildId && !c.buildIdMatch
+            const bad = target?.buildId && c.buildId && !c.buildIdMatch // no build id to compare with until the client is prepared
             const miss = c.missing?.length || 0
             return (
               <button key={c.name} onClick={() => onOpen(c.name)} disabled={!!busy}

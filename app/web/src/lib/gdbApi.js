@@ -443,7 +443,11 @@ export function formatAge(sec) {
 // not the signal: a core is often a pile-up or a partitioned node, and that story lives in the
 // transactions, the cluster view and the sessions, not in the faulting frame. Returns the single
 // most important finding plus a few supporting chips, each with a tone that drives its colour.
-export function serverVerdict(data, state) {
+//
+// overview is the verdict the readers reached ({class, line}), what the Overview tab says. It wins:
+// it knows of waits this view does not hold (InnoDB latches, the disk), so a server that hung and
+// then aborted itself is not called a crash here.
+export function serverVerdict(data, state, overview) {
   if (!data) return null
   const sessions = data.sessions || []
   const running = sessions.filter((s) => !isIdleSession(s))
@@ -475,6 +479,10 @@ export function serverVerdict(data, state) {
     why = blockers.length === 1
       ? `Everything was queued behind transaction ${blockers[0]}. Start there.`
       : `Queued behind transactions ${blockers.join(', ')}.`
+  } else if (overview?.line && ['hang', 'hang-abort', 'cluster', 'killed', 'out-of-memory'].includes(overview.class)) {
+    tone = 'warning'
+    headline = overview.line
+    why = 'No session waits for a row lock. The Overview tab has the verdict with its evidence, the Waits tab who waited for whom.'
   } else if (state?.verdict?.fault || /^SIG/.test(state?.signal || '')) {
     // The stack tab found a real fault — a kernel siginfo address or a signal name — so the crash,
     // not a stall, is the story; echo its headline and point at it. A gcore snapshot has neither and

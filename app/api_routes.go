@@ -1513,6 +1513,8 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Every core upload with its state (receiving, queued, unpacking, checking, placing, done, failed), the bytes received per file, and the size limits."},
 		{Method: "GET", Path: "/api/gdb/uploads/{id}", Group: gGDB, Handler: m((*App).handleCoreUploadStatus),
 			Summary: "One core upload: its state and progress, and when checked, the core's check (build ids, missing libraries, truncation) and the build its analysis client needs."},
+		{Method: "PATCH", Path: "/api/gdb/uploads/{id}", Group: gGDB, Handler: m((*App).handleCoreUploadBuild),
+			Summary: "Correct the build of an uploaded core. Body: {product, version, major, os, osVersion}, all optional; what is left out is as detected. The core can then be analysed again: results read with the other build are dropped. 409 while it is being prepared or read. The answer's `fit` says whether an analysis client can be built for it."},
 		{Method: "DELETE", Path: "/api/gdb/uploads/{id}", Group: gGDB, Handler: m((*App).handleCoreUploadDelete),
 			Summary: "Cancel an unfinished core upload, or remove an uploaded core from the Docker host with its readers' results. Refused while an analysis client mounts it."},
 		{Method: "GET", Path: "/api/gdb/collected", Group: gGDB, Handler: m((*App).handleCollectedCores),

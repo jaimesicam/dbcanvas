@@ -23,8 +23,11 @@ import (
 // taken of.
 
 type coreListEntry struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// File is the core's own file name when the analysis client knows it by another (Name),
+	// because a core of that name is there already.
+	File     string `json:"file,omitempty"`
 	Engine   string `json:"engine"`
 	Product  string `json:"product"`
 	Version  string `json:"version,omitempty"`
@@ -134,18 +137,21 @@ func (a *App) handleCoreList(w http.ResponseWriter, r *http.Request) {
 			}
 			a.coreTakeRecordsLoad(ctx, tgt) // the abort takes' records beside the cores on this client
 			for _, c := range cores {
-				var src, dir string
+				var rec coreCollected
 				if tgt.Hidden {
 					// A Linux Client the user added for this core's directory reads it instead.
-					if src, dir = coreHelperSource(tgt.StackID, tgt.NodeID, c.Name); visibleDirs[dir] {
+					if rec, _ = coreHelperRecord(tgt.StackID, tgt.NodeID, c.Name); rec.CoreDir != "" && visibleDirs[path.Clean(rec.CoreDir)] {
 						continue
 					}
 				}
 				e := coreListEntryOf(reg, tgt, c)
 				if tgt.Hidden {
-					e.Client, e.dir = "hidden", dir
-					if src != "" {
-						e.Node, e.SourceID = src, dexInCoreNode(tgt.StackID, tgt.NodeID, c.Name)
+					e.Client = "hidden"
+					if rec.CoreDir != "" {
+						e.dir = path.Clean(rec.CoreDir)
+					}
+					if src := firstNonEmpty(rec.SourceLabel, rec.SourceNode); src != "" {
+						e.Node, e.SourceID = src, rec.SourceNode
 					}
 				}
 				mu.Lock()
@@ -162,6 +168,12 @@ func (a *App) handleCoreList(w http.ResponseWriter, r *http.Request) {
 	}
 	out = append(out, a.coreHelperPendingEntries(reg, seen, visibleDirs)...)
 	out = coreUploadEntries(out, tgts, reg)
+	for i := range out {
+		if up := out[i].Upload; up != nil && up.Build != nil {
+			f := a.coreFitNow(r.Context(), *up.Build)
+			up.Fit = &f
+		}
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].At != out[j].At {
 			return out[i].At > out[j].At
@@ -184,18 +196,24 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	if e.Missing == nil {
 		e.Missing = []string{}
 	}
-	e.TakenBy = coreQRLinkFor(coreDirOf(tgt, c.Name), c.Name)
+	dir, file := coreFileOf(tgt, c.Name)
+	if file != c.Name {
+		e.File = file
+	}
+	e.TakenBy = coreQRLinkFor(dir, file)
 	if isLimaID(tgt.ContainerID) {
 		e.NodeKind = "vm"
 	}
 	cs := coreStateFor(id, tgt.BuildID)
 	envs := cs.envelopes()
-	e.How, e.At = coreHowAndAt(c.Name, c.Signal, c.Modified, c.WriterAt, envs)
+	e.How, e.At = coreHowAndAt(file, c.Signal, c.Modified, c.WriterAt, envs)
 	take := coreTakeRecordFor(tgt, c.Name)
 	if take.isAbort() {
 		e.How = "abort" // DBCanvas sent the SIGABRT (its record beside the core), whatever the core says
 	} else if e.TakenBy != nil && e.TakenBy.Source == coreLinkCrash {
 		e.How = "crash" // caught by the armed watch (corearm.go): an assertion's SIGABRT is a crash too
+	} else if e.How == "" && e.TakenBy != nil && (e.TakenBy.Kind == "live" || e.TakenBy.Kind == "gcore") {
+		e.How = "live"
 	}
 	if strings.TrimSpace(e.Signal) == "" {
 		e.Signal = coreSignalOf(envs) // the listing reads none for a collected abort core (MongoDB test)
@@ -292,6 +310,8 @@ func coreHowAndAt(name, signal, modified, writerAt string, envs []*coreEnvelope)
 		return "abort", at
 	case strings.TrimSpace(signal) != "" || coreSDCName.MatchString(name):
 		return "crash", at
+	case len(envs) == 0:
+		return "", at // nothing has read it, and nothing beside it says: a crash core looks the same
 	}
 	return "live", at
 }
