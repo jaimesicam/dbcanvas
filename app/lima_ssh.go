@@ -96,14 +96,15 @@ func parseLimaSSHConfig(cfg string) limaSSHInfo {
 const limaPath = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 // limaRemoteCommand is the command line run on the VM: sudo, the user, the environment and the
-// command, each argument quoted. user "", "0" or "root" is root.
+// command, each argument quoted. user "", "0" or "root" is root. It runs in /, as in a container:
+// ssh starts in the home of the account Lima logs in with, which is named after the host's user.
 func limaRemoteCommand(user string, cmd, env []string) string {
 	var b strings.Builder
 	b.WriteString("sudo")
 	if user != "" && user != "0" && user != "root" {
 		b.WriteString(" -u " + shellQuote(user))
 	}
-	b.WriteString(" env " + shellQuote(limaPath))
+	b.WriteString(" env -C / " + shellQuote(limaPath))
 	for _, e := range env {
 		b.WriteString(" " + shellQuote(e))
 	}

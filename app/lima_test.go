@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -173,13 +174,13 @@ Host lima-dbc-0123456789ab
 }
 
 func TestLimaRemoteCommand(t *testing.T) {
-	if got := limaRemoteCommand("", []string{"sh", "-c", "echo 'hi'"}, []string{"A=b c"}); got != `sudo env 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' 'A=b c' 'sh' '-c' 'echo '\''hi'\'''` {
+	if got := limaRemoteCommand("", []string{"sh", "-c", "echo 'hi'"}, []string{"A=b c"}); got != `sudo env -C / 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' 'A=b c' 'sh' '-c' 'echo '\''hi'\'''` {
 		t.Fatalf("root: %s", got)
 	}
-	if got := limaRemoteCommand("postgres", []string{"psql"}, nil); got != `sudo -u 'postgres' env 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' 'psql'` {
+	if got := limaRemoteCommand("postgres", []string{"psql"}, nil); got != `sudo -u 'postgres' env -C / 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' 'psql'` {
 		t.Fatalf("user: %s", got)
 	}
-	if got := limaRemoteCommand("0", []string{"id"}, nil); got != `sudo env 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' 'id'` {
+	if got := limaRemoteCommand("0", []string{"id"}, nil); got != `sudo env -C / 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' 'id'` {
 		t.Fatalf("uid 0: %s", got)
 	}
 }
@@ -322,5 +323,18 @@ func TestLimaHomeForADeepDataFolder(t *testing.T) {
 	t.Setenv("DBCANVAS_LIMA_HOME", "/srv/lima")
 	if limaHomeFor(deep) != "/srv/lima" {
 		t.Error("DBCANVAS_LIMA_HOME was not used")
+	}
+}
+
+// A console opens in the user's home on every engine; Docker starts it in the image's directory
+// and Lima in the home of the account it logs in with.
+func TestNodeConsoleStartsAtHome(t *testing.T) {
+	r := httptest.NewRequest("GET", "/api/stacks/1/nodes/n1/term", nil)
+	cmd, env, user, _, err := nodeShellSpec(r, Deployment{})
+	if err != nil || user != "" || !strings.HasPrefix(cmd[len(cmd)-1], "cd ~") {
+		t.Errorf("console: %q as %q, %v", cmd, user, err)
+	}
+	if got := limaRemoteCommand(user, cmd, env); !strings.HasPrefix(got, "sudo env -C / ") {
+		t.Errorf("on a VM: %s", got)
 	}
 }

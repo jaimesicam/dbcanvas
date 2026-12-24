@@ -129,7 +129,8 @@ func nodeShellSpec(r *http.Request, dep Deployment) (cmd, env []string, user str
 	// an interactive shell so busybox sh actually prints a prompt.
 	// Optional ?user=<uid|name> override (e.g. user=0 for a root console on images
 	// whose default exec user is unprivileged, like the PMM server which runs as pmm).
-	cmd = []string{"/bin/sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash -i; else exec /bin/sh -i; fi"}
+	// It starts in the user's home, as a login would, on a container and on a VM node.
+	cmd = []string{"/bin/sh", "-c", "cd ~ 2>/dev/null; if command -v bash >/dev/null 2>&1; then exec bash -i; else exec /bin/sh -i; fi"}
 	env = []string{"TERM=xterm-256color"}
 	user = r.URL.Query().Get("user")
 	if podConsole {

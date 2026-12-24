@@ -118,9 +118,11 @@ Fixed: **Wait for the next crash** also catches a core whose crashed thread has 
 </details>
 
 <details>
-<summary><b>VM nodes: the Lima folder's length</b></summary>
+<summary><b>VM nodes: the console's folder, and the Lima folder's length</b></summary>
 
 Fixed: a data folder whose Lima folder is a little too long for Lima (61 to 70 characters on macOS) passed DBCanvas's check, and then no VM node could be created. DBCanvas now uses its short folder there, `~/.dbcanvas-lima`, or says that `DBCANVAS_LIMA_HOME` needs a shorter path.
+
+Fixed: the console of a VM node opened in the home folder of the account Lima signs in with, named after you, and so did `dbcanvas exec`. The console now opens in root's home, as on a container, and commands run in `/`.
 </details>
 
 ## 0.1.4
