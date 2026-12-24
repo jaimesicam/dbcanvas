@@ -156,7 +156,11 @@ func (c ctl) stackPasswords(st Stack, node string, all, asJSON bool) error {
 			return err
 		}
 	} else {
-		printStackPasswords(os.Stdout, os.Stderr, st.Name, groups, all)
+		what := passwordsArg(st.Name)
+		if node != "" {
+			what += " " + passwordsArg(node)
+		}
+		printStackPasswords(os.Stdout, os.Stderr, what, groups, all)
 	}
 	// A script has to be able to tell "no accounts" from "could not be asked".
 	for _, g := range groups {
@@ -245,8 +249,8 @@ func passwordGroupNamed(g stackPwGroup, name string) bool {
 }
 
 // printStackPasswords is the table on w; what could not be listed, and what was left out, is on
-// notes, so the table can be piped.
-func printStackPasswords(w, notes io.Writer, stack string, groups []stackPwGroup, all bool) {
+// notes, so the table can be piped. what is the command's arguments, for the hint at the end.
+func printStackPasswords(w, notes io.Writer, what string, groups []stackPwGroup, all bool) {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	hidden, rows := 0, 0
 	for _, g := range groups {
@@ -278,6 +282,6 @@ func printStackPasswords(w, notes io.Writer, stack string, groups []stackPwGroup
 		}
 	}
 	if hidden > 0 {
-		fmt.Fprintf(notes, "\n%d more that only DBCanvas or an operator uses: dbcanvas passwords %s --all\n", hidden, passwordsArg(stack))
+		fmt.Fprintf(notes, "\n%d more that only DBCanvas or an operator uses: dbcanvas passwords %s --all\n", hidden, what)
 	}
 }

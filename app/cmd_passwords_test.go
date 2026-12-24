@@ -64,11 +64,11 @@ func TestPrintStackPasswords(t *testing.T) {
 	groups := passwordTestGroups()[:2]
 	groups[0].Accounts[0].Initial = true
 	var w, notes strings.Builder
-	printStackPasswords(&w, &notes, "orders lab", groups, false)
+	printStackPasswords(&w, &notes, passwordsArg("orders lab")+" pxc-02", groups, false)
 	if s := w.String(); strings.Contains(s, "sample-repl-16") || !strings.Contains(s, "administration, as set at deploy") || strings.Count(s, "pxc-cluster-01") != 1 {
 		t.Errorf("table:\n%s", s)
 	}
-	if s := notes.String(); !strings.Contains(s, "1 more") || !strings.Contains(s, "dbcanvas passwords 'orders lab' --all") || !strings.Contains(s, "pmm-01: Its passwords appear after deploy.") {
+	if s := notes.String(); !strings.Contains(s, "1 more") || !strings.Contains(s, "dbcanvas passwords 'orders lab' pxc-02 --all") || !strings.Contains(s, "pmm-01: Its passwords appear after deploy.") {
 		t.Errorf("notes:\n%s", s)
 	}
 	w.Reset()

@@ -1283,6 +1283,8 @@ MongoDB after `db.adminCommand({ rotateCertificates: 1 })` or a restart.
 **Passwords** in the stack's toolbar lists every account of the stack with its password, by node or
 cluster. Members of a cluster that have the same accounts are one entry.
 
+![The Passwords panel beside the canvas, with every password hidden](screenshots/stack-passwords.png)
+
 - A password is hidden until you press **Show**. **Copy** works without showing it.
 - **Command** copies a command that signs in and asks for the password; it never contains the
   password. **Link** opens the page to sign in on.
