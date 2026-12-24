@@ -42,13 +42,12 @@ const (
 )
 
 // scratchboard values: whether the Scratchboard may keep boards on the server
-// (scratchboard.go). Off by default — what is pasted there is often a certificate, a
-// Secret or a connection string — so here the empty string means off, which is also
-// what an older client or a row written before the field existed should mean.
-// Turning it off deletes every board the account kept.
+// (scratchboard.go). On by default, and an empty or unknown value is on: allowing it saves
+// nothing by itself, a board is sent only once it is pinned. Only an exact "off" is off, so
+// a damaged value never reads as the switch that deletes every board the account kept.
 const (
-	ScratchboardStoreOff = "off" // boards live in the browser tab only (default)
-	ScratchboardStoreOn  = "on"  // boards marked to be kept are saved to the account
+	ScratchboardStoreOff = "off" // boards live in the browser tab only
+	ScratchboardStoreOn  = "on"  // boards marked to be kept are saved to the account (default)
 )
 
 // terminalTheme values: the terminal's colours (web/src/lib/terminalTheme.js). Empty — an older
@@ -87,7 +86,7 @@ type UserSettings struct {
 	DeploymentBackend string `json:"deploymentBackend"` // docker (the only backend)
 	NodeLibrary       string `json:"nodeLibrary"`       // menu | docked
 	Tooltips          string `json:"tooltips"`          // on | off
-	Scratchboard      string `json:"scratchboard"`      // off | on
+	Scratchboard      string `json:"scratchboard"`      // on | off
 	TimeZone          string `json:"timeZone"`          // local | utc
 	TerminalTheme     string `json:"terminalTheme"`     // follow | dark
 	// WhatsNewSeen is the highest release whose notes this account has dismissed
@@ -105,7 +104,7 @@ func defaultSettings() UserSettings {
 		Theme:             defaultTheme,
 		DeploymentBackend: BackendDocker, NodeLibrary: LibraryMenu,
 		Tooltips:     TooltipsOn,
-		Scratchboard: ScratchboardStoreOff, TimeZone: TimeZoneLocal,
+		Scratchboard: ScratchboardStoreOn, TimeZone: TimeZoneLocal,
 		TerminalTheme: TerminalFollowTheme,
 	}
 }
@@ -123,8 +122,8 @@ func (s UserSettings) normalize() UserSettings {
 	if s.Tooltips != TooltipsOn && s.Tooltips != TooltipsOff {
 		s.Tooltips = def.Tooltips
 	}
-	if s.Scratchboard != ScratchboardStoreOn {
-		s.Scratchboard = ScratchboardStoreOff
+	if s.Scratchboard != ScratchboardStoreOff {
+		s.Scratchboard = ScratchboardStoreOn
 	}
 	if s.TimeZone != TimeZoneUTC {
 		s.TimeZone = TimeZoneLocal

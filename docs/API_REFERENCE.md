@@ -100,7 +100,7 @@ to the default):
 | `tooltips` | `on` unless exactly `off` |
 | `deploymentBackend` | `docker` |
 | `nodeLibrary` | `menu`, `docked` |
-| `scratchboard` | `off`, `on` (keep chosen boards on the server) |
+| `scratchboard` | `on` (default: pinned boards are kept on the server) or `off` |
 
 ## API tokens
 

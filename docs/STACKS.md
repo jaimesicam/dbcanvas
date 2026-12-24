@@ -1573,9 +1573,9 @@ one.
 `tls.key`), **Secrets & configs**, the **cr.yaml** form, and Log Summary. The Database Explorer's
 **Explain** tab has **Read it in Scratchboard**, which opens the plan in an EXPLAIN reader card.
 
-**Privacy.** Boards are temporary: closing or reloading the browser drops them. With **Settings →
-Preferences → Scratchboard → Allow keeping boards**, the pin on a tab saves that board to your account,
-encrypted, on the DBCanvas server; turning the setting off deletes kept boards. Card content is
+**Privacy.** Boards are temporary: closing or reloading the browser drops them. The pin on a tab keeps
+that board: it is saved to your account, encrypted, on the DBCanvas server. **Settings → Preferences →
+Scratchboard → Temporary only** turns keeping off and deletes kept boards. Card content is
 never written to browser storage, and every card runs in the browser. In a shared session cards
 are hidden from guests unless you click the eye on a card.
 
@@ -1684,7 +1684,7 @@ another browser:
 | Tooltips | Shown (default) or hidden |
 | Times | Local time (default) or UTC; hover any time to see it in the other |
 | Adding nodes | Canvas menu or docked library |
-| Scratchboard | Temporary only (default) or allow keeping boards |
+| Scratchboard | Allow keeping boards (default) or temporary only |
 
 **Administration** is what the installation allows: who can get in (shared sessions, API token
 lifetime) and the system settings (uploads, writes to internal databases, stack history and

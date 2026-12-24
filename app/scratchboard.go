@@ -14,12 +14,11 @@ import (
 // scratchboard.go — the boards a person chose to keep on the Scratchboard page
 // (web/src/pages/Scratchboard.jsx).
 //
-// Nothing is kept unless the "scratchboard" preference is on (settings.go),
-// and it is off by default: a board is a place to paste certificates, Secrets and
-// connection strings, and the default is that none of that outlives the browser tab.
-// With the preference on, each board is still temporary until it is marked to be
-// kept; only those are sent here. Turning the preference off deletes every board
-// this account kept (handleUpdateSettings).
+// The "scratchboard" preference (settings.go), on by default, allows keeping boards; it
+// keeps none by itself. A board is a place to paste certificates, Secrets and connection
+// strings, so each one is temporary until it is marked to be kept; only those are sent
+// here. Turning the preference off deletes every board this account kept
+// (handleUpdateSettings).
 //
 // A board is stored whole — its name, view and cards — as one JSON document the page
 // writes, sealed at rest (encryption.go). The server never reads inside it.

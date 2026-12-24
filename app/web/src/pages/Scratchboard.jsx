@@ -1,11 +1,11 @@
 // Scratchboard.jsx — canvases for notes, conversions and inspecting what you paste.
 //
-// A person has as many boards as they like, one tab each. By default nothing on them is saved:
-// the boards live in this component's React state and nowhere else.
+// A person has as many boards as they like, one tab each. Nothing on them is saved until a
+// board is pinned: the boards live in this component's React state and nowhere else.
 //
 //   - no localStorage, sessionStorage or IndexedDB; everything is parsed and converted in this
 //     page (components/scratch/Cards.jsx, lib/scratch/*);
-//   - with the account's "Keep Scratchboard boards" preference on (Settings, off by default), a
+//   - with the account's "Keep Scratchboard boards" preference on (Settings, on by default), a
 //     board can be marked to be kept: only those are sent to the server, through
 //     lib/scratchboardApi.js, and stored encrypted with the account (app/scratchboard.go). The
 //     others stay temporary. Turning the preference off deletes every kept board;

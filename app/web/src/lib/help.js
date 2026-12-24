@@ -34,9 +34,9 @@ export const HELP = {
     'you resize it; double-click the resize corner to fit it again. Closing a card, clearing or removing a board, and ' +
     'removing an arrow can be undone (Ctrl/⌘+Z). Search finds text on every board. Board → Export saves the board ' +
     'to a file, Secrets included, and Import (or dropping the file on the board) opens it again; Markdown gives the ' +
-    'text for notes. Everything is parsed in this browser. By default nothing is saved: reloading clears every board. ' +
-    'With "Keep Scratchboard boards" on in Settings, the pin on a tab keeps that board — saved to your account, ' +
-    'encrypted, in the DBCanvas database — while unpinned boards stay temporary; a board saved from another tab in ' +
+    'text for notes. Everything is parsed in this browser. Reloading clears every board that is not pinned. ' +
+    'The pin on a tab keeps that board — saved to your account, encrypted, in the DBCanvas database — unless ' +
+    'Settings → Scratchboard is set to Temporary only; a board saved from another tab in ' +
     'the meantime is never overwritten without asking. Turning the setting off deletes every kept board. Cards are ' +
     'hidden from shared-session guests unless you show them with the eye on the card. A session recording is a ' +
     'video of the tab, so it does capture the board.',

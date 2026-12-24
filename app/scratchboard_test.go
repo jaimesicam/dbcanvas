@@ -35,9 +35,16 @@ func TestScratchboardKeepAndForget(t *testing.T) {
 	}
 	board := `{"name":"certs","cards":[{"type":"note","state":{"text":"secret"}}]}`
 
-	// Off by default: nothing is listed and nothing is accepted.
-	if s := app.userSettingsFor(ann.ID); s.Scratchboard != ScratchboardStoreOff {
-		t.Fatalf("default = %q, want off", s.Scratchboard)
+	// On by default, with nothing kept until a board is saved.
+	if on, boards := list(ann); !on || len(boards) != 0 {
+		t.Fatalf("default: on=%v boards=%+v, want on and none", on, boards)
+	}
+	// Off: nothing is listed and nothing is accepted.
+	if w := do(ann, "PUT", "", `{"scratchboard":"off"}`, m((*App).handleUpdateSettings)); w.Code != http.StatusOK {
+		t.Fatalf("turn off: %d %s", w.Code, w.Body)
+	}
+	if on, _ := list(ann); on {
+		t.Fatal("still on after turning it off")
 	}
 	if w := do(ann, "PUT", "b1", board, m((*App).handleSaveScratchboard)); w.Code != http.StatusConflict {
 		t.Fatalf("save while off: %d", w.Code)

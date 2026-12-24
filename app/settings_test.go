@@ -21,12 +21,18 @@ func TestUserSettingsNormalize(t *testing.T) {
 
 }
 
-// Keeping Scratchboard boards is off unless the account explicitly said "on".
-func TestScratchboardDefaultOff(t *testing.T) {
-	for _, stored := range []string{"", "ON", "yes", "1", "true"} {
-		if got := (UserSettings{Scratchboard: stored}).normalize().Scratchboard; got != ScratchboardStoreOff {
-			t.Errorf("scratchboard %q normalised to %q, want off", stored, got)
+// Keeping Scratchboard boards is allowed unless the account explicitly said "off".
+func TestScratchboardDefaultOn(t *testing.T) {
+	for _, stored := range []string{"", "on", "OFF", "no", "0", "false"} {
+		if got := (UserSettings{Scratchboard: stored}).normalize().Scratchboard; got != ScratchboardStoreOn {
+			t.Errorf("scratchboard %q normalised to %q, want on", stored, got)
 		}
+	}
+	if got := (UserSettings{Scratchboard: ScratchboardStoreOff}).normalize().Scratchboard; got != ScratchboardStoreOff {
+		t.Errorf("scratchboard off normalised to %q", got)
+	}
+	if got := defaultSettings().Scratchboard; got != ScratchboardStoreOn {
+		t.Errorf("default scratchboard %q, want on", got)
 	}
 }
 

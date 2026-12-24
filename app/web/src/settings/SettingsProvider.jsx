@@ -14,8 +14,8 @@ import { setTimeZoneMode } from '../lib/time.js'
 const DEFAULTS = {
   theme: DEFAULT_THEME,
   deploymentBackend: 'docker', nodeLibrary: 'menu', tooltips: 'on',
-  // Off until the account says otherwise (app/scratchboard.go): no board is kept by default.
-  scratchboard: 'off',
+  // Boards may be kept unless the account says otherwise (app/scratchboard.go); only pinned ones are.
+  scratchboard: 'on',
   // Times are shown in local time unless the account chose UTC (lib/time.js).
   timeZone: 'local',
   // The terminal follows the theme unless the account keeps it dark (lib/terminalTheme.js).

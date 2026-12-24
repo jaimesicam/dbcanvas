@@ -836,7 +836,7 @@ All metadata lives in one SQLite file in the data folder.
 | `deploymentBackend` | `docker` |
 | `nodeLibrary` | `menu`, `docked` |
 | `tooltips` | `on`, `off` |
-| `scratchboard` | `off`, `on` |
+| `scratchboard` | `on`, `off` |
 | `timeZone` | `local`, `utc` |
 | `terminalTheme` | `follow`, `dark` |
 | `whatsNewSeen` | free-form version string |
@@ -892,7 +892,7 @@ All metadata lives in one SQLite file in the data folder.
 
 **Check** — `app/whatsnew_test.go` `TestNewAccountsAreStamped`,
 `TestNormalizePreservesWhatsNewSeen`, `TestSettingsPutCannotBlankWhatsNewSeen`;
-`app/settings_test.go` `TestUserSettingsNormalize`, `TestScratchboardDefaultOff`,
+`app/settings_test.go` `TestUserSettingsNormalize`, `TestScratchboardDefaultOn`,
 `TestTerminalThemeDefaultFollow`, `TestTooltipsDefaultOn`, `TestUserSettingsRoundTrip`,
 `TestProfileLaterIsRemembered`, `TestOldThemesKeepTheirMode`, `TestTimeZoneDefaultLocal`.
 

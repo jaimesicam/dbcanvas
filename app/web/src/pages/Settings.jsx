@@ -395,12 +395,12 @@ export function TooltipOptions({ value, onPick }) {
   )
 }
 
-// Keeping Scratchboard boards is off by default (app/scratchboard.go): what gets pasted there is
-// often a certificate, a Secret or a connection string. Switching it off deletes every board the
-// account kept, so that choice takes a second click.
+// Keeping Scratchboard boards is allowed by default (app/scratchboard.go); a board is still
+// temporary until it is pinned. Switching it off deletes every board the account kept, so that
+// choice takes a second click.
 export const SCRATCHBOARD_MODES = [
-  { id: 'off', label: 'Temporary only', hint: 'Every board lives in this browser tab and is gone when it reloads. Nothing is sent to the server.' },
   { id: 'on', label: 'Allow keeping boards', hint: 'Pin a board on the Scratchboard to keep it: it is saved to your account, encrypted, in the DBCanvas database. Unpinned boards stay temporary.' },
+  { id: 'off', label: 'Temporary only', hint: 'Every board lives in this browser tab and is gone when it reloads. Nothing is sent to the server.' },
 ]
 
 // ScratchboardOptions is the Scratchboard row, exported for the render checks.
@@ -432,7 +432,7 @@ export function ScratchboardOptions({ value, onPick }) {
               <span className="min-w-0">
                 <span className="flex items-center gap-1.5 text-sm font-medium">
                   {m.label}
-                  {m.id === 'off' && <span className="text-[10px] font-normal text-muted">(default)</span>}
+                  {m.id === 'on' && <span className="text-[10px] font-normal text-muted">(default)</span>}
                   {on && <Icon.Check size={14} />}
                 </span>
                 <span className={`block text-xs ${confirm ? 'text-danger' : 'text-muted'}`}>
@@ -728,7 +728,7 @@ export default function Settings() {
           </div>
           <div className="space-y-4">
 
-          <ScratchboardOptions value={settings.scratchboard || 'off'} onPick={(id) => set({ scratchboard: id })} />
+          <ScratchboardOptions value={settings.scratchboard || 'on'} onPick={(id) => set({ scratchboard: id })} />
           </div>
         </div>
         </>

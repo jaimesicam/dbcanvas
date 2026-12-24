@@ -9853,7 +9853,7 @@ routes'.
   Administration.
 - Preferences › Appearance: Theme (System / Light / Dark), Terminal (Follow the theme / Always dark),
   Tooltips (Shown / Hidden), Times (Local / UTC). Preferences › Workspace: Adding nodes (Canvas menu /
-  Docked library), Scratchboard (Temporary only / Allow keeping boards; switching off needs a second
+  Docked library), Scratchboard (Allow keeping boards / Temporary only; switching off needs a second
   click within 4 s and deletes every kept board). Account preferences save optimistically.
 - Administration › Access & security: shared sessions (allow, longest link minutes, keep ended
   sessions days, purge recordings days), API token lifetime. › System: node file uploads (value +
@@ -9969,7 +9969,7 @@ assertions); smoke/browser.jsx `driveScratchboard`.
 ### Kept Scratchboard boards
 
 **Build**
-- Boards are kept only when the account setting `scratchboard` is `on` (default `off`) and only those
+- Boards are kept only when the account setting `scratchboard` is `on` (the default) and only those
   pinned to keep. They load once (`GET /api/me/scratchboards`); an untouched first board makes way.
 - A kept board saves 800 ms after it stops changing, only when its JSON differs from the last saved,
   with `?rev=<last rev>`. A 409 with `conflict` shows the stored copy and asks: keep mine, take
