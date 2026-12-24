@@ -37,6 +37,13 @@ type releaseNote struct {
 var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.4",
+		Date:    "2026-12-24",
+		Title:   "Every password of a stack in one place",
+		Body:    "Passwords in the stack's toolbar lists every account of the stack, by node or cluster, with its password, what it is for, and a command or link to sign in with. Passwords stay hidden until you show them, and can be copied without showing. The accounts of Kubernetes clusters are read from the operators' Secrets when you ask. dbcanvas passwords STACK prints the same list; dbcanvas passwords on its own still lists the settings.",
+		Doc:     "docs/STACKS.md",
+	},
+	{
+		Version: "0.1.4",
 		Date:    "2026-12-23",
 		Title:   "Operator Summary: the cause, what followed, and what to ask for",
 		Body:    "Operator Summary opens on one account of a cluster-dump and its problems: each a cause with everything that followed from it, the lines of the capture that say so, what to do with your names filled in, what else would look like it, and what would settle it. Tabs hold a timeline of everything in the archive that has a time, its objects and files, the database's own view beside Kubernetes', the operator's messages with the code behind them, backups with the newest point to restore to, certificates and risky settings. Compare two captures, ask whether each problem is still true, or deploy a copy. Capture any cluster by its kubeconfig, or when something happens. Report writes a case note, Markdown, PDF or evidence for an investigation, and dbcanvas opsummary does the same from a terminal, on a file without starting the service.",

@@ -87,6 +87,10 @@ The accounts DBCanvas creates on nodes get passwords generated on the first run 
 encrypted in the database; `dbcanvas passwords` shows them. They are your lab's passwords, not a
 published default. See [Configuration](CONFIGURATION.md#node-passwords).
 
+**Passwords** on a stack's page and `dbcanvas passwords STACK` list the accounts of one stack.
+Whoever can open the stack can read them, an API token that reaches it included. Those of a
+Kubernetes cluster are read from its Secrets when asked for, and not stored.
+
 ## Secrets at rest
 
 Passwords and stack secrets in the database are encrypted with the key in

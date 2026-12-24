@@ -5,6 +5,12 @@ What changed in each DBCanvas release, newest first. To upgrade, see
 
 ## 0.1.4
 
+<details>
+<summary><b>Every password of a stack in one place</b></summary>
+
+**Passwords** in the stack's toolbar lists every account of the stack, by node or cluster, with its password, what it is for, and a command or link to sign in with. Passwords stay hidden until you show them, and can be copied without showing. The accounts of Kubernetes clusters are read from the operators' Secrets when you ask, OpenEverest's databases included. `dbcanvas passwords STACK [NODE]` prints the same list; `dbcanvas passwords` on its own still lists the settings. See [Every password of a stack](docs/STACKS.md#every-password-of-a-stack).
+</details>
+
 <details open>
 <summary><b>Operator Summary: the cause, what followed, and what to ask for</b></summary>
 

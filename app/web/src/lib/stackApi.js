@@ -118,6 +118,10 @@ export const stackApi = {
   // What the server's watcher recorded (app/livewatch.go): samples, the timeline and open alerts.
   history: (id, minutes = 60) => request('GET', `/api/stacks/${id}/history?minutes=${minutes}`),
   alerts: (id) => request('GET', `/api/stacks/${id}/alerts`),
+  // Every account of the stack (app/stackpasswords.go). A Kubernetes cluster is only named in the
+  // first answer; its accounts are read from the cluster itself, one request each.
+  passwords: (id) => request('GET', `/api/stacks/${id}/passwords`),
+  clusterPasswords: (id, frameId) => request('GET', `/api/stacks/${id}/passwords/clusters/${encodeURIComponent(frameId)}`),
   setAlertRules: (id, rules) => request('PUT', `/api/stacks/${id}/alert-rules`, rules),
   alertSummary: () => request('GET', '/api/alerts/summary'),
   // from 'now' counts the lifetime from this moment (which is how it is shortened); without it

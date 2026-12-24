@@ -20,6 +20,7 @@ export function paletteCommands({ stack = null, theme = 'dark', canShare = false
       { id: 'stack.validate', label: `Validate ${n}`, hint: 'Check the design without deploying', icon: 'Check', find: 'check issues errors', here: true },
       { id: 'stack.add', label: 'Add a node', hint: `To ${n}`, icon: 'Plus', find: 'new node cluster insert', here: true },
       { id: 'stack.health', label: 'Health and history', hint: `Alerts, timeline and trends of ${n}`, icon: 'Pulse', find: 'alerts timeline trends rules', here: true },
+      { id: 'stack.passwords', label: 'Passwords', hint: `Every account of ${n}`, icon: 'Key', find: 'credentials accounts users login sign in secrets', here: true },
       { id: 'stack.table', label: 'Show the stack as a table', hint: '', icon: 'Table', find: 'view layout list rows' },
       { id: 'stack.canvas', label: 'Show the stack as a canvas', hint: '', icon: 'Nodes', find: 'view layout diagram' },
       { id: 'stack.fit', label: 'Fit the stack to the window', hint: '', icon: 'Move', find: 'zoom reset view centre center' },

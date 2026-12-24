@@ -261,7 +261,8 @@ to the host, such as PMM or Keycloak.
 port** at `0` to get a free port; the node's panel shows which. Connect to
 `127.0.0.1:<port>`.
 
-Credentials are on the node's **Credentials** tab:
+Credentials are on the node's **Credentials** tab, and **Passwords** in the stack's toolbar lists
+those of every node:
 
 ![The Credentials tab, with passwords masked until revealed](screenshots/getting-started-credentials.png)
 

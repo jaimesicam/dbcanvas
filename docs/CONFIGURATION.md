@@ -93,7 +93,8 @@ off again only hides those entries.
 
 The accounts DBCanvas creates on nodes take their passwords from these settings. On the first run
 each one gets a random password, kept encrypted in the database and never generated again.
-`dbcanvas passwords` lists them, and `dbcanvas passwords NAME` prints one.
+`dbcanvas passwords` lists them, and `dbcanvas passwords NAME` prints one. For the accounts a stack
+really has, see [Every password of a stack](STACKS.md#every-password-of-a-stack).
 
 To choose one yourself, set it under `env:` in `config.yaml`. It applies to nodes deployed after
 the service restarts; nodes deployed before keep the password they were deployed with until they

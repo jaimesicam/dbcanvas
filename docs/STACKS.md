@@ -1278,6 +1278,42 @@ keeps running. MySQL-family servers serve the new certificate after `ALTER INSTA
 (`FLUSH SSL` on MariaDB) or a restart, PostgreSQL after `SELECT pg_reload_conf()` or a restart,
 MongoDB after `db.adminCommand({ rotateCertificates: 1 })` or a restart.
 
+### Every password of a stack
+
+**Passwords** in the stack's toolbar lists every account of the stack with its password, by node or
+cluster. Members of a cluster that have the same accounts are one entry.
+
+- A password is hidden until you press **Show**. **Copy** works without showing it.
+- **Command** copies a command that signs in and asks for the password; it never contains the
+  password. **Link** opens the page to sign in on.
+- **Show all** hides everything again after 30 seconds. **Copy all** copies what is listed as text.
+- Accounts that only DBCanvas or an operator uses, such as replication and monitoring, are behind
+  **N more**. Search finds them too.
+- **Open node** opens the node's own panel.
+
+The passwords are those the node was deployed with, so they stay right when a
+[password setting](CONFIGURATION.md#node-passwords) changes later. A password you change inside a
+database is not known to DBCanvas. A few accounts are not recorded at deploy, such as PMM's own
+account on a MySQL, PostgreSQL or Valkey server: those come from the settings, and say so. A
+node that is not deployed yet has none to show.
+
+**Kubernetes clusters** are read when you open the panel, because the operators generate and
+change passwords themselves; nothing read is stored. Each entry names the Secret it came from:
+
+| Operator | What is listed |
+| --- | --- |
+| Percona for MySQL (PXC, PS) and MongoDB | The system users in the cluster's Secret |
+| Percona for PostgreSQL, Crunchy PGO | One account for each user Secret, those you add later included |
+| CloudNativePG | The application's account, and the superuser when it is enabled |
+| OpenEverest | The first admin password, and the accounts of each database it created |
+
+A cluster that is stopped or does not answer within 10 seconds says so, with **Try again**, and
+the rest of the list is there meanwhile. On a [kubeadm cluster](#kubernetes-kubeadm) DBCanvas does
+not know which databases you installed, so their accounts are not listed.
+
+In a [shared session](SHARED_SESSIONS.md#hide-secrets) with **Hide secrets**, guests see the accounts
+without the passwords. From a terminal: [`dbcanvas passwords STACK`](CLI.md#the-accounts-of-a-stack).
+
 ### The canvas
 **Lanes.** The canvas arranges itself by role, in lanes from left to right: **Access & Infra**
 (Intranet, VNC, Linux Client, Repository), **Identity & Secrets**, **Apps & Clients** (simulators,

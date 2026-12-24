@@ -79,6 +79,8 @@ import { AddNodeMenu } from '../components/AddNodeMenu.jsx'
 import { nextInDirection, firstItem, ARROWS } from '../lib/canvasKeys.js'
 import { dbPods, podsHeight } from '../lib/k8sMembers.js'
 import { PodStrip } from '../components/PodStrip.jsx'
+import StackPasswords from '../components/StackPasswords.jsx'
+import { copyText } from '../lib/clipboard.js'
 import { SecretInline, SecretValue, CopyButton as CopyBtn } from '../components/Secret.jsx'
 import {
   PORTS, dist, portPoint, edgePath, screenToWorld, zoomAt,
@@ -3493,6 +3495,23 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const { startUpload } = useUploads()
   const uploadInput = useRef(null)
   const [uploadFor, setUploadFor] = useState(null) // the node "Upload files…" is picking files for
+  // Passwords (components/StackPasswords.jsx) takes the side column. What else goes there, or over
+  // it, and Passwords take turns: opening it puts the others away, and any of them that opens after
+  // — a card picked, a deploy started, Health — takes its place.
+  const [pwOpen, setPwOpen] = useState(false)
+  const [pwW, setPwW] = useState(0) // the column's width while it stands beside the canvas
+  const pwBtn = useRef(null)
+  useEffect(() => { if (selected || issues || healthTab || deployPanel === 'open') setPwOpen(false) }, [selected, issues, healthTab, deployPanel])
+  const openPasswords = () => {
+    setPanelPin(null)
+    setSelected(null)
+    setIssues(null)
+    setHealthTab(null)
+    setDeployPanel((p) => (p === 'open' ? 'min' : p))
+    setPwOpen(true)
+  }
+  const closePasswords = () => { setPwOpen(false); pwBtn.current?.focus({ preventScroll: true }) }
+  const columnW = pwOpen ? pwW : propsW // what the canvas and the table leave clear on their right
   const [flash, setFlash] = useState(null) // transient bottom toast ({ tone, text })
   const [stackDialog, askStack] = useDialog()
   // The stack's name, changed where it is read: the header. The design goes with it unchanged
@@ -4171,11 +4190,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         const onCanvas = e.target?.getAttribute?.('aria-roledescription') === 'stack canvas'
         const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)
         const closing = menu || addMenu || multi.size || drop
+        const dialog = !!document.querySelector('[role="dialog"],[role="alertdialog"]')
         setMenu(null)
         setAddMenu(null)
         setMulti((m) => (m.size ? new Set() : m))
         setDrop(null)
-        if (!closing && !onCanvas && !typing && !e.defaultPrevented && !document.querySelector('[role="dialog"],[role="alertdialog"]')) { setPanelPin(null); setSelected(null) }
+        if (!closing && !onCanvas && !typing && !e.defaultPrevented && !dialog) { setPanelPin(null); setSelected(null) }
+        if (pwOpen && !closing && !typing && !e.defaultPrevented && !dialog) closePasswords()
       }
       if (e.key !== 'Delete') return
       const t = e.target
@@ -5592,6 +5613,17 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setView((v) => ({ ...v, x: r.width / 2 - wx * v.z, y: r.height / 2 - wy * v.z }))
   }
 
+  // "Open node" in the Passwords panel: the node's own panel, on its settings (or, running, its
+  // manager), in place of Passwords, with the focus going along.
+  function openPasswordNode(g) {
+    const nid = (g.nodeIds || []).find((id) => nodes.some((n) => n.id === id))
+    setPanelTab('node')
+    if (!nid) setSelected({ kind: 'frame', id: g.frameId })
+    else if (tableView) setSelected({ kind: 'node', id: nid })
+    else focusNode(nid)
+    setTimeout(() => (deployHost || document).querySelector('[data-side-panel] [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }), 0)
+  }
+
   // ---- Canvas keyboard (lib/canvasKeys.js) ----
   // keyItems are what the arrows move between: every card, members included, at its size.
   const keyItems = () => nodes.map((n) => (n.frameId
@@ -6164,6 +6196,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     table: () => setLayout('table'),
     canvas: () => setLayout('canvas'),
     health: () => setHealthTab((t) => t || (stackAlerts.length ? 'alerts' : 'trends')),
+    passwords: openPasswords,
     destroy: () => {
       if (!(deployments.length > 0 || stack.status === 'deployed')) setFlash({ tone: 'err', text: 'Nothing to destroy: this stack is not deployed.' })
       else askDestroy()
@@ -6780,6 +6813,12 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             <span className="ml-auto flex items-center gap-1">
               {/* The same menus in Canvas and Table, in the same places: what only the canvas has
                   stays listed, greyed, rather than the toolbar changing shape under the pointer. */}
+              <BarHint text={HELP.uiPasswords}>
+                <Button ref={pwBtn} size="sm" variant={pwOpen ? 'subtle' : 'ghost'} aria-label="Passwords" aria-expanded={pwOpen}
+                  onClick={() => (pwOpen ? closePasswords() : openPasswords())}>
+                  <Icon.Key size={15} /> <span className="@max-3xl:hidden">Passwords</span>
+                </Button>
+              </BarHint>
               <BarMenu label="View" items={[
                 { heading: 'Refresh every' },
                 ...LIVE_INTERVALS.map((ms) => ({ label: `${ms / 1000} seconds`, checked: liveMs === ms, onClick: () => setLiveMs(ms), keepOpen: true })),
@@ -6818,7 +6857,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         <div className="relative flex min-h-0 flex-1">
         {tableView && (
           <div className="absolute inset-0 z-20 flex flex-col px-3 pb-16"
-            style={{ paddingTop: topInset || 12, paddingRight: propsW ? propsW + 24 : 12 }}>
+            style={{ paddingTop: topInset || 12, paddingRight: columnW ? columnW + 24 : 12 }}>
             <NodeTable
               nodes={nodes} frames={frames} edges={edges} depByNode={depByNode}
               live={liveOn ? live : null} lbs={liveOn ? liveLbs : null} liveOn={liveOn}
@@ -6860,7 +6899,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           className={`relative flex-1 overflow-hidden bg-bg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${tableView ? 'hidden' : ''}`}
           // The docked Properties and Deployment column is the canvas's right edge, not drawn over
           // it: nothing on the canvas sits under a panel.
-          style={{ touchAction: 'none', marginRight: propsW ? propsW + 24 : 0 }}
+          style={{ touchAction: 'none', marginRight: columnW ? columnW + 24 : 0 }}
         >
           <p id="stk-canvas-keys" className="sr-only">Arrow keys move between nodes. Enter opens the menu of the selected node or cluster. Left and right square brackets step through its connections. Escape goes from a member to its cluster. Delete asks to delete. Double-click empty canvas to fit the stack.</p>
           <div aria-live="polite" className="sr-only">{announce}</div>
@@ -7237,7 +7276,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         {/* While a selection fades what it does not touch, say so, and how to see everything again. */}
         {litUnits && !tableView && (
           <div role="status" data-focus-chip="" className="ui-card absolute z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border bg-surface py-1 pl-3 pr-1 text-xs text-muted shadow-lg"
-            style={{ left: `max(calc((100% - ${propsW ? propsW + 24 : 0}px) / 2), ${MINI_W + 24 + 190 + 16 + 140}px)`, bottom: (pillsHere ? 60 : 12) + 54 }}
+            style={{ left: `max(calc((100% - ${columnW ? columnW + 24 : 0}px) / 2), ${MINI_W + 24 + 190 + 16 + 140}px)`, bottom: (pillsHere ? 60 : 12) + 54 }}
             onPointerDown={(e) => e.stopPropagation()}>
             <span>Showing <span className="font-semibold text-fg">{unitName(focusUnit)}</span>'s connections</span>
             <button type="button" onClick={() => setPanelTab('node')} className="rounded-full px-2 py-0.5 font-medium text-primary hover:bg-primary/10">Show all</button>
@@ -7252,7 +7291,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               className="ui-card absolute z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-surface p-1 shadow-xl"
               // Centred on the canvas, but never over the legend at the bottom left; lifted above
               // the minimised windows' pills while there are any (dock/Dock.jsx).
-              style={{ left: `max(calc((100% - ${propsW ? propsW + 24 : 0}px) / 2), ${MINI_W + 24 + 190 + 16 + 140}px)`, bottom: pillsHere ? 60 : 12 }}
+              style={{ left: `max(calc((100% - ${columnW ? columnW + 24 : 0}px) / 2), ${MINI_W + 24 + 190 + 16 + 140}px)`, bottom: pillsHere ? 60 : 12 }}
               onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
               <button type="button" aria-label="Add a node" title={deploying ? DEPLOY_LOCK : 'Add a node here (or right-click the canvas)'}
                 disabled={locked || deploying}
@@ -7334,6 +7373,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         onWidth={setPropsW}
       />
       </ConnCtx.Provider>
+
+      {pwOpen && (
+        <StackPasswords stackId={stackId} stackName={stack.name} deploying={deploying} top={topInset} guest={!!guest}
+          clearLeft={MINI_W + 24 + 190 + 16 + 280}
+          canOpen={(g) => (g.nodeIds || []).some((id) => nodes.some((n) => n.id === id)) || frames.some((f) => f.id === g.frameId)}
+          onOpen={openPasswordNode}
+          openLink={guest ? openInDesktop : null}
+          onClose={closePasswords} onWidth={setPwW} />
+      )}
 
       {menu && (
         <ContextMenu menu={menu} onClose={() => setMenu(null)} actions={menu.frame ? frameMenuActions(menu.id) : nodeMenuActions(menu.id)} />
@@ -16634,30 +16682,6 @@ function fmtBytes(n) {
     }
   }
   return `${n} bytes`
-}
-
-// copyText writes to the clipboard, returning whether it landed. The async
-// Clipboard API needs a secure context, and DBCanvas is routinely reached over
-// plain http on a lab host's LAN address — so fall back to the old
-// select-a-textarea trick there rather than failing.
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch { /* fall through */ }
-  try {
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.setAttribute('readonly', '')
-    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'
-    document.body.appendChild(ta)
-    ta.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(ta)
-    return ok
-  } catch {
-    return false
-  }
 }
 
 // collectDroppedFiles flattens a drop into [{ path, file }], where path is

@@ -22,7 +22,7 @@ import (
 // with, which is its target's account and listed there, or one of a database outside the stack.
 
 const (
-	stackPwFromSettings  = " (from the settings: its deployment does not record it)"
+	stackPwFromSettings  = " (from the settings, not recorded)"
 	stackPwUndeployedMsg = "Its passwords appear here after it is deployed."
 	stackPwUnfinishedMsg = "Its setup has not finished, so some of these accounts may not exist yet."
 )

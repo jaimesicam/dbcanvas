@@ -151,7 +151,7 @@ only the driver's input.
 
 ## Hide secrets
 
-With **Hide secrets** on, passwords are masked in everything sent to guests (node secrets, design
+With **Hide secrets** on, passwords are masked in everything sent to guests (node secrets, the **Passwords** list, design
 fields, a VNC desktop's password), and a driving guest who saves the design cannot overwrite a real
 password with the mask. It does not stop a driving guest from reading a configuration file in a
 terminal, and a password that a page shows as plain text reaches the mirror unmasked.

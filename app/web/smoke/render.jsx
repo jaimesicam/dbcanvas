@@ -118,6 +118,8 @@ import { DockerDownBanner } from '../src/components/DockerNotice.jsx'
 import { searchItems, stackNodes } from '../src/lib/search.js'
 import { toolsFor } from '../src/lib/nodeTools.js'
 import { paletteCommands } from '../src/lib/commands.js'
+import { listGroups, accountsText, cliCommand, linkHere, SECRET_MASK } from '../src/lib/stackPasswords.js'
+import { passwordGroups, everestGroups } from './stack-passwords-data.js'
 import { pageMeta, NotFoundPage } from '../src/components/NotFound.jsx'
 import { showEOL, showExperimental, visible, visibleGroups } from '../src/lib/experimental.js'
 import MySQLManager from '../src/pages/MySQLManager.jsx'
@@ -9482,7 +9484,7 @@ check('shell: coming back to a page lands where it was left, and a second pane o
 check('⌘K commands: the open stack\'s own first, found by what they do, and none that cannot apply', () => {
   const on = paletteCommands({ stack: { id: 4, name: 'lab' }, theme: 'dark', canShare: true, canRefresh: true, whatsNew: true })
   const ids = on.map((c) => c.id)
-  for (const id of ['stack.deploy', 'stack.validate', 'stack.add', 'stack.destroy', 'new-stack', 'theme.light', 'theme.system', 'refresh', 'share', 'shortcuts', 'whats-new']) {
+  for (const id of ['stack.deploy', 'stack.validate', 'stack.add', 'stack.passwords', 'stack.destroy', 'new-stack', 'theme.light', 'theme.system', 'refresh', 'share', 'shortcuts', 'whats-new']) {
     if (!ids.includes(id)) throw new Error(`no ${id} command`)
   }
   if (ids.includes('theme.dark')) throw new Error('the theme in use is offered as a change')
@@ -9527,6 +9529,27 @@ check('bell: a deploy\'s result takes the place of its "started" entry', () => {
   if (read.unread !== 1) throw new Error('replacing a read entry does not count the new one')
   if (withNotification(Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, type: 'x' })), done).items.length !== 50) throw new Error('the list is not capped')
   return 'ok'
+})
+
+check('passwords: what a search lists, the copied text, the terminal command', () => {
+  const plain = listGroups(passwordGroups)
+  if (plain[0].rows.length !== 2 || plain[0].more.map((a) => a.user).join() !== 'monitor,repl') throw new Error('internal accounts are not folded')
+  const names = (q) => listGroups(passwordGroups, q).flatMap((g) => g.rows.map((a) => `${g.name}/${a.user}`)).join()
+  if (names('REPLICATION') !== 'pxc-cluster-01/repl') throw new Error(`by use: ${names('REPLICATION')}`)
+  if (names('pxc-02 app') !== 'pxc-cluster-01/app') throw new Error(`by a member and an account: ${names('pxc-02 app')}`)
+  if (names('pmm') !== 'pmm-01/admin') throw new Error(`by kind: ${names('pmm')}`)
+  if (names('sample-app')) throw new Error('a search looks in the passwords')
+  if (listGroups(passwordGroups, 'zzz').some((g) => g.state !== 'cluster')) throw new Error('a group without a match is listed')
+  const text = accountsText('orders-lab', plain)
+  for (const want of ['orders-lab\n\npxc-cluster-01 (PXC · 3 nodes)', '  repl     sample-repl-16  replication', 'k3d-00 (Kubernetes · 3 nodes)\n  not read']) if (!text.includes(want)) throw new Error(`the copied text lacks ${want}:\n${text}`)
+  if (text.includes('valkey-01')) throw new Error('a node with no accounts is in the copied text')
+  const masked = accountsText('lab', listGroups([{ ...passwordGroups[1], accounts: [{ ...passwordGroups[1].accounts[0], password: SECRET_MASK }] }]))
+  if (masked.includes('•') || !masked.includes('hidden by the host')) throw new Error('the mask is copied as if it were a password')
+  const part = accountsText('lab', listGroups(everestGroups))
+  if (!part.includes('OpenEverest)\n  not read\n  admin  sample-everest-29')) throw new Error(`a group read in part:\n${part}`)
+  if (linkHere('https://localhost:8443/', 'lab.example.net') !== 'https://lab.example.net:8443/' || linkHere('http://localhost.example.net/', 'x') !== 'http://localhost.example.net/') throw new Error('linkHere')
+  if (cliCommand('orders-lab') !== 'dbcanvas passwords orders-lab' || cliCommand("a b's") !== "dbcanvas passwords 'a b'\\''s'" || cliCommand('$x') !== "dbcanvas passwords '$x'") throw new Error('quoting')
+  return text
 })
 
 // A browser allows six connections to one address: a stream in every tab would use them all up.
