@@ -367,8 +367,7 @@ func TestK8sJournalCopyKeepsMarks(t *testing.T) {
 const jAlarmForTest = jMark
 
 func TestK8sJournalFilesAreOwnerOnly(t *testing.T) {
-	old := syscall.Umask(0)
-	defer syscall.Umask(old)
+	defer openUmask()()
 	k8sFastWatch(t)
 	f := newK8sFakeAPI(t)
 	f.Put("Pod", "default", "a", k8sRunningPod)

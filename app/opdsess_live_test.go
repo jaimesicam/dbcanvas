@@ -707,9 +707,9 @@ func TestOpdHangLive(t *testing.T) {
 	if st := s.state(); st.Status != opdRunning {
 		t.Fatalf("a debugger that answers was given up: %s %s", st.Status, st.Detail)
 	}
-	opdToyDlv.Signal(syscall.SIGSTOP)
+	pauseProcess(opdToyDlv)
 	st := opdUntil(t, s, "the hanging debugger", gone)
-	opdToyDlv.Signal(syscall.SIGCONT)
+	resumeProcess(opdToyDlv)
 	if st.Detail != opdNoAnswer {
 		t.Errorf("it says %q", st.Detail)
 	}
@@ -721,7 +721,7 @@ func TestOpdHangLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	opdUntil(t, s, "a stop", isStopped)
-	opdToyDlv.Signal(syscall.SIGSTOP)
+	pauseProcess(opdToyDlv)
 	short, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	err := s.atStop(short, func(_ context.Context, c *dlvClient) error {
@@ -732,7 +732,7 @@ func TestOpdHangLive(t *testing.T) {
 		t.Error("a hanging debugger answered")
 	}
 	opdUntil(t, s, "the hanging debugger at a stop", gone)
-	opdToyDlv.Signal(syscall.SIGCONT)
+	resumeProcess(opdToyDlv)
 }
 
 // What the budget switched off comes back by itself, and the next pass is whole again.
