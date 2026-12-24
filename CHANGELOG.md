@@ -14,6 +14,12 @@ Every database is deployed with the generated passwords: the `rootPassword` fiel
 </details>
 
 <details>
+<summary><b>A stack's state says what its nodes are doing</b></summary>
+
+The Stacks page, a stack's toolbar, the **Deployment** panel and `dbcanvas ls` now show **one state**, worked out from the nodes. Fixed: a stack was shown as a green "deployed" while some of its nodes had failed. It now says **failed** and how many, and **configuring** while a node is up but not finished, such as a Kubernetes cluster whose operator is still building the database. A node whose Keycloak or directory sign-in could not be set up is marked **⚠** instead of looking complete; its panel says what is missing and how to finish it, and **Deploy** again sets it up on a standalone Percona Server, PostgreSQL or PMM node, with the data kept. See [Sign-in](docs/STACKS.md#sign-in-with-a-directory-or-single-sign-on).
+</details>
+
+<details>
 <summary><b>dbcanvas selfupdate: update to the latest release with one command</b></summary>
 
 **`dbcanvas selfupdate`** shows what is new in the latest release, asks, then downloads it, checks it against the release's checksums (and its Sigstore signature when `cosign` is installed) and puts it in place. The service restarts if it was running and **your nodes keep running**. The previous version and a copy of the database are kept, and both go back if the new version does not start. `--check` only looks, `--yes` does not ask. The **Check for updates** dialog shows the command. A dbcanvas built from source is not replaced. See [Updating](docs/GETTING_STARTED.md#updating).

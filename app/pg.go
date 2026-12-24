@@ -601,17 +601,22 @@ func (a *App) provisionPG(st Stack, n designNode, doc designDoc) {
 		}
 
 		dep, _ := a.store.GetDeployment(st.ID, n.ID)
+		if n.LdapAuth || n.KerberosAuth || n.EnableOIDC {
+			pr.p.Configuring, pr.p.ConfigPhase = true, "setting up its sign-in"
+			pr.save()
+		}
 		a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, ContainerID: dep.ContainerID, State: DeployRunning, Config: cfgJSON, Secrets: secJSON})
 		if n.LdapAuth || n.KerberosAuth {
 			if err := a.applyDirectoryAuth(ctx, st, n, doc, dep.ContainerID, "pg", "", pr); err != nil {
-				pr.logln("directory authentication skipped: " + err.Error())
+				pr.signInSkipped(warnDirectory, err, fixDeployAgain)
 			}
 		}
 		if n.EnableOIDC {
 			if err := a.applyPGOIDC(ctx, st, n, doc, dep.ContainerID, service, pr); err != nil {
-				pr.logln("Keycloak OIDC skipped: " + err.Error())
+				pr.signInSkipped(warnKeycloak, err, fixDeployAgain)
 			}
 		}
+		pr.p.Configuring, pr.p.ConfigPhase = false, ""
 		pr.phase("Running", 100)
 		pr.p.Message = "provisioned"
 		pr.save()

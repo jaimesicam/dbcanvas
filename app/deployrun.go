@@ -151,4 +151,18 @@ func (a *App) failInterruptedDeployments() {
 	if len(deps) > 0 {
 		log.Printf("marked %d deployment(s) interrupted by the restart as failed", len(deps))
 	}
+	// A node that ran and was still being configured keeps running; nothing finishes the step it
+	// was in, and its marker would hold the stack "configuring" forever. It becomes a warning.
+	conf, err := a.store.ConfiguringDeployments()
+	if err != nil {
+		log.Printf("interrupted deployments: %v", err)
+		return
+	}
+	for _, d := range conf {
+		a.editProgress(d.StackID, d.NodeID, func(p *provProgress) {
+			p.setWarning(provWarning{Kind: warnInterrupted, Fix: fixInterruptAgain,
+				Text: "DBCanvas restarted during: " + firstNonEmpty(p.ConfigPhase, "a last step of its set-up")})
+			p.Configuring, p.ConfigPhase = false, ""
+		})
+	}
 }

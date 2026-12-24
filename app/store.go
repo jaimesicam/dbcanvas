@@ -811,6 +811,17 @@ func (s *Store) SetDeploymentConfig(stackID int64, nodeID string, config []byte)
 func (s *Store) InFlightDeployments() ([]Deployment, error) {
 	rows, err := s.db.Query("SELECT stack_id, node_id FROM deployments WHERE state IN (?, ?)",
 		DeployPending, DeployProvisioning)
+	return scanDeploymentIDs(rows, err)
+}
+
+// ConfiguringDeployments returns every running deployment still marked as being configured — at
+// startup, the ones a previous server process was working on.
+func (s *Store) ConfiguringDeployments() ([]Deployment, error) {
+	rows, err := s.db.Query(`SELECT stack_id, node_id FROM deployments WHERE state = ? AND progress_json LIKE '%"configuring":true%'`, DeployRunning)
+	return scanDeploymentIDs(rows, err)
+}
+
+func scanDeploymentIDs(rows *sql.Rows, err error) ([]Deployment, error) {
 	if err != nil {
 		return nil, err
 	}

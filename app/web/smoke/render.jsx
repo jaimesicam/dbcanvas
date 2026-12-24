@@ -68,7 +68,7 @@ import {
   podMenuEntries, POD_SHELLS, POD_CLIENTS,
   Spinner, NodeStatus, nodeConfiguring, configPhaseOf, PITRFields,
   FrameVaultFields, KeyringFileFields, EncryptionExtras, PgBouncerForm, PGHostAuthFields, PGStreamFrameForm, PaletteEntry, loadPalettePrefs,
-  KubeadmFrameForm, KubeadmMemberForm, PGQuerySourceField, PGSecurityOptions, labelsText, parseLabels, stackStatusChip, moreMenuPos, rowMenuPos } from '../src/pages/StackDesigner.jsx'
+  KubeadmFrameForm, KubeadmMemberForm, PGQuerySourceField, PGSecurityOptions, labelsText, parseLabels, stackStatusChip, DeploymentConsole, moreMenuPos, rowMenuPos } from '../src/pages/StackDesigner.jsx'
 import { AIO_MENU, instanceKindLabel, addBlockedReason as aioAddBlocked } from '../src/lib/aioPorts.js'
 import PGStreamManager from '../src/pages/PGStreamManager.jsx'
 import PgBouncerManager from '../src/pages/PgBouncerManager.jsx'
@@ -9254,14 +9254,36 @@ check('stack lifetimes: a custom one is any whole number of minutes from 30m to 
   return 'ok'
 })
 
-check('status chip: deploying with n/m ready until every node is, then the stored status', () => {
-  const deps = [{ state: 'running' }, { state: 'running', progress: { configuring: true } }, { state: 'provisioning' }]
-  const during = stackStatusChip('deployed', true, deps, 3)
-  if (during.label !== 'deploying · 1/3 ready') throw new Error(`during a deploy: ${during.label}`)
-  if (stackStatusChip('draft', true, [], 4).label !== 'deploying · 0/4 ready') throw new Error('before any deployment is recorded')
-  const done = stackStatusChip('deployed', false, deps.map(() => ({ state: 'running' })), 3)
-  if (done.label !== 'deployed' || done.tone !== 'success') throw new Error(`after: ${done.label}`)
-  return during.label
+check('status chip: what the nodes are doing, and never a green "deployed" over a failed node', () => {
+  const chip = (state, counts, phase) => { const c = stackStatusChip('deployed', state, { total: 5, ...counts }, phase); return `${c.tone}: ${c.label}` }
+  const want = [
+    ['deploying', { running: 2, configuring: 1, pending: 1 }, 'progress: deploying · 1/3 ready'],
+    ['deploying', { total: 4 }, 'progress: deploying · 0/4 ready'],
+    ['deploying', { running: 1, pending: 3, error: 1 }, 'progress: deploying · 1/5 ready · 1 failed'],
+    ['failed', { running: 1, error: 4 }, 'danger: failed · 4 of 5 nodes'],
+    ['configuring', { running: 4, configuring: 3 }, 'progress: configuring · 1/4 ready'],
+    ['running', { running: 5 }, 'success: deployed'],
+    ['running', { running: 5, warnings: 2 }, 'warning: deployed · 2 nodes need attention'],
+    ['partial', { running: 3, stopped: 2 }, 'muted: 3/5 running'],
+    ['stopped', { stopped: 5 }, 'muted: stopped'],
+  ]
+  for (const [state, counts, w] of want) if (chip(state, counts) !== w) throw new Error(`${state}: ${chip(state, counts)}, want ${w}`)
+  if (stackStatusChip('deployed', 'configuring', {}, 'the operator is building the cluster').why !== 'the operator is building the cluster') throw new Error('the chip does not say what it waits for')
+  if (stackStatusChip('draft', 'not deployed', { total: 2 }).label !== 'draft' || stackStatusChip('expired', 'expired', {}).tone !== 'danger') throw new Error('stored statuses')
+  return 'ok'
+})
+
+check('a node whose sign-in was skipped: marked on its card, with what is missing and how to finish it', () => {
+  const dep = { nodeId: 'a', state: 'running', progress: { percent: 100, phase: 'Running', log: ['x'], warnings: [{ kind: 'keycloak', text: 'Keycloak sign-in is not set up: Keycloak node did not become ready', fix: 'Deploy the stack again.' }] } }
+  const text = (el) => renderToString(el).replace(/<!-- -->/g, '')
+  if (!/⚠ 1/.test(text(<NodeStatus dep={dep} />))) throw new Error('the card shows a plain running dot')
+  if (/⚠/.test(text(<NodeStatus dep={{ ...dep, progress: { percent: 100 } }} />))) throw new Error('a complete node is marked')
+  const panel = text(<DeploymentConsole deployments={[dep]} nodes={[{ id: 'a', type: 'ps', label: 'ps-01' }]} onMinimize={noop} />)
+  if (!/complete, with warnings on 1 of 1 nodes/.test(panel) || !/To finish it: Deploy the stack again/.test(panel)) throw new Error(panel)
+  const building = { nodeId: 'k', state: 'running', progress: { percent: 100, phase: 'Running', configuring: true, configPhase: 'the operator is building the cluster' } }
+  const during = text(<DeploymentConsole deployments={[building]} nodes={[]} onMinimize={noop} />)
+  if (/deployment complete/.test(during) || !/configuring — the operator is building the cluster/.test(during)) throw new Error(during)
+  return 'ok'
 })
 
 check('unknown route: its own not-found page with the finder, not a copy of the first page', () => {
@@ -9331,7 +9353,7 @@ check('activity: the end of a deploy is listed, and a notice about a stack opens
 
 check('stacks home: state, action, lifetime and filters for each kind of stack', () => {
   const now = Date.parse('2026-11-27T12:00:00Z')
-  const dep = (over = {}) => ({ id: 1, name: 'lab', status: 'deployed', ttl: '4h', expiresAt: '2026-11-27T15:00:00Z', nodes: { total: 3, running: 3, error: 0 }, types: { ps: 3 }, ...over })
+  const dep = (over = {}) => ({ id: 1, name: 'lab', status: 'deployed', state: 'running', ttl: '4h', expiresAt: '2026-11-27T15:00:00Z', nodes: { total: 3, running: 3, error: 0 }, types: { ps: 3 }, ...over })
   // Running, all up: live, Open, three quarters of a 4 h life left.
   let s = dep(), st = stackState(s, { alerts: [] }), life = lifeLeft(s, now)
   if (st.kind !== 'running' || !st.live || rowAction(s, st, life) !== 'Open') throw new Error(JSON.stringify(st))
@@ -9339,13 +9361,18 @@ check('stacks home: state, action, lifetime and filters for each kind of stack',
   // An open alert or a failed node: needs attention, Investigate.
   st = stackState(s, { alerts: [{ kind: 'lag', title: 'replica behind' }] })
   if (st.kind !== 'attention' || st.label !== '1 issue' || rowAction(s, st, life) !== 'Investigate') throw new Error(JSON.stringify(st))
-  if (stackState(dep({ nodes: { total: 3, running: 2, error: 1 } }), null).kind !== 'attention') throw new Error('a failed node is not an issue')
+  st = stackState(dep({ state: 'failed', nodes: { total: 3, running: 2, error: 1 } }), null)
+  if (st.kind !== 'attention' || st.tone !== 'danger' || st.label !== '1 failed') throw new Error(`a failed node: ${JSON.stringify(st)}`)
+  if (stackState(dep({ nodes: { total: 3, running: 3, warnings: 1 } }), null).label !== '1 issue') throw new Error('a node without its sign-in is not an issue')
+  // Still being built, or an operator still building its database: not running yet.
+  if (stackState(dep({ state: 'deploying', nodes: { total: 3, running: 1 } }), null).label !== 'Deploying') throw new Error('deploying')
+  if (stackState(dep({ state: 'configuring' }), null).label !== 'Configuring') throw new Error('configuring')
   // Under a quarter of its life left: Extend, and counted as expiring soon.
   s = dep({ expiresAt: '2026-11-27T12:40:00Z' }); st = stackState(s, null); life = lifeLeft(s, now)
   if (life.frac >= SOON_FRAC || rowAction(s, st, life) !== 'Extend' || lifeText(life.ms) !== '40m') throw new Error(JSON.stringify(life))
   if (!FILTERS.find((f) => f.id === 'soon').test(s, st, life)) throw new Error('not listed as expiring soon')
   // Drafts: Deploy with nodes, Design without; no lifetime.
-  const draft = dep({ status: 'draft', expiresAt: null })
+  const draft = dep({ status: 'draft', state: 'not deployed', expiresAt: null })
   if (rowAction(draft, stackState(draft), lifeLeft(draft, now)) !== 'Deploy') throw new Error('a draft with nodes does not offer Deploy')
   const empty = { ...draft, nodes: { total: 0 }, types: {} }
   if (rowAction(empty, stackState(empty), null) !== 'Design') throw new Error('an empty draft does not offer Design')
@@ -9354,7 +9381,7 @@ check('stacks home: state, action, lifetime and filters for each kind of stack',
   if (describe({ ps: 3, intranet: 1 }, (t) => ({ ps: 'Percona Server', intranet: 'Intranet' })[t], (t) => t === 'ps') !== 'Percona Server ×3 · Intranet') throw new Error('the one line')
   if (lifeText(50 * 3600e3) !== '2d 2h') throw new Error(lifeText(50 * 3600e3))
   // An expired stack: no row button, only ⋯ (Redeploy and Delete are in it).
-  const gone = dep({ status: 'expired' })
+  const gone = dep({ status: 'expired', state: 'expired' })
   if (rowAction(gone, stackState(gone), lifeLeft(gone, now)) !== null) throw new Error('an expired row offers a button')
   return 'ok'
 })

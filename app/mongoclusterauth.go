@@ -197,7 +197,7 @@ func (a *App) applyMongoFrameOIDC(ctx context.Context, st Stack, fa *mongoFrameA
 		"USE_CLAIM=" + boolWord(o.UseAuthClaim), "DOMAIN=" + domain, "SAMPLE_PW=" + sec.OIDCSamplePassword,
 	}
 	if err := a.runStep(ctx, o.KeycloakID, keycloakSetupScript, env, pr.logln); err != nil {
-		pr.logln("Keycloak setup had issues (configure manually in the console): " + err.Error())
+		pr.signInSkipped(warnKeycloak, err, fixKeycloakRealm)
 	} else {
 		pr.logln("Keycloak realm/client/groups/users configured (realm " + o.Realm + ")")
 	}

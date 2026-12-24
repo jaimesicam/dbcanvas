@@ -111,7 +111,10 @@ const defaultDesign = `{"nodes":[],"edges":[],"view":{"x":0,"y":0,"z":1}}`
 // stackDetail is a stack plus its node deployment records.
 type stackDetail struct {
 	Stack
-	Deployments []Deployment `json:"deployments"`
+	State       string         `json:"state"` // what it is doing (stackstate.go), counted in Nodes
+	Nodes       stackNodeCount `json:"nodes"`
+	Phase       string         `json:"phase,omitempty"` // while it is configuring: what it waits for
+	Deployments []Deployment   `json:"deployments"`
 }
 
 // loadOwnedStack resolves {id}, enforcing authentication and ownership (admins
@@ -172,35 +175,25 @@ func (a *App) handleListStacks(w http.ResponseWriter, r *http.Request) {
 // /api/dashboard/stats, the sample the dashboard already makes, rather than this list making one.
 type stackSummary struct {
 	Stack
+	State string         `json:"state"` // what it is doing (stackstate.go)
 	Nodes stackNodeCount `json:"nodes"`
 	Types map[string]int `json:"types"` // node type → how many on the canvas
-}
-
-type stackNodeCount struct {
-	Total   int `json:"total"`
-	Running int `json:"running"`
-	Error   int `json:"error"`
 }
 
 func (a *App) stackSummaries(stacks []Stack) []stackSummary {
 	out := make([]stackSummary, 0, len(stacks))
 	for _, s := range stacks {
 		d := stackSummary{Stack: s, Types: map[string]int{}}
+		total := 0
 		if full, err := a.store.GetStack(s.ID); err == nil {
 			for _, n := range buildDoc(full).Nodes {
 				d.Types[n.Type]++
-				d.Nodes.Total++
+				total++
 			}
 		}
 		deps, _ := a.store.ListDeployments(s.ID)
-		for _, dep := range deps {
-			switch dep.State {
-			case DeployRunning:
-				d.Nodes.Running++
-			case DeployError:
-				d.Nodes.Error++
-			}
-		}
+		d.Nodes = countNodes(total, deps)
+		d.State = stackStateOf(s.Status, d.Nodes)
 		out = append(out, d)
 	}
 	return out
@@ -308,7 +301,8 @@ func (a *App) handleGetStack(w http.ResponseWriter, r *http.Request) {
 	a.ensureNodeVersions(st, deps)
 	// Which nodes that are not running yet have a container a console can be opened in.
 	a.markContainersUp(r.Context(), st, deps)
-	writeJSON(w, http.StatusOK, stackDetail{Stack: st, Deployments: deps})
+	nodes := countNodes(len(buildDoc(st).Nodes), deps)
+	writeJSON(w, http.StatusOK, stackDetail{Stack: st, State: stackStateOf(st.Status, nodes), Nodes: nodes, Phase: configPhase(deps), Deployments: deps})
 }
 
 func (a *App) handleUpdateStack(w http.ResponseWriter, r *http.Request) {

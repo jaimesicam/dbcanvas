@@ -189,9 +189,15 @@ The port listens on 127.0.0.1 only and answers nothing without a credential. See
 
 ```console
 $ dbcanvas ls
-ID  NAME      STATUS    TTL  EXPIRES
-1   pxc-lab   deployed  8h   2026-11-18T02:15:16Z
+ID  NAME      STATE    NODES  TTL  EXPIRES
+1   pxc-lab   running  5/5    8h   2026-11-18T02:15:16Z
 ```
+
+STATE is what the stack's nodes are doing: `not deployed`, `deploying`, `configuring` (every node is
+up, but one is not finished, such as an operator still building its database), `running`, `failed`
+(a node failed), `partial` (some nodes are stopped), `stopped` or `expired`. NODES is how many run,
+how many failed, and how many run with a warning: a part of their set-up, such as the sign-in
+through Keycloak, was skipped.
 
 ### `dbcanvas export STACK [-o FILE]`
 
@@ -214,7 +220,7 @@ which is the same as a stack file with that `name`, `ttl`, `labels` and `nodes` 
 | Flag | |
 | --- | --- |
 | `--dry-run` | Show what would be added, changed and removed, and change nothing. |
-| `--wait` | Wait until every node is running, or one fails. The exit status is non-zero on a failure. |
+| `--wait` | Wait until every node is running, or one fails. The exit status is non-zero on a failure. A part of a node's set-up that was skipped is printed as a warning, with how to finish it. |
 | `--timeout 1h` | How long `--wait` waits. |
 | `--platform amd64\|arm64` | The architecture of the database nodes that do not choose their own. Overrides the file's `platform:`. |
 | `--node SPEC` | A compose entry, repeatable. With `NAME`, instead of `-f`. |

@@ -279,13 +279,17 @@ func (a *App) provisionPMM(st Stack, n designNode, doc designDoc) {
 
 		if n.LdapAuth {
 			if err := a.pmmConfigureLDAP(ctx, st, n, doc, id, setPhase, logln); err != nil {
-				logln("LDAP authentication skipped: " + err.Error())
+				line, w := signInWarning(warnDirectory, err, fixDeployAgain)
+				prog.setWarning(w)
+				logln(line)
 			}
 		}
 
 		if n.EnableOIDC {
 			if err := a.pmmConfigureOIDC(ctx, st, n, doc, id, setPhase, logln); err != nil {
-				logln("Keycloak SSO skipped: " + err.Error())
+				line, w := signInWarning(warnKeycloak, err, fixDeployAgain)
+				prog.setWarning(w)
+				logln(line)
 			}
 		}
 

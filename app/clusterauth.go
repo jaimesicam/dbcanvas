@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 )
 
 // clusterauth.go — LDAP (authentication_ldap_simple) and Keycloak OIDC (auth_openid_connect)
@@ -103,7 +104,7 @@ func (a *App) mysqlFrameAuth(ctx context.Context, st Stack, frame designFrame, d
 	if frame.LdapAuth {
 		for _, n := range members {
 			if err := a.applyDirectoryAuthStep(ctx, st, clusterAuthMember(frame, n), doc, a.containerOf(st.ID, n.ID), "ps", sec.RootPassword, step(false), progs[n.ID]); err != nil {
-				progs[n.ID].logln("directory authentication skipped: " + err.Error())
+				progs[n.ID].signInSkipped(warnDirectory, err, fixClusterAgain)
 			}
 		}
 	}
@@ -111,16 +112,16 @@ func (a *App) mysqlFrameAuth(ctx context.Context, st Stack, frame designFrame, d
 		ok := true
 		for _, n := range secondaries {
 			if err := a.applyMySQLOIDCStep(ctx, st, clusterAuthMember(frame, n), doc, a.containerOf(st.ID, n.ID), sec, step(false), progs[n.ID]); err != nil {
-				progs[n.ID].logln("Keycloak OIDC skipped: " + err.Error())
+				progs[n.ID].signInSkipped(warnKeycloak, err, fixClusterAgain)
 				ok = false
 			}
 		}
 		pr := progs[primary.ID]
 		if !ok {
 			// Its CREATE USER … auth_openid_connect would stop the replica that has no plugin.
-			pr.logln("Keycloak OIDC skipped: a replica could not load auth_openid_connect, and the accounts the primary would create replicate to it")
+			pr.signInSkipped(warnKeycloak, errors.New("a replica could not load auth_openid_connect, and the accounts the primary would create replicate to it"), fixClusterAgain)
 		} else if err := a.applyMySQLOIDCStep(ctx, st, clusterAuthMember(frame, primary), doc, a.containerOf(st.ID, primary.ID), sec, step(true), pr); err != nil {
-			pr.logln("Keycloak OIDC skipped: " + err.Error())
+			pr.signInSkipped(warnKeycloak, err, fixClusterAgain)
 		}
 	}
 	// The primary's restarts dropped every replica's connection, and a replica waits out
@@ -157,12 +158,12 @@ func (a *App) mysqlJoinAuth(ctx context.Context, st Stack, frame designFrame, do
 	m := clusterAuthMember(frame, n)
 	if ldap && frame.LdapAuth {
 		if err := a.applyDirectoryAuthStep(ctx, st, m, doc, a.containerOf(st.ID, n.ID), "ps", sec.RootPassword, step, pr); err != nil {
-			pr.logln("directory authentication skipped: " + err.Error())
+			pr.signInSkipped(warnDirectory, err, fixMemberAgain)
 		}
 	}
 	if oidc && frame.EnableOIDC {
 		if err := a.applyMySQLOIDCStep(ctx, st, m, doc, a.containerOf(st.ID, n.ID), sec, step, pr); err != nil {
-			pr.logln("Keycloak OIDC skipped: " + err.Error())
+			pr.signInSkipped(warnKeycloak, err, fixMemberAgain)
 		}
 	}
 }
@@ -177,13 +178,13 @@ func (a *App) pxcBootstrapAuth(ctx context.Context, st Stack, frame designFrame,
 	m := clusterAuthMember(frame, n)
 	if frame.LdapAuth {
 		if err := a.applyDirectoryAuthStep(ctx, st, m, doc, a.containerOf(st.ID, n.ID), "ps", sec.RootPassword, step, pr); err != nil {
-			pr.logln("directory authentication skipped: " + err.Error())
+			pr.signInSkipped(warnDirectory, err, fixClusterAgain)
 		}
 	}
 	if frame.EnableOIDC {
 		step.SQL = true
 		if err := a.applyMySQLOIDCStep(ctx, st, m, doc, a.containerOf(st.ID, n.ID), sec, step, pr); err != nil {
-			pr.logln("Keycloak OIDC skipped: " + err.Error())
+			pr.signInSkipped(warnKeycloak, err, fixClusterAgain)
 		}
 	}
 }
@@ -199,12 +200,12 @@ func (a *App) pxcStageAuth(ctx context.Context, st Stack, frame designFrame, doc
 	m := clusterAuthMember(frame, n)
 	if ldap && frame.LdapAuth {
 		if err := a.applyDirectoryAuthStep(ctx, st, m, doc, a.containerOf(st.ID, n.ID), "ps", sec.RootPassword, step, pr); err != nil {
-			pr.logln("directory authentication skipped: " + err.Error())
+			pr.signInSkipped(warnDirectory, err, fixMemberAgain)
 		}
 	}
 	if oidc && frame.EnableOIDC {
 		if err := a.applyMySQLOIDCStep(ctx, st, m, doc, a.containerOf(st.ID, n.ID), sec, step, pr); err != nil {
-			pr.logln("Keycloak OIDC skipped: " + err.Error())
+			pr.signInSkipped(warnKeycloak, err, fixMemberAgain)
 		}
 	}
 }

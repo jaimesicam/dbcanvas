@@ -210,6 +210,15 @@ names, when the message makes either clear; `image` is a node image Validate can
 `pending` → `provisioning` → `running`, or `error` (`stopped` when stopped on
 purpose). `dbcanvas up --wait` polls for you.
 
+A node that runs while its last set-up goes on (a cluster forming, an operator building its
+database) has `progress.configuring` and `progress.configPhase`. A part of the set-up that was
+skipped is in `progress.warnings`, a list of `{ "kind", "text", "fix" }`: the node runs without it.
+
+The same answer, and `GET /api/stacks`, has the stack's `state`, worked out from its nodes: `not
+deployed`, `deploying`, `configuring`, `running`, `failed`, `partial` (some nodes stopped),
+`stopped` or `expired`, with the counts in `nodes`. The stored `status` only says whether the
+design was deployed: `draft`, `deployed` or `expired`.
+
 ![A deployed stack — Intranet, Percona Server and VNC](screenshots/getting-started-deployed.png)
 
 ```sh
@@ -615,7 +624,8 @@ yet; validation and deploy refuse it.
 
 `GET /api/stacks/{id}/deploy/preview` lists what a deploy would do: nodes deleted
 from the canvas (removed with their volumes), nodes to build, members to join, and
-refused clusters with the reason. Settings changed on running nodes are not applied
+refused clusters with the reason, and in `finish` running nodes whose sign-in through Keycloak or
+the directory was skipped earlier and is set up now. Settings changed on running nodes are not applied
 by a deploy.
 
 ### Health, history and alerts

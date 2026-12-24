@@ -14,7 +14,7 @@ import { hashPage, hashSection, pageAddress, stackSection, parseStackSection, wi
 import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { relTime, notifApi } from '../lib/notifApi.js'
-import { stackState, lifeLeft, lifeText, rowAction, FILTERS, attention, describe } from '../lib/stacksHome.js'
+import { stackState, lifeLeft, lifeText, rowAction, FILTERS, isUp, attention, describe } from '../lib/stacksHome.js'
 import { StatusPill, StatusDot, Sparkline, LifeRing, HostFooter, AttentionCard, ActivityCard } from '../components/StacksHome.jsx'
 import { dashApi } from '../lib/dashApi.js'
 import { Help, Hint } from '../components/Tooltip.jsx'
@@ -1131,6 +1131,10 @@ export function NodeStatus({ dep }) {
   if (nodeConfiguring(dep)) {
     return <Spinner size={16} />
   }
+  // Running without a part of its set-up.
+  if (nodeWarnings(dep).length) {
+    return <ProblemBadge count={nodeWarnings(dep).length} title={nodeWarnings(dep).map((w) => w.text).join('\n')} />
+  }
   if (dep.state === 'running') {
     return <span className="block h-2.5 w-2.5 rounded-full" style={{ background: 'var(--success)' }} />
   }
@@ -1175,6 +1179,7 @@ export function nodeCardTip(n, def, dep, arch) {
       {/* The spinner's own sentence: what is still being done, so the state is never
           only a moving graphic. */}
       {nodeConfiguring(dep) && <span className="block text-warning">Still configuring — {configPhaseOf(dep)}</span>}
+      {warningsTip(dep)}
       {n.exportEnabled && <span className="block text-primary">Port exported to the host</span>}
       <span className="block text-[11px] text-muted">Right-click for actions</span>
     </span>
@@ -1193,6 +1198,7 @@ export function memberCardTip(f, n, dep, sub, built, arch) {
       {!built && <span className="block text-muted">{pxcOSLabel(f)}{arch ? ` · ${arch}` : ''}</span>}
       {state && <span className="block">{state}</span>}
       {nodeConfiguring(dep) && <span className="block text-warning">Still configuring — {configPhaseOf(dep)}</span>}
+      {warningsTip(dep)}
       {n.exportEnabled && <span className="block text-primary">Port exported to the host</span>}
       <span className="block text-[11px] text-muted">Right-click for actions</span>
     </span>
@@ -1624,6 +1630,19 @@ export function Spinner({ size = 16 }) {
 // real number in it, which says more, and a stopped or failed node keeps its word.
 export const nodeConfiguring = (dep) => dep?.state === 'running' && !!dep?.progress?.configuring
 // The phase to name in the tooltip, with a fallback for a marker set without one.
+// nodeWarnings are the parts of a running node's set-up that were skipped ({ kind, text, fix },
+// app/stackstate.go): it runs without them, and its card, its panel and the Deployment panel say so.
+export const nodeWarnings = (dep) => (dep?.state === 'running' && dep.progress?.warnings) || []
+const warningsTip = (dep) => nodeWarnings(dep).map((w) => <span key={w.kind} className="block text-warning">⚠ {w.text}</span>)
+
+export function NodeWarnings({ dep }) {
+  return nodeWarnings(dep).map((w) => (
+    <div key={w.kind} role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+      <div className="wrap-anywhere">{w.text}</div>
+      {w.fix && <div className="mt-1 text-fg">To finish it: {w.fix}</div>}
+    </div>
+  ))
+}
 export const configPhaseOf = (dep) => (nodeConfiguring(dep) ? (dep.progress.configPhase || 'still being configured') : '')
 
 const STATUS_TONE = { draft: 'muted', deployed: 'success', expired: 'danger' }
@@ -1709,16 +1728,27 @@ export function BarMenu({ label, items }) {
   )
 }
 
-// stackStatusChip is what the toolbar's status chip says. The server marks a stack "deployed"
-// as soon as a deploy starts, so while one runs the stored status is ahead of the nodes; the
-// chip says "deploying" with how many nodes are ready (running and no longer being configured)
-// until every one is, and the stored status after that.
-export function stackStatusChip(status, deploying, deployments, nodeCount = 0) {
-  if (!deploying) return { label: status, tone: STATUS_TONE[status] || 'muted' }
-  // The deployments are the nodes being built; before the first one is recorded, the canvas count.
-  const total = deployments.length || nodeCount
-  const ready = deployments.filter((d) => d.state === 'running' && !nodeConfiguring(d)).length
-  return { label: total ? `deploying · ${Math.min(ready, total)}/${total} ready` : 'deploying', tone: 'warning' }
+// stackStatusChip is what the toolbar's status chip says. The stored status is "deployed" as soon
+// as a deploy starts and stays so when nodes fail, so the chip follows the stack's state instead,
+// which the server works out from the nodes (app/stackstate.go) and the Stacks page and `dbcanvas
+// ls` show too. counts is what the server counted; a node is ready when it runs and is no longer
+// being configured. phase is what a configuring stack waits for.
+export function stackStatusChip(status, state, counts, phase = '') {
+  const c = { total: 0, running: 0, error: 0, pending: 0, configuring: 0, stopped: 0, warnings: 0, ...counts }
+  // The nodes being built; before the first one is recorded, the canvas count.
+  const built = c.running + c.error + c.pending + c.stopped || c.total
+  const ready = `${c.running - c.configuring}/${built} ready`
+  switch (state) {
+    case 'deploying': return { label: `deploying · ${ready}${c.error ? ` · ${c.error} failed` : ''}`, tone: 'progress' }
+    case 'configuring': return { label: `configuring · ${ready}`, tone: 'progress', why: phase }
+    case 'failed': return { label: `failed · ${c.error} of ${built} node${built === 1 ? '' : 's'}`, tone: 'danger' }
+    case 'partial': return { label: `${c.running}/${built} running`, tone: 'muted' }
+    case 'stopped': return { label: 'stopped', tone: 'muted' }
+    case 'running': return c.warnings
+      ? { label: `deployed · ${c.warnings} node${c.warnings === 1 ? ' needs' : 's need'} attention`, tone: 'warning' }
+      : { label: 'deployed', tone: 'success' }
+  }
+  return { label: status, tone: STATUS_TONE[status] || 'muted' }
 }
 
 export default function StackDesigner() {
@@ -2087,7 +2117,7 @@ function StackList({ stacks, templates, templatesLoading, newFromTemplate, loadi
   // below) is taken up again at once.
   const hold = { onPointerMove: () => { if (!held) setHeld(rows.map((r) => r.s.id)) }, onPointerLeave: () => setHeld(null) }
 
-  const runningN = stacks.filter((s) => s.status === 'deployed').length
+  const runningN = stacks.filter(isUp).length
   const nodesN = stacks.reduce((n, s) => n + (s.status === 'deployed' ? s.nodes?.total || 0 : 0), 0)
   const attentionN = rowsAll.filter((r) => r.state.kind === 'attention').length
   const draftsN = stacks.filter((s) => s.status === 'draft').length
@@ -3801,7 +3831,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       const s = await stackApi.get(stackId)
       setDeployments(s.deployments || [])
       // The status, and the name (renamed in the list, another tab or the CLI) for the breadcrumb.
-      setStack((prev) => (prev ? { ...prev, status: s.status, name: s.name || prev.name } : prev))
+      setStack((prev) => (prev ? { ...prev, status: s.status, state: s.state, nodes: s.nodes, phase: s.phase, name: s.name || prev.name } : prev))
     } catch {
       // ignore transient errors
     }
@@ -3830,29 +3860,32 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // A deploy that starts — here, from the CLI, or in another tab — opens the Deployment panel
   // (Properties folds while it runs), unless it was minimised during this deploy.
   const wasDeploying = useRef(false)
+  const settling = deploying || deployments.some(nodeConfiguring)
   useEffect(() => {
     if (deploying && !wasDeploying.current) setDeployPanel((p) => (p === 'min' ? p : 'open'))
     // A deploy that ends with nothing failed folds the panel a few seconds later: it had said
     // what there was to say, and stayed over the lower half of the column until somebody
-    // minimised it. One with an error stays open, because that is what to read next.
+    // minimised it. It ends when no node is being configured any more either (an operator
+    // building its database). One with an error or a warning stays open, because that is what
+    // to read next.
     let fold
-    if (!deploying && wasDeploying.current && !deployments.some((d) => d.state === 'error')) {
+    if (!settling && wasDeploying.current && !deployments.some((d) => d.state === 'error' || nodeWarnings(d).length)) {
       fold = setTimeout(() => setDeployPanel((p) => (p === 'open' ? 'min' : p)), 6000)
     }
-    wasDeploying.current = deploying
+    wasDeploying.current = settling
     return () => clearTimeout(fold)
-  }, [deploying]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [deploying, settling]) // eslint-disable-line react-hooks/exhaustive-deps
   // Live view follows the stack: on while it is deployed or deploying.
   const liveWanted = stack?.status === 'deployed' || deploying
   useEffect(() => { setLiveOn(liveWanted) }, [liveWanted])
-  const statusChip = stackStatusChip(stack?.status, deploying, deployments, nodes.length)
+  const statusChip = stackStatusChip(stack?.status, deploying ? 'deploying' : stack?.state, { ...stack?.nodes, total: nodes.length }, stack?.phase)
   const expired = stack?.status === 'expired'
 
   // A redeploy leaves running and stopped nodes alone (app/deploypreview.go), so on a built stack
   // whose canvas adds, removes and repairs nothing, Deploy does nothing — and said only "Deploy".
   // Counted after every save and every deployment change. Until the first count comes back on
   // a built stack the button waits ("Checking…") rather than offering a deploy that may do nothing.
-  const depKey = deployments.map((d) => `${d.nodeId}:${d.state}`).join(',')
+  const depKey = deployments.map((d) => `${d.nodeId}:${d.state}:${nodeWarnings(d).length}`).join(',')
   // stack is null until the first load — this effect runs before the editor's loading return.
   const stackID = stack?.id
   useEffect(() => {
@@ -3860,7 +3893,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     let alive = true
     stackApi.deployPreview(stackID).then((p) => {
       if (!alive) return
-      const n = ['remove', 'create', 'recreate', 'rebuild', 'join'].reduce((t, k) => t + (p[k]?.length || 0), 0)
+      const n = ['remove', 'create', 'recreate', 'rebuild', 'join', 'finish'].reduce((t, k) => t + (p[k]?.length || 0), 0)
       setPendingChanges(n + (p.refused?.length ? 1 : 0))
     }).catch(() => { if (alive) setPendingChanges(-1) }) // not known: Deploy stays a plain Deploy
     return () => { alive = false }
@@ -5507,7 +5540,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       const r = await stackApi.deploy(stack.id)
       setDeployments(r.deployments || [])
       // An expired stack's lifetime starts over with the deploy (app/intranet.go renewExpiredStack).
-      setStack((p) => ({ ...p, status: 'deployed', ...(r.ttl ? { ttl: r.ttl, expiresAt: r.expiresAt ?? null } : {}) }))
+      setStack((p) => ({ ...p, status: 'deployed', state: 'deploying', ...(r.ttl ? { ttl: r.ttl, expiresAt: r.expiresAt ?? null } : {}) }))
       setDeployPanel('open')
     } catch (err) {
       setError(err.message)
@@ -5536,7 +5569,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     try {
       await stackApi.destroy(stack.id)
       setDeployments([])
-      setStack((p) => ({ ...p, status: 'draft' }))
+      setStack((p) => ({ ...p, status: 'draft', state: 'not deployed', nodes: null }))
     } catch (err) {
       setError(err.message)
     } finally {
@@ -6761,7 +6794,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             </button>
             <ExpiryChip stack={stack} onExtended={(r) => setStack((p) => ({ ...p, ttl: r.ttl, expiresAt: r.expiresAt }))} />
             {locked && <Badge tone="muted">Following {session.controllerName || 'the driver'} — view only</Badge>}
-            <BarHint text={HELP.uiStackStatus}><span><SharedPill tone={statusChip.tone === 'warning' ? 'progress' : statusChip.tone} label={statusChip.label} /></span></BarHint>
+            <BarHint text={statusChip.why ? `Every node is up, but not finished: ${statusChip.why}.` : HELP.uiStackStatus}><span><SharedPill tone={statusChip.tone} label={statusChip.label} /></span></BarHint>
             <div role="group" aria-label="Show the stack as" className="inline-flex overflow-hidden rounded-full border text-xs">
               {[['canvas', 'Canvas', Icon.Nodes, HELP.uiLayoutCanvas], ['table', 'Table', Icon.Table, HELP.uiLayoutTable]].map(([id, label, Ico, help], i) => (
                 <BarHint key={id} text={help}>
@@ -7112,6 +7145,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                                 // minutes here while its operator builds the cluster, and a
                                 // replica the whole of its seed restore.
                                 <Spinner size={13} />
+                              ) : nodeWarnings(dep).length ? (
+                                <ProblemBadge count={nodeWarnings(dep).length} title={nodeWarnings(dep).map((w) => w.text).join('\n')} />
                               ) : dep ? (
                                 <span className="h-2 w-2 shrink-0 rounded-full"
                                   style={{ background: (liveOn && healthDot(live[n.id])) || `var(--${DEPLOY_TONE[dep.state] === 'success' ? 'success' : dep.state === 'error' ? 'danger' : 'warning'})` }} />
@@ -7570,7 +7605,7 @@ const busyRank = (d) => (d.state === 'provisioning' || nodeConfiguring(d) ? 2 : 
 
 // DeploymentConsole is the bottom of the Properties column: what each node's deploy is doing.
 // Its top edge resizes it; it does not come off the column.
-function DeploymentConsole({ deployments, nodes, frames = [], onMinimize, onConsole }) {
+export function DeploymentConsole({ deployments, nodes, frames = [], onMinimize, onConsole }) {
   const [height, setHeight] = useState(loadDeployHeight)
   const drag = useRef(null)
   useEffect(() => { try { localStorage.setItem(DEPLOY_KEY, JSON.stringify({ height })) } catch { /* */ } }, [height])
@@ -7589,6 +7624,9 @@ function DeploymentConsole({ deployments, nodes, frames = [], onMinimize, onCons
 
   const provisioning = deployments.some((d) => d.state === 'pending' || d.state === 'provisioning')
   const failed = deployments.filter((d) => d.state === 'error')
+  const configuring = deployments.filter(nodeConfiguring)
+  const warned = deployments.filter((d) => nodeWarnings(d).length)
+  const busy = provisioning || configuring.length > 0
   const done = !provisioning && deployments.length > 0
   // How long each node has been on its current step, and how long since its log last said
   // anything. A package install can sit on one line for many minutes; without a clock that
@@ -7596,10 +7634,10 @@ function DeploymentConsole({ deployments, nodes, frames = [], onMinimize, onCons
   const seen = useRef({})
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (!provisioning) return undefined
+    if (!busy) return undefined
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
-  }, [provisioning])
+  }, [busy])
   for (const d of deployments) {
     const p = d.progress || {}
     const last = Array.isArray(p.log) && p.log.length ? p.log[p.log.length - 1] : ''
@@ -7624,6 +7662,8 @@ function DeploymentConsole({ deployments, nodes, frames = [], onMinimize, onCons
         ) : done ? (
           failed.length
             ? <Badge tone="danger">completed with errors — {failed.length} of {deployments.length} failed</Badge>
+            : configuring.length ? <Badge tone="warning">configuring — {configPhaseOf(configuring[0])}</Badge>
+            : warned.length ? <Badge tone="warning">complete, with warnings on {warned.length} of {deployments.length} nodes</Badge>
             : <Badge tone="success">deployment complete</Badge>
         ) : null}
         <div className="ml-auto flex items-center gap-1">
@@ -7640,10 +7680,10 @@ function DeploymentConsole({ deployments, nodes, frames = [], onMinimize, onCons
             <div key={d.nodeId} className="rounded-lg border bg-bg p-2">
               <div className="mb-1 flex items-center gap-2 text-sm">
                 <span className="shrink-0 whitespace-nowrap font-medium">{label(d.nodeId)}</span>
-                <span className="shrink-0"><Badge tone={DEPLOY_TONE[d.state] || 'muted'}>{d.state}</Badge></span>
-                <span className="ml-auto min-w-0 truncate text-xs text-muted" title={p.phase || undefined}>
+                <span className="shrink-0"><Badge tone={DEPLOY_TONE[d.state] || 'muted'}>{nodeConfiguring(d) ? 'configuring' : d.state}</Badge></span>
+                <span className="ml-auto min-w-0 truncate text-xs text-muted" title={configPhaseOf(d) || p.phase || undefined}>
                   {/* The steps are named for containers; a node that runs as a VM is not one. */}
-                  {isVM(d.nodeId) ? String(p.phase || '').replace(/\bcontainer\b/g, 'virtual machine') : p.phase || ''}
+                  {isVM(d.nodeId) ? String(p.phase || '').replace(/\bcontainer\b/g, 'virtual machine') : configPhaseOf(d) || p.phase || ''}
                   {(d.state === 'provisioning' || nodeConfiguring(d)) && seen.current[d.nodeId] && (
                     <span className="tabular-nums"> · {dur(now - seen.current[d.nodeId].phaseAt)}</span>
                   )}
@@ -7660,6 +7700,7 @@ function DeploymentConsole({ deployments, nodes, frames = [], onMinimize, onCons
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface2">
                 <div className={`h-full transition-all ${d.state === 'error' ? 'bg-danger' : d.state === 'running' ? 'bg-success' : 'bg-warning'}`} style={{ width: `${p.percent || 0}%` }} />
               </div>
+              {nodeWarnings(d).length > 0 && <div className="mt-1.5 space-y-1.5"><NodeWarnings dep={d} /></div>}
               {p.message && <div className={`mt-1 text-xs ${d.state === 'error' ? 'text-danger' : 'text-muted'}`}>{p.message}</div>}
               {/* A node that finished keeps its line and its bar; its log is one click away. The
                   room goes to what is still being built, or to what failed. */}
@@ -7928,7 +7969,7 @@ function DrillModal({ stackId, nodeId, onClose, onChanged }) {
 // DeployPreviewModal is what Deploy would do to a stack that is already deployed, before it does
 // it: the destructive parts first and in colour, then what is only added.
 function DeployPreviewModal({ p, busy, onConfirm, onClose }) {
-  const nothing = !p.remove.length && !p.create.length && !p.recreate.length && !p.rebuild.length && !p.join?.length && !p.refused?.length
+  const nothing = !p.remove.length && !p.create.length && !p.recreate.length && !p.rebuild.length && !p.join?.length && !p.finish?.length && !p.refused?.length
   const refused = p.refused || []
   const destructive = p.remove.length + p.recreate.length
   const group = (title, items, tone) => items.length > 0 && (
@@ -7963,6 +8004,7 @@ function DeployPreviewModal({ p, busy, onConfirm, onClose }) {
           {group('Removed', p.remove, 'danger')}
           {group('Provisioned again from scratch', p.recreate, 'warning')}
           {group('Created', p.create, '')}
+          {group('Finished: a step an earlier deploy skipped', p.finish || [], 'primary')}
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onClose}>{nothing ? 'Close' : 'Cancel'}</Button>
@@ -17194,10 +17236,10 @@ function StackProperties({ onNodeConsole = null, nodeActions = null, deployingNo
   const selFrame = selected?.kind === 'frame' ? frames.find((f) => f.id === selected.id) : null
   const frameDeps = selFrame ? nodes.filter((n) => n.frameId === selFrame.id).map((n) => depByNode[n.id]).filter(Boolean) : []
   const selState = selNode
-    ? (selDep ? (nodeConfiguring(selDep) ? { tone: 'progress', label: 'configuring' } : deployStatus(selDep.state)) : { tone: 'muted', label: 'not deployed' })
+    ? (selDep ? (nodeConfiguring(selDep) ? { tone: 'progress', label: 'configuring' } : nodeWarnings(selDep).length ? { tone: 'warning', label: 'Running, not complete' } : deployStatus(selDep.state)) : { tone: 'muted', label: 'not deployed' })
     : selFrame
       ? (frameDeps.length
-        ? (frameDeps.every((d) => d.state === 'running') ? { tone: 'success', label: 'running' } : frameDeps.some((d) => d.state === 'error') ? { tone: 'danger', label: 'failed' } : { tone: 'warning', label: `${frameDeps.filter((d) => d.state === 'running').length}/${frameDeps.length} running` })
+        ? (frameDeps.every((d) => d.state === 'running') ? frameDeps.some(nodeConfiguring) ? { tone: 'progress', label: 'configuring' } : frameDeps.some((d) => nodeWarnings(d).length) ? { tone: 'warning', label: 'Running, not complete' } : { tone: 'success', label: 'running' } : frameDeps.some((d) => d.state === 'error') ? { tone: 'danger', label: 'failed' } : { tone: 'warning', label: `${frameDeps.filter((d) => d.state === 'running').length}/${frameDeps.length} running` })
         : { tone: 'muted', label: 'not deployed' })
       : null
   const header = (
@@ -17219,6 +17261,7 @@ function StackProperties({ onNodeConsole = null, nodeActions = null, deployingNo
         )}
       </div>
       {nodeActions?.length > 0 && <PanelActions actions={nodeActions} />}
+      {selDep && nodeWarnings(selDep).length > 0 && <div className="mb-3 space-y-2"><NodeWarnings dep={selDep} /></div>}
     </>
   )
   // A disabled fieldset makes every field and button in it read-only in one place,

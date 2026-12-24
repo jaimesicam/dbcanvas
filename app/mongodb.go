@@ -1029,7 +1029,7 @@ func (a *App) provisionMongoStandalone(st Stack, n designNode, doc designDoc) {
 				"SAMPLE_PW=" + sec.OIDCSamplePassword,
 			}
 			if err := a.runStep(ctx, kcContainerID, keycloakSetupScript, env, pr.logln); err != nil {
-				pr.logln("Keycloak setup had issues (configure manually in the console): " + err.Error())
+				pr.signInSkipped(warnKeycloak, err, fixKeycloakRealm)
 			} else {
 				pr.logln("Keycloak realm/client/groups/users configured (realm " + realm + ")")
 			}
@@ -1057,7 +1057,7 @@ func (a *App) provisionMongoStandalone(st Stack, n designNode, doc designDoc) {
 
 		if n.LdapAuth || n.KerberosAuth {
 			if err := a.applyDirectoryAuth(ctx, st, n, doc, a.containerOf(st.ID, n.ID), "psm", "", pr); err != nil {
-				pr.logln("directory authentication skipped: " + err.Error())
+				pr.signInSkipped(warnDirectory, err, fixDeployAgain)
 			}
 		}
 		pr.phase("Running", 100)

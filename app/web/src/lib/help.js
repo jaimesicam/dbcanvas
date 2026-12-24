@@ -797,7 +797,7 @@ export const HELP = {
     'one board, with what is broken in red and why, and every change recorded from then on.',
   uiSaveState: 'The canvas saves itself after every change.',
   uiTTL: 'When this stack is torn down automatically. Click to extend it or to end it sooner.',
-  uiStackStatus: 'Whether this design is deployed and its containers are up.',
+  uiStackStatus: 'Whether this design is deployed, and what its nodes are doing.',
   uiMinimap: 'The whole canvas at a glance. Click or drag inside it to jump the view.',
   // Two, one per state: one tooltip for both never said which way the click would go.
   uiAddMember: 'Add another node to this cluster. On a deployed cluster, the next Deploy builds only the new member and joins it to the running cluster with a copy of its data — the members already there keep running.',

@@ -758,6 +758,12 @@ that group's role can read. The node's **Keycloak SSO** tab shows how to log in;
 with `SET ROLE`. The connection must be encrypted (a Unix socket, or TCP with
 `--ssl-mode=REQUIRED`).
 
+**When the sign-in could not be set up.** A database runs even when Keycloak or the directory was
+not ready for it: its card shows **⚠**, and its panel and the **Deployment** panel say what is
+missing and how to finish it. On a standalone Percona Server, PostgreSQL or PMM node (and for a
+directory on a standalone PSMDB), **Deploy** again sets up only the skipped sign-in and keeps the
+node and its data. The dialog before the deploy lists it.
+
 ## Encrypt data at rest with OpenBao
 
 Add an **OpenBao** node, then tick *Encrypt with OpenBao* (or the equivalent encryption option)
@@ -1440,7 +1446,8 @@ in a dialog that names the stack and how many nodes it removes.
 **The side panel.** Everything about the selection is in the column on the right, and nothing about
 a node opens over the canvas. It is there only while something is selected: click a card, a cluster
 or a line, and **✕** or Esc closes it; the canvas ends where it begins and refits to the space left.
-Its header is the selection's name and state (**not deployed**, **running**, **stopped**, **failed**),
+Its header is the selection's name and state (**not deployed**, **configuring**, **running**,
+**running, not complete**, **stopped**, **failed**),
 the pin and **✕**. Under it is what can be done to the selection, as buttons that say so: **Console**,
 **Files** and **Restart** on a running node (**Start** on a stopped one), and **More** for the rest —
 **Investigate** (Logs, Activity, pt-stalk, Packets, FTDC, those its engine has), the copy commands,
@@ -1461,7 +1468,9 @@ Each heading says what the section holds now ("PMM: pmm-01", "Certificates · LD
 click it to fold the section, which stays folded for every cluster in this browser. The
 **Deployment** panel is the bottom of the same column: while a deploy runs it opens with the node
 being built at the top, and the selection's part folds to its header. A row has a console button
-once that node's container runs. While a deploy runs, nodes and
+once that node's container runs. A cluster's nodes run before the
+cluster is finished: until an operator has built its database, the panel and the stack's status say
+**configuring** and what they wait for. While a deploy runs, nodes and
 clusters cannot be added or removed (the right-click menus, templates and a cluster's +/− say it
 waits until the deploy finishes); settings, lines and positions can still change.
 

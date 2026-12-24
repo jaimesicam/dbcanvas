@@ -33,15 +33,19 @@ func deployOutcome(name string, deps []Deployment, labels map[string]string) (do
 		return false, "", "", ""
 	}
 	var failed []string
+	var warned []string
 	stopped := 0
 	for _, d := range deps {
 		switch d.State {
 		case DeployPending, DeployProvisioning:
 			return false, "", "", ""
 		case DeployRunning:
-			var p provProgress
-			if json.Unmarshal(d.Progress, &p) == nil && p.Configuring {
+			p := progressOf(d)
+			if p.Configuring {
 				return false, "", "", ""
+			}
+			for _, w := range p.Warnings {
+				warned = append(warned, firstNonEmpty(labels[d.NodeID], d.NodeID)+": "+strings.TrimSuffix(w.Text, "."))
 			}
 		case DeployError:
 			failed = append(failed, firstNonEmpty(labels[d.NodeID], d.NodeID))
@@ -59,8 +63,10 @@ func deployOutcome(name string, deps []Deployment, labels map[string]string) (do
 	if stopped > 0 {
 		body += fmt.Sprintf(", %d stopped", stopped)
 	}
+	if len(warned) > 0 {
+		return true, "warning", "Deployment complete, with warnings", body + ". " + strings.Join(warned, ". ") + "."
+	}
 	return true, "success", "Deployment complete", body + "."
-
 }
 
 // reportDeployOutcome waits for the stack's nodes to settle and notifies how the deploy

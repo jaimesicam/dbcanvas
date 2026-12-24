@@ -1345,10 +1345,14 @@ func (a *App) provisionK3DFrame(st Stack, frame designFrame, doc designDoc) {
 			cfg.FQDN = fqdnOf(hosts[n.ID], domain)
 			cfg.Image = k3dNodeImage(ctx, a, dep.ContainerID)
 			cfgJSON, _ := json.Marshal(cfg)
-			a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, ContainerID: dep.ContainerID, State: DeployRunning, Config: cfgJSON, Secrets: secJSON})
-			progs[n.ID].phase("Running", 100)
 			progs[n.ID].p.Message = "provisioned"
-			progs[n.ID].save()
+			// Before the state: a member is never seen running and finished while its operator
+			// has yet to build the database (k3dWaitClusterReady takes the marker over).
+			if k3dCRStateOperator[base.Operator] {
+				progs[n.ID].p.Configuring, progs[n.ID].p.ConfigPhase = true, k3dBuildPhase(base.Operator)
+			}
+			progs[n.ID].phase("Running", 100)
+			a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, ContainerID: dep.ContainerID, State: DeployRunning, Config: cfgJSON, Secrets: secJSON})
 		}
 		a.reconcileStackDNS(ctx, st.ID)
 		// The members now report running, and for a frame with an operator on it that is true
@@ -2023,7 +2027,8 @@ func (a *App) k3dBackupSecret(ctx context.Context, st Stack, frame designFrame, 
 // (the operator being installed is what that state means, and several things — the replication
 // phase, the Stock Market Sim resolver — rendezvous on it), and a cluster that never becomes
 // ready is not a failed *node*. What it leaves behind is a card that stops spinning, a log line,
-// and the operator's own state in the panel.
+// the operator's own state in the panel, and a warning on the server node, which the next deploy
+// checks again (finishSetup).
 //
 // Chart-installed operators are skipped: CloudNativePG and Crunchy PGO have no `.status.state`
 // under a short name matching their operator key, and installPGOOperator already waited for its
@@ -2032,8 +2037,16 @@ func (a *App) k3dWaitClusterReady(ctx context.Context, st Stack, frame designFra
 	if !k3dCRStateOperator[cfg.Operator] {
 		return
 	}
-	phase := k3dOperatorLabel(cfg.Operator) + " is building the cluster"
+	phase := k3dBuildPhase(cfg.Operator)
+	notReady := func(state string) {
+		if len(members) > 0 && ctx.Err() == nil {
+			a.editProgress(st.ID, members[0].ID, func(p *provProgress) {
+				p.setWarning(provWarning{Kind: warnOperator, Text: cfg.ClusterName + " is not ready: the operator reports " + orDefault(state, "no state yet"), Fix: fixOperatorAgain})
+			})
+		}
+	}
 	for _, n := range members {
+		a.editProgress(st.ID, n.ID, func(p *provProgress) { p.dropWarning(warnOperator) })
 		a.setConfiguring(st.ID, n.ID, phase)
 	}
 	defer func() {
@@ -2063,6 +2076,7 @@ func (a *App) k3dWaitClusterReady(ctx context.Context, st Stack, frame designFra
 		}
 		if state == "error" {
 			say(cfg.ClusterName + " reports state \"error\" — see the operator's log; the k3s nodes themselves are running")
+			notReady(state)
 			return
 		}
 		if state != "" && state != last {
@@ -2071,12 +2085,18 @@ func (a *App) k3dWaitClusterReady(ctx context.Context, st Stack, frame designFra
 		}
 		if time.Now().After(deadline) {
 			say(cfg.ClusterName + " has not reported ready yet (last state " + orDefault(last, "unknown") + ") — DBCanvas has stopped waiting; the operator has not")
+			notReady(last)
 			return
 		}
 		if !k3dSleep(ctx, 10*time.Second) {
 			return // the deploy was cancelled (a destroy) — the deferred clear still runs
 		}
 	}
+}
+
+// k3dBuildPhase is what a frame's members wait for while its operator builds the cluster.
+func k3dBuildPhase(operator string) string {
+	return k3dOperatorLabel(operator) + " is building the cluster"
 }
 
 // k3dCRStateOperator is the operators whose custom resource reports `.status.state` under a short

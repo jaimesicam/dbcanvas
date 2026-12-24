@@ -405,14 +405,14 @@ func (a *App) provisionPerconaServer(st Stack, n designNode, doc designDoc) {
 		}
 		if n.LdapAuth {
 			if err := a.applyDirectoryAuth(ctx, st, n, doc, a.containerOf(st.ID, n.ID), "ps", sec.RootPassword, pr); err != nil {
-				pr.logln("directory authentication skipped: " + err.Error())
+				pr.signInSkipped(warnDirectory, err, fixDeployAgain)
 			}
 		}
 		// Keycloak OpenID Connect logins (auth_openid_connect, Percona Server 8.4.11-11+ / 9.7.2-2+).
 		// Restarts mysqld, so it goes before the vault step, which restarts it again.
 		if n.EnableOIDC {
 			if err := a.applyMySQLOIDC(ctx, st, n, doc, a.containerOf(st.ID, n.ID), sec, pr); err != nil {
-				pr.logln("Keycloak OIDC skipped: " + err.Error())
+				pr.signInSkipped(warnKeycloak, err, fixDeployAgain)
 			}
 		}
 		// Data-at-rest encryption was staged before the server's first start (mysqlPrepareNode);

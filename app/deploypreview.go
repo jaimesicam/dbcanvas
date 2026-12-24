@@ -28,6 +28,7 @@ type deployPreview struct {
 	Recreate  []previewItem `json:"recreate"`  // deployed but failed (error, pending): built again from scratch
 	Rebuild   []previewItem `json:"rebuild"`   // running, but its cluster is provisioned again: recreated, data lost
 	Join      []previewItem `json:"join"`      // new members joining a running cluster, which keeps running
+	Finish    []previewItem `json:"finish"`    // running, with a step an earlier deploy skipped: done now, data kept
 	Refused   []string      `json:"refused"`   // clusters a new member cannot join yet: deploy refuses
 	Unchanged int           `json:"unchanged"` // running or stopped, and left alone
 }
@@ -40,7 +41,7 @@ var previewFrameTypes = map[string]bool{
 }
 
 func previewDeploy(doc designDoc, deps []Deployment) deployPreview {
-	p := deployPreview{Remove: []previewItem{}, Create: []previewItem{}, Recreate: []previewItem{}, Rebuild: []previewItem{}, Join: []previewItem{}, Refused: []string{}}
+	p := deployPreview{Remove: []previewItem{}, Create: []previewItem{}, Recreate: []previewItem{}, Rebuild: []previewItem{}, Join: []previewItem{}, Finish: []previewItem{}, Refused: []string{}}
 	existing := map[string]Deployment{}
 	for _, d := range deps {
 		existing[d.NodeID] = d
@@ -132,7 +133,14 @@ func previewDeploy(doc designDoc, deps []Deployment) deployPreview {
 			p.Refused = append(p.Refused, why)
 		}
 	}
-	for _, l := range [][]previewItem{p.Remove, p.Create, p.Recreate, p.Rebuild, p.Join} {
+	// Counted in Unchanged too: the node itself is left alone.
+	todo := unfinishedNodes(doc, deps)
+	for _, n := range doc.Nodes {
+		if w, ok := todo[n.ID]; ok {
+			p.Finish = append(p.Finish, previewItem{NodeID: n.ID, Label: n.Label, Type: n.Type, State: DeployRunning, Why: finishWhy(n, w)})
+		}
+	}
+	for _, l := range [][]previewItem{p.Remove, p.Create, p.Recreate, p.Rebuild, p.Join, p.Finish} {
 		sort.Slice(l, func(i, j int) bool { return l[i].Cluster+l[i].Label < l[j].Cluster+l[j].Label })
 	}
 	return p

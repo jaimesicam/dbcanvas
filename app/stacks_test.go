@@ -98,7 +98,7 @@ func TestStackSummaries(t *testing.T) {
 	if s.Name != "lab" {
 		t.Errorf("name = %q, want lab", s.Name)
 	}
-	if s.Nodes != (stackNodeCount{Total: 3, Running: 1, Error: 1}) {
+	if s.State != "failed" || s.Nodes != (stackNodeCount{Total: 3, Running: 1, Error: 1}) {
 		t.Errorf("nodes = %+v, want total 3, running 1, error 1", s.Nodes)
 	}
 	if s.Types["pg"] != 2 || s.Types["pmm"] != 1 {

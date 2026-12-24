@@ -575,7 +575,7 @@ func listStacks(c ctl, asJSON bool) error {
 		}
 		out := []row{}
 		for _, st := range stacks {
-			out = append(out, row{st.ID, st.Name, stackState(st), st.Status, st.Nodes, st.TTL, st.ExpiresAt, st.Labels})
+			out = append(out, row{st.ID, st.Name, st.State, st.Status, st.Nodes, st.TTL, st.ExpiresAt, st.Labels})
 		}
 		return printJSON(out)
 	}
@@ -594,31 +594,12 @@ func listStacks(c ctl, asJSON bool) error {
 		if st.Nodes.Error > 0 {
 			nodes += fmt.Sprintf(", %d failed", st.Nodes.Error)
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", st.ID, st.Name, stackState(st), nodes, st.TTL, exp)
+		if n := st.Nodes.Warnings; n > 0 {
+			nodes += fmt.Sprintf(", %d with a %s", n, plural(n, "warning", "warnings"))
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", st.ID, st.Name, st.State, nodes, st.TTL, exp)
 	}
 	return tw.Flush()
-}
-
-// stackState is what `ls` says a stack is doing, from its nodes rather than its record:
-// a stack is marked deployed as soon as its deploy starts, while its nodes still come up.
-//
-//	running        every node is running
-//	deploying      deployed, and some nodes are not running yet
-//	failed         a node is in error
-//	not deployed   nothing is running (never deployed, or taken down)
-//	expired        its TTL ran out and it was torn down
-func stackState(s stackSummary) string {
-	switch {
-	case s.Status == StackExpired:
-		return "expired"
-	case s.Nodes.Error > 0:
-		return "failed"
-	case s.Nodes.Total > 0 && s.Nodes.Running >= s.Nodes.Total:
-		return "running"
-	case s.Status == StackDeployed:
-		return "deploying"
-	}
-	return "not deployed"
 }
 
 func cliExport(args []string) error {
@@ -920,14 +901,11 @@ type nodeState struct {
 	Label  string `json:"label"`
 	State  string `json:"state"`
 	Error  string `json:"error,omitempty"`
+	// Warnings are the parts of its set-up that were skipped, with how to finish them.
+	Warnings []provWarning `json:"warnings,omitempty"`
 }
 
 func waitDeploy(c ctl, id int64, name string, timeout time.Duration, w io.Writer) ([]nodeState, error) {
-	type progress struct {
-		Configuring bool   `json:"configuring"`
-		ConfigPhase string `json:"configPhase"`
-		Message     string `json:"message"`
-	}
 	type dep struct {
 		NodeID   string          `json:"nodeId"`
 		State    string          `json:"state"`
@@ -956,7 +934,7 @@ func waitDeploy(c ctl, id int64, name string, timeout time.Duration, w io.Writer
 		running, failed, pending := 0, 0, 0
 		for _, x := range d.Deployments {
 			state := x.State
-			var pr progress
+			var pr provProgress
 			if json.Unmarshal(x.Progress, &pr) == nil && state == DeployRunning && pr.Configuring {
 				state = strings.TrimSuffix("running, configuring: "+pr.ConfigPhase, ": ")
 			}
@@ -967,6 +945,9 @@ func waitDeploy(c ctl, id int64, name string, timeout time.Duration, w io.Writer
 			ns := nodeState{NodeID: x.NodeID, Label: labels[x.NodeID], State: x.State}
 			if x.State == DeployError {
 				ns.Error = pr.Message
+			}
+			if x.State == DeployRunning {
+				ns.Warnings = pr.Warnings
 			}
 			states = append(states, ns)
 			switch state {
@@ -983,6 +964,11 @@ func waitDeploy(c ctl, id int64, name string, timeout time.Duration, w io.Writer
 				return states, fmt.Errorf("%w: %d of %d nodes failed in %s", errDeployFailed, failed, len(d.Deployments), name)
 			}
 			fmt.Fprintf(w, "%s is up: %d node(s) running.\n", name, running)
+			for _, n := range states {
+				for _, x := range n.Warnings {
+					fmt.Fprintf(w, "  warning: %s: %s\n    %s\n", firstNonEmpty(n.Label, n.NodeID), x.Text, x.Fix)
+				}
+			}
 			return states, nil
 		}
 		if time.Now().After(deadline) {

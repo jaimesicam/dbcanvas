@@ -12,8 +12,8 @@ import { Time } from '../lib/time.js'
 
 // DOT and STROKE spell the classes and colours out: Tailwind only generates the classes it
 // can find written whole.
-const DOT = { success: 'bg-success', warning: 'bg-warning', danger: 'bg-danger', info: 'bg-info', primary: 'bg-muted', muted: 'bg-muted/60' }
-const STROKE = { success: 'var(--success)', warning: 'var(--warning)', danger: 'var(--danger)', info: 'var(--info)', primary: 'var(--muted)', muted: 'var(--muted)' }
+const DOT = { success: 'bg-success', warning: 'bg-warning', danger: 'bg-danger', info: 'bg-info', progress: 'bg-info', primary: 'bg-muted', muted: 'bg-muted/60' }
+const STROKE = { success: 'var(--success)', warning: 'var(--warning)', danger: 'var(--danger)', info: 'var(--info)', progress: 'var(--info)', primary: 'var(--muted)', muted: 'var(--muted)' }
 
 // StatusPill is a stack's state in the shared pill (components/StatusPill.jsx).
 export function StatusPill({ state }) {

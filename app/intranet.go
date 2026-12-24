@@ -1088,6 +1088,9 @@ type provProgress struct {
 	// and the card spins instead. See setConfiguring.
 	Configuring bool   `json:"configuring,omitempty"`
 	ConfigPhase string `json:"configPhase,omitempty"`
+	// Warnings are the parts of the set-up that were skipped: the node runs without them
+	// (stackstate.go).
+	Warnings []provWarning `json:"warnings,omitempty"`
 }
 
 // provStep is one idempotent provisioning step (retried up to 10×).
@@ -2840,6 +2843,10 @@ func (a *App) handleDeployStack(w http.ResponseWriter, r *http.Request) {
 		defer endTools()
 		a.reconcileDBFileTools(toolsCtx, st, doc)
 	}()
+
+	// What an earlier deploy skipped on a node that runs: a sign-in whose Keycloak had failed, an
+	// operator's cluster that was not ready. See stackstate.go.
+	a.finishSetup(st, doc, deps)
 
 	a.store.SetStackStatus(st.ID, StackDeployed)
 	a.notify(Notification{Type: deployStarted, Severity: "info", Title: "Deployment started", StackID: st.ID,
