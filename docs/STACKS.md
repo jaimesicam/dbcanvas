@@ -362,6 +362,10 @@ member. It is installed once each server is running, at the end of the deploy, a
 notification says what was installed. It is chosen in the design: a deployed node's form does
 not offer it. In a compose entry it is `opt.installRevalSummary=true`.
 
+The HTML report is readable only by the account that ran the script (mode 0600), because it shows the
+server's configuration. To open a copy as another account, such as in the VNC desktop's browser, run
+`chmod 644` on the copy first.
+
 ### Kubernetes
 
 | Type | What you get | Members |

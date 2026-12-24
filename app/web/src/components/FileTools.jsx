@@ -69,13 +69,16 @@ export function DBFileToolChecks({ obj, onPatch, galera, cluster, deployed }) {
 // REVAL_SOURCE says where reval-summary comes from: its releases carry no checksum to verify.
 const REVAL_SOURCE = <>The script as it is at the latest GitHub release's tag, in {mono('/usr/local/bin')}.</>
 
+// The script writes its report with umask 077 on purpose: it shows the server's configuration.
+const REVAL_REPORT = <>Only the account that ran it can read the HTML report: run {mono('chmod 644')} on a copy another account opens, such as the desktop's.</>
+
 // ValkeyToolChecks is the block on a Valkey server or cluster: reval-summary, which reads the
 // running server through the valkey-cli already on the node.
 export function ValkeyToolChecks({ obj, onPatch, cluster, deployed }) {
   return (
     <FileToolChecks obj={obj} title="Valkey tools" deployed={deployed} onPatch={onPatch}
       fields={[{ key: 'installRevalSummary', tool: 'reval' }]}
-      footer={<>{REVAL_SOURCE} Installed on {cluster ? 'every member' : 'the server'} once it is running.</>} />
+      footer={<>{REVAL_SOURCE} Installed on {cluster ? 'every member' : 'the server'} once it is running. {REVAL_REPORT}</>} />
   )
 }
 
@@ -85,6 +88,6 @@ export function LCValkeyToolChecks({ obj, onPatch, deployed }) {
   return (
     <FileToolChecks obj={obj} title="Valkey tools" deployed={deployed} onPatch={onPatch}
       fields={[{ key: 'lcRevalSummary', tool: 'reval' }]}
-      footer={<>{REVAL_SOURCE} This node has no {mono('valkey-cli')} unless you install one: build the reports from a collected directory with {mono('reval-summary --from-dir DIR')}.</>} />
+      footer={<>{REVAL_SOURCE} This node has no {mono('valkey-cli')} unless you install one: build the reports from a collected directory with {mono('reval-summary --from-dir DIR')}. {REVAL_REPORT}</>} />
   )
 }
