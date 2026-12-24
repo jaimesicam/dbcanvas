@@ -133,11 +133,11 @@ func previewDeploy(doc designDoc, deps []Deployment) deployPreview {
 			p.Refused = append(p.Refused, why)
 		}
 	}
-	// Counted in Unchanged too: the node itself is left alone.
 	todo := unfinishedNodes(doc, deps)
 	for _, n := range doc.Nodes {
 		if w, ok := todo[n.ID]; ok {
 			p.Finish = append(p.Finish, previewItem{NodeID: n.ID, Label: n.Label, Type: n.Type, State: DeployRunning, Why: finishWhy(n, w)})
+			p.Unchanged--
 		}
 	}
 	for _, l := range [][]previewItem{p.Remove, p.Create, p.Recreate, p.Rebuild, p.Join, p.Finish} {

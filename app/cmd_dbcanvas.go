@@ -595,7 +595,7 @@ func listStacks(c ctl, asJSON bool) error {
 			nodes += fmt.Sprintf(", %d failed", st.Nodes.Error)
 		}
 		if n := st.Nodes.Warnings; n > 0 {
-			nodes += fmt.Sprintf(", %d with a %s", n, plural(n, "warning", "warnings"))
+			nodes += fmt.Sprintf(", %d with %s", n, plural(n, "a warning", "warnings"))
 		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", st.ID, st.Name, st.State, nodes, st.TTL, exp)
 	}
@@ -960,14 +960,16 @@ func waitDeploy(c ctl, id int64, name string, timeout time.Duration, w io.Writer
 			}
 		}
 		if len(d.Deployments) > 0 && pending == 0 {
-			if failed > 0 {
-				return states, fmt.Errorf("%w: %d of %d nodes failed in %s", errDeployFailed, failed, len(d.Deployments), name)
+			if failed == 0 {
+				fmt.Fprintf(w, "%s is up: %d node(s) running.\n", name, running)
 			}
-			fmt.Fprintf(w, "%s is up: %d node(s) running.\n", name, running)
 			for _, n := range states {
 				for _, x := range n.Warnings {
 					fmt.Fprintf(w, "  warning: %s: %s\n    %s\n", firstNonEmpty(n.Label, n.NodeID), x.Text, x.Fix)
 				}
+			}
+			if failed > 0 {
+				return states, fmt.Errorf("%w: %d of %d nodes failed in %s", errDeployFailed, failed, len(d.Deployments), name)
 			}
 			return states, nil
 		}

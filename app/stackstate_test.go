@@ -95,7 +95,7 @@ func TestDeployOffersToFinishASkippedSignIn(t *testing.T) {
 	if len(p.Finish) != 1 || p.Finish[0].NodeID != "ps" || !strings.Contains(p.Finish[0].Why, "keeps the data") {
 		t.Fatalf("finish = %+v", p.Finish)
 	}
-	if p.Unchanged != 4 || len(p.Recreate)+len(p.Create)+len(p.Rebuild) != 0 {
+	if p.Unchanged != 3 || len(p.Recreate)+len(p.Create)+len(p.Rebuild) != 0 {
 		t.Errorf("preview = %+v", p)
 	}
 }
