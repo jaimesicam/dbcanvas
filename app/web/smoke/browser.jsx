@@ -56,7 +56,7 @@ import { hideNoVNCBar } from '../src/browser/BrowserProvider.jsx'
 import { DockProvider, DockArea, DockPanel, DockMenu, useDock } from '../src/dock/Dock.jsx'
 import { NAV, AccountMenu } from '../src/App.jsx'
 import { driveStackPasswords } from './stack-passwords.jsx'
-import { drivePages } from './page-drives.jsx'
+import { drivePages } from './pages-drive.jsx'
 
 const failures = []
 const record = (what, err) => failures.push(`${what}: ${err?.message || err}\n${(err?.stack || '').split('\n').slice(1, 4).join('\n')}`)
@@ -1720,7 +1720,7 @@ let passwordsDone = false
   passwordsDone = true
 })().catch((e) => record('passwords panel', e))
 
-// Single pages (page-drives.jsx), each laid over the page for a moment: after everything else.
+// Single pages (pages-drive.jsx), each laid over the page for a moment: after everything else.
 let pagesDone = false
 ;(async () => {
   for (let i = 0; i < 480 && !passwordsDone; i++) await new Promise((r) => setTimeout(r, 25))
