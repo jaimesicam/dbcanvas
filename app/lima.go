@@ -153,18 +153,43 @@ var limaShortRoot = func() string {
 	return filepath.Join(u, ".dbcanvas-lima")
 }
 
-// limaSocketMax is the longest Unix socket path that works everywhere (macOS allows 104 bytes,
-// Linux 108); Lima keeps its sockets in the instance folder.
-const limaSocketMax = 100
+// limaLongestSocket is the longest name Lima makes room for in an instance folder: ssh keeps its
+// control socket under ssh.sock with a random suffix of 16 characters while it is being made. Lima
+// refuses to create an instance whose folder leaves less room ("instance name … too long").
+const limaLongestSocket = "/ssh.sock.1234567890123456"
+
+// limaSocketMax is the size of a Unix socket's path on goos, which Lima wants the path to be
+// shorter than.
+func limaSocketMax(goos string) int {
+	if goos == "darwin" {
+		return 104
+	}
+	return 108
+}
 
 // limaHomeProblem says why home is too long for Lima's sockets, or "".
-func limaHomeProblem(home string) string {
-	// The longest socket Lima keeps is <home>/<instance>/ssh.sock (and ha.sock, serial*.sock).
-	longest := len(home) + 1 + len(limaInstanceName("x")) + len("/serialv.sock")
-	if longest > limaSocketMax {
+func limaHomeProblem(home string) string { return limaHomeProblemOn(runtime.GOOS, limaRealPath(home)) }
+
+func limaHomeProblemOn(goos, home string) string {
+	if len(home)+1+len(limaInstanceName("x"))+len(limaLongestSocket) >= limaSocketMax(goos) {
 		return fmt.Sprintf("the Lima folder %s is too long for Lima's sockets: set DBCANVAS_LIMA_HOME to a shorter path", home)
 	}
 	return ""
+}
+
+// limaRealPath is home as Lima counts it, with links resolved (/tmp is /private/tmp on macOS); the
+// part of it that does not exist yet stays as it is.
+func limaRealPath(home string) string {
+	for dir, rest := filepath.Clean(home), ""; ; {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest)
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return home
+		}
+		dir, rest = up, filepath.Join(filepath.Base(dir), rest)
+	}
 }
 
 // limaInstanceName is the Lima instance for a node's container name: short and stable.

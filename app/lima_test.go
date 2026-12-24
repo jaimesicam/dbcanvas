@@ -263,6 +263,31 @@ func TestLimaPublishedPorts(t *testing.T) {
 	}
 }
 
+// The longest Lima folder is the one limactl still creates an instance in: 60 characters on macOS
+// (limactl 2.3 refuses 61 with "instance name … too long"), 64 on Linux. Links count resolved.
+func TestLimaHomeLength(t *testing.T) {
+	for goos, max := range map[string]int{"darwin": 60, "linux": 64} {
+		at := func(n int) string { return "/" + strings.Repeat("x", n-1) }
+		if why := limaHomeProblemOn(goos, at(max)); why != "" {
+			t.Errorf("%s, %d characters: %s", goos, max, why)
+		}
+		if limaHomeProblemOn(goos, at(max+1)) == "" {
+			t.Errorf("%s, %d characters: passes, and Lima refuses every VM", goos, max+1)
+		}
+	}
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(real, "l")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	if got := limaRealPath(filepath.Join(link, "not", "there")); got != filepath.Join(real, "not", "there") {
+		t.Errorf("a linked folder counts as %s", got)
+	}
+}
+
 // A data folder too deep for Lima's sockets gets a short Lima folder of its own, a real folder
 // that names the data folder; a usual one keeps <data folder>/lima; DBCANVAS_LIMA_HOME wins.
 func TestLimaHomeForADeepDataFolder(t *testing.T) {
