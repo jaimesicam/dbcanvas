@@ -135,14 +135,18 @@ func TestUnschedulablePodExplainsItself(t *testing.T) {
 // Deletion outranks everything: a Running pod on its way out must not read as healthy.
 func TestTerminatingPodIsNotGreen(t *testing.T) {
 	doc := []byte(`{"items":[{"kind":"Pod","metadata":{"name":"db-4","namespace":"pg","uid":"u4",
-		"deletionTimestamp":"2026-09-12T11:00:00Z"},"status":{"phase":"Running","containerStatuses":[
+		"deletionTimestamp":"2026-09-12T11:30:00Z","deletionGracePeriodSeconds":1800},"status":{"phase":"Running","containerStatuses":[
 		{"name":"database","ready":true,"restartCount":0,"state":{"running":{}}}]}}]}`)
 	o := mustOne(t, doc)
 	if o.Tone != toneWarn || o.Summary != "Terminating" {
 		t.Errorf("tone=%q summary=%q, want a warning that says Terminating", o.Tone, o.Summary)
 	}
-	if o.Props[0].Key != "Terminating since" {
+	// The timestamp is the end of the grace period: the deletion was asked for half an hour before.
+	if o.Props[0].Key != "Terminating since" || o.Props[0].Value != "2026-09-12T11:00:00Z" {
 		t.Errorf("the terminating row should lead: %+v", o.Props)
+	}
+	if o.Props[1].Key != "Has to stop by" || o.Props[1].Value != "2026-09-12T11:30:00Z" {
+		t.Errorf("the end of the grace period: %+v", o.Props)
 	}
 }
 

@@ -90,7 +90,7 @@ func (c *k8sCompared) leaveOut(kinds map[string]bool) {
 
 // k8sOwnNoise matches what two objects of one name differ in by being two objects: addresses,
 // generated names, hashes, the time of a start.
-var k8sOwnNoise = regexp.MustCompile(`(?i)(^Pod IP$|^Cluster IP$|^Started$|^Completed$|^Last scheduled$|^Last successful$|^Terminating since$|^Volume$|clusterIPs?\b|nodePort|podCIDRs?\b|providerID|volumeName|kube-api-access|` +
+var k8sOwnNoise = regexp.MustCompile(`(?i)(^Pod IP$|^Cluster IP$|^Started$|^Completed$|^Last scheduled$|^Last successful$|^Terminating since$|^Has to stop by$|^Volume$|clusterIPs?\b|nodePort|podCIDRs?\b|providerID|volumeName|kube-api-access|` +
 	`controller-uid|template-hash|revision-hash|\.uid$|resourceVersion|last-applied|config-hash|last-update|bound-by|selected-node|storage-provisioner|k3s\.io/|flannel|^endpoints)`)
 
 func k8sCompare(a, b *k8sMoment) *k8sCompared {

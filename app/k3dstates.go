@@ -368,7 +368,13 @@ func k3dStateRead(it k3dRawItem) k3dStateObj {
 	if it.Metadata.DeletionTimestamp != "" {
 		o.Summary = "Terminating"
 		o.Tone = k3dWorseTone(o.Tone, toneWarn)
-		o.Props = append([]k3dProp{{Key: "Terminating since", Value: it.Metadata.DeletionTimestamp, Tone: toneWarn}}, o.Props...)
+		// The deletionTimestamp is when the time to stop ends, not when the deletion was asked for.
+		asked, grace := whyAsked(&it)
+		lead := []k3dProp{{Key: "Terminating since", Value: orDefault(asked, it.Metadata.DeletionTimestamp), Tone: toneWarn}}
+		if grace > 0 {
+			lead = append(lead, k3dProp{Key: "Has to stop by", Value: it.Metadata.DeletionTimestamp, Tone: toneWarn})
+		}
+		o.Props = append(lead, o.Props...)
 	}
 	if o.Summary == "" {
 		o.Summary = "—"
