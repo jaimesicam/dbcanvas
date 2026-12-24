@@ -10,7 +10,7 @@ on an analysis client in DBCanvas; nothing is installed on the machine that cras
 Open it from **Diagnose › Core dump** on the rail, at `#diagnose/core-dump`, or with **Open
 analyzer** in the panel of a Linux Client set up for it.
 
-![Core dump: the verdict, the crashing thread's stack and the selected frame's arguments and locals](screenshots/core-dump-analyzer.png)
+![Core dump, the Overview of a live core: the verdict, when the core was taken, the longest wait, who waits on whom, and the readers](screenshots/core-dump-analyzer.png)
 
 ## What the page shows
 
@@ -826,7 +826,7 @@ docker exec -it dbcanvas-12-linuxclient-01 gdb -nx \
 
 ## Server state
 
-![Server state: the verdict, the server tiles, the sessions at the crash and the error log](screenshots/core-dump-server-state.png)
+![Server state: a lock pile-up named in the verdict band, the server tiles, the waiting transactions with the one that blocks them, and the sessions](screenshots/core-dump-server-state.png)
 
 For MySQL and PXC cores open in the Stack tab, the **Server** tab also reads the server's own
 structures in one gdb pass. On a large core the first read takes a minute or two; the result is

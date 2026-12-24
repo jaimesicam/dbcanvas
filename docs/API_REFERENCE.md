@@ -1062,7 +1062,7 @@ Contention experiments on MySQL and PostgreSQL servers: cards of sessions run ag
 other, with what each one did and waited for, second by second. See
 [Query Runner](QUERY_RUNNER.md).
 
-![The Query Runner](screenshots/query-runner.png)
+![The Query Runner during a run: one lane a card, hatched while it waits, and the server's own evidence below](screenshots/query-runner.png)
 
 | To do this | API |
 | --- | --- |
@@ -1751,7 +1751,7 @@ MongoDB or Valkey, and read what happened from it. See [Core dump](CORE_DUMP.md)
 [its endpoints](CORE_DUMP.md#endpoints) are described there with their answers. `{core}` is
 a core's `id` in `GET /api/gdb/cores`.
 
-![The Core Dump Analyzer: a SIGABRT read out of a real core, with its threads and stack](screenshots/core-dump-analyzer.png)
+![The Core dump page, Overview: the verdict, when the core was taken, who waits on whom, and the readers](screenshots/core-dump-analyzer.png)
 
 | To do this | API |
 | --- | --- |
