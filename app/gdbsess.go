@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -86,7 +87,7 @@ type gdbLogLine struct {
 
 // gdbState is everything the page draws, re-sent whole on every change.
 type gdbState struct {
-	Status       string      `json:"status"` // idle | loading | ready | error
+	Status       string      `json:"status"` // idle | loading | ready | error | ended (gdb went away)
 	Detail       string      `json:"detail,omitempty"`
 	Core         string      `json:"core,omitempty"` // the file being read
 	Signal       string      `json:"signal,omitempty"`
@@ -143,6 +144,7 @@ type gdbSession struct {
 	signalThread string
 	allow        bool
 	grace        *time.Timer
+	oomKills     int64 // the node's out-of-memory kills when the core was opened; -1 unknown
 
 	submu   sync.Mutex
 	subs    map[int]chan []byte
@@ -283,6 +285,12 @@ func (s *gdbSession) snapshot() gdbState {
 	return st
 }
 
+func (s *gdbSession) target() gdbTarget {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tgt
+}
+
 func (s *gdbSession) client() *miClient {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -342,12 +350,19 @@ func (s *gdbSession) open(ctx context.Context, core string) error {
 		s.mu.Unlock()
 		return fmt.Errorf("a core file is already being loaded")
 	}
-	tgt := s.tgt
 	s.mu.Unlock()
 
 	if err := gdbSafeCoreName(core); err != nil {
 		return err
 	}
+	// The page may have connected before the client's server binary was known, or before the client
+	// was built again: the core opens on what the client is now.
+	if t, ok := s.a.gdbTargetNow(s.target()); ok {
+		s.mu.Lock()
+		s.tgt = t
+		s.mu.Unlock()
+	}
+	tgt := s.target()
 	if tgt.Binary == "" {
 		return fmt.Errorf("no server binary was found on this node — the debug symbols did not install")
 	}
@@ -372,6 +387,7 @@ func (s *gdbSession) open(ctx context.Context, core string) error {
 	// Only the MI ones: a person who ran the recipe in their own terminal is running gdb without
 	// --interpreter=mi3, and their session is not ours to end.
 	s.a.gdbKillStrays(loadCtx, tgt.ContainerID)
+	kills := s.a.gdbOOMKills(tgt)
 
 	solib := s.a.gdbSolibPath(loadCtx, tgt.ContainerID)
 	sysroot := s.a.gdbSysroot(loadCtx, tgt.ContainerID)
@@ -406,7 +422,7 @@ func (s *gdbSession) open(ctx context.Context, core string) error {
 	s.mu.Lock()
 	s.cli, s.conn, s.core = cli, conn, core
 	s.symbols, s.signal, s.sigText, s.reading, s.verdict, s.srvState = "", "", "", "", nil, nil
-	s.signalThread = ""
+	s.signalThread, s.oomKills = "", kills
 	s.srcRoots, s.srcPaths = srcRoots, map[string]string{}
 	// Built here rather than in the browser because this is where the truth is: the solib path was
 	// just resolved by walking the mount, and a recipe that guessed it would send somebody off to
@@ -473,12 +489,62 @@ func (s *gdbSession) watch(cli *miClient) {
 	}
 	s.closeClient()
 	s.mu.Lock()
-	s.status = "error"
-	s.detail = "gdb is no longer running on the node — open the core again"
+	tgt, kills := s.tgt, s.oomKills
+	s.mu.Unlock()
+	why := "gdb is no longer running on the node — open the core again"
+	if now := s.a.gdbOOMKills(tgt); kills >= 0 && now > kills {
+		why = "the node ran out of memory and the kernel stopped gdb — open the core again when no reader is running on it"
+		if tgt.Hidden {
+			why += ", or give analysis clients more memory (" + coreHelperMemEnv + ") and rebuild this one"
+		}
+	}
+	s.mu.Lock()
+	if s.cli != nil || s.status == "loading" {
+		s.mu.Unlock()
+		return // a core was opened meanwhile
+	}
+	s.status, s.detail = "ended", why
 	s.threads, s.thread, s.signalThread = nil, "", ""
 	s.mu.Unlock()
-	s.logf("error", "gdb exited on its own — the session is gone; open the core again")
+	s.logf("error", "the gdb session ended: %s", why)
 	s.publishState()
+}
+
+// gdbOOMKills is how many processes the kernel has killed on a node for want of memory, or -1 when
+// the node does not say (no cgroup v2 file).
+func (a *App) gdbOOMKills(tgt gdbTarget) int64 {
+	if a == nil || tgt.ContainerID == "" {
+		return -1
+	}
+	ctx, cancel := context.WithTimeout(withEngine(context.Background(), a.depEngine(Stack{ID: tgt.StackID}, tgt.NodeID)), 10*time.Second)
+	defer cancel()
+	res, err := a.engCtx(ctx).Exec(ctx, tgt.ContainerID, []string{"sh", "-c", gdbOOMScript, "sh", tgt.ContainerID}, nil)
+	if err != nil {
+		return -1
+	}
+	return gdbOOMKillsIn(res.Stdout)
+}
+
+// gdbOOMScript prints the container's own memory.events. A container with the host's cgroup tree
+// finds itself by its id, at the topmost directory that carries it; in a cgroup namespace of its
+// own the top of the tree is the container.
+const gdbOOMScript = `cg=$(sed -n 's/^0:://p' /proc/self/cgroup)
+case "$cg" in
+  *"$1"*) while :; do up=${cg%/*}; case "$up" in *"$1"*) cg=$up ;; *) break ;; esac; done ;;
+  *) cg= ;;
+esac
+cat "/sys/fs/cgroup$cg/memory.events" 2>/dev/null
+`
+
+func gdbOOMKillsIn(events string) int64 {
+	for _, ln := range strings.Split(events, "\n") {
+		if v, ok := strings.CutPrefix(ln, "oom_kill "); ok {
+			if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+				return n
+			}
+		}
+	}
+	return -1
 }
 
 func (s *gdbSession) signalNow() string {
@@ -614,7 +680,15 @@ func (s *gdbSession) teardown(why string) {
 		s.grace.Stop()
 		s.grace = nil
 	}
+	// A session that failed or ended has no gdb to stop, but closing it still clears what it said.
+	said := !running && (s.status == "error" || s.status == "ended")
+	if said {
+		s.status, s.detail, s.core = "idle", "", ""
+	}
 	s.mu.Unlock()
+	if said {
+		s.publishState()
+	}
 	if !running {
 		return
 	}

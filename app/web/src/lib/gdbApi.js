@@ -163,6 +163,7 @@ export const GDB_STATUS_TONE = {
   loading: 'accent',
   ready: 'success',
   error: 'danger',
+  ended: 'warning',
 }
 
 export const GDB_STATUS_TEXT = {
@@ -170,6 +171,7 @@ export const GDB_STATUS_TEXT = {
   loading: 'reading the core…',
   ready: 'ready',
   error: 'failed',
+  ended: 'gdb ended',
 }
 
 // gdbTargetKey / gdbShortName mirror the debugger's helpers.

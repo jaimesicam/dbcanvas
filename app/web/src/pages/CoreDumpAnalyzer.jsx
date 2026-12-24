@@ -219,6 +219,10 @@ export default function CoreDumpAnalyzer() {
     setCores([])
     loadCores()
   }, [api]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A client can be listed while its packages are still being installed: read its cores again when
+  // its server binary is known or has changed, and when a core of it gets another state (ready).
+  const clientStates = coreStatesOn(home?.cores, target)
+  useEffect(() => { if (target?.binary) loadCores() }, [target?.binary, target?.buildId, clientStates]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadHome = useCallback(() => capi.cores()
     .then((r) => { setHome(r || { cores: [] }); setHomeErr('') })
@@ -525,7 +529,7 @@ export default function CoreDumpAnalyzer() {
         targets={targets} value={key} onChange={setKey}
         state={state} busy={busy}
         onClose={() => call({ cmd: 'close' }, 'close')}
-        onRefresh={() => { loadHome(); api?.cores().then((r) => setCores(r.cores || [])).catch((e) => setErr(e.message)) }}
+        onRefresh={() => { if (status === 'error' || status === 'ended') call({ cmd: 'close' }, 'close'); loadHome(); loadTargets(); api?.cores().then((r) => setCores(r.cores || [])).catch((e) => setErr(e.message)) }}
       />
 
       {errBanner}
@@ -1135,7 +1139,7 @@ export function Header({ targets, value, onChange, state, busy, onClose, onRefre
         <Button variant="outline" size="sm" onClick={onRefresh} disabled={!!busy}>
           <Icon.Both size={14} /> Rescan
         </Button>
-        <Button variant="outline" size="sm" disabled={status !== 'ready' || !!busy} onClick={onClose}>
+        <Button variant="outline" size="sm" disabled={!['ready', 'error', 'ended'].includes(status) || !!busy} onClick={onClose}>
           <Icon.Close size={14} /> Close core
         </Button>
       </div>}
@@ -1332,6 +1336,14 @@ export function NodeCores({ targets, onOpen, onAnalysed }) {
   )
 }
 
+// coreStatesOn: the states of the cores on one analysis client, as one string that changes when a
+// core there appears, goes or gets another state.
+export function coreStatesOn(cores, target) {
+  if (!target) return ''
+  return (cores || []).filter((c) => String(c.stackId) === String(target.stackId) && c.nodeId === target.nodeId)
+    .map((c) => `${c.name}=${c.state || ''}`).sort().join('|')
+}
+
 // collectedAs: the analyzer's core that a node's core file became when it was brought over (the
 // collection keeps its name, less a .zst/.lz4/.xz/.gz suffix), or null.
 export function collectedAs(path, cores) {
@@ -1382,6 +1394,13 @@ export function CrashSummary({ opens, state, frames, core, onExpand, onWatch }) 
       <div className="rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-[11px] leading-snug text-muted">
         <span className="font-medium text-fg">Reading the core file.</span> {state.detail || ''} A core
         is the size of the server's memory, so this takes a few seconds — gdb is mapping it, not copying it.
+      </div>
+    )
+  }
+  if (state.status === 'ended') {
+    return (
+      <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] leading-snug text-muted">
+        <span className="font-medium text-fg">The gdb session{state.core ? <> on <span className="font-mono">{state.core}</span></> : ''} ended.</span> {state.detail}
       </div>
     )
   }

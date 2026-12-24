@@ -249,7 +249,7 @@ import {
 } from '../src/lib/apiApi.js'
 import SampleCode, { JobLog } from '../src/pages/SampleCode.jsx'
 import CoreDumpAnalyzer, {
-  Header as GdbHeader, NoTargets as GdbNoTargets, CrashSummary as GdbSummary,
+  coreStatesOn, Header as GdbHeader, NoTargets as GdbNoTargets, CrashSummary as GdbSummary,
   CoreList as GdbCores, ThreadList as GdbThreads, Backtrace as GdbStack,
   FrameVars as GdbVars, EvaluateBox as GdbEval, ConsoleBox as GdbConsole,
   SourceView as GdbSource, GdbRecipe, AllThreads as GdbAllThreads,
@@ -5491,6 +5491,23 @@ check('core dump: the gdb console and its shell tick', () => {
     allowShell onAllowShell={noop} />)
 })
 
+check('core dump: the core files are read again when a core on the client becomes ready', () => {
+  const t = { stackId: 16, nodeId: 'coreclient-1' }
+  const core = (state, nodeId = 'coreclient-1') => ({ name: 'core.1', stackId: 16, nodeId, state })
+  if (coreStatesOn([core('preparing')], t) === coreStatesOn([core('ready')], t)) throw new Error('ready changes nothing')
+  if (coreStatesOn([core('ready'), core('new', 'other')], t) !== coreStatesOn([core('ready')], t)) throw new Error('another client’s core counts')
+  if (coreStatesOn(null, t) !== '' || coreStatesOn([core('ready')], null) !== '') throw new Error('nothing listed is not empty')
+  return 'ok'
+})
+
+check('core dump: a gdb session that ended is not a core that could not be read', () => {
+  const ended = renderToString(<GdbSummary state={{ status: 'ended', core: 'core.1', detail: 'gdb is no longer running on the node — open the core again', threads: [] }} frames={[]} />)
+  if (!ended.includes('ended.') || !ended.includes('core.1') || ended.includes('could not read')) throw new Error(ended)
+  const failed = renderToString(<GdbSummary state={{ status: 'error', detail: 'no such file', threads: [] }} frames={[]} />)
+  if (!failed.includes('could not read that core')) throw new Error(failed)
+  return 'ok'
+})
+
 // The summary's whole job is picking the frame that names the bug, and the top frame is not it:
 // a stack overflow surfaces inside the allocator every time.
 check('core dump: the summary skips the C library to find the culprit', () => {
@@ -5510,7 +5527,7 @@ check('core dump: the summary skips the C library to find the culprit', () => {
   if (sourceOf(gdbFramesFx[3]) !== 'ut0rbt.cc:52') throw new Error(sourceOf(gdbFramesFx[3]))
   if (sourceOf(gdbFramesFx[0]) !== 'libc.so.6') throw new Error(sourceOf(gdbFramesFx[0]))
   if (formatBytes(811331584) !== '774 MiB') throw new Error(formatBytes(811331584))
-  for (const st of ['idle', 'loading', 'ready', 'error']) {
+  for (const st of ['idle', 'loading', 'ready', 'error', 'ended']) {
     if (!GDB_STATUS_TONE[st] || !GDB_STATUS_TEXT[st]) throw new Error(`status ${st} has no tone or word`)
   }
   return 'ok'

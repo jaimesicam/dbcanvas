@@ -112,6 +112,36 @@ func (a *App) gdbResolveTarget(st Stack, n designNode) (gdbTarget, error) {
 	}, nil
 }
 
+// gdbTargetNow reads a session's target again: the deployment or the hidden analysis client as it
+// is now. False when it is gone or not running, and the caller keeps the target it has.
+func (a *App) gdbTargetNow(old gdbTarget) (gdbTarget, bool) {
+	if a == nil || a.store == nil {
+		return gdbTarget{}, false
+	}
+	st, err := a.store.GetStack(old.StackID)
+	if err != nil {
+		return gdbTarget{}, false
+	}
+	if coreIsHelperNode(old.NodeID) {
+		h, ok := coreHelpers.get(old.StackID, old.NodeID)
+		if !ok || h.ContainerID == "" || h.State != "ready" {
+			return gdbTarget{}, false
+		}
+		return coreHelperTarget(st, h), true
+	}
+	var doc designDoc
+	if json.Unmarshal(st.Design, &doc) != nil {
+		return gdbTarget{}, false
+	}
+	for _, n := range doc.Nodes {
+		if n.ID == old.NodeID {
+			t, err := a.gdbResolveTarget(st, n)
+			return t, err == nil
+		}
+	}
+	return gdbTarget{}, false
+}
+
 // gdbContext resolves the node for a request, writing the HTTP error itself when anything is
 // missing.
 func (a *App) gdbContext(w http.ResponseWriter, r *http.Request) (gdbTarget, bool) {

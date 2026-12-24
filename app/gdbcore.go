@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -650,11 +651,79 @@ type gdbCore struct {
 	Note         string   `json:"note,omitempty"` // why the verdict could not be reached
 }
 
+// gdbListings holds one gate per node (container id).
+var gdbListings sync.Map // id -> *gdbListGate
+
+// gdbListTimeout bounds a listing, which no longer ends with the request that asked for it.
+const gdbListTimeout = 60 * time.Second
+
+// gdbListGate runs one listing at a time. Those who ask while one runs share the next one, so
+// nobody gets an answer older than the question.
+type gdbListGate struct {
+	mu      sync.Mutex
+	running bool
+	next    *gdbListCall
+}
+
+type gdbListCall struct {
+	run  func() (ExecResult, error)
+	done chan struct{}
+	res  ExecResult
+	err  error
+}
+
+func (g *gdbListGate) do(ctx context.Context, list func(context.Context) (ExecResult, error)) (ExecResult, error) {
+	g.mu.Lock()
+	c := g.next
+	if c == nil {
+		c = &gdbListCall{done: make(chan struct{}), run: func() (ExecResult, error) {
+			lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gdbListTimeout)
+			defer cancel()
+			return list(lctx)
+		}}
+		g.next = c
+	}
+	if !g.running {
+		g.running = true
+		go g.loop()
+	}
+	g.mu.Unlock()
+	select {
+	case <-c.done:
+		return c.res, c.err
+	case <-ctx.Done():
+		return ExecResult{}, ctx.Err()
+	}
+}
+
+func (g *gdbListGate) loop() {
+	for {
+		g.mu.Lock()
+		c := g.next
+		g.next = nil
+		if c == nil {
+			g.running = false
+			g.mu.Unlock()
+			return
+		}
+		g.mu.Unlock()
+		c.res, c.err = c.run()
+		close(c.done)
+	}
+}
+
 // gdbListCores reads the mounted directory and, for each core, asks eu-unstrip which of the objects
 // the process had mapped can be found — the question that decides whether the libraries somebody
 // copied off the crashed host are the right ones.
+//
+// One listing runs on a node at a time: eu-unstrip holds several hundred MB for a large core, an
+// exec outlives the request that started it, and a few page loads at once would take the memory
+// the analysis client's gdb needs.
 func (a *App) gdbListCores(ctx context.Context, id, wantBuildID string) ([]gdbCore, error) {
-	res, err := a.engCtx(ctx).Exec(ctx, id, []string{"sh", "-c", gdbListCoresScript}, nil)
+	v, _ := gdbListings.LoadOrStore(id, &gdbListGate{})
+	res, err := v.(*gdbListGate).do(ctx, func(ctx context.Context) (ExecResult, error) {
+		return a.engCtx(ctx).Exec(ctx, id, []string{"sh", "-c", gdbListCoresScript}, nil)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list the core files: %w", err)
 	}

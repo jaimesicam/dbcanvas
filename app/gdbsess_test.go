@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // These are the exact console lines gdb emits while loading the real core this feature was built
@@ -167,5 +169,122 @@ func TestGDBFrameVarsAreKeyedByLevel(t *testing.T) {
 	}
 	if len(got[6]) != 1 || got[6][0].Name != "state" {
 		t.Errorf("frame 6 = %+v", got[6])
+	}
+}
+
+// A gdb that went away on its own is a session that ended, not a core that could not be read; and
+// closing a session that ended or failed clears what it said, though there is no gdb to stop.
+func TestGDBSessionEndedAndCleared(t *testing.T) {
+	cli, _, _ := newMIFake(t)
+	sess := &gdbSession{subs: map[int]chan []byte{}, cli: cli, core: "core.1", status: "ready", threads: []miThread{{ID: "1"}}}
+	cli.Close()
+	sess.watch(cli)
+	if st := sess.snapshot(); st.Status != "ended" || st.Core != "core.1" || st.Detail == "" || len(st.Threads) != 0 {
+		t.Fatalf("after gdb went away: %+v", st)
+	}
+	for _, status := range []string{"ended", "error"} {
+		sess.setStatus(status, "why")
+		sess.teardown("closed from the page")
+		if st := sess.snapshot(); st.Status != "idle" || st.Detail != "" || st.Core != "" {
+			t.Errorf("closing a session in %q left %+v", status, st)
+		}
+	}
+	sess.setStatus("loading", "reading core.1")
+	sess.teardown("closed from the page")
+	if st := sess.snapshot(); st.Status != "loading" {
+		t.Errorf("a core being read was cleared: %+v", st)
+	}
+}
+
+// The page can connect while the client's server binary is not known yet: opening a core reads the
+// client again instead of refusing with what was true then.
+func TestGDBTargetNow(t *testing.T) {
+	a := newTestApp(t)
+	if _, ok := a.gdbTargetNow(gdbTarget{StackID: 999, NodeID: "n1"}); ok {
+		t.Error("a target was found for a stack that does not exist")
+	}
+}
+
+func TestGDBTargetNowHiddenClient(t *testing.T) {
+	app, _, st := newHelperTest(t)
+	c := helperCore(st.ID, "core.1", "8.4.13-13.1", "amd64")
+	coreRecordCollected(&c)
+	nid := coreHelperNodeID(coreHelperKeyOf(c))
+	old := gdbTarget{StackID: st.ID, NodeID: nid}
+	if _, ok := app.gdbTargetNow(old); ok {
+		t.Error("a target was found for a client that was never built")
+	}
+	coreHelpers.update(st.ID, nid, true, func(h *coreHelper) {
+		h.State, h.ContainerID, h.Key, h.Binary = "ready", "cid-1", coreHelperKeyOf(c), "/usr/sbin/mysqld"
+	})
+	if tgt, ok := app.gdbTargetNow(old); !ok || tgt.Binary != "/usr/sbin/mysqld" || tgt.ContainerID == "" || tgt.key() != old.key() {
+		t.Errorf("the built client: %v %+v", ok, tgt)
+	}
+}
+
+func TestGDBOOMKillsIn(t *testing.T) {
+	for in, want := range map[string]int64{
+		"low 0\nhigh 0\nmax 9120\noom 7\noom_kill 6\noom_group_kill 0\n": 6,
+		"oom 0\noom_kill 0\n": 0,
+		"":                    -1,
+	} {
+		if got := gdbOOMKillsIn(in); got != want {
+			t.Errorf("%q = %d, want %d", in, got, want)
+		}
+	}
+}
+
+// One listing at a time on a node, and those who ask while it runs share the next one.
+func TestGDBListGate(t *testing.T) {
+	g := &gdbListGate{}
+	var runs, now, most atomic.Int32
+	started, release := make(chan struct{}, 8), make(chan struct{})
+	list := func(ctx context.Context) (ExecResult, error) {
+		if n := now.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		started <- struct{}{}
+		<-release
+		now.Add(-1)
+		return ExecResult{Code: int(runs.Add(1))}, ctx.Err()
+	}
+	codes := make(chan int, 8)
+	ask := func(ctx context.Context) {
+		r, err := g.do(ctx, list)
+		if err != nil {
+			r.Code = -1
+		}
+		codes <- r.Code
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go ask(ctx)
+	<-started
+	cancel() // the first asker leaves; its listing goes on
+	if c := <-codes; c != -1 {
+		t.Errorf("the one who left got %d", c)
+	}
+	for i := 0; i < 5; i++ {
+		go ask(context.Background())
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		g.mu.Lock()
+		waiting := g.next != nil
+		g.mu.Unlock()
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nobody waits for the next listing")
+		}
+	}
+	time.Sleep(50 * time.Millisecond) // the other askers join
+	close(release)
+	for i := 0; i < 5; i++ {
+		if c := <-codes; c < 2 {
+			t.Errorf("asker %d got listing %d, which began before it asked", i, c)
+		}
+	}
+	if runs.Load() >= 6 || most.Load() != 1 {
+		t.Errorf("%d listings for 6 askers, %d at once; want shared, one at a time", runs.Load(), most.Load())
 	}
 }
