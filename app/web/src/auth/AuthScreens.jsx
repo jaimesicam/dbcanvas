@@ -77,7 +77,7 @@ export function Shell({ title, subtitle, children }) {
             <span className="text-2xl font-semibold tracking-tight text-fg">DBCanvas</span>
           </div>
           <p className="mt-3 text-[15px] leading-relaxed text-muted">
-            Design a database topology on a canvas, deploy it as real containers, then load it, break it and read what it did.
+            Design a database topology on a canvas, deploy it as real containers, then load it, test failures and read what it did.
           </p>
         </div>
         <StackSketch />
