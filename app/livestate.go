@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -60,6 +61,10 @@ type liveRole struct {
 	// Down is a database that did not answer while its container is running; Err says how.
 	Down bool   `json:"down,omitempty"`
 	Err  string `json:"error,omitempty"`
+	// NoAnswer is a check that ran out of time: nothing is known about the database. SettingUp is
+	// a member of a cluster that is still being built, which is no member yet.
+	NoAnswer  bool `json:"noAnswer,omitempty"`
+	SettingUp bool `json:"settingUp,omitempty"`
 	// Load is the database's own work and connections (livehealth.go), when the engine says.
 	Load *liveLoad `json:"load,omitempty"`
 	// Source is the host this node replicates from, as the engine reports it (a MySQL channel's
@@ -219,6 +224,12 @@ func (a *App) liveSnapshot(ctx context.Context, st Stack) (map[string]*liveNode,
 			members[n.FrameID]++
 		}
 	}
+	building := map[string]bool{} // clusters with a member that is not finished
+	for _, dep := range deps {
+		if f := frameOf[dep.NodeID]; f != "" && (dep.State == DeployPending || dep.State == DeployProvisioning || progressOf(dep).Configuring) {
+			building[f] = true
+		}
+	}
 	var ids []string
 	for _, dep := range deps {
 		if dep.State == DeployRunning && dep.ContainerID != "" {
@@ -269,7 +280,14 @@ func (a *App) liveSnapshot(ctx context.Context, st Stack) (map[string]*liveNode,
 			ctx, cancel := context.WithTimeout(withEngine(context.Background(), a.depEngine(st, dep.NodeID)), liveProbeTime)
 			defer cancel()
 			key := fmt.Sprintf("%d:%s:%s", st.ID, dep.NodeID, cid)
-			role := a.liveRoleCached(ctx, key, st, dep.NodeID, typ, members[frameOf[dep.NodeID]])
+			roleKey := key
+			if building[frameOf[dep.NodeID]] {
+				roleKey += ":building" // the first answer after it is not one from before
+			}
+			role := a.liveRoleCached(ctx, roleKey, st, dep.NodeID, typ, members[frameOf[dep.NodeID]])
+			if building[frameOf[dep.NodeID]] {
+				role = role.whileBuilding()
+			}
 			disk := a.liveDiskCached(ctx, key, cid)
 			mu.Lock()
 			n.Role, n.Disk = role, disk
@@ -571,6 +589,28 @@ func (a *App) probeLiveRole(ctx context.Context, st Stack, nid, typ string, memb
 	return r
 }
 
+// whileBuilding is a role in a cluster that is still being built. A member that is not joined yet
+// answers as a server on its own that takes writes, which is no role of that cluster.
+func (r *liveRole) whileBuilding() *liveRole {
+	if r == nil || r.Role != "standalone" || r.Err != "" {
+		return r
+	}
+	return &liveRole{SettingUp: true, Load: r.Load}
+}
+
+// unasked is the role of a node whose check failed before the database could answer: the exec did
+// not run or did not come back. That says nothing about the database, and the engine's own error
+// is a request to its API, which says nothing to a reader.
+func unasked(err error) *liveRole {
+	switch msg := err.Error(); {
+	case strings.Contains(msg, "is not running"):
+		return &liveRole{Err: "the container is not running"}
+	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(msg, "context deadline exceeded"):
+		return &liveRole{NoAnswer: true, Err: fmt.Sprintf("No answer within %.0f seconds, so its state is not known. The database, or the computer it runs on, may be busy.", liveProbeTime.Seconds())}
+	}
+	return &liveRole{Err: "The check could not run in the container, so its state is not known."}
+}
+
 func (a *App) probeLiveRoleNow(ctx context.Context, st Stack, nid, typ string, members int) *liveRole {
 	if typ == "valkey" || typ == "valkeycluster" {
 		return a.probeValkeyRole(ctx, st, nid, typ == "valkeycluster")
@@ -595,7 +635,7 @@ func (a *App) probeMySQLRole(ctx context.Context, c dbConn, members int) *liveRo
 		append(c.client("mysql"), "-u", c.Super, "--force", "--vertical"),
 		append([]string{"MYSQL_PWD=" + c.Password}, c.Env...), []byte(liveMySQLProbe))
 	if err != nil {
-		return &liveRole{Err: err.Error()}
+		return unasked(err)
 	}
 	if _, ok := verticalFields(res.Stdout)["ro"]; !ok {
 		msg := strings.TrimSpace(res.Stderr)
@@ -610,15 +650,38 @@ func (a *App) probeMySQLRole(ctx context.Context, c dbConn, members int) *liveRo
 func (a *App) probePGRole(ctx context.Context, c dbConn) *liveRole {
 	var out pgLive
 	if err := a.queryJSON(ctx, c, "postgres", liveProbePG, &out); err != nil {
+		if ctx.Err() != nil || engineFailed(err) {
+			return unasked(err)
+		}
 		return &liveRole{Down: pgUnreachable(err.Error()), Err: lastLines(err.Error(), 200)}
 	}
 	return pgLiveRole(out)
 }
 
+// engineFailed says whether an error is the container engine's and not the database client's.
+func engineFailed(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "http://docker/") || strings.Contains(err.Error(), "is not running")
+}
+
+// mongoUnanswered is a member that could not be asked. The driver keeps trying until its time is
+// up, and then says both that and what the last try met.
+func mongoUnanswered(ctx context.Context, err error) *liveRole {
+	msg := err.Error()
+	for _, s := range []string{"connection refused", "connection reset", "EOF"} {
+		if strings.Contains(msg, s) {
+			return &liveRole{Down: true, Err: "The database refuses connections: " + s + "."}
+		}
+	}
+	if ctx.Err() != nil || engineFailed(err) || strings.Contains(msg, "could not resolve node address") {
+		return unasked(err)
+	}
+	return &liveRole{Down: true, Err: lastLines(msg, 200)}
+}
+
 func (a *App) probeMongoRole(ctx context.Context, c dbConn) *liveRole {
 	client, closer, err := a.mongoClientFor(ctx, c)
 	if err != nil {
-		return &liveRole{Down: true, Err: lastLines(err.Error(), 200)}
+		return mongoUnanswered(ctx, err)
 	}
 	defer closer()
 	var h struct {
@@ -629,7 +692,7 @@ func (a *App) probeMongoRole(ctx context.Context, c dbConn) *liveRole {
 		Msg       string `bson:"msg"`
 	}
 	if err := client.Database("admin").RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Decode(&h); err != nil {
-		return &liveRole{Down: true, Err: lastLines(err.Error(), 200)}
+		return mongoUnanswered(ctx, err)
 	}
 	var r *liveRole
 	switch {
@@ -707,7 +770,7 @@ func (a *App) probeValkeyRole(ctx context.Context, st Stack, nid string, cluster
 	res, err := a.engCtx(ctx).Exec(ctx, dep.ContainerID, []string{"sh", "-c", liveValkeyScript},
 		[]string{"REDISCLI_AUTH=" + sec.Password, "CLUSTER=" + flag})
 	if err != nil {
-		return &liveRole{Down: true, Err: err.Error()}
+		return unasked(err)
 	}
 	return parseValkeyLive(res.Stdout)
 }

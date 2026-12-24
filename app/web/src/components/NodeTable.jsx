@@ -40,13 +40,13 @@ const STATE_TONE = { running: 'success', provisioning: 'warning', pending: 'mute
 
 // verdict is a row's one-word state, for the dot, the tint and the Needs attention filter.
 function verdict(dep, data) {
-  if (data) return health(data) // down | warn | ok
+  if (data) return health(data) // down | warn | ok | unknown
   if (!dep) return 'none'
   if (dep.state === 'error') return 'down'
   if (dep.state === 'running') return 'ok'
   return 'busy'
 }
-const DOT = { down: 'var(--danger)', warn: 'var(--warning)', ok: 'var(--success)', busy: 'var(--warning)', none: 'var(--muted)' }
+const DOT = { down: 'var(--danger)', warn: 'var(--warning)', ok: 'var(--success)', busy: 'var(--warning)', unknown: 'var(--muted)', none: 'var(--muted)' }
 
 // roleText is the role as the server reports it with Live on, else as the design says.
 function roleText(node, data, designRole) {
@@ -55,6 +55,7 @@ function roleText(node, data, designRole) {
     const name = ROLE_LABEL[r.role] || r.role.toUpperCase()
     return { text: name[0] + name.slice(1).toLowerCase() + (r.access ? ` · ${r.access}` : ''), lead: r.role === 'primary' || (r.role === 'standalone' && r.access === 'rw') }
   }
+  if (r?.settingUp) return { text: 'Setting up', lead: false }
   return { text: designRole || '', lead: false }
 }
 

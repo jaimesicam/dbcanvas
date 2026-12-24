@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +80,25 @@ func TestWatchDownOpensAtOnceAndUserStopIsNot(t *testing.T) {
 		if a.Kind == "replication" {
 			t.Fatal("down node also raised replication")
 		}
+	}
+}
+
+// A check without an answer is not a database that is down; several in a row are an alert.
+func TestWatchNoAnswer(t *testing.T) {
+	app, st := watchFixture(t)
+	busy := &liveNode{State: "running", Role: unasked(context.DeadlineExceeded)}
+	t0 := time.Now()
+	app.watchStack(st, map[string]*liveNode{"a": node("primary", -1), "b": node("replica", 0)}, t0)
+	for i := 1; i <= 3; i++ {
+		app.watchStack(st, map[string]*liveNode{"a": node("primary", -1), "b": busy}, t0.Add(time.Duration(i)*30*time.Second))
+		al, _ := app.store.LiveAlerts(st.ID)
+		if want := i / 3; len(al) != want {
+			t.Fatalf("after %d checks without an answer: %+v", i, al)
+		}
+	}
+	al, _ := app.store.LiveAlerts(st.ID)
+	if al[0].Kind != "down" || !strings.Contains(al[0].Title, "has not answered") {
+		t.Fatalf("alert = %+v", al[0])
 	}
 }
 

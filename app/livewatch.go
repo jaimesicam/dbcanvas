@@ -696,8 +696,13 @@ func (a *App) watchStack(st Stack, snap map[string]*liveNode, now time.Time) {
 			if r != nil && r.Down {
 				detail = r.Err
 			}
-			conds = append(conds, watchCond{kind: "down", severity: "error", title: name + ": " + what, detail: detail,
-				holds: down && !busy, openAfter: 1, closeAfter: 1})
+			c := watchCond{kind: "down", severity: "error", title: name + ": " + what, detail: detail,
+				holds: down && !busy, openAfter: 1, closeAfter: 1}
+			if r != nil && r.NoAnswer && !down {
+				// One check without an answer is a busy moment; several in a row are what the rule is for.
+				c.title, c.detail, c.holds, c.openAfter = name+": the database has not answered the last checks", r.Err, !busy, 3
+			}
+			conds = append(conds, c)
 		}
 		if rules.Replication {
 			c := watchCond{kind: "replication", severity: "warning", openAfter: 2, closeAfter: 2}

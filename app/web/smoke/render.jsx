@@ -74,7 +74,7 @@ import PGStreamManager from '../src/pages/PGStreamManager.jsx'
 import PgBouncerManager from '../src/pages/PgBouncerManager.jsx'
 import { LiveStrip, ClusterTable, fixLayout, countOverlaps, footprints, tableHeight, sizeSignature } from '../src/components/LiveCard.jsx'
 import { HealthButton } from '../src/components/StackHistory.jsx'
-import { LiveDetailsBody } from '../src/components/LiveOverlay.jsx'
+import { LiveDetailsBody, health as liveHealth } from '../src/components/LiveOverlay.jsx'
 import { RepositoryForm, RepositoryManager, RepositoryPicker, RepoContentEditor, GuideTab as RepoGuide, LogTab as RepoLog } from '../src/pages/Repository.jsx'
 import { CertsView, ReplicationView, pgPrimaryExec } from '../src/pages/K3DManager.jsx'
 import OperatorSummary, { Verdicts as OpVerdicts, Findings as OpFindings, Workloads as OpWorkloads, Pods as OpPods, CRs as OpCRs, Operators as OpOperators, Deployment as OpDeployment, Images as OpImages, Secrets as OpSecrets, Backups as OpBackups, Certs as OpCerts, Storage as OpStorage, Logs as OpLogs, Galera as OpGalera, PodSummaries as OpPodSummaries, BackupLogs as OpBackupLogs, Extras as OpExtras } from '../src/pages/OperatorSummary.jsx'
@@ -2984,6 +2984,12 @@ check('Live strip: healthy member, member with a problem, down node, no data', (
   if (!/receiver cannot connect/.test(warn)) throw new Error('a member\'s strip does not say what is wrong')
   const down = renderToString(<LiveStrip data={{ ...ok, role: { down: true, error: "Can't connect" } }} node={node} frame={null} />)
   if (!/DB DOWN/.test(down)) throw new Error('a down database is not called down')
+  // What is not known is not shown as a fact: neither down, nor a server of its own, nor healthy.
+  for (const [role, chip] of [[{ role: '', error: 'No answer within 6 seconds, so its state is not known.', noAnswer: true }, 'ROLE ?'], [{ role: '', settingUp: true }, 'SETUP']]) {
+    const html = renderToString(<LiveStrip member data={{ ...ok, role }} node={node} frame={null} />)
+    if (!html.includes(chip) || /DB DOWN|SOLO|var\(--danger\)/.test(html)) throw new Error(`${chip}: ${html}`)
+    if (liveHealth({ ...ok, role }) !== 'unknown') throw new Error(`${chip} counts as healthy`)
+  }
   // Before the first sample: "not running" only when the deployment says so, else the strip's
   // bars pulsing, marked busy.
   const early = renderToString(<LiveStrip data={null} node={node} frame={null} state="running" />)

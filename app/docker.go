@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -1348,18 +1349,21 @@ func (d *Docker) ExecInput(ctx context.Context, id, user string, cmd, env []stri
 		return ExecResult{}, err
 	}
 	defer conn.Close()
+	// The connection is a raw one, which no context ends: a command that hangs (a client of a
+	// server that does not answer) would hold its caller for as long as it hangs.
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
 	body := `{"Detach":false,"Tty":false}`
 	req := "POST /exec/" + ec.ID + "/start HTTP/1.1\r\n" +
 		"Host: docker\r\nContent-Type: application/json\r\n" +
 		"Connection: Upgrade\r\nUpgrade: tcp\r\n" +
 		fmt.Sprintf("Content-Length: %d\r\n\r\n", len(body)) + body
 	if _, err := conn.Write([]byte(req)); err != nil {
-		return ExecResult{}, err
+		return ExecResult{}, errors.Join(ctx.Err(), err)
 	}
 	br := bufio.NewReader(conn)
 	statusLine, err := br.ReadString('\n')
 	if err != nil {
-		return ExecResult{}, err
+		return ExecResult{}, errors.Join(ctx.Err(), err)
 	}
 	if !strings.Contains(statusLine, " 101") && !strings.Contains(statusLine, " 200") {
 		return ExecResult{}, fmt.Errorf("exec start: unexpected status %q", strings.TrimSpace(statusLine))
@@ -1367,7 +1371,7 @@ func (d *Docker) ExecInput(ctx context.Context, id, user string, cmd, env []stri
 	for {
 		line, err := br.ReadString('\n')
 		if err != nil {
-			return ExecResult{}, err
+			return ExecResult{}, errors.Join(ctx.Err(), err)
 		}
 		if line == "\r\n" || line == "\n" {
 			break
@@ -1381,6 +1385,9 @@ func (d *Docker) ExecInput(ctx context.Context, id, user string, cmd, env []stri
 		uc.CloseWrite()
 	}
 	stdout, stderr := demuxStream(br)
+	if err := ctx.Err(); err != nil {
+		return ExecResult{}, err
+	}
 
 	resp, err = d.do(ctx, "GET", "/exec/"+ec.ID+"/json", nil)
 	if err != nil {

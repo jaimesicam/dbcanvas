@@ -1,6 +1,12 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -403,5 +409,82 @@ func TestCrossClusterPrimary(t *testing.T) {
 	}
 	if m5 := nodes["m5"].Role; m5.Role != "replica" || m5.CrossCluster || m5.Channels[0].SourceNode != "m4" {
 		t.Fatalf("mysql05 = %+v", m5)
+	}
+}
+
+// A check that did not reach the database says so: no claim about the database, and no address of
+// the container engine's API.
+func TestUnaskedRole(t *testing.T) {
+	api := `Post "http://docker/exec/0a1b2c/start": `
+	expired, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+	for _, c := range []struct {
+		name     string
+		role     *liveRole
+		down, no bool
+	}{
+		{"exec timed out", unasked(errors.New(api + "context deadline exceeded")), false, true},
+		{"exec refused", unasked(errors.New(api + "EOF")), false, false},
+		{"container gone", unasked(errors.New("container 0a1b2c is not running")), false, false},
+		{"mongo busy", mongoUnanswered(expired, errors.New("connect: server selection error: context deadline exceeded")), false, true},
+		{"mongo stopped", mongoUnanswered(expired, errors.New("connect: server selection error: context deadline exceeded, dial tcp 172.18.0.5:27017: connect: connection refused")), true, false},
+		{"mongo no address", mongoUnanswered(context.Background(), errors.New("could not resolve node address on the stack network")), false, false},
+	} {
+		if c.role.Down != c.down || c.role.NoAnswer != c.no || c.role.Err == "" || strings.Contains(c.role.Err, "://") || strings.Contains(c.role.Err, "0a1b2c") {
+			t.Errorf("%s: %+v", c.name, c.role)
+		}
+	}
+}
+
+func TestRoleWhileItsClusterIsBuilt(t *testing.T) {
+	if r := (&liveRole{Role: "standalone", Access: "rw"}).whileBuilding(); !r.SettingUp || r.Role != "" || r.Access != "" {
+		t.Errorf("a member that has not joined: %+v", r)
+	}
+	if r := (&liveRole{Role: "primary", Access: "rw"}).whileBuilding(); r.Role != "primary" || r.SettingUp {
+		t.Errorf("a member with a role: %+v", r)
+	}
+	if (*liveRole)(nil).whileBuilding() != nil {
+		t.Error("a node without a role got one")
+	}
+}
+
+// A command that hangs in a container ends with its caller's time: one database that does not
+// answer must not hold what is known of the others.
+func TestExecInputEndsWithItsContext(t *testing.T) {
+	dir, err := os.MkdirTemp("", "dbc") // a socket's path has to be short
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	ln, err := net.Listen("unix", filepath.Join(dir, "d.sock"))
+	if err != nil {
+		t.Skip("no unix sockets here: ", err)
+	}
+	defer ln.Close()
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/exec") {
+			w.WriteHeader(201)
+			w.Write([]byte(`{"Id":"e1"}`))
+			return
+		}
+		conn, _, _ := w.(http.Hijacker).Hijack()
+		conn.Write([]byte("HTTP/1.1 101 UPGRADED\r\n\r\n")) // and nothing after it
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := NewDocker(ln.Addr().String()).ExecInput(ctx, "c1", "", []string{"mysql"}, nil, nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) || !unasked(err).NoAnswer {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it still waits")
 	}
 }

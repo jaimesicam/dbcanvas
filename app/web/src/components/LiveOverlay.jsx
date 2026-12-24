@@ -62,13 +62,15 @@ function Spark({ values }) {
 export const warnStyle = { background: 'color-mix(in srgb, var(--warning) 20%, transparent)', color: 'var(--warning)' }
 export const dangerStyle = { background: 'color-mix(in srgb, var(--danger) 18%, transparent)', color: 'var(--danger)' }
 
-// health is the popup's one-word verdict, for the header dot: down, warn or ok.
+// health is the popup's one-word verdict, for the header dot: down, warn, ok, or unknown when the
+// check got no answer.
 export function health(data) {
   if (data.state !== 'running' || data.role?.down) return 'down'
   if (data.role?.problems?.length) return 'warn'
+  if (data.role?.error || data.role?.settingUp) return 'unknown'
   return 'ok'
 }
-export const DOT = { down: 'var(--danger)', warn: 'var(--warning)', ok: 'var(--success)' }
+export const DOT = { down: 'var(--danger)', warn: 'var(--warning)', ok: 'var(--success)', unknown: 'var(--muted)' }
 
 // NOT_RUNNING is what a deployed node that is not running says instead of its figures.
 export const NOT_RUNNING = {
@@ -80,6 +82,8 @@ export const NOT_RUNNING = {
 // crossFrom names where a cross-cluster primary replicates from: the source host's short name.
 export const crossFrom = (role) => (role?.channels?.[0]?.source || role?.source || '').split('.')[0]
 
+export const SETTING_UP = 'Its cluster is still being set up, so it has no role yet.'
+
 export function RoleChip({ role, mismatch }) {
   if (!role) return null
   if (role.down) {
@@ -87,6 +91,9 @@ export function RoleChip({ role, mismatch }) {
   }
   if (role.error) {
     return <span title={role.error} className="rounded bg-surface2 px-1.5 py-px text-[10px] font-semibold text-muted">ROLE ?</span>
+  }
+  if (role.settingUp) {
+    return <span title={SETTING_UP} className="rounded bg-surface2 px-1.5 py-px text-[10px] font-semibold text-muted">SETTING UP</span>
   }
   const lead = role.role === 'primary' || (role.role === 'standalone' && role.access === 'rw') || role.role === 'router'
   return (

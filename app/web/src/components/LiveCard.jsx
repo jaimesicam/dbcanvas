@@ -1,4 +1,4 @@
-import { RoleChip, health, NOT_RUNNING, ROLE_LABEL, tone, iops, rate, designMismatch, warnStyle, dangerStyle, perSec, connText, crossFrom } from './LiveOverlay.jsx'
+import { RoleChip, health, NOT_RUNNING, ROLE_LABEL, tone, iops, rate, designMismatch, warnStyle, dangerStyle, perSec, connText, crossFrom, SETTING_UP } from './LiveOverlay.jsx'
 import { fmtBytes } from '../lib/dashApi.js'
 
 // LiveCard.jsx — the Live view as part of the canvas itself, rather than panels over it.
@@ -55,7 +55,7 @@ export function healthRing(data) {
   if (h === 'warn') return '0 0 0 2px color-mix(in srgb, var(--warning) 55%, transparent)'
   return null
 }
-export const healthDot = (data) => (!data ? null : { down: 'var(--danger)', warn: 'var(--warning)', ok: 'var(--success)' }[health(data)])
+export const healthDot = (data) => (!data ? null : { down: 'var(--danger)', warn: 'var(--warning)', ok: 'var(--success)', unknown: 'var(--muted)' }[health(data)])
 
 const SHORT = { primary: 'PRI', replica: 'REP', secondary: 'SEC', member: 'MEMBER', arbiter: 'ARB', router: 'ROUTER', standalone: 'SOLO' }
 
@@ -72,6 +72,7 @@ function ShortRole({ data, node, frame }) {
   if (!r) return null
   if (r.down) return chip('DB DOWN', dangerStyle, r.error)
   if (r.error) return chip('ROLE ?', { background: 'var(--surface2)', color: 'var(--muted)' }, r.error)
+  if (r.settingUp) return chip('SETUP', { background: 'var(--surface2)', color: 'var(--muted)' }, SETTING_UP)
   const lead = r.role === 'primary' || (r.role === 'standalone' && r.access === 'rw')
   const mismatch = designMismatch(node, frame, r)
   return chip(`${SHORT[r.role] || r.role.toUpperCase()}${r.access ? '·' + r.access.toUpperCase() : ''}${mismatch ? ' ≠' : ''}`,
@@ -85,6 +86,8 @@ export function metaOf(data) {
   const r = data.role
   if (data.state !== 'running') return { text: (NOT_RUNNING[data.state] || [])[1] || '', tone: 'danger' }
   if (r?.down) return { text: r.error || 'the database is not answering', tone: 'danger' }
+  if (r?.error) return { text: r.noAnswer ? 'no answer' : 'not known', all: r.error }
+  if (r?.settingUp) return { text: 'being set up', all: SETTING_UP }
   if (r?.problems?.length) return { text: r.problems[0], tone: 'warning', all: r.problems.join('\n') }
   if (r?.crossCluster) return { text: `←${crossFrom(r)}${r.lagSec != null ? ` ${Math.round(r.lagSec)}s` : ''}`, all: `Replicating from ${crossFrom(r)} in another cluster${r.lagSec != null ? `, lag ${r.lagSec}s` : ''}` }
   if (r?.lagSec != null) return { text: `lag ${r.lagSec < 10 ? r.lagSec.toFixed(1) : Math.round(r.lagSec)}s` }
@@ -247,7 +250,7 @@ export function ClusterTable({ frame, members, live, states = {}, onSelect, sele
           {rows.map(({ n, d }) => {
             const meta = d ? metaOf(d) : { ...noSample(states[n.id]), tone: '' }
             const bars = d ? figures(d) : []
-            const sick = d && health(d) !== 'ok'
+            const sick = d && ['down', 'warn'].includes(health(d))
             return (
               <tr key={n.id} onClick={() => onSelect?.(n.id)}
                 className={`cursor-pointer border-t ${selectedId === n.id ? 'bg-primary/10' : sick ? 'bg-warning/5' : 'hover:bg-surface2'}`}
