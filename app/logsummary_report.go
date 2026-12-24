@@ -194,7 +194,7 @@ func lsReport(rec lsBundleRec, b *lsBundle) string {
 			if st.Kind == "absent" {
 				where = "not in " + src[st.Src].Name
 			}
-			p("- %s %s: %s%s (%s)", lsStamp(st.TS), node(st.Src), mark, st.Label, where)
+			p("- %s %s: %s%s (%s)", lsClock(st.TS), node(st.Src), mark, st.Label, where)
 			if st.Text != "" && st.Kind == "absent" {
 				p(" — %s", st.Text)
 			}

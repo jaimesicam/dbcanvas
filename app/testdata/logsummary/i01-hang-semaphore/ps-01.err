@@ -1,0 +1,432 @@
+2026-12-24T09:16:30.187318Z 0 [System] [MY-013172] [Server] Received SHUTDOWN from user <via user signal>. Shutting down mysqld (Version: 8.4.13-13).
+2026-12-24T09:16:31.053798Z 0 [System] [MY-010910] [Server] /usr/sbin/mysqld: Shutdown complete (mysqld 8.4.13-13)  Percona Server (GPL), Release '13', Revision '58f70bbe'.
+2026-12-24T09:16:31.053822Z 0 [System] [MY-015016] [Server] MySQL Server - end.
+2026-12-24T09:16:31.571976Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-24T09:16:31.728737Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-24T09:16:31.729684Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-24T09:16:31.729701Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 8.4.13-13) starting as process 1234
+2026-12-24T09:16:31.729711Z 0 [System] [MY-015150] [Server] Server version with update: '8.4.13.0-13'
+2026-12-24T09:16:31.737617Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-24T09:16:31.951069Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-24T09:16:32.089904Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-24T09:16:32.089919Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-24T09:16:32.104293Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '8.4.13-13'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona Server (GPL), Release '13', Revision '58f70bbe'.
+2026-12-24T09:16:32.105920Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/run/mysqld/mysqlx.sock
+2026-12-24T09:23:11.473909Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 240 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+InnoDB: ###### Starts InnoDB Monitor for 30 secs to print diagnostic info:
+InnoDB: Pending preads 0, pwrites 0
+
+=====================================
+2026-12-24 09:23:16 140000000009728 INNODB MONITOR OUTPUT
+=====================================
+Per second averages calculated from the last 4 seconds
+----------
+SEMAPHORES
+----------
+OS WAIT ARRAY INFO: reservation count 1798
+--Thread 140000000013824 has waited at srv0tmp.h line 293 for 41 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000022016 has waited at srv0tmp.h line 293 for 11 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000026112 has waited at srv0tmp.h line 293 for 3 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 245 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+OS WAIT ARRAY INFO: signal count 1621
+RW-shared spins 0, rounds 0, OS waits 0
+RW-excl spins 0, rounds 0, OS waits 0
+RW-sx spins 0, rounds 0, OS waits 0
+Spin rounds per wait: 0.00 RW-shared, 0.00 RW-excl, 0.00 RW-sx
+--------
+FILE I/O
+--------
+Pending normal aio reads: [0, 0, 0, 0] , aio writes: [0, 0, 0, 0] ,
+ ibuf aio reads:
+Pending flushes (fsync) log: 1; buffer pool: 0
+942 OS file reads, 108161 OS file writes, 43575 OS fsyncs
+0.00 reads/s, 0 avg bytes/read, 0.00 writes/s, 0.00 fsyncs/s
+----------------------------
+END OF INNODB MONITOR OUTPUT
+============================
+
+=====================================
+2026-12-24 09:23:31 140000000009728 INNODB MONITOR OUTPUT
+=====================================
+Per second averages calculated from the last 15 seconds
+----------
+SEMAPHORES
+----------
+OS WAIT ARRAY INFO: reservation count 1809
+--Thread 140000000013824 has waited at srv0tmp.h line 293 for 56 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000022016 has waited at srv0tmp.h line 293 for 26 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000026112 has waited at srv0tmp.h line 293 for 18 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 260 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+OS WAIT ARRAY INFO: signal count 1632
+RW-shared spins 0, rounds 0, OS waits 0
+RW-excl spins 0, rounds 0, OS waits 0
+RW-sx spins 0, rounds 0, OS waits 0
+Spin rounds per wait: 0.00 RW-shared, 0.00 RW-excl, 0.00 RW-sx
+--------
+FILE I/O
+--------
+Pending normal aio reads: [0, 0, 0, 0] , aio writes: [0, 0, 0, 0] ,
+ ibuf aio reads:
+Pending flushes (fsync) log: 1; buffer pool: 0
+942 OS file reads, 108161 OS file writes, 43575 OS fsyncs
+0.00 reads/s, 0 avg bytes/read, 0.00 writes/s, 0.00 fsyncs/s
+----------------------------
+END OF INNODB MONITOR OUTPUT
+============================
+InnoDB: ###### Diagnostic info printed to the standard error stream
+2026-12-24T09:23:42.497376Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 271 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:24:13.499826Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 302 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:24:44.502244Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 333 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:25:15.505551Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 364 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:25:46.508913Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 395 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:26:17.512799Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 426 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:26:48.513533Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000013824 has waited at srv0tmp.h line 293 for 252 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+2026-12-24T09:26:48.513620Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 457 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+InnoDB: ###### Starts InnoDB Monitor for 30 secs to print diagnostic info:
+InnoDB: Pending preads 0, pwrites 0
+
+=====================================
+2026-12-24 09:27:01 140000000009728 INNODB MONITOR OUTPUT
+=====================================
+Per second averages calculated from the last 12 seconds
+----------
+SEMAPHORES
+----------
+OS WAIT ARRAY INFO: reservation count 1930
+--Thread 140000000030208 has waited at srv0tmp.h line 293 for 86 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000034304 has waited at srv0tmp.h line 293 for 206 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000013824 has waited at srv0tmp.h line 293 for 266 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000038400 has waited at srv0tmp.h line 293 for 146 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000022016 has waited at srv0tmp.h line 293 for 236 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000026112 has waited at srv0tmp.h line 293 for 228 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000042496 has waited at srv0tmp.h line 293 for 177 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000046592 has waited at srv0tmp.h line 293 for 117 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 470 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+--Thread 140000000050688 has waited at srv0tmp.h line 293 for 56 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000054784 has waited at srv0tmp.h line 293 for 27 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+OS WAIT ARRAY INFO: signal count 1746
+RW-shared spins 0, rounds 0, OS waits 0
+RW-excl spins 0, rounds 0, OS waits 0
+RW-sx spins 0, rounds 0, OS waits 0
+Spin rounds per wait: 0.00 RW-shared, 0.00 RW-excl, 0.00 RW-sx
+--------
+FILE I/O
+--------
+Pending normal aio reads: [0, 0, 0, 0] , aio writes: [0, 0, 0, 0] ,
+ ibuf aio reads:
+Pending flushes (fsync) log: 1; buffer pool: 0
+942 OS file reads, 108161 OS file writes, 43575 OS fsyncs
+0.00 reads/s, 0 avg bytes/read, 0.00 writes/s, 0.00 fsyncs/s
+----------------------------
+END OF INNODB MONITOR OUTPUT
+============================
+
+=====================================
+2026-12-24 09:27:17 140000000009728 INNODB MONITOR OUTPUT
+=====================================
+Per second averages calculated from the last 5 seconds
+----------
+SEMAPHORES
+----------
+OS WAIT ARRAY INFO: reservation count 1947
+--Thread 140000000030208 has waited at srv0tmp.h line 293 for 101 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000034304 has waited at srv0tmp.h line 293 for 221 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000013824 has waited at srv0tmp.h line 293 for 281 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000038400 has waited at srv0tmp.h line 293 for 161 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000022016 has waited at srv0tmp.h line 293 for 251 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000026112 has waited at srv0tmp.h line 293 for 243 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000042496 has waited at srv0tmp.h line 293 for 192 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000046592 has waited at srv0tmp.h line 293 for 132 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 485 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+--Thread 140000000050688 has waited at srv0tmp.h line 293 for 71 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000054784 has waited at srv0tmp.h line 293 for 42 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000058880 has waited at srv0tmp.h line 293 for 11 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+--Thread 140000000062976 has waited at srv0tmp.h line 293 for 3 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+OS WAIT ARRAY INFO: signal count 1761
+RW-shared spins 0, rounds 0, OS waits 0
+RW-excl spins 0, rounds 0, OS waits 0
+RW-sx spins 0, rounds 0, OS waits 0
+Spin rounds per wait: 0.00 RW-shared, 0.00 RW-excl, 0.00 RW-sx
+--------
+FILE I/O
+--------
+Pending normal aio reads: [0, 0, 0, 0] , aio writes: [0, 0, 0, 0] ,
+ ibuf aio reads:
+Pending flushes (fsync) log: 1; buffer pool: 0
+942 OS file reads, 108161 OS file writes, 43575 OS fsyncs
+0.00 reads/s, 0 avg bytes/read, 0.00 writes/s, 0.00 fsyncs/s
+----------------------------
+END OF INNODB MONITOR OUTPUT
+============================
+InnoDB: ###### Diagnostic info printed to the standard error stream
+2026-12-24T09:27:19.514225Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 488 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:27:50.514716Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 519 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:28:21.515480Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 550 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:28:52.517640Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 581 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:29:23.524155Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 612 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:29:54.526507Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 643 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:30:25.530810Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 674 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:30:56.536207Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 705 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:31:27.540407Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 736 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:31:58.550802Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 767 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:32:29.556270Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 798 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:33:00.557821Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 829 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:33:31.563026Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 860 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:34:02.566277Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 891 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:34:33.573025Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000030208 has waited at srv0tmp.h line 293 for 537 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+2026-12-24T09:34:33.573195Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000034304 has waited at srv0tmp.h line 293 for 658 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+2026-12-24T09:34:33.573199Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000013824 has waited at srv0tmp.h line 293 for 717 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+2026-12-24T09:34:33.573202Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000038400 has waited at srv0tmp.h line 293 for 598 seconds the semaphore:
+Mutex at 0x7f0000001040, Mutex TEMP_POOL_MANAGER created srv0tmp.cc:234, locked by 140000000017920
+
+2026-12-24T09:34:33.573235Z 0 [Warning] [MY-012985] [InnoDB] A long semaphore wait:
+--Thread 140000000001536 has waited at srv0srv.cc line 2243 for 922 seconds the semaphore:
+X-lock on RW-latch at 0x7f0000001000 created in file dict0dict.cc line 1032
+a writer (thread id 140000000005632) has reserved it in mode exclusive
+number of readers 0, waiters flag 1, lock_word: 0
+Last time write locked in file dict0stats.cc line 2215
+2026-12-24T09:35:03.578966Z 0 [ERROR] [MY-012872] [InnoDB] [FATAL] Semaphore wait has lasted > 600 seconds. We intentionally crash the server because it appears to be hung.
+2026-12-24T09:35:03.583743Z 0 [ERROR] [MY-013183] [InnoDB] Assertion failure: srv0srv.cc:2089:ib::fatal triggered thread 140000000067072
+InnoDB: We intentionally generate a memory trap.
+InnoDB: Submit a detailed bug report to http://bugs.mysql.com.
+InnoDB: If you get repeated assertion failures or crashes, even
+InnoDB: immediately after the mysqld startup, there may be
+InnoDB: corruption in the InnoDB tablespace. Please refer to
+InnoDB: http://dev.mysql.com/doc/refman/8.4/en/forcing-innodb-recovery.html
+InnoDB: about forcing recovery.
+2026-12-24T09:35:03Z UTC - mysqld got signal 6 ;
+Most likely, you have hit a bug, but this error can also be caused by malfunctioning hardware.
+BuildID[sha1]=0000000000000000000000000000000000000000
+Server Version: 8.4.13-13 Percona Server (GPL), Release '13', Revision '58f70bbe'
+
+Thread pointer: 0x0
+Attempting backtrace. You can use the following information to find out
+where mysqld died. If you see no messages after this, something went
+terribly wrong...
+stack_bottom = 0 thread_stack 0x100000
+ #0 0x7f0000001080 <unknown>
+ #1 0x7f00000010c0 _Z15my_server_abortv
+ #2 0x7f0000001100 _Z8my_abortv
+ #3 0x7f0000001140 _Z23ut_dbg_assertion_failedPKcS0_m
+ #4 0x7f0000001180 _ZN2ib5fatalD2Ev
+ #5 0x7f00000011c0 _Z24srv_error_monitor_threadv
+ #6 0x7f0000001200 <unknown>
+ #7 0x7f0000001240 <unknown>
+ #8 0x7f0000001280 <unknown>
+ #9 0x7f00000012c0 <unknown>
+ #10 0xffffffffffffffff <unknown>
+Please help us make Percona Server better by reporting any
+bugs at https://bugs.percona.com/
+
+You may download the Percona Server operations manual by visiting
+http://www.percona.com/software/percona-server/. You may find information
+in the manual which will help you identify the cause of the crash.
+Writing a core file
+2026-12-24T09:35:07.365774Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-24T09:35:07.674305Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-24T09:35:07.676821Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-24T09:35:07.676886Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 8.4.13-13) starting as process 1234
+2026-12-24T09:35:07.676891Z 0 [System] [MY-015150] [Server] Server version with update: '8.4.13.0-13'
+2026-12-24T09:35:08.024740Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-24T09:35:09.574972Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-24T09:35:09.857949Z 0 [System] [MY-010229] [Server] Starting XA crash recovery...
+2026-12-24T09:35:09.877321Z 0 [System] [MY-010232] [Server] XA crash recovery finished.
+2026-12-24T09:35:10.017457Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-24T09:35:10.017513Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-24T09:35:10.041920Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/run/mysqld/mysqlx.sock
+2026-12-24T09:35:10.042003Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '8.4.13-13'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona Server (GPL), Release '13', Revision '58f70bbe'.

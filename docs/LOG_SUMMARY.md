@@ -328,6 +328,15 @@ over the slow-operation threshold are logged, so it ranks what the log caught.
   whether a backtrace resolved), aborts and assertions, non-primary views, nodes declared
   suspected or inactive, evictions, state transfers (IST and SST) and their failures,
   desyncs, bootstraps, and a low flow-control interval.
+- **Tells apart** how a server ended: a clean stop, a crash the server recorded (with its
+  signal), an end InnoDB made itself after a hang, and an end nothing in the log records
+  (killed, or lost power).
+- **Long semaphore waits:** InnoDB's reports of threads stuck for more than 240 seconds are one
+  finding: when the first wait began, how many reports, which threads waited where, for which
+  latch and which thread held it, and any fsync the InnoDB monitor output shows outstanding
+  meanwhile. When InnoDB then ended the server ("Semaphore wait has lasted > 600 seconds") the
+  end says so. The log names latches, not why a holder kept one: the finding points at the disk,
+  the kernel log and the core file.
 - **Tells apart** a member that left cleanly from one that was lost: a lost member is
   preceded in the survivors' logs by reconnect attempts and a suspect timeout.
 - **Schema changes:** a change run with `wsrep_OSU_method=RSU` is recorded member by member,
@@ -581,7 +590,7 @@ below are as shown on the page (N and durations are filled in).
 | Any bundle | These logs do not cover a common period · Only one member's log is here · Nothing was written in this window · No problems found in this window |
 | PXC / Galera | A server stopped abnormally · A node restarted after an unclean stop · A member was lost, not shut down · A member left the cluster cleanly · A node lost the primary component · The cluster split — one side kept quorum, the other did not · The nodes did not agree on who was in the cluster · Time spent not answering queries · A rejoin needed a full SST because the gcache was too small · A full state snapshot transfer ran · A state transfer failed · A member desynced itself from the group · A new cluster was bootstrapped · Flow-control pauses are not recorded in this log |
 | Async replication | Replication stopped · Replication is still broken at the end of the log · A replica reconnected without anything saying it had disconnected · Replication lag is not recorded in this log |
-| MySQL family | A disk filled up · ProxySQL ran out of backend connections · Metadata-lock queues are not recorded in this log · N backup(s) taken (, N failed / under the global read lock) · Writes outran the redo log N times · A schema change was rolled out member by member (RSU) · A schema change reached only some members (RSU) · A schema change in TOI leaves no trace in this log · While the cluster / group was being created: … |
+| MySQL family | A server stopped abnormally · InnoDB ended a server that had hung · InnoDB threads waited up to … for a latch · A disk filled up · ProxySQL ran out of backend connections · Metadata-lock queues are not recorded in this log · N backup(s) taken (, N failed / under the global read lock) · Writes outran the redo log N times · A schema change was rolled out member by member (RSU) · A schema change reached only some members (RSU) · A schema change in TOI leaves no trace in this log · While the cluster / group was being created: … |
 | Group Replication | A member left the group and went back to accepting writes · A member has transactions the group does not, and was refused · A server restarted and never rejoined its group · The group elected a new primary · A member rebuilt itself from a clone · A member is stuck recovering and is not serving · Some of these errors are MySQL Shell testing the instance, not failures · Flow control leaves no trace in this log at all |
 | MongoDB | Acknowledged writes were rolled back and lost · The set had no primary for … · The set elected a primary · A member could not be reached by the rest of the set · A member rebuilt itself from another member's data · … fell off the end of the oplog · … was cut off from the rest of the set · Losing one secondary stalled w:majority writes … · mongodump ran … · N connection(s) refused at the connection limit · Members could not settle on a sync source · Connections to … were dropped and re-made · Index builds in this window · WiredTiger cache configured at … · Replication lag is not in this log |
 | MongoDB sharded | A shard had no primary to route writes to · A shard changed primary · The cluster's shape changed · Failed routing is not in the router's log |
@@ -654,6 +663,11 @@ below are as shown on the page (N and durations are filled in).
 
 MySQL timestamps carry their zone, so MySQL logs from servers in different time zones line
 up without configuration.
+
+The page shows every time in the zone chosen in **Settings › Appearance › Times**, the times
+inside its sentences too, and names the zone under **What happened** and **Verdict**. The log's
+own lines, the commands and the report's text keep the times as written (UTC in commands and in
+the report).
 
 Log Summary cannot correct host clock skew automatically. To shift one source, send its
 offset in seconds through the API (there is no control for it on the page):

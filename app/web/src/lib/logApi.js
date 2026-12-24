@@ -1,4 +1,4 @@
-import { parts } from './time.js'
+import { fmtTime, inZone, parts, zoneWord } from './time.js'
 // Log Summary API — several nodes' server logs read as one classified timeline.
 //
 // Same conventions as lib/pktApi.js: same-origin JSON, cookies ride along, throws an
@@ -342,6 +342,13 @@ export function logStamp(ts, decimals = 3) {
   const p = parts(new Date(ts * 1000))
   return `${pad(p.d)} ${MONTHS[p.mo]} ${logTimeOfDay(ts, decimals)}`
 }
+
+// logSay is one of the server's sentences with its UTC times in the zone the page shows, so they
+// agree with the times beside them. at is a time (epoch seconds) from the same log, for the year.
+export const logSay = (text, at) => inZone(text, at > 0 ? at * 1000 : undefined)
+// logClock is a time of day in that zone, saying so when it is UTC; logZone names the zone.
+export const logClock = (ts) => fmtTime(ts * 1000)
+export const logZone = (at) => zoneWord(at > 0 ? at * 1000 : undefined)
 
 export function logDateTime(ts, decimals = 3) {
   if (!ts) return '—'

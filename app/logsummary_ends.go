@@ -16,10 +16,7 @@ package main
 // the event sits just before the start-up, not at the last record, and says so: charging
 // the whole gap as "down" would invent hours of downtime on a server that was healthy.
 
-import (
-	"strings"
-	"time"
-)
+import "strings"
 
 const lsLabelEndedSilently = "Ended without a shutdown record"
 
@@ -31,17 +28,20 @@ const lsLabelEndedSilently = "Ended without a shutdown record"
 // the time quoted as the last record of the previous run must not be one of those.
 func lsAddUnrecordedEnds(src *lsSource, events []lsEvent) []lsEvent {
 	var out []lsEvent
-	seen := false  // any record of an earlier run in this file
-	ended := false // that run wrote Shutdown complete
-	asked := false // a shutdown was requested during that run
+	seen := false    // any record of an earlier run in this file
+	ended := false   // that run wrote Shutdown complete
+	asked := false   // a shutdown was requested during that run
+	crashed := false // that run recorded its own crash, so its end is in the log
 	for _, e := range events {
 		switch {
 		case e.Label == "Shutdown complete":
 			ended = true
 		case e.Label == "Shutdown requested":
 			asked = true
+		case lsRecordedCrash(e):
+			crashed = true
 		case strings.HasPrefix(e.Label, "Server starting"):
-			if seen && !ended && e.TS > 0 {
+			if seen && !ended && !crashed && e.TS > 0 {
 				// The start-up preamble: everything written in the few seconds before
 				// "starting as process" belongs to this start (8.4's "MySQL Server -
 				// start.", the settings it complains about, PXC's --wsrep-recover block).
@@ -64,9 +64,9 @@ func lsAddUnrecordedEnds(src *lsSource, events []lsEvent) []lsEvent {
 					Src: e.Src, TS: first.TS - 0.001, Approx: true, Line: first.Line, Time: first.Time,
 					Level: "Note", Class: lsClassCrash, Sev: lsSevBad,
 					Label: lsLabelEndedSilently, State: lsStateDown,
-					Detail:  "the previous run's last record was at " + lsStamp(lastTS) + "; it was killed or lost power after that, and nothing says exactly when",
-					Message: "mysqld started again at " + lsStamp(first.TS) + " with no shutdown record before it",
-					Meaning: "A clean stop always writes `Shutdown complete`. The previous process was killed (SIGKILL, the OOM killer) or lost power: none of them can write anything. A quiet server writes nothing for hours, so the log cannot say when it ended, only that its last record before this start-up was at " + lsStamp(lastTS) + ".",
+					Detail:  "the previous run's last record was at " + lsClock(lastTS) + "; it was killed or lost power after that, and nothing says exactly when",
+					Message: "mysqld started again at " + lsClock(first.TS) + " with no shutdown record before it",
+					Meaning: "A clean stop always writes `Shutdown complete`. The previous process was killed (SIGKILL, the OOM killer) or lost power: none of them can write anything. A quiet server writes nothing for hours, so the log cannot say when it ended, only that its last record before this start-up was at " + lsClock(lastTS) + ".",
 				}
 				if asked {
 					// It was told to stop and never said it had. That is a stop that did not
@@ -75,12 +75,13 @@ func lsAddUnrecordedEnds(src *lsSource, events []lsEvent) []lsEvent {
 					ev.Class, ev.Sev = lsClassShutdown, lsSevWarn
 					ev.Label = "Shutdown did not finish"
 					ev.Message = "mysqld was asked to stop and started again with no `Shutdown complete` in between"
-					ev.Meaning = "A shutdown was requested and never completed: the process was killed while stopping (a container's grace period, a service timeout) or the host went down. Its last record before the restart was at " + lsStamp(lastTS) + "."
+					ev.Meaning = "A shutdown was requested and never completed: the process was killed while stopping (a container's grace period, a service timeout) or the host went down. Its last record before the restart was at " + lsClock(lastTS) + "."
 				}
 				out = append(out[:at], append([]lsEvent{ev}, out[at:]...)...)
 			}
 			ended = false
 			asked = false
+			crashed = false
 		}
 		// Only what shows an earlier RUN counts. The records before a first start-up on a
 		// new data directory are the initialisation (a temporary password, its own
@@ -100,10 +101,3 @@ func lsAddUnrecordedEnds(src *lsSource, events []lsEvent) []lsEvent {
 
 // lsPreamble is how long before "starting as process" a record still belongs to that start.
 const lsPreamble = 5.0
-
-func lsStamp(ts float64) string {
-	if ts <= 0 {
-		return "an unknown time"
-	}
-	return time.Unix(int64(ts), 0).UTC().Format("15:04:05")
-}

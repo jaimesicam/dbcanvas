@@ -85,6 +85,11 @@ warn | unavailable | Time spent not answering queries
 warn | gr-election | The group elected a new primary once
 info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
+## i01-hang-semaphore
+bad | crash | InnoDB ended a server that had hung
+bad | innodb-long-waits | InnoDB threads waited up to 15.4 min for a latch
+warn | unavailable | Time spent not answering queries
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## k01-bootstrap
 bad | disjoint | These logs do not cover a common period
 bad | pxcop-probe-restart | A member was shut down while it had no primary component — on Kubernetes that is the liveness probe, not an operator

@@ -13,7 +13,7 @@ import { StatementsHere } from '../components/dbx/OpenInExplorer.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
 import { Button } from '../components/ui.jsx'
-import { logApi, SEV_TEXT, SEV_MARK, SEV_LABEL, CLASS_LABEL, logStamp, nodeFill } from '../lib/logApi.js'
+import { logApi, SEV_TEXT, SEV_MARK, SEV_LABEL, CLASS_LABEL, logStamp, logSay, logClock, logZone, nodeFill } from '../lib/logApi.js'
 import { sendToScratchboard } from '../lib/scratch/bus.js'
 
 // ---------------------------------------------------------------- claim kinds
@@ -336,6 +336,7 @@ export function LineExplain({ note, pinned, bundle, src, lineText, onFinding }) 
   }
   const source = bundle.sources.find((s) => s.idx === src)
   const name = source?.node || ''
+  const at = source?.firstTs
   const findings = (note.cited || [])
   const a = note.absent
   const lines = []
@@ -356,8 +357,8 @@ export function LineExplain({ note, pinned, bundle, src, lineText, onFinding }) 
         <div className="space-y-1 rounded-md border-2 border-dashed border-status-warn/70 bg-status-warn/[0.06] p-2">
           <div className="text-[10px] font-semibold uppercase tracking-wide text-status-warn">⌀ Absent just before this line</div>
           <div className="text-sm font-semibold text-fg">{a.label}</div>
-          {a.reading && <p className="text-fg">{a.reading}</p>}
-          {a.meaning && <p className="text-fg/80">{a.meaning}</p>}
+          {a.reading && <p className="text-fg">{logSay(a.reading, at)}</p>}
+          {a.meaning && <p className="text-fg/80">{logSay(a.meaning, at)}</p>}
           {a.alternatives?.length > 0 && (
             <div>
               <div className="mb-0.5 font-semibold text-muted">What could have ended it</div>
@@ -382,10 +383,10 @@ export function LineExplain({ note, pinned, bundle, src, lineText, onFinding }) 
         </div>
       )}
       <div className="text-sm font-semibold text-fg">{note.label}</div>
-      {note.meaning && <p className="text-fg/90">{note.meaning}</p>}
+      {note.meaning && <p className="text-fg/90">{logSay(note.meaning, at)}</p>}
       {note.reading && (
         <p className="rounded-md border-l-2 border-primary bg-primary/[0.06] px-2 py-1 text-fg">
-          <span className="font-semibold">Here: </span>{note.reading}
+          <span className="font-semibold">Here: </span>{logSay(note.reading, at)}
         </p>
       )}
       {note.why && <p className="text-muted">{note.why}</p>}
@@ -454,7 +455,7 @@ export function Story({ incidents, sources, onOpen, onHover, quiet }) {
     <div className="rounded-xl border bg-surface">
       <div className="border-b px-4 py-3">
         <div className="text-sm font-semibold text-fg">What happened</div>
-        <div className="text-xs text-muted">One line per incident, in order. Each is built from records you can open: click one for its steps.</div>
+        <div className="text-xs text-muted">One line per incident, in order. Each is built from records you can open: click one for its steps. Times: {logZone(incidents[0].from)}.</div>
       </div>
       <ol className="divide-y">
         {incidents.map((inc) => (
@@ -467,10 +468,10 @@ export function Story({ incidents, sources, onOpen, onHover, quiet }) {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-fg">{inc.title}</span>
+                  <span className="text-sm font-semibold text-fg">{logSay(inc.title, inc.from)}</span>
                   <ClaimBadge kind={inc.kind} confidence={inc.confidence} />
                 </span>
-                <span className="mt-0.5 block text-xs text-fg/80">{inc.summary}</span>
+                <span className="mt-0.5 block text-xs text-fg/80">{logSay(inc.summary, inc.from)}</span>
                 <span className="mt-1 flex flex-wrap gap-1">
                   {inc.sources.map((i) => (
                     <span key={i} className="flex items-center gap-1 text-[10px] text-muted">
@@ -508,7 +509,7 @@ export function IncidentPanel({ inc, sources, onOpenLine, onFinding, onClose, on
         <span className={`font-bold ${SEV_TEXT[inc.sev]}`}>{SEV_MARK[inc.sev]}</span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-fg">{inc.title}</span>
+            <span className="text-sm font-semibold text-fg">{logSay(inc.title, inc.from)}</span>
             <ClaimBadge kind={inc.kind} confidence={inc.confidence} />
           </div>
           <div className="font-mono text-[11px] text-muted">{span(inc.from, inc.to)}{dur(inc.to - inc.from) ? ` · ${dur(inc.to - inc.from)}` : ''}</div>
@@ -528,7 +529,7 @@ export function IncidentPanel({ inc, sources, onOpenLine, onFinding, onClose, on
                 <span className={`font-semibold ${st.kind === 'absent' ? 'text-status-warn' : SEV_TEXT[st.sev] === 'text-muted' ? 'text-fg' : SEV_TEXT[st.sev]}`}>
                   {st.kind === 'absent' ? '⌀ ' : ''}{st.label}
                 </span>
-                {st.text && <span className="block text-fg/80">{st.text}</span>}
+                {st.text && <span className="block text-fg/80">{logSay(st.text, st.ts)}</span>}
               </span>
               <span className="shrink-0 font-mono text-muted">{st.kind === 'absent' ? 'before ' : ''}line {st.line} →</span>
             </button>
@@ -579,7 +580,7 @@ export function IncidentPanel({ inc, sources, onOpenLine, onFinding, onClose, on
         {confirms?.length > 0 && (
           <div className="mt-2 rounded-md border border-accent/40 bg-accent/[0.06] px-2 py-1 text-[11px]">
             <span className="mr-1 rounded bg-accent/15 px-1 font-semibold text-accent">DBCanvas</span>
-            Confirmed by what DBCanvas did: {confirms.map((c) => `${c.title} at ${new Date(c.at * 1000).toISOString().slice(11, 19)} UTC${c.actor ? ` (by ${c.actor})` : ''}`).join('; ')}.
+            Confirmed by what DBCanvas did: {confirms.map((c) => `${c.title} at ${logClock(c.at)}${c.actor ? ` (by ${c.actor})` : ''}`).join('; ')}.
             <span className="text-muted"> The reading above is the logs' own; this only says it matches.</span>
           </div>
         )}
@@ -670,7 +671,7 @@ export function ReproPanel({ repro, onClose, onOpenLine, incident, bundleId, onO
                     </div>
                     <div className="mt-1"><CopyLine text={a.cmd} /></div>
                     {a.undo && a.hold > 0 && <div className="mt-1 flex items-center gap-2 text-muted">then, after {Math.round(a.hold)} s:<div className="flex-1"><CopyLine text={a.undo} /></div></div>}
-                    <p className="mt-1 text-fg/80">{a.why}</p>
+                    <p className="mt-1 text-fg/80">{logSay(a.why, a.atTs)}</p>
                     {a.expect?.length > 0 && (
                       <div className="mt-1 text-[11px]"><span className="font-semibold text-muted">Expect: </span>{a.expect.join(' · ')}</div>
                     )}
@@ -696,7 +697,7 @@ export function ReproPanel({ repro, onClose, onOpenLine, incident, bundleId, onO
             <div className="font-semibold text-muted">Build the lab in DBCanvas</div>
             <CopyLine text={repro.up} />
             <div className="font-semibold text-muted">Assumptions</div>
-            <ul className="list-disc space-y-0.5 pl-5">{repro.assumptions.map((x) => <li key={x}>{x}</li>)}</ul>
+            <ul className="list-disc space-y-0.5 pl-5">{repro.assumptions.map((x) => <li key={x}>{logSay(x, repro.actions[0]?.atTs)}</li>)}</ul>
           </div>
         )}
         {tab === 'sim' && (
@@ -925,7 +926,6 @@ const RUN_PHASES = [
   ['settle-after', 'Let it recover'], ['collect', 'Collect its logs'], ['match', 'Compare'],
 ]
 const RUNNABLE = new Set(['kill', 'stop', 'restart', 'start', 'freeze', 'stopapplier', 'ftwrl', 'partition', 'switchover'])
-const clockOf = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 // RunInDBCanvas carries Generate's plan out on a lab DBCanvas builds for it, and puts the
 // lab's records beside the original's. It acts only on the stack it builds.
@@ -996,7 +996,7 @@ function RunInDBCanvas({ repro, incident, bundleId, onOpenLine, onOpenBundle }) 
     <div className="space-y-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold text-fg">Lab {run.stack}</span>
-        <span className="text-muted">started {clockOf(run.started)}</span>
+        <span className="text-muted">started {logClock(run.started)}</span>
         {run.done && !run.error && <span className="text-muted">· the lab stays up until its lifetime ends; remove it in Stacks when you are done</span>}
       </div>
       <ol className="flex flex-wrap gap-1">
@@ -1019,7 +1019,7 @@ function RunInDBCanvas({ repro, incident, bundleId, onOpenLine, onOpenBundle }) 
                 <span>{a.isUndo ? `end of ${a.do}` : a.do}</span>
                 {a.manual ? <span className="text-status-warn">left out</span>
                   : a.err ? <span className="text-status-crit">failed: {a.err}</span>
-                    : a.ran ? <span className="text-status-ok">done {clockOf(a.ran)}</span> : <span className="text-muted">waiting</span>}
+                    : a.ran ? <span className="text-status-ok">done {logClock(a.ran)}</span> : <span className="text-muted">waiting</span>}
               </li>
             ))}
           </ul>
@@ -1069,7 +1069,7 @@ function RunInDBCanvas({ repro, incident, bundleId, onOpenLine, onOpenBundle }) 
       <details>
         <summary className="cursor-pointer text-muted">Run log ({run.log?.length || 0})</summary>
         <ul className="mt-1 space-y-0.5 font-mono text-[11px]">
-          {(run.log || []).map((l, i) => <li key={i} className={l.err ? 'text-status-crit' : ''}>{clockOf(l.ts)} {l.text}</li>)}
+          {(run.log || []).map((l, i) => <li key={i} className={l.err ? 'text-status-crit' : ''}>{logClock(l.ts)} {l.text}</li>)}
         </ul>
       </details>
       {err && <p className="text-status-crit">{err}</p>}

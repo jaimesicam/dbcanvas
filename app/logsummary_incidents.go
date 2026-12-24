@@ -228,7 +228,9 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 	var out []lsIncident
 	for i, g := range groups {
 		// The lead: worst first, then the most specific claim (inferred over recorded, since
-		// an inference is the reading that explains the records), then the earliest.
+		// an inference is the reading that explains the records; a server's end does too, also
+		// when its own log records it), then the earliest.
+		explains := func(f lsFinding) bool { return f.Kind == "inferred" || f.ID == "crash" }
 		lead := g.members[0].f
 		// Some findings are the point of any incident they are in, whatever came first: two
 		// primaries is the story; the crash and the failover that led to it are its steps.
@@ -242,7 +244,7 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 				break
 			}
 			if lsSevRank[m.f.Sev] > lsSevRank[lead.Sev] ||
-				(lsSevRank[m.f.Sev] == lsSevRank[lead.Sev] && m.f.Kind == "inferred" && lead.Kind != "inferred") {
+				(lsSevRank[m.f.Sev] == lsSevRank[lead.Sev] && explains(m.f) && !explains(lead)) {
 				lead = m.f
 			}
 		}
@@ -330,6 +332,9 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 		}
 		inc.Title = lsIncidentTitle(b, lead, inc)
 		inc.Summary = lsFirstSentence(lead.Detail)
+		if ends := lsHangEnds(b, inc); lead.ID == "crash" && ends != "" {
+			inc.Summary = ends // the finding tells every such end in the bundle
+		}
 		// An incident that is only a change of primary, and the change was asked for, is a
 		// switchover: say so, rather than the count the finding gives for the whole bundle.
 		if lsOnlyPrimaryChange(inc.Findings) {
@@ -403,9 +408,27 @@ func lsIncidentTitle(b *lsBundle, lead lsFinding, inc lsIncident) string {
 	}
 	who := strings.Join(names, ", ")
 	killed, restarted := "", ""
+	how := "ended without a shutdown (killed or lost power)"
 	for _, st := range inc.Steps {
 		if st.Kind == "absent" && st.Label == lsLabelEndedSilently {
+			killed, how = lsNode(b, st.Src), "ended without a shutdown (killed or lost power)"
+		}
+		for _, e := range b.Events {
+			if e.No != st.Ev || killed != "" || !lsRecordedCrash(e) {
+				continue
+			}
 			killed = lsNode(b, st.Src)
+			switch sig := strings.TrimPrefix(st.Label, "Server crashed — "); {
+			case e.hang:
+				how = "was ended by InnoDB itself after a hang"
+				if s := lsHangSignal(b, e); s != "" {
+					how += " (" + s + ")"
+				}
+			case sig != st.Label:
+				how = "crashed (" + sig + ")"
+			default:
+				how = "crashed"
+			}
 		}
 		if killed != "" && lsNode(b, st.Src) == killed && lsIsStart(st.Label) {
 			restarted = "and started again"
@@ -413,7 +436,7 @@ func lsIncidentTitle(b *lsBundle, lead lsFinding, inc lsIncident) string {
 	}
 	switch {
 	case killed != "":
-		t := killed + " ended without a shutdown (killed or lost power)"
+		t := killed + " " + how
 		if restarted != "" {
 			t += " " + restarted
 		}

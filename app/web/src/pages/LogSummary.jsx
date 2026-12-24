@@ -7,7 +7,7 @@ import {
   logApi, SEVS, SEV_LABEL, SEV_TEXT, SEV_ROW, SEV_CARD, SEV_MARK, SEV_FILL,
   CLASS_LABEL, STATE_TEXT, STATE_SEV, STATE_SHORT, WRITER_STATES, ENGINE_LABEL, FLAVOUR_LABEL,
   nodeFill, nodeTint, nodeEdge, nodeEdgeSoft, NODE_SLOTS,
-  logTimeOfDay, logStamp, logDateTime, logISO, logDur, logBytes,
+  logTimeOfDay, logStamp, logDateTime, logSay, logClock, logZone, logISO, logDur, logBytes,
 } from '../lib/logApi.js'
 import { TOOL_HELP, MORE_HELP } from '../lib/help.js'
 import { useHandoff } from '../lib/handoff.js'
@@ -185,7 +185,7 @@ export default function LogSummary() {
   useEffect(() => {
     if (!id || !bundle) { setPageCommands('#diagnose/logs', []); return undefined }
     const cmds = []
-    incidents.forEach((inc) => cmds.push({ id: `inc.${inc.id}`, label: `Log Summary: open ${inc.title}`, hint: `${inc.id} · ${new Date(inc.from * 1000).toISOString().slice(11, 19)} UTC`, icon: 'Logs', find: `incident ${inc.findings.join(' ')}` }))
+    incidents.forEach((inc) => cmds.push({ id: `inc.${inc.id}`, label: `Log Summary: open ${inc.title}`, hint: `${inc.id} · ${logClock(inc.from)}`, icon: 'Logs', find: `incident ${inc.findings.join(' ')}` }))
     if (incident) cmds.push({ id: 'generate', label: `Log Summary: Generate for “${incident.title}”`, hint: 'Reproduce it: steps, lab, sim, runbook (g)', icon: 'Play', find: 'reproduce run lab' })
     ;(bundle.sources || []).forEach((src) => cmds.push({ id: `node.${src.idx}`, label: `Log Summary: events of ${src.node || src.name} only`, hint: src.name, icon: 'Server', find: 'node filter source lane' }))
     cmds.push({ id: 'node.all', label: 'Log Summary: events of every node', hint: '', icon: 'Server', find: 'node filter clear all' })
@@ -1098,7 +1098,7 @@ export function Verdict({ findings, onGo, from, to, onClear, id, sources, onOpen
   if (!findings?.length) return null
   const subtitle = narrowed
     ? `${inWindow.length} of ${findings.length - always.length} dated conclusion(s) touch the window you selected on the timeline.`
-    : 'What the logs add up to — worst first. Every line here rests on records you can open.'
+    : `What the logs add up to — worst first. Every line here rests on records you can open. Times: ${logZone(findings.find((f) => f.at > 0)?.at)}.`
   return (
     <Card
       title="Verdict"
@@ -1126,7 +1126,7 @@ export function Verdict({ findings, onGo, from, to, onClear, id, sources, onOpen
               <span className={`text-xs font-bold ${SEV_TEXT[f.sev]}`}>
                 {SEV_MARK[f.sev]} {SEV_LABEL[f.sev]}
               </span>
-              <span className="text-sm font-semibold text-fg">{f.title}</span>
+              <span className="text-sm font-semibold text-fg">{logSay(f.title, f.at)}</span>
               <ClaimBadge kind={f.kind} confidence={f.confidence} />
               {f.at > 0 && (
                 <button className="ml-auto text-[11px] text-muted underline hover:text-fg"
@@ -1135,8 +1135,8 @@ export function Verdict({ findings, onGo, from, to, onClear, id, sources, onOpen
                 </button>
               )}
             </div>
-            <p className="mt-1 text-xs text-fg/90">{f.detail}</p>
-            {f.advice && <p className="mt-1 text-xs text-muted">{f.advice}</p>}
+            <p className="mt-1 text-xs text-fg/90">{logSay(f.detail, f.at)}</p>
+            {f.advice && <p className="mt-1 text-xs text-muted">{logSay(f.advice, f.at)}</p>}
             <ReadingExtras f={f} id={id} sources={sources || []} onOpenLine={onOpenLine} onEvidence={onEvidence} />
           </div>
         ))}
@@ -1160,11 +1160,11 @@ export function Verdict({ findings, onGo, from, to, onClear, id, sources, onOpen
                   <span className={`text-xs font-bold ${SEV_TEXT[f.sev]}`}>
                     {SEV_MARK[f.sev]} {SEV_LABEL[f.sev]}
                   </span>
-                  <span className="text-sm font-semibold text-fg">{f.title}</span>
+                  <span className="text-sm font-semibold text-fg">{logSay(f.title, f.at)}</span>
                   <ClaimBadge kind={f.kind} confidence={f.confidence} />
                 </div>
-                <p className="mt-1 text-xs text-fg/90">{f.detail}</p>
-                {f.advice && <p className="mt-1 text-xs text-muted">{f.advice}</p>}
+                <p className="mt-1 text-xs text-fg/90">{logSay(f.detail, f.at)}</p>
+                {f.advice && <p className="mt-1 text-xs text-muted">{logSay(f.advice, f.at)}</p>}
               </div>
             ))}
           </div>
@@ -1207,7 +1207,7 @@ function WatcherStrip({ series, from, to, width }) {
   const x = (t) => ((Math.min(to, Math.max(from, t)) - from) / width) * 100
   const fill = (p) => (p.state && p.state !== 'running' ? 'bg-status-crit/40' : /primary|master|leader|writer/i.test(p.role || '') ? 'bg-accent/60' : p.role ? 'bg-accent/25' : 'bg-surface2')
   const line = pts.filter((p) => p.qps != null).map((p) => `${x(p.at)},${10 - ((p.qps || 0) / maxQ) * 9}`).join(' ')
-  const tip = (p) => `DBCanvas watcher ${new Date(p.at * 1000).toISOString().slice(11, 19)} UTC · ${p.state || 'running'}${p.role ? `, ${p.role}` : ''}` +
+  const tip = (p) => `DBCanvas watcher ${logClock(p.at)} · ${p.state || 'running'}${p.role ? `, ${p.role}` : ''}` +
     `${p.lag != null ? `, lag ${p.lag}s` : ''}${p.qps != null ? `, ${p.qps} QPS` : ''}${p.problems ? `, ${p.problems} problem(s)` : ''}`
   return (
     <div className="relative mt-0.5 h-2.5 overflow-hidden rounded-sm border border-accent/40" title="What the DBCanvas watcher saw: role (shade), QPS (line). Hover a stretch for its sample.">
@@ -1239,7 +1239,7 @@ function SimStrip({ run, from, width }) {
         <polyline points={line} fill="none" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-accent" />
         {pts.filter((p) => p.errs > 0).map((p) => (
           <line key={p.t} x1={x(p.t)} x2={x(p.t)} y1="0" y2="10" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-status-crit">
-            <title>{`${new Date(p.t * 1000).toISOString().slice(11, 19)} UTC · ${p.errs} error(s), ${Math.round(p.thr)} ops/s, p99 ${p.p99} ms`}</title>
+            <title>{`${logClock(p.t)} · ${p.errs} error(s), ${Math.round(p.thr)} ops/s, p99 ${p.p99} ms`}</title>
           </line>
         ))}
       </svg>
@@ -1338,7 +1338,7 @@ export function Swimlane({ timeline, sources, first, onSelect, onPick, incidents
             {layer.filter((it) => it.at >= from && it.at <= to).map((it, i) => {
               const did = ['action', 'switchover', 'drill', 'deploy'].includes(it.kind)
               return (
-                <div key={i} title={`${new Date(it.at * 1000).toISOString().slice(11, 19)} UTC · ${it.title}${it.actor ? ` (by ${it.actor})` : ''}${it.detail ? ` — ${it.detail}` : ''}`}
+                <div key={i} title={`${logClock(it.at)} · ${it.title}${it.actor ? ` (by ${it.actor})` : ''}${it.detail ? ` — ${it.detail}` : ''}`}
                   className={`absolute bottom-0.5 top-3 w-1.5 -translate-x-1/2 rounded-sm border border-accent ${did ? 'bg-accent' : 'bg-bg'}`}
                   style={{ left: `${((it.at - from) / width) * 100}%` }} />
               )
@@ -1414,7 +1414,7 @@ export function Swimlane({ timeline, sources, first, onSelect, onPick, incidents
                 )}
                 {/* absent records: a dashed marker where a record would be */}
                 {incidents.flatMap((inc) => inc.steps.filter((st) => st.kind === 'absent' && st.src === src.idx)).map((st, i) => (
-                  <div key={`g${i}`} title={`⌀ ${st.label}${st.text ? `: ${st.text}` : ''}`}
+                  <div key={`g${i}`} title={`⌀ ${st.label}${st.text ? `: ${logSay(st.text, st.ts)}` : ''}`}
                     className="absolute inset-y-[-2px] z-[2] w-0 border-l-2 border-dashed border-status-warn"
                     style={{ left: `${((st.ts - from) / width) * 100}%` }} />
                 ))}
@@ -1808,10 +1808,10 @@ export function EventDetail({ e, bundle, id, first, onOpenLine }) {
       </div>
 
       <div className="text-sm font-semibold text-fg">{e.label}</div>
-      {e.meaning && <p className="text-xs text-muted">{e.meaning}</p>}
+      {e.meaning && <p className="text-xs text-muted">{logSay(e.meaning, e.ts)}</p>}
       {e.reading && (
         <p className="rounded-md border-l-2 border-primary bg-primary/[0.06] px-2 py-1 text-xs text-fg">
-          <span className="font-semibold">Here: </span>{e.reading}
+          <span className="font-semibold">Here: </span>{logSay(e.reading, e.ts)}
         </p>
       )}
       {e.alternatives?.length > 0 && (

@@ -112,7 +112,7 @@ A ready Kubeadm cluster can now get Cilium as its pod network, beside Calico and
 
 A download in Pager Panic's systems check goes on for as long as data arrives and shows how far each node is. A Kubeadm cluster that is not ready in time says what it waited for, what its nodes and pods showed, and what to try.
 
-Fixed: on newly deployed Valkey nodes, a role changed by Sentinel is written to the configuration file, so it outlasts a restart. The members of Valkey with Sentinel are no longer called shards of a cluster. The Query Runner opens on the second of the first error, and reads a lock wait timeout against the limit the sessions had. The lifetime menu opens over the Infrastructure Library, a long path in Recent activity stays inside its card, and Cluster Cadet's terminal tabs keep the nodes' names beside a lesson.
+Fixed: Log Summary tells a server that InnoDB ended itself after a hang, and one that crashed, as that and no longer as killed or without power; long semaphore waits are a finding with who waited, for what and behind whom; and the times in its sentences are in the zone the page shows. On newly deployed Valkey nodes, a role changed by Sentinel is written to the configuration file, so it outlasts a restart. The members of Valkey with Sentinel are no longer called shards of a cluster. The Query Runner opens on the second of the first error, and reads a lock wait timeout against the limit the sessions had. The lifetime menu opens over the Infrastructure Library, a long path in Recent activity stays inside its card, and Cluster Cadet's terminal tabs keep the nodes' names beside a lesson.
 </details>
 
 <details>

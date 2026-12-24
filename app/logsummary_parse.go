@@ -153,10 +153,10 @@ var lsMySQLHeader = regexp.MustCompile(
 // cannot be caught, so no handler runs and no such block is ever written. A process
 // vanishing and a process crashing are different events and only one of them writes this.
 //
-// Both timestamp forms are matched: MySQL 8 writes RFC3339 with a Z, older builds write
-// `YYMMDD HH:MM:SS`, and the " UTC " is absent in some.
+// Three timestamp forms are matched: MySQL 8 writes RFC3339 with a Z, 5.7 the time of day
+// alone, older builds `YYMMDD HH:MM:SS`, and the " UTC " is absent in some.
 var lsCrashHeader = regexp.MustCompile(
-	`^(\d{4}-\d{2}-\d{2}T[\d:.]+Z|\d{6}\s+\d{1,2}:\d{2}:\d{2})\s+(?:UTC\s+)?-+\s+(mysqld got .*)$`)
+	`^(\d{4}-\d{2}-\d{2}T[\d:.]+Z|(?:\d{6}\s+)?\d{1,2}:\d{2}:\d{2})\s+(?:UTC\s+)?-+\s+(mysqld got .*)$`)
 
 // lsOrphanHeaders are untimestamped lines that nevertheless start a record of their own.
 //
@@ -224,6 +224,11 @@ func lsFoldMySQL(data string) []lsRecord {
 				Text: strings.TrimSpace(m[2])}
 			if ts, err := time.Parse(time.RFC3339Nano, m[1]); err == nil {
 				rec.TS = float64(ts.UnixNano()) / 1e9
+				if rec.TS < lastTS && lastTS-rec.TS < 1 {
+					// Whole seconds: the records just above it, written in the same second
+					// with a fraction, are what led to it and must not sort after it.
+					rec.TS = lastTS
+				}
 				lastTS = rec.TS
 			} else {
 				// The legacy stamp has no zone and no year separator worth guessing at.
@@ -344,6 +349,7 @@ type lsEvent struct {
 	// Settled says pasted host evidence decided what ended a silent run: oom, sigkill,
 	// stop-timeout, stop, or not-systemd. Empty while it is still an inference.
 	Settled string `json:"settled,omitempty"`
+	hang    bool   // part of the end InnoDB makes of a hung server (logsummary_hang.go)
 }
 
 // lsSignature is what makes two records "the same thing again". It deliberately excludes

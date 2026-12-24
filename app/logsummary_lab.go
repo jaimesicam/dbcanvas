@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -218,6 +219,11 @@ func lsFindSimilar(engine string, inc lsIncident, skipCase string) []lsSimilar {
 		}
 		best := lsSimilar{}
 		for _, li := range c.Incidents {
+			// A server that InnoDB ended after a hang and one that was killed restart with the
+			// same records: what they share says nothing about what was done.
+			if have[lsLabelHangEnd] != slices.Contains(li.Labels, lsLabelHangEnd) {
+				continue
+			}
 			shared := 0
 			union := map[string]bool{}
 			var missing []string

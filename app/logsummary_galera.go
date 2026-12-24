@@ -1171,7 +1171,7 @@ func lsIsNoise(text string) bool {
 // conflict inside a group would be reported as a broken asynchronous replica, naming a
 // channel nobody configured. The GR rules that claim a shared code all require
 // "group_replication_" in the record, so they never steal a genuine asynchronous one.
-var lsMySQLRules = append(append(append([]lsRule{}, lsGroupRules...), lsReplRules...), lsGaleraRules...)
+var lsMySQLRules = append(append(append(append([]lsRule{}, lsHangRules...), lsGroupRules...), lsReplRules...), lsGaleraRules...)
 
 // lsClassifyMySQL turns one folded record into an event, or reports that it is noise.
 func lsClassifyMySQL(r lsRecord) (lsEvent, bool) {

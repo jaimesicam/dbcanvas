@@ -1199,7 +1199,7 @@ func TestLogSummaryPatroniSwitchoverAndKill(t *testing.T) {
 	}
 	for _, e := range b.Events {
 		if lsNode(b, e.Src) == "patroni-2" && e.Label == "Promoted — new timeline" {
-			t.Errorf("patroni-1's promotion at %s is read as patroni-2's", lsStamp(e.TS))
+			t.Errorf("patroni-1's promotion at %s is read as patroni-2's", lsClock(e.TS))
 		}
 	}
 	// The switchover's rewind of patroni-1 found nothing to undo: only patroni-2 diverged.

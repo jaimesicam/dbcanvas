@@ -72,11 +72,31 @@ export function fmtShort(v, { seconds = false, z = mode } = {}) {
   return `${p.d} ${MONTHS[p.mo]} ${pad(p.h)}:${pad(p.mi)}${seconds ? `:${pad(p.s)}` : ''}${suffix(z)}`
 }
 
-// inZone is a sentence from the server with its UTC times ("14:05 UTC", "2026-12-23T14:05:00Z") in the
-// zone the page shows.
+// zoneWord names the zone the page shows, as it was at a time: "UTC", or "your time, UTC+08:00".
+export const zoneWord = (at = Date.now()) => {
+  if (mode === 'utc') return 'UTC'
+  const m = -new Date(at).getTimezoneOffset()
+  const two = (n) => pad(Math.floor(n))
+  return `your time, UTC${m < 0 ? '−' : '+'}${two(Math.abs(m) / 60)}:${two(Math.abs(m) % 60)}`
+}
+
+// near is the date a day and month without a year stand for: the one closest to now.
+function near(day, hms, now) {
+  const y = new Date(now).getUTCFullYear()
+  const all = [y - 1, y, y + 1].map((n) => new Date(`${n}-${pad(MONTHS.indexOf(day.slice(-3)) + 1)}-${pad(parseInt(day, 10))}T${hms}Z`)).filter((d) => !Number.isNaN(d.getTime()))
+  return all.sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0]
+}
+
+// inZone is a sentence from the server with its UTC times ("14:05 UTC", "24 Dec 14:05:00 UTC",
+// "2026-12-23T14:05:00Z") in the zone the page shows. A time without a date or a year is taken
+// near now, which a caller whose times are older gives.
 export function inZone(text, now = Date.now()) {
   if (mode === 'utc' || !text) return text
-  return String(text).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, (t) => fmtDateTime(t)).replace(/(\d{4}-\d\d-\d\d )?(\d\d:\d\d)(:\d\d)? UTC/g, (all, day, hm, s) => {
+  return String(text).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, (t) => fmtDateTime(t)).replace(/(\d{4}-\d\d-\d\d |\d\d? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) )?(\d\d:\d\d)(:\d\d)? UTC/g, (all, day, hm, s) => {
+    if (day && !/^\d{4}/.test(day)) {
+      const n = near(day.trim(), `${hm}${s || ':00'}`, now)
+      return n ? `${pad(parts(n).d)} ${MONTHS[parts(n).mo]} ${fmtTime(n, { seconds: !!s })}` : all
+    }
     const d = new Date(`${day ? day.trim() : new Date(now).toISOString().slice(0, 10)}T${hm}${s || ':00'}Z`)
     return Number.isNaN(d.getTime()) ? all : (day ? fmtDateTime : fmtTime)(d, { seconds: !!s })
   })

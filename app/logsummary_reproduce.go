@@ -231,6 +231,24 @@ func lsReproduce(b *lsBundle, inc lsIncident) lsRepro {
 			}
 			r.Assumptions = append(r.Assumptions, fmt.Sprintf("When %s was killed is not recorded, only bounded: %s. The plan kills it at the later bound.", node, bound))
 			add(a)
+		case e != nil && e.hang:
+			// InnoDB ended a hung server: a signal would write the same end and none of the
+			// hang, and what held the waits up is not in the log.
+			if st.Label == lsLabelHangEnd {
+				r.Assumptions = append(r.Assumptions, "InnoDB ended "+node+" because its threads hung, and the log does not say on what: the plan has no action for it. A disk that stops answering for longer than the limit gives the same records.")
+			}
+		case e != nil && strings.HasPrefix(st.Label, "Server crashed — signal "):
+			a := lsAction{AtTS: st.TS, Node: node, Do: "kill", Steps: []int{st.Ev},
+				Cmd: fmt.Sprintf("kill -9 $(pidof %s)", proc),
+				Why: "The log records a crash (" + strings.TrimPrefix(st.Label, "Server crashed — ") + ") before the restart. SIGKILL ends the process as abruptly and the others see the same; it writes no crash block, and what raised the signal is not in the plan."}
+			for _, nx := range steps[i+1:] {
+				if nx.Src == st.Src && lsIsStart(nx.Label) {
+					a.Hold, a.Undo = nx.TS-st.TS, "systemctl start "+unit
+					a.Steps = append(a.Steps, nx.Ev)
+					break
+				}
+			}
+			add(a)
 		case st.Kind == "absent" && st.Label == "Shutdown did not finish":
 			add(lsAction{AtTS: st.TS, Node: node, Do: "kill", Cmd: fmt.Sprintf("kill -9 $(pidof %s)", proc),
 				Why: "A stop was asked for and never finished: killed while stopping.", Steps: []int{st.Ev}})

@@ -203,16 +203,16 @@ func lsSettleWithHost(b *lsBundle) {
 		}
 		switch {
 		case oom != nil:
-			e.Reading = fmt.Sprintf("Settled by the pasted kernel log: the OOM killer killed %s at %s.", oom.Detail, lsStamp(oom.TS))
+			e.Reading = fmt.Sprintf("Settled by the pasted kernel log: the OOM killer killed %s at %s.", oom.Detail, lsClock(oom.TS))
 			e.Settled = "oom"
 		case stopTO != nil:
-			e.Reading = fmt.Sprintf("Settled by the pasted journal: systemd stopped it, the stop timed out at %s, and systemd killed it.", lsStamp(stopTO.TS))
+			e.Reading = fmt.Sprintf("Settled by the pasted journal: systemd stopped it, the stop timed out at %s, and systemd killed it.", lsClock(stopTO.TS))
 			e.Settled = "stop-timeout"
 		case kill != nil:
-			e.Reading = fmt.Sprintf("Settled by the pasted journal: systemd saw it killed by SIGKILL at %s, outside a stop (a `kill -9`, a tool, or an OOM kill the kernel log would name).", lsStamp(kill.TS))
+			e.Reading = fmt.Sprintf("Settled by the pasted journal: systemd saw it killed by SIGKILL at %s, outside a stop (a `kill -9`, a tool, or an OOM kill the kernel log would name).", lsClock(kill.TS))
 			e.Settled = "sigkill"
 		case stop != nil:
-			e.Reading = fmt.Sprintf("The pasted journal shows systemd stopping it at %s, and the database never wrote that the stop finished: killed while stopping.", lsStamp(stop.TS))
+			e.Reading = fmt.Sprintf("The pasted journal shows systemd stopping it at %s, and the database never wrote that the stop finished: killed while stopping.", lsClock(stop.TS))
 			e.Settled = "stop"
 		case covered:
 			e.Reading = "The pasted host log covers this stretch and records no stop, no SIGKILL and no OOM kill: something outside systemd killed it (`kill -9` by a person or a tool, a container runtime), or the power went."
@@ -349,7 +349,7 @@ func lsSettleWithK8s(b *lsBundle, srcs []int) {
 		case "Shutdown requested":
 			if k := find(node, e.TS-30, e.TS+5); k != nil {
 				kind, text := why(k)
-				e.Reading = strings.TrimSpace(e.Reading + " Settled by the Kubernetes events in this bundle: " + text + fmt.Sprintf(" at %s.", lsStamp(k.TS)))
+				e.Reading = strings.TrimSpace(e.Reading + " Settled by the Kubernetes events in this bundle: " + text + fmt.Sprintf(" at %s.", lsClock(k.TS)))
 				e.Settled = kind
 			}
 		case "Server starting", "PostgreSQL starting", "MongoDB starting", "Valkey starting":
@@ -359,7 +359,7 @@ func lsSettleWithK8s(b *lsBundle, srcs []int) {
 			if k := find(node, e.TS-120, e.TS); k != nil {
 				_, text := why(k)
 				e.Reading = fmt.Sprintf("The first start-up in this log, %s after %s at %s. What the previous container wrote is in its own log (`kubectl logs --previous`), not here.",
-					lsDur(e.TS-k.TS), strings.SplitN(text, " (", 2)[0], lsStamp(k.TS))
+					lsDur(e.TS-k.TS), strings.SplitN(text, " (", 2)[0], lsClock(k.TS))
 			}
 		case lsLabelEndedSilently:
 			lo := 0.0
@@ -370,7 +370,7 @@ func lsSettleWithK8s(b *lsBundle, srcs []int) {
 			}
 			if k := find(node, lo-1, e.TS+2); k != nil {
 				kind, text := why(k)
-				e.Reading = "Settled by the Kubernetes events in this bundle: " + text + fmt.Sprintf(" at %s.", lsStamp(k.TS))
+				e.Reading = "Settled by the Kubernetes events in this bundle: " + text + fmt.Sprintf(" at %s.", lsClock(k.TS))
 				e.Settled = kind
 			}
 		}

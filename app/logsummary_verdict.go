@@ -51,6 +51,7 @@ func lsFindings(b *lsBundle) []lsFinding {
 	out := []lsFinding{}
 	for _, check := range append([]func(*lsBundle) []lsFinding{
 		lsFindingCrash,
+		lsFindingLongWaits,
 		lsFindingUncleanRestart,
 		lsFindingPartition,
 		lsFindingQuorum,
@@ -275,6 +276,7 @@ func lsFindingCrash(b *lsBundle) []lsFinding {
 		byNode[e.Src] = append(byNode[e.Src], e)
 	}
 	var lines []string
+	hung, other := 0, 0 // ends InnoDB made of a hung server, and every other kind
 	for _, src := range lsSrcSet(ev) {
 		labels := []string{}
 		seen := map[string]bool{}
@@ -282,8 +284,19 @@ func lsFindingCrash(b *lsBundle) []lsFinding {
 			if !seen[e.Label] {
 				seen[e.Label] = true
 				l := e.Label
-				if e.Label == lsLabelEndedSilently && e.Detail != "" {
-					l += " (" + e.Detail + ")"
+				if e.hang {
+					// The assertion and the signal are how InnoDB ends a server: one end, told once.
+					if e.Label != lsLabelHangEnd {
+						continue
+					}
+					hung++
+					l = lsHangEndText(b, e)
+					seen[e.Label] = false // each such end has its own time
+				}
+				if e.Label == lsLabelEndedSilently && e.Detail != "" || strings.HasPrefix(e.Label, "Server crashed — ") {
+					if e.Label == lsLabelEndedSilently {
+						l += " (" + e.Detail + ")"
+					}
 					// What the restart did next, when it went wrong: a Galera member killed
 					// out of a running cluster refuses to bootstrap one of its own (C26).
 					for _, o := range b.Events {
@@ -292,6 +305,9 @@ func lsFindingCrash(b *lsBundle) []lsFinding {
 							break
 						}
 					}
+				}
+				if !e.hang {
+					other++
 				}
 				labels = append(labels, l)
 			}
@@ -327,8 +343,17 @@ func lsFindingCrash(b *lsBundle) []lsFinding {
 	if silent {
 		advice = "Nothing in a server's own log says what killed it: a SIGKILL, the OOM killer and a power cut all leave the same gap. The kernel log names an OOM kill, the service journal names a SIGKILL that systemd saw, and a reboot is in the host's history. The commands are under \"Settle it\"."
 	}
+	title := "A server stopped abnormally"
+	if hung > 0 {
+		hang := "InnoDB ended the server on purpose when a thread had waited too long for a latch: the stack trace in the log is the monitor thread that gave up, not the fault. What held the wait up is the question, and the finding about the long waits says where to look."
+		if other == 0 {
+			title, advice = "InnoDB ended a server that had hung", hang
+		} else {
+			advice = hang + " For the others: " + advice
+		}
+	}
 	return []lsFinding{{
-		ID: "crash", Sev: lsSevBad, Title: "A server stopped abnormally",
+		ID: "crash", Sev: lsSevBad, Title: title,
 		Detail: strings.Join(lines, " · "),
 		Advice: advice,
 		At:     ev[0].TS, Sources: lsSrcSet(ev), Events: lsEventNos(ev, 8),

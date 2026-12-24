@@ -78,6 +78,12 @@ var lsHints = map[string]lsHint{
 		Alts:   []string{"a bug (the stack trace names the function)", "corrupted data or a bad page", "a failing disk or memory"},
 		Settle: []string{"the lines just above the signal block", "dmesg --time-format iso | grep -i -E 'error|i/o'   # hardware"},
 	},
+	lsLabelLongWait: {
+		Alts: []string{"storage that stopped answering: a failing or detached device, a frozen or full file system, a stalled network volume", "a host with no CPU or memory left for mysqld (swapping, a stopped virtual machine)", "one very long operation holding the latch", "an InnoDB bug: threads holding each other's latches"},
+		Settle: []string{"journalctl -k -o short-iso --utc --since \"{since}\" --until \"{until}\"   # I/O errors, \"blocked for more than\", a stalled device or a remounted file system",
+			"iostat -x 5 3   # while it lasts: a device at 100 %util with nothing completed; for the past, the disk graphs in PMM",
+			"gdb -p $(pidof mysqld) -batch -ex 'thread apply all bt'   # while it lasts: what the thread holding the latch is doing (it pauses mysqld)"},
+	},
 	"Peer declared inactive": {
 		Alts:   []string{"the peer was killed or crashed", "the network between them failed while both stayed up", "the peer was frozen (SIGSTOP, a long GC or swap storm)"},
 		Settle: []string{"the peer's own log for the same minute: nothing (killed), records continuing (network), a gap then records (frozen)"},
@@ -197,6 +203,9 @@ var lsHintPatterns = []struct {
 
 // lsHintFor is the hint for a label: by name, then by pattern.
 func lsHintFor(label string) (lsHint, bool) {
+	if strings.HasPrefix(label, "Server crashed — ") {
+		label = "Server crashed" // whatever the signal
+	}
 	if h, ok := lsHints[label]; ok {
 		return h, true
 	}
@@ -251,11 +260,16 @@ func lsApplyHints(b *lsBundle) {
 	for i := range b.Events {
 		e := &b.Events[i]
 		h, ok := lsHintFor(e.Label)
-		if !ok {
-			continue
+		if !ok || e.hang {
+			continue // InnoDB's own end of a hung server says why; the long waits carry the hints
 		}
 		e.Alternatives = h.Alts
 		at := e.TS
+		if e.Label == lsLabelLongWait {
+			// What held the first wait up happened when it began, minutes before its report.
+			e.Settle = lsFillSettleWindow(h.Settle, at-360, lsEndOf(*e)+60, lsNode(b, e.Src), lsSrcEngine(b, e.Src))
+			continue
+		}
 		if e.Label == lsLabelEndedSilently {
 			// The kill happened somewhere between the previous run's last record and this
 			// start-up: the host's records for that whole stretch are what settle it, so
@@ -344,34 +358,40 @@ func lsContextReadings(b *lsBundle) {
 					how = "A smart shutdown (SIGTERM): waits for every session to end before stopping."
 				}
 				end := next(func(o lsEvent) bool {
-					return lsIsCleanEnd(o.Label) || lsIsStart(o.Label) || o.Label == lsLabelEndedSilently || o.Label == "Shutdown did not finish"
+					return lsIsCleanEnd(o.Label) || lsIsStart(o.Label) || o.Label == lsLabelEndedSilently || o.Label == "Shutdown did not finish" || lsRecordedCrash(o)
 				})
 				switch {
 				case end == nil:
 					e.Reading = how + " Nothing later in this log says whether it finished."
 				case lsIsCleanEnd(end.Label):
 					e.Reading = how + fmt.Sprintf(" It finished cleanly %s later.", lsDur(end.TS-e.TS))
+				case lsRecordedCrash(*end):
+					e.Reading = how + fmt.Sprintf(" It never finished: the server crashed at %s.", lsClock(end.TS))
 				default:
-					e.Reading = how + fmt.Sprintf(" It never finished: the next record is a start-up at %s with no shutdown record before it, so the process was killed while stopping.", lsStamp(end.TS))
+					e.Reading = how + fmt.Sprintf(" It never finished: the next record is a start-up at %s with no shutdown record before it, so the process was killed while stopping.", lsClock(end.TS))
 				}
 			case lsIsCleanEnd(e.Label) && prev(func(o lsEvent) bool { return o.Sev == lsSevBad && e.TS-o.TS < 5 && e.TS >= o.TS }) != nil:
 				e.Reading = "The start-up aborted and the process shut itself down: see the error just before."
 			case lsIsCleanEnd(e.Label):
 				start := next(func(o lsEvent) bool { return lsIsStart(o.Label) })
 				if start != nil {
-					e.Reading = fmt.Sprintf("A clean stop. The server was started again %s later, at %s.", lsDur(start.TS-e.TS), lsStamp(start.TS))
+					e.Reading = fmt.Sprintf("A clean stop. The server was started again %s later, at %s.", lsDur(start.TS-e.TS), lsClock(start.TS))
 				} else {
 					e.Reading = "A clean stop, and the last thing this log says about this server."
 				}
 			case lsIsStart(e.Label):
 				before := prev(func(o lsEvent) bool {
-					return lsIsCleanEnd(o.Label) || o.Label == lsLabelEndedSilently || o.Label == "Shutdown did not finish" || lsIsStart(o.Label)
+					return lsIsCleanEnd(o.Label) || o.Label == lsLabelEndedSilently || o.Label == "Shutdown did not finish" || lsIsStart(o.Label) || lsRecordedCrash(o)
 				})
 				switch {
 				case before == nil:
 					e.Reading = "The first start-up in this log; whatever ran before it is not here."
 				case lsIsCleanEnd(before.Label):
-					e.Reading = fmt.Sprintf("A start after a clean stop at %s (%s down).", lsStamp(before.TS), lsDur(e.TS-before.TS))
+					e.Reading = fmt.Sprintf("A start after a clean stop at %s (%s down).", lsClock(before.TS), lsDur(e.TS-before.TS))
+				case before.hang:
+					e.Reading = fmt.Sprintf("A start after InnoDB ended the hung server itself at %s (%s down).", lsClock(before.TS), lsDur(e.TS-before.TS))
+				case lsRecordedCrash(*before):
+					e.Reading = fmt.Sprintf("A start after the crash at %s (%s down).", lsClock(before.TS), lsDur(e.TS-before.TS))
 				case before.Label == lsLabelEndedSilently:
 					e.Reading = "A start after a run that ended with no shutdown record: the previous process was killed or lost power."
 				case before.Label == "Shutdown did not finish":
@@ -434,7 +454,7 @@ func lsCrossReading(b *lsBundle, e *lsEvent) {
 		default:
 			for _, f := range lsMongoFrozen(b) {
 				if f.Src == e.Src && e.TS >= f.Resumed-1 && e.TS <= f.Resumed+5 {
-					e.Reading = fmt.Sprintf("It had not been running: its log is silent from %s and its peers lost it at %s. Coming back at %s it found a newer primary and stepped down. Frozen (SIGSTOP, a paused VM) or cut off by the network.", lsStamp(f.LastOwn), lsStamp(f.Lost), lsStamp(f.Resumed))
+					e.Reading = fmt.Sprintf("It had not been running: its log is silent from %s and its peers lost it at %s. Coming back at %s it found a newer primary and stepped down. Frozen (SIGSTOP, a paused VM) or cut off by the network.", lsClock(f.LastOwn), lsClock(f.Lost), lsClock(f.Resumed))
 				}
 			}
 			if e.Reading != "" {
@@ -458,9 +478,9 @@ func lsCrossReading(b *lsBundle, e *lsEvent) {
 			return other(o) && (o.Label == lsLabelSDKill || o.Label == "systemd: the server was KILLED (SIGKILL)" || o.Label == lsLabelOOMKill)
 		}
 		if k := lsNear(b, e.TS-30, e.TS+5, killed); k != nil {
-			parts = append(parts, fmt.Sprintf("%s's own records say it was killed (%s) at %s: the stream died with it.", lsNode(b, k.Src), strings.TrimPrefix(k.Label, "systemd: "), lsStamp(k.TS)))
+			parts = append(parts, fmt.Sprintf("%s's own records say it was killed (%s) at %s: the stream died with it.", lsNode(b, k.Src), strings.TrimPrefix(k.Label, "systemd: "), lsClock(k.TS)))
 		} else if d := lsNear(b, e.TS-30, e.TS+5, func(o lsEvent) bool { return other(o) && o.Label == "Shutdown requested" }); d != nil {
-			parts = append(parts, fmt.Sprintf("%s was asked to shut down at %s, %s before: the stream ended with it.", lsNode(b, d.Src), lsStamp(d.TS), lsDur(math.Max(e.TS-d.TS, 0))))
+			parts = append(parts, fmt.Sprintf("%s was asked to shut down at %s, %s before: the stream ended with it.", lsNode(b, d.Src), lsClock(d.TS), lsDur(math.Max(e.TS-d.TS, 0))))
 		} else if d := lsNear(b, e.TS-30, e.TS+5, func(o lsEvent) bool { return other(o) && o.Label == "Patroni: demoting for a switchover" }); d != nil {
 			parts = append(parts, fmt.Sprintf("%s was demoting itself for a switchover.", lsNode(b, d.Src)))
 		} else {
@@ -696,7 +716,7 @@ func lsAnnotate(b *lsBundle, out []lsFinding) {
 			}
 		}
 		seenA, seenS, seenM := map[string]bool{}, map[string]bool{}, map[string]bool{}
-		absent := false
+		absent, crashed := false, false
 		settled := ""
 		for _, n := range f.Events {
 			e := ev[n]
@@ -712,6 +732,7 @@ func lsAnnotate(b *lsBundle, out []lsFinding) {
 					}
 				}
 			}
+			crashed = crashed || lsRecordedCrash(*e)
 			for _, a := range e.Alternatives {
 				if !seenA[a] {
 					seenA[a] = true
@@ -744,6 +765,9 @@ func lsAnnotate(b *lsBundle, out []lsFinding) {
 		if settled != "" && !strings.Contains(f.Detail, settled) {
 			f.Detail += " " + settled
 			f.Alternatives = nil // the host's own record decided between them
+		}
+		if f.ID == "crash" && crashed && !absent {
+			f.Kind = "recorded" // the server wrote its own end
 		}
 		switch f.Kind {
 		case "recorded":

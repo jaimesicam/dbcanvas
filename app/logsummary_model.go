@@ -36,18 +36,19 @@ type lsSource struct {
 	Version string `json:"version,omitempty"` // the server version the log prints, when it does
 	// CopiedFrom names the server whose records this log began with, and CopiedLines how
 	// many of its leading lines they are (logsummary_copied.go).
-	CopiedFrom  string  `json:"copiedFrom,omitempty"`
-	CopiedLines int     `json:"copiedLines,omitempty"`
-	nodeGuessed bool    // the name was inferred, not stated by the log (lsResolveNameClashes)
-	Path        string  `json:"path,omitempty"`
-	Origin      string  `json:"origin"`           // upload | node
-	NodeID      string  `json:"nodeId,omitempty"` // canvas node id, when collected from one
-	Bytes       int     `json:"bytes"`
-	Lines       int     `json:"lines"`
-	Records     int     `json:"records"` // folded records, before noise is dropped
-	Events      int     `json:"events"`  // classified events kept
-	FirstTS     float64 `json:"firstTs"`
-	LastTS      float64 `json:"lastTs"`
+	CopiedFrom  string   `json:"copiedFrom,omitempty"`
+	CopiedLines int      `json:"copiedLines,omitempty"`
+	nodeGuessed bool     // the name was inferred, not stated by the log (lsResolveNameClashes)
+	hangs       []lsHang // stretches of long InnoDB waits (logsummary_hang.go)
+	Path        string   `json:"path,omitempty"`
+	Origin      string   `json:"origin"`           // upload | node
+	NodeID      string   `json:"nodeId,omitempty"` // canvas node id, when collected from one
+	Bytes       int      `json:"bytes"`
+	Lines       int      `json:"lines"`
+	Records     int      `json:"records"` // folded records, before noise is dropped
+	Events      int      `json:"events"`  // classified events kept
+	FirstTS     float64  `json:"firstTs"`
+	LastTS      float64  `json:"lastTs"`
 	// Offset is added to every timestamp from this source, in seconds. It exists for
 	// host clock skew, which is the one misalignment parsing cannot fix.
 	Offset float64        `json:"offset"`
@@ -341,6 +342,7 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 			src.nodeGuessed = src.Node != "" && !lsGRNodeNameStated(recs)
 		}
 		names = lsUUIDNames(recs)
+		src.hangs = lsReadHangs(recs, in.Offset)
 		if src.Flavour == lsFlavourGalera {
 			src.PXCCfg = lsPXCScanConfig(recs)
 		}
@@ -705,6 +707,7 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 	}
 
 	if src.Engine == pktEngineMySQL {
+		lsTieHangEnd(events)
 		events = lsAddUnrecordedEnds(&src, events)
 	}
 	lsResolveSelf(src.Node, events)

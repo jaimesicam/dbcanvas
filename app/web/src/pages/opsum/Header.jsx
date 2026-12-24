@@ -4,20 +4,13 @@ import { Badge, Button, pageTab, pageTabs } from '../../components/ui.jsx'
 import { TABS } from '../../lib/opsLink.js'
 import { bytes, captureName, clusterText, plural } from '../../lib/opsShell.js'
 import { opSummaryApi } from '../../lib/opSummaryApi.js'
-import { timeZoneMode } from '../../lib/time.js'
+import { zoneWord } from '../../lib/time.js'
 import { Menu, MenuRule, menuItem } from '../k8s/Menu.jsx'
 import { Tone } from './bits.jsx'
 import { Search, TakeAway } from './parts.jsx'
 
 // The head of the page: which capture, of when, by which collector, how much of it there is, which of
 // its clusters, and what can be done with it. Then the row of tabs.
-
-export const zoneWord = (at = Date.now()) => {
-  if (timeZoneMode() === 'utc') return 'UTC'
-  const m = -new Date(at).getTimezoneOffset()
-  const two = (n) => String(Math.floor(n)).padStart(2, '0')
-  return `your time, UTC${m < 0 ? '−' : '+'}${two(Math.abs(m) / 60)}:${two(Math.abs(m) % 60)}`
-}
 
 // useMenu opens a menu under a button: [rect or null, the button's onClick, close].
 function useMenu() {
