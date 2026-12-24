@@ -630,6 +630,8 @@ history and alerts**). The canvas's **Health** button shows:
 
 | To do this | API |
 | --- | --- |
+| Every account of the stack's nodes and its password | `GET /api/stacks/{id}/passwords` |
+| The accounts of one Kubernetes cluster, read from its Secrets now | `GET /api/stacks/{id}/passwords/clusters/{fid}` |
 | Samples, timeline and open alerts | `GET /api/stacks/{id}/history?minutes=60` (up to a day) |
 | Open alerts and rules | `GET /api/stacks/{id}/alerts` |
 | Change the rules | `PUT /api/stacks/{id}/alert-rules` |
