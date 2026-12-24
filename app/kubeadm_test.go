@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -424,5 +425,46 @@ func TestKubeadmScriptsRepairDelegation(t *testing.T) {
 	// It must not stop a script that runs under set -e, and must leave a healthy node alone.
 	if strings.Contains(kubeadmCgroupFix, "set -e") || !strings.Contains(kubeadmCgroupFix, `!= "$want"`) {
 		t.Error("kubeadmCgroupFix changed shape")
+	}
+}
+
+// Out of time, the wait says what the cluster showed and not only the API server's last answer,
+// which can be a refusal that has nothing to do with the cause.
+func TestKubeadmNotReady(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	dir := t.TempDir()
+	// The nodes are listed once; after that the API server refuses.
+	fake := `#!/bin/bash
+case "$*" in
+"get nodes"*)
+  if [ -e ` + dir + `/asked ]; then echo 'Error from server (Forbidden): nodes is forbidden: User "kubernetes-admin" cannot list resource "nodes"' >&2; exit 1; fi
+  : > ` + dir + `/asked
+  printf 'node\tkube-1\tTrue\tkubelet is posting ready status\nnode\tkube-2\tFalse\tcni plugin not initialized\n' ;;
+"get pods"*) printf 'kube-flannel kube-flannel-ds-x 0/1 Init:ImagePullBackOff 0 9m\nkube-system etcd-kube-1 1/1 Running 0 9m\n' ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", "-c", kubeadmWaitReadyScript)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "NODES=2", "TIMEOUT=2")
+	out, _ := cmd.Output()
+	if code := cmd.ProcessState.ExitCode(); code != kubeadmNotReadyCode {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	msg := kubeadmNotReady(string(out), 2, kubeadmReadyTimeout, "kube-1")
+	for _, want := range []string{"not ready after 10 minutes: 1 of 2 nodes Ready, not Ready: kube-2 (cni plugin not initialized)",
+		"last answer: Error from server (Forbidden)", "kube-flannel-ds-x Init:ImagePullBackOff", "In kube-1's console", "deploy again"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("%q does not say %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "etcd-kube-1") {
+		t.Errorf("a running pod is named: %q", msg)
+	}
+	if msg := kubeadmNotReady("error\tconnection refused\n", 2, kubeadmReadyTimeout, "kube-1"); !strings.Contains(msg, "never listed the nodes") || !strings.Contains(msg, "connection refused") {
+		t.Errorf("an API server that never answered: %q", msg)
 	}
 }

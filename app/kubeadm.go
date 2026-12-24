@@ -538,17 +538,84 @@ echo "$CNI $VER applied"
 `
 
 // kubeadmWaitReadyScript waits for every node and for CoreDNS. Env: NODES (the expected count),
-// TIMEOUT (seconds).
+// TIMEOUT (seconds). Out of time it exits kubeadmNotReadyCode and prints what kubeadmNotReady
+// reads: "node<TAB>name<TAB>Ready status<TAB>reason" from the last answer that listed the nodes,
+// "ago<TAB>seconds since it", "error<TAB>the API server's last refusal", when it was the last
+// answer, and "pod<TAB>name<TAB>state" for the pods that do not run.
 const kubeadmWaitReadyScript = `set -e
 export KUBECONFIG=/etc/kubernetes/admin.conf
-end=$(( $(date +%s) + TIMEOUT ))
-until [ "$(kubectl get nodes --no-headers 2>/dev/null | grep -c ' Ready ')" -ge "$NODES" ]; do
-  if [ "$(date +%s)" -ge "$end" ]; then kubectl get nodes >&2; exit 1; fi
+errs=$(mktemp); trap 'rm -f "$errs"' EXIT
+end=$(( $(date +%s) + TIMEOUT )); seen=""; at=0
+while :; do
+  if now=$(kubectl get nodes --request-timeout=20s -o jsonpath='{range .items[*]}node{"\t"}{.metadata.name}{"\t"}{.status.conditions[?(@.type=="Ready")].status}{"\t"}{.status.conditions[?(@.type=="Ready")].message}{"\n"}{end}' 2>"$errs"); then
+    seen=$now; at=$(date +%s)
+    [ "$(printf '%s\n' "$seen" | awk -F'\t' '$3 == "True"' | wc -l)" -ge "$NODES" ] && break
+  fi
+  if [ "$(date +%s)" -ge "$end" ]; then
+    [ -n "$seen" ] && printf '%s\nago\t%s\n' "$seen" $(( $(date +%s) - at ))
+    [ -s "$errs" ] && printf 'error\t%s\n' "$(tail -n 1 "$errs")"
+    kubectl get pods -A --no-headers --request-timeout=20s 2>/dev/null | awk '$4 != "Running" && $4 != "Completed" { print "pod\t" $2 "\t" $4 }' || true
+    exit 76
+  fi
   sleep 5
 done
 kubectl -n kube-system rollout status deploy/coredns --timeout=300s >/dev/null
 kubectl get nodes --no-headers | awk '{print $1" "$2" "$5}'
 `
+
+// kubeadmNotReadyCode is kubeadmWaitReadyScript's exit code when the nodes were not Ready in time.
+const kubeadmNotReadyCode = 76
+
+// kubeadmNotReady says what a deploy waited for, for how long, what the cluster showed at the
+// end and what to try. out is what kubeadmWaitReadyScript printed.
+func kubeadmNotReady(out string, total int, waited time.Duration, cpLabel string) string {
+	var notReady, pods []string
+	var refused string
+	ready, listed, ago := 0, 0, 0
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(strings.TrimRight(line, "\r"), "\t")
+		switch {
+		case f[0] == "node" && len(f) >= 3:
+			listed++
+			if f[2] == "True" {
+				ready++
+			} else if len(f) > 3 && f[3] != "" {
+				notReady = append(notReady, f[1]+" ("+truncate(f[3], 160)+")")
+			} else {
+				notReady = append(notReady, f[1])
+			}
+		case f[0] == "ago" && len(f) == 2:
+			ago, _ = strconv.Atoi(f[1])
+		case f[0] == "error" && len(f) >= 2:
+			refused = truncate(f[1], 200)
+		case f[0] == "pod" && len(f) == 3:
+			pods = append(pods, f[1]+" "+f[2])
+		}
+	}
+	msg := fmt.Sprintf("the cluster was not ready after %d minutes: ", int(waited.Minutes()))
+	if listed == 0 {
+		msg += "its API server never listed the nodes"
+	} else {
+		msg += fmt.Sprintf("%d of %d nodes Ready", ready, total)
+		if len(notReady) > 0 {
+			msg += ", not Ready: " + strings.Join(notReady, ", ")
+		}
+		if ago >= 60 {
+			msg += fmt.Sprintf(" (as last seen %d min before the end)", ago/60)
+		}
+	}
+	if refused != "" {
+		msg += ". At the end the API server was not working normally; its last answer: " + refused
+	}
+	if n := len(pods); n > 0 {
+		if n > 5 {
+			pods = append(pods[:5], fmt.Sprintf("and %d more", n-5))
+		}
+		msg += ". Pods not running: " + strings.Join(pods, ", ")
+	}
+	return msg + ". A slow connection or a machine with too little free CPU or memory is the most common cause. In " + cpLabel +
+		"'s console, kubectl get nodes and kubectl get pods -A show whether it is still getting there; to start over, free some resources and deploy again"
+}
 
 // kubeadmTail is the last n lines of a command's output. (lastLines, elsewhere, keeps the last n
 // characters — right for an error message, wrong for picking a line out of output.)
@@ -910,11 +977,19 @@ func (a *App) kubeadmProvision(st Stack, frame designFrame, doc designDoc, build
 		for _, n := range build {
 			progs[n.ID].phase("Waiting for every node to be Ready", 90)
 		}
-		out, err := a.kubeadmExecOnce(ctx, cpCID, kubeadmWaitReadyScript, []string{"NODES=" + strconv.Itoa(total), "TIMEOUT=" + strconv.Itoa(int(kubeadmReadyTimeout.Seconds()))}, cpProg)
-		if err != nil {
-			failAll("nodes not Ready within %s: %v", kubeadmReadyTimeout, err)
+		res, err := a.engCtx(ctx).Exec(ctx, cpCID, []string{"bash", "-c", kubeadmWaitReadyScript}, []string{"NODES=" + strconv.Itoa(total), "TIMEOUT=" + strconv.Itoa(int(kubeadmReadyTimeout.Seconds()))})
+		switch {
+		case err != nil:
+			failAll("waiting for the nodes to be Ready: %v", err)
+			return
+		case res.Code == kubeadmNotReadyCode:
+			failAll("%s", kubeadmNotReady(res.Stdout, total, kubeadmReadyTimeout, cp.Label))
+			return
+		case res.Code != 0:
+			failAll("the nodes are Ready, but CoreDNS did not start within 5 minutes: %s", kubeadmTail(res.Stdout+"\n"+res.Stderr, 3))
 			return
 		}
+		out := strings.TrimSpace(res.Stdout)
 		cpProg.logln(out)
 		finish(fmt.Sprintf("ready — Kubernetes %s, %s", version, cni))
 	}()
