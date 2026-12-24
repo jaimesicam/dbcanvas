@@ -949,7 +949,12 @@ async function fitAt(width) {
     if (!wrap || !bar) throw new Error(`${when}: no canvas or toolbar`)
     const ls = boxes().map((b) => b.getBoundingClientRect())
     if (ls.length < 4) throw new Error(`${when}: ${ls.length} lane boxes`)
-    const left = Math.min(...ls.map((r) => r.left)) - wrap.left, right = wrap.right - Math.max(...ls.map((r) => r.right))
+    // The docked library covers the canvas's left: a fitted stack starts right of it.
+    const lib = host.querySelector('[data-library]')?.getBoundingClientRect()
+    if (!lib) throw new Error(`${when}: no docked library, the default`)
+    const spill = [...host.querySelectorAll('[data-library] button')].filter((b) => b.scrollWidth > b.clientWidth + 1)
+    if (spill.length) throw new Error(`${when}: library text runs out of its button: ${spill.map((b) => b.textContent).join(', ')}`)
+    const left = Math.min(...ls.map((r) => r.left)) - lib.right, right = wrap.right - Math.max(...ls.map((r) => r.right))
     const top = Math.min(...ls.map((r) => r.top)) - bar.bottom, bottom = wrap.bottom - Math.max(...ls.map((r) => r.bottom))
     const z = host.querySelector('[role="toolbar"][aria-label="Canvas tools"]')?.textContent.match(/(\d+)%/)?.[1]
     if (left < 28 || right < 28 || top < 28 || bottom < 28) throw new Error(`${when}: lane boxes not clear of the edges (left ${Math.round(left)}, right ${Math.round(right)}, below the toolbar ${Math.round(top)}, bottom ${Math.round(bottom)}) at ${z}%`)

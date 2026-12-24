@@ -9465,8 +9465,9 @@ leaves both clusters connectable', 'every Stock Market Sim link target is reacha
   Valkey, k8s → K3D/Kubeadm).
 - Entry availability (`entryState`) is shared by the menu and the docked library; experimental and
   EOL entries are filtered once (`visibleGroups`) before either reads the catalogue.
-- Preference "Docked library" adds a 200 px Infrastructure Library column at the canvas's left
-  (search, collapsible categories, recents ≤ 5); the menu works either way.
+- Preference "Docked library" (the default) adds a 200 px Infrastructure Library column at the canvas's left
+  (search, collapsible categories, recents ≤ 5); the menu works either way. Fit and reveal keep the
+  design clear of the column (`leftInset`).
 - More › Insert template merges a saved template (`insertTemplateDesign`: renumbers colliding
   labels, keeps an existing singleton, places the block clear of the design, skips duplicate edges)
   and flashes what was adjusted. Export › Save as template… leaves out passwords, host paths and
@@ -9852,8 +9853,8 @@ routes'.
   `#settings/appearance` and `workspace` open Preferences; `access` and `system` open
   Administration.
 - Preferences › Appearance: Theme (System / Light / Dark), Terminal (Follow the theme / Always dark),
-  Tooltips (Shown / Hidden), Times (Local / UTC). Preferences › Workspace: Adding nodes (Canvas menu /
-  Docked library), Scratchboard (Allow keeping boards / Temporary only; switching off needs a second
+  Tooltips (Shown / Hidden), Times (Local / UTC). Preferences › Workspace: Adding nodes (Docked library /
+  Canvas menu), Scratchboard (Allow keeping boards / Temporary only; switching off needs a second
   click within 4 s and deletes every kept board). Account preferences save optimistically.
 - Administration › Access & security: shared sessions (allow, longest link minutes, keep ended
   sessions days, purge recordings days), API token lifetime. › System: node file uploads (value +

@@ -16,8 +16,8 @@ const (
 
 // nodeLibrary values: how nodes get added to the stack canvas.
 const (
-	LibraryMenu   = "menu"   // right-click the canvas, add at the pointer (default)
-	LibraryDocked = "docked" // the Infrastructure Library column, docked left
+	LibraryMenu   = "menu"   // right-click the canvas, add at the pointer
+	LibraryDocked = "docked" // the Infrastructure Library column, docked left (default)
 )
 
 // tooltips values: whether the hover explanations are shown at all.
@@ -84,7 +84,7 @@ func normalizeTheme(v string) string {
 type UserSettings struct {
 	Theme             string `json:"theme"`             // one of validThemes
 	DeploymentBackend string `json:"deploymentBackend"` // docker (the only backend)
-	NodeLibrary       string `json:"nodeLibrary"`       // menu | docked
+	NodeLibrary       string `json:"nodeLibrary"`       // docked | menu
 	Tooltips          string `json:"tooltips"`          // on | off
 	Scratchboard      string `json:"scratchboard"`      // on | off
 	TimeZone          string `json:"timeZone"`          // local | utc
@@ -102,7 +102,7 @@ type UserSettings struct {
 func defaultSettings() UserSettings {
 	return UserSettings{
 		Theme:             defaultTheme,
-		DeploymentBackend: BackendDocker, NodeLibrary: LibraryMenu,
+		DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked,
 		Tooltips:     TooltipsOn,
 		Scratchboard: ScratchboardStoreOn, TimeZone: TimeZoneLocal,
 		TerminalTheme: TerminalFollowTheme,

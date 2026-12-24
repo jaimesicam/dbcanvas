@@ -13,7 +13,7 @@ import { setTimeZoneMode } from '../lib/time.js'
 
 const DEFAULTS = {
   theme: DEFAULT_THEME,
-  deploymentBackend: 'docker', nodeLibrary: 'menu', tooltips: 'on',
+  deploymentBackend: 'docker', nodeLibrary: 'docked', tooltips: 'on',
   // Boards may be kept unless the account says otherwise (app/scratchboard.go); only pinned ones are.
   scratchboard: 'on',
   // Times are shown in local time unless the account chose UTC (lib/time.js).

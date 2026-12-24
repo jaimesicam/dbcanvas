@@ -1021,19 +1021,20 @@ const typeColor = (t) => FRAME_COLORS[t] || NODE_TYPES[t]?.color || null
 // tells two similar-sounding entries apart (an S3 store for backups, block volumes for
 // Kubernetes) without hovering for the tooltip.
 //
-// The role wraps rather than truncating — a cut-off role loses its last phrase, and on PMM 2 that
-// is "end of life" — and it wraps only at its " · " separators, so a phrase such as "Group
-// Replication" is never split across the two lines.
+// Both lines wrap rather than truncating: a cut-off name hides what tells "Percona Server
+// Replication" from "Percona Server InnoDB Cluster", and a cut-off role loses its last phrase (on
+// PMM 2, "end of life"). A role wraps at its " · " separators, so a phrase such as "Group
+// Replication" stays whole; only a phrase wider than the column wraps within itself.
 export function PaletteEntry({ label, role }) {
   const parts = role ? role.split(' · ') : []
   return (
     <>
       <Icon.Plus size={13} className="shrink-0" />
       <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate">{label}</span>
+        <span className="break-words">{label}</span>
         {role && (
           <span className="text-[10px] font-normal leading-snug opacity-80">
-            {parts.map((p, i) => <Fragment key={i}>{i > 0 && ' · '}<span className="whitespace-nowrap">{p}</span></Fragment>)}
+            {parts.map((p, i) => <Fragment key={i}>{i > 0 && ' · '}<span className="inline-block max-w-full">{p}</span></Fragment>)}
           </span>
         )}
       </span>
@@ -3157,13 +3158,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const lanesRef = useRef([])
   const fittedView = useRef(null)
   // fitArea is the part of the canvas a fitted stack fills: FIT_MARGIN in from every side, below
-  // the toolbar, above the minimap's band.
-  const fitArea = (el) => ({ left: FIT_MARGIN, right: el.clientWidth - FIT_MARGIN, top: topInset + FIT_MARGIN, bottom: el.clientHeight - (MINI_H + 12) })
+  // the toolbar, above the minimap's band, right of the docked library (leftInset).
+  const fitArea = (el) => ({ left: leftInset + FIT_MARGIN, right: el.clientWidth - FIT_MARGIN, top: topInset + FIT_MARGIN, bottom: el.clientHeight - (MINI_H + 12) })
   const fittedFor = () => {
     const el = wrapRef.current
     const b = laneBoxes(lanesRef.current)
     let v
-    if (!el || !b) v = { x: 40, y: 20 + topInset, z: 1 }
+    if (!el || !b) v = { x: leftInset + 40, y: 20 + topInset, z: 1 }
     else {
       const a = fitArea(el)
       const w = a.right - a.left, h = a.bottom - a.top
@@ -3524,10 +3525,18 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const dock = useDock()
   const pillsHere = !!dock?.wins.some((w) => w.min && inScope(w, dock.scope))
   const { settings, system } = useSettings() // how the library is offered; the upload ceiling, SSH forwarding, experimental features
-  // 'menu' (the default) drops the docked column and adds nodes from the canvas
-  // right-click instead. The add menu works in both modes — this only decides
-  // whether the Infrastructure Library column is there as well.
+  // 'docked' (the default) keeps the Infrastructure Library column at the canvas's left; 'menu'
+  // drops it. The canvas add menu works in both modes.
   const libraryColumn = settings.nodeLibrary === 'docked'
+  // leftInset is how much of the canvas's left the column covers. A view still as the stack
+  // opened is opened again when it changes (the account's settings arriving, or changed).
+  const leftInset = libraryColumn ? LIBRARY_LEFT + LIBRARY_W : 0
+  const leftInsetWas = useRef(leftInset)
+  useEffect(() => {
+    if (leftInsetWas.current === leftInset) return
+    leftInsetWas.current = leftInset
+    if (untouchedView()) openViewRef.current()
+  }, [leftInset]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const wrapRef = useRef(null)
   const dragRef = useRef(null)
@@ -5600,7 +5609,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setView((v) => {
       const pad = 40, sx = v.x + r.x * v.z, sy = v.y + r.y * v.z, w = r.w * v.z, h = r.h * v.z
       let x = v.x, y = v.y
-      if (sx < pad) x += pad - sx; else if (sx + w > el.clientWidth - pad) x -= sx + w - (el.clientWidth - pad)
+      if (sx < leftInset + pad) x += leftInset + pad - sx; else if (sx + w > el.clientWidth - pad) x -= sx + w - (el.clientWidth - pad)
       if (sy < topInset + pad) y += topInset + pad - sy; else if (sy + h > el.clientHeight - pad) y -= sy + h - (el.clientHeight - pad)
       return x === v.x && y === v.y ? v : { ...v, x, y }
     })
@@ -6830,8 +6839,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           </div>
         )}
         {libraryColumn && !tableView && (
-          <div className={`flex w-[200px] shrink-0 flex-col overflow-hidden border bg-surface ui-card absolute left-3 z-30 rounded-2xl shadow-xl`}
-            style={{ top: topInset, bottom: MINI_H + 24 }}>
+          <div data-library="1" className="absolute z-30 flex shrink-0 flex-col overflow-hidden rounded-2xl border bg-surface shadow-xl ui-card"
+            style={{ left: LIBRARY_LEFT, width: LIBRARY_W, top: topInset, bottom: MINI_H + 24 }}>
             {paletteHeader}
             {paletteBody}
           </div>
@@ -17408,6 +17417,9 @@ const LANE_BOX_PAD = 20
 let routeMemo = { key: '', val: null }
 const LANE_BOX_FOOT = 24
 const FIT_MARGIN = 32
+// The docked Infrastructure Library: its distance from the canvas's left edge, and its width.
+const LIBRARY_LEFT = 12
+const LIBRARY_W = 200
 // laneBoxes is the extent of the lanes' boxes, as drawn, or null with no lanes.
 function laneBoxes(ls) {
   if (!ls?.length) return null

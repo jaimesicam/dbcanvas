@@ -72,8 +72,9 @@ The side column lists what **needs attention** (open alerts and failed nodes, ea
    cluster, the same size and version. Typing searches everything, templates too, as one flat list
    with each result's path (*Data › MySQL family › Galera*); a result's description shows on the
    highlighted row; ↵ adds it with defaults and → opens its options. Simulators and demos are under
-   **Apps & test workloads**. For the same catalog as a column you can keep open, set **Settings →
-   Adding nodes** to *Docked library*.
+   **Apps & test workloads**. The **Infrastructure Library** column on the left has the same
+   catalog, with a search box and what you used recently; to hide it, set **Settings → Adding
+   nodes** to *Canvas menu*.
 3. **Add clusters.** A cluster is a **frame**: a dashed box that owns its members. The frame's
    panel sets what is true of the whole cluster (name, version, replication mode); each member's
    panel sets what is true of that node.
@@ -1683,7 +1684,7 @@ another browser:
 | Terminal | Follow the theme (default) or always dark |
 | Tooltips | Shown (default) or hidden |
 | Times | Local time (default) or UTC; hover any time to see it in the other |
-| Adding nodes | Canvas menu or docked library |
+| Adding nodes | Docked library (default) or canvas menu only |
 | Scratchboard | Allow keeping boards (default) or temporary only |
 
 **Administration** is what the installation allows: who can get in (shared sessions, API token

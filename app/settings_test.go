@@ -14,7 +14,10 @@ func TestUserSettingsNormalize(t *testing.T) {
 	if got := (UserSettings{Theme: "chartreuse", NodeLibrary: "floaty"}).normalize(); got != def {
 		t.Fatalf("junk settings = %+v, want defaults %+v", got, def)
 	}
-	want := UserSettings{Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, Scratchboard: ScratchboardStoreOn, TimeZone: TimeZoneUTC, TerminalTheme: TerminalAlwaysDark}
+	if def.NodeLibrary != LibraryDocked {
+		t.Fatalf("default nodeLibrary = %q, want docked", def.NodeLibrary)
+	}
+	want := UserSettings{Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryMenu, Tooltips: TooltipsOff, Scratchboard: ScratchboardStoreOn, TimeZone: TimeZoneUTC, TerminalTheme: TerminalAlwaysDark}
 	if got := want.normalize(); got != want {
 		t.Fatalf("valid settings = %+v, want %+v (unchanged)", got, want)
 	}

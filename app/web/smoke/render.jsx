@@ -8964,7 +8964,7 @@ check('infrastructure library: an entry says what it is for under its name', () 
   const pmm2 = renderToString(<PaletteEntry label="PMM 2" role="monitoring · Query Analytics · end of life" />)
   if (pmm2.includes('truncate text-[10px]')) throw new Error('the role line truncates, which cuts off its last phrase')
   for (const p of ['monitoring', 'Query Analytics', 'end of life']) {
-    if (!pmm2.includes(`<span class="whitespace-nowrap">${p}</span>`)) throw new Error(`"${p}" is not kept on one line`)
+    if (!pmm2.includes(`<span class="inline-block max-w-full">${p}</span>`)) throw new Error(`"${p}" is not kept whole`)
   }
   const bare = renderToString(<PaletteEntry label="Ceph" />)
   if (!bare.includes('Ceph') || bare.includes('text-[10px]')) throw new Error('an entry with no role draws an empty second line')

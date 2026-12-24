@@ -834,7 +834,7 @@ All metadata lives in one SQLite file in the data folder.
 |---|---|
 | `theme` | `dark`, `system`, `light` |
 | `deploymentBackend` | `docker` |
-| `nodeLibrary` | `menu`, `docked` |
+| `nodeLibrary` | `docked`, `menu` |
 | `tooltips` | `on`, `off` |
 | `scratchboard` | `on`, `off` |
 | `timeZone` | `local`, `utc` |

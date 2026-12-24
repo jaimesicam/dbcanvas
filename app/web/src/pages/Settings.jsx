@@ -29,8 +29,8 @@ export const TOOLTIP_MODES = [
 ]
 
 const NODE_LIBRARIES = [
-  { id: 'menu', label: 'Canvas menu', hint: 'Right-click the canvas to add a node, and it lands where you clicked. Categories are the first level of the menu.' },
   { id: 'docked', label: 'Docked library', hint: 'Keeps the Infrastructure Library column on the left of the designer, with its search box and recently-used list. The canvas menu keeps working either way.' },
+  { id: 'menu', label: 'Canvas menu', hint: 'Right-click the canvas to add a node, and it lands where you clicked. Categories are the first level of the menu.' },
 ]
 
 // Upload limits are entered in whole units rather than bytes — nobody types
@@ -704,7 +704,7 @@ export default function Settings() {
           <Row title="Adding nodes" hint="How the Stack Designer offers the Infrastructure Library.">
             <div className="grid gap-2 sm:grid-cols-2">
               {NODE_LIBRARIES.map((m) => {
-                const on = (settings.nodeLibrary || 'menu') === m.id
+                const on = (settings.nodeLibrary || 'docked') === m.id
                 return (
                   <button key={m.id} onClick={() => set({ nodeLibrary: m.id })}
                     className={`flex items-start gap-2.5 rounded-lg border p-3 text-left transition ${on ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
@@ -714,7 +714,7 @@ export default function Settings() {
                     <span className="min-w-0">
                       <span className="flex items-center gap-1.5 text-sm font-medium">
                         {m.label}
-                        {m.id === 'menu' && <span className="text-[10px] font-normal text-muted">(default)</span>}
+                        {m.id === 'docked' && <span className="text-[10px] font-normal text-muted">(default)</span>}
                         {on && <Icon.Check size={14} />}
                       </span>
                       <span className="block text-xs text-muted">{m.hint}</span>

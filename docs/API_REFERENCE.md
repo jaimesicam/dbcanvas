@@ -99,7 +99,7 @@ to the default):
 | `profileLater` | `true` once **Later** was chosen on the first-run profile dialog; it is not shown again |
 | `tooltips` | `on` unless exactly `off` |
 | `deploymentBackend` | `docker` |
-| `nodeLibrary` | `menu`, `docked` |
+| `nodeLibrary` | `docked` (default: the Infrastructure Library column) or `menu` (the canvas menu only) |
 | `scratchboard` | `on` (default: pinned boards are kept on the server) or `off` |
 
 ## API tokens
