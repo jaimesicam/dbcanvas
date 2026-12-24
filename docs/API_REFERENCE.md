@@ -93,7 +93,7 @@ to the default):
 
 | Field | Values |
 | --- | --- |
-| `theme` | `dark` (default), `light`, `system` (follows the operating system). An older theme name (`glass-light`, `midnight`, …) is read as its nearest mode. |
+| `theme` | `system` (default: follows the operating system), `light`, `dark`. An older theme name (`glass-light`, `midnight`, …) is read as its nearest mode. |
 | `timeZone` | `local` (default) or `utc`: the zone times are shown in |
 | `terminalTheme` | `follow` (default: the terminal follows `theme`) or `dark` (always dark) |
 | `profileLater` | `true` once **Later** was chosen on the first-run profile dialog; it is not shown again |

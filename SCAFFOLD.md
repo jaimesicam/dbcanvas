@@ -832,7 +832,7 @@ All metadata lives in one SQLite file in the data folder.
 
 | Field | Values (default first) |
 |---|---|
-| `theme` | `dark`, `system`, `light` |
+| `theme` | `system`, `light`, `dark` |
 | `deploymentBackend` | `docker` |
 | `nodeLibrary` | `docked`, `menu` |
 | `tooltips` | `on`, `off` |
@@ -1197,7 +1197,7 @@ IMPLEMENTATION.md.
 ### Theme, tokens and type
 **Build**
 - One theme, Canvas, in two modes. `THEMES` = `system`, `light`, `dark`; `DEFAULT_THEME` =
-  `dark`. `data-theme` on `<html>` is always the resolved mode (`light` | `dark`); System follows
+  `system`, shown dark when the browser cannot tell. `data-theme` on `<html>` is always the resolved mode (`light` | `dark`); System follows
   `prefers-color-scheme` live. The choice is kept in localStorage `dbcanvas-theme` (paints the
   sign-in screen before the account loads) and in the account's `theme`, which wins once loaded.
   `themeId` maps other names as `normalizeTheme` does.

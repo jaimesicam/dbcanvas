@@ -1680,7 +1680,7 @@ another browser:
 
 | Setting | Choices |
 | --- | --- |
-| Theme | Dark (default), Light, or System (follows your computer's setting) |
+| Theme | System (default: follows your computer's setting), Light, or Dark |
 | Terminal | Follow the theme (default) or always dark |
 | Tooltips | Shown (default) or hidden |
 | Times | Local time (default) or UTC; hover any time to see it in the other |

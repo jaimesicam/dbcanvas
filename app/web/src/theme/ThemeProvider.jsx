@@ -10,7 +10,8 @@ export const THEMES = [
   { id: 'light', label: 'Light', swatch: '#F4F4F8' },
   { id: 'dark', label: 'Dark', swatch: '#08080D' },
 ]
-export const DEFAULT_THEME = 'dark'
+// Mirrored in app/settings.go (defaultTheme).
+export const DEFAULT_THEME = 'system'
 
 // themeId takes any stored value — including the eight themes before Canvas — to one of
 // the three, so an account or a browser that chose one keeps the nearest mode rather than

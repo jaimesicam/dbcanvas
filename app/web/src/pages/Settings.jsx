@@ -5,7 +5,7 @@ import { Help } from '../components/Tooltip.jsx'
 import { HELP } from '../lib/help.js'
 import { api } from '../lib/api.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
-import { THEMES } from '../theme/ThemeProvider.jsx'
+import { DEFAULT_THEME, THEMES } from '../theme/ThemeProvider.jsx'
 import { TERMINAL_MODES, XTERM_DARK } from '../lib/terminalTheme.js'
 import { hashPage, hashSection } from '../lib/route.js'
 import { Time } from '../lib/time.js'
@@ -648,7 +648,7 @@ export default function Settings() {
                     <button key={t.id} onClick={() => set({ theme: t.id })} aria-pressed={on}
                       className={`flex items-center gap-2 rounded-lg border p-2.5 text-left transition ${on ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
                       <span className="h-5 w-5 shrink-0 rounded-full border" style={{ background: t.swatch }} />
-                      <span className="flex-1 truncate text-sm font-medium">{t.label}</span>
+                      <span className="flex-1 truncate text-sm font-medium">{t.label}{t.id === DEFAULT_THEME && <span className="ml-1.5 text-[10px] font-normal text-muted">(default)</span>}</span>
                       {on && <Icon.Check size={16} />}
                     </button>
                   )

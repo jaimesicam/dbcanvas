@@ -155,7 +155,7 @@ func TestOldThemesKeepTheirMode(t *testing.T) {
 	for in, want := range map[string]string{
 		"glass-light": "light", "solarized": "light", "light": "light",
 		"glass-dark": "dark", "midnight": "dark", "synthwave": "dark", "forest": "dark", "dark": "dark",
-		"system": "system", "": defaultTheme, "chartreuse": defaultTheme,
+		"system": "system", "": "system", "chartreuse": "system", // the default
 	} {
 		if got := (UserSettings{Theme: in}).normalize().Theme; got != want {
 			t.Errorf("theme %q normalised to %q, want %q", in, got, want)

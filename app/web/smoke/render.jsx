@@ -7432,7 +7432,7 @@ check('theme: Canvas in Light, Dark or System, and the old themes keep their mod
   const ids = THEMES.map((t) => t.id).join(',')
   if (ids !== 'system,light,dark') throw new Error(`themes offered: ${ids}`)
   for (const [old, want] of [['glass-light', 'light'], ['solarized', 'light'], ['glass-dark', 'dark'], ['midnight', 'dark'],
-    ['synthwave', 'dark'], ['forest', 'dark'], ['system', 'system'], [null, 'dark'], ['chartreuse', 'dark']]) {
+    ['synthwave', 'dark'], ['forest', 'dark'], ['system', 'system'], [null, 'system'], ['', 'system'], ['chartreuse', 'system']]) {
     if (themeId(old) !== want) throw new Error(`${old} became ${themeId(old)}, want ${want}`)
   }
   if (resolveTheme('system', true) !== 'dark' || resolveTheme('system', false) !== 'light') throw new Error('System does not follow the OS')

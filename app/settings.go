@@ -58,9 +58,9 @@ const (
 )
 
 // Themes: Canvas in a light and a dark mode, or "system" to follow the operating system
-// (web/src/theme/ThemeProvider.jsx — keep in sync). defaultTheme is dark: the design is
-// dark-first.
-const defaultTheme = "dark"
+// (web/src/theme/ThemeProvider.jsx — keep in sync). defaultTheme is system:
+// the computer already says light or dark, and the page shows dark when it cannot tell.
+const defaultTheme = "system"
 
 var validThemes = map[string]bool{"system": true, "light": true, "dark": true}
 
