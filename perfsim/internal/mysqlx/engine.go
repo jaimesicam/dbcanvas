@@ -6,6 +6,7 @@ package mysqlx
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"log"
@@ -505,6 +506,16 @@ func connID(ctx context.Context, db *sql.DB) (*sql.Conn, int64, error) {
 		return nil, 0, err
 	}
 	return c, id, nil
+}
+
+// discard closes a connection for good instead of giving it back to its pool,
+// for one whose session was changed with SET: the next statement to get it
+// would run with the change, and through ProxySQL a connection that set a
+// variable it does not track stays tied to one hostgroup ("connection is locked
+// to hostgroup", error 9006) for as long as it lives.
+func discard(c *sql.Conn) {
+	c.Raw(func(any) error { return driver.ErrBadConn })
+	c.Close()
 }
 
 // execKillable runs a statement on a dedicated connection. If ctx ends first

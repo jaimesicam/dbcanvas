@@ -267,7 +267,7 @@ func (e *Engine) runAlter(ctx context.Context, j *core.Job, table string, target
 		j.Finish(err)
 		return
 	}
-	defer c.Close()
+	defer discard(c)
 	if pre != "" {
 		if _, err := c.ExecContext(ctx, pre); err != nil {
 			j.Finish(err)

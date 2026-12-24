@@ -158,7 +158,9 @@ func (e *Engine) runManyTables(ctx context.Context, j *core.Job) {
 }
 
 func (e *Engine) runTempTables(ctx context.Context, j *core.Job) {
-	db := e.wdb()
+	// On the member itself: a proxy may answer the SET and each SHOW STATUS from
+	// different server connections.
+	db, _ := e.writerDB()
 	var runs, spilled atomic.Int64
 	go func() {
 		for ctx.Err() == nil {
@@ -193,7 +195,7 @@ func (e *Engine) runTempTables(ctx context.Context, j *core.Job) {
 		if after != before {
 			spilled.Add(1)
 		}
-		c.Close()
+		discard(c)
 		sleep(ctx, time.Duration(p.Int("every", 3))*time.Second)
 	}
 }

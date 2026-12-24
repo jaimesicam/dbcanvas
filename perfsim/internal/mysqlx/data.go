@@ -24,14 +24,20 @@ var datasetName = regexp.MustCompile(`^(big|nopk)_[0-9a-z.]+$`)
 
 // Datasets lists the prepared tables. See core.Engine.
 func (e *Engine) Datasets(ctx context.Context) ([]core.Dataset, error) {
-	c, err := e.wdb().Conn(ctx)
+	db, _ := e.writerDB()
+	c, err := db.Conn(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer c.Close()
+	defer discard(c)
 	// MySQL 8 caches table sizes for a day by default; a table being prepared
-	// would show the size it had when first looked at.
-	c.ExecContext(ctx, "SET SESSION information_schema_stats_expiry = 0")
+	// would show the size it had when first looked at. Only on a member's own
+	// connection: ProxySQL does not know this variable and ties a connection
+	// that sets it to one hostgroup, which refuses the read that follows. The
+	// tablespace sizes below are exact without it.
+	if db != e.wdb() {
+		c.ExecContext(ctx, "SET SESSION information_schema_stats_expiry = 0")
+	}
 	rows, err := c.QueryContext(ctx, `SELECT t.TABLE_NAME, IFNULL(t.DATA_LENGTH + t.INDEX_LENGTH, 0), IFNULL(t.TABLE_ROWS, 0),
 		(SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS k
 		  WHERE k.TABLE_SCHEMA = t.TABLE_SCHEMA AND k.TABLE_NAME = t.TABLE_NAME AND k.CONSTRAINT_TYPE = 'PRIMARY KEY')
