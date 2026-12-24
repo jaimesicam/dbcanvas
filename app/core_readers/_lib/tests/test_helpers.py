@@ -397,6 +397,16 @@ class TestFrameEdges(unittest.TestCase):
         self.assertEqual(sorted((f, t) for f, t, k, o in e if k == "group commit"), [(34150, 34141), (34151, 34141)])
         self.assertFalse(any(f == 34200 for f, t, k, o in e))
 
+    def test_redo_flush(self):
+        # a commit that waits for its flush waits for the flusher in fdatasync, not for the writer,
+        # which has nothing to write; also where the inlined log_wait_for_flush is not shown
+        st = {28237: ["fdatasync", "os_file_fsync_posix", "os_file_flush_func", "Log_file_handle::fsync", "log_flush_low", "log_flusher"],
+              28239: ["??", "pthread_cond_timedwait", "os_event::timed_wait", "os_event::wait_time_low", "Log_thread_waiting::wait", "log_writer"],
+              28247: ["??", "pthread_cond_timedwait", "os_event::timed_wait", "os_event_wait_time_low", "log_wait_for_flush", "log_write_up_to", "dict_stats_thread"],
+              29370: ["??", "pthread_cond_timedwait", "os_event::timed_wait", "log_write_up_to", "MYSQL_BIN_LOG::ordered_commit"]}
+        e = L.frame_edges(st)
+        self.assertEqual(sorted((f, t) for f, t, k, o in e), [(28247, 28237), (29370, 28237)])
+
 
 class TestBase(unittest.TestCase):
     def test_iso_ms(self):

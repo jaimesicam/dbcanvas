@@ -190,7 +190,12 @@ def thread_state(names, sc):
 
 # Waits that only the stacks show (B3): who waits for the InnoDB redo log writer / flusher, and
 # the binary log group-commit followers waiting for their leader. Patterns from the MySQL hang lab.
-_REDO_WRITE_WAIT = re.compile(r"^(log_write_up_to|log_wait_for_write|Log_files_.*wait|log_write_wait)")
+# log_write_up_to waits for the writer, or with flush_to_disk for the flusher: the frame inside it
+# says which (log_wait_for_write, log_wait_for_flush). Where that one is not shown, the thread that
+# is in a disk call says it.
+_REDO_WRITE_WAIT = re.compile(r"^(log_wait_for_write|Log_files_.*wait|log_write_wait)")
+_REDO_UP_TO = re.compile(r"^log_write_up_to")
+_DISK_FRAME = re.compile(r"^(__)?(pwrite(v|64)?|write|fsync|fdatasync)$|^os_file_(fsync|flush|write|io)|^Log_file_handle::(fsync|write)")
 _REDO_FLUSH_WAIT = re.compile(r"^(log_wait_for_flush|log_flush_wait)")
 _GC_FOLLOWER = re.compile(r"(Commit_stage_manager|Stage_manager)::enroll_for")
 _GC_LEADER = re.compile(r"MYSQL_BIN_LOG::(process_flush_stage_queue|flush_cache_to_file|sync_binlog_file|process_commit_stage_queue|finish_commit|ordered_commit)")
@@ -200,14 +205,23 @@ def frame_edges(names_by_lwp):
     """{lwp: [frame names, innermost first]} -> [(from lwp, to lwp, kind, object)] (pure)"""
     def find(rx):
         return sorted(l for l, ns in names_by_lwp.items() if any(re.match(rx, n) for n in ns))
+    def on_disk(lwps):
+        return any(_DISK_FRAME.match(n) for l in lwps for n in names_by_lwp[l][:6])
     writer = find(r"^log_writer$")
     flusher = find(r"^log_flusher$")
     out = []
     for l, ns in sorted(names_by_lwp.items()):
         top = ns[:12]
-        if writer and l not in writer and any(_REDO_WRITE_WAIT.match(n) for n in top):
+        if l in writer or l in flusher: continue
+        on = None
+        for n in top:
+            if _REDO_FLUSH_WAIT.match(n): on = "flush"
+            elif _REDO_WRITE_WAIT.match(n): on = "write"
+            elif _REDO_UP_TO.match(n): on = "flush" if on_disk(flusher) and not on_disk(writer) else "write"
+            if on: break
+        if on == "write" and writer:
             out.append((l, writer[0], "condvar", "the redo log write up to its LSN (log_write_up_to): the log writer"))
-        elif flusher and l not in flusher and any(_REDO_FLUSH_WAIT.match(n) for n in top):
+        elif on == "flush" and flusher:
             out.append((l, flusher[0], "condvar", "the redo log flush (log_flusher)"))
     followers = [l for l, ns in names_by_lwp.items() if any(_GC_FOLLOWER.search(n) for n in ns[:12])]
     leaders = [l for l, ns in names_by_lwp.items() if l not in followers and any(_GC_LEADER.search(n) for n in ns)]
