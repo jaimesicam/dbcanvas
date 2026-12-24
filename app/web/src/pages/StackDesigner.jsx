@@ -16752,7 +16752,7 @@ function NodeDropMenu({ drop, onClose }) {
 }
 
 // MenuItem is one clickable row of a ContextMenu. A disabled action still renders,
-// carrying its reason in the tooltip — "Add an Intranet node first" is the whole
+// carrying its reason on a second line — "Add an Intranet node first" is the whole
 // first lesson of the designer, and it only teaches anything if you can see the
 // thing you cannot use yet.
 //
