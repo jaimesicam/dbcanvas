@@ -44,6 +44,13 @@ var whatsNewNotes = []releaseNote{
 	},
 	{
 		Version: "0.1.5",
+		Date:    "2026-12-24",
+		Title:   "dbcanvas selfupdate: update to the latest release with one command",
+		Body:    "`dbcanvas selfupdate` shows what is new, asks, then downloads the latest release, checks it and puts it in place. The service restarts if it was running and your nodes keep running. The previous version and a copy of the database are kept, and both go back if the new version does not start.",
+		Doc:     "docs/GETTING_STARTED.md",
+	},
+	{
+		Version: "0.1.5",
 		Date:    "2026-12-23",
 		Title:   "Operator Summary: the cause, what followed, and what to ask for",
 		Body:    "Operator Summary opens on one account of a cluster-dump and its problems: each a cause with everything that followed from it, the lines of the capture that say so, what to do with your names filled in, what else would look like it, and what would settle it. Tabs hold a timeline of everything in the archive that has a time, its objects and files, the database's own view beside Kubernetes', the operator's messages with the code behind them, backups with the newest point to restore to, certificates and risky settings. Compare two captures, ask whether each problem is still true, or deploy a copy. Capture any cluster by its kubeconfig, or when something happens. Report writes a case note, Markdown, PDF or evidence for an investigation, and dbcanvas opsummary does the same from a terminal, on a file without starting the service.",

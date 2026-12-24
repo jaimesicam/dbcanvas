@@ -2552,6 +2552,10 @@ func (a *App) handleDeployStack(w http.ResponseWriter, r *http.Request) {
 	// a destroy can cancel them.
 	run, fresh := a.beginDeploy(st.ID)
 	if !fresh {
+		if a.deploysClosed.Load() {
+			writeErr(w, http.StatusServiceUnavailable, "DBCanvas is stopping to be updated: deploy again in a moment")
+			return
+		}
 		writeErr(w, http.StatusConflict, "a deployment is already in progress for this stack")
 		return
 	}

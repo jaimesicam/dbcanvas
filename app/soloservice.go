@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -74,12 +75,14 @@ func (s *soloActivity) wrap(next http.Handler) http.Handler {
 
 // soloKeepAlive is what keeps the service up, for the idle check and `dbcanvas status`.
 type soloKeepAlive struct {
-	Containers  int    `json:"containers"`  // deployed nodes with a container, or still being built
-	VMs         int    `json:"vms"`         // of those, the ones that run as VMs (Lima ids start dbc-)
-	Deploying   int    `json:"deploying"`   // deploys in progress
-	Connections int64  `json:"connections"` // requests in flight: browsers, guests, waiting commands
-	Watching    int    `json:"watching"`    // Kubernetes clusters recorded, or waited on, with nobody looking
-	IdleSince   string `json:"idleSince,omitempty"`
+	Containers int `json:"containers"` // deployed nodes with a container, or still being built
+	VMs        int `json:"vms"`        // of those, the ones that run as VMs (Lima ids start dbc-)
+	Deploying  int `json:"deploying"`  // deploys in progress
+	// DeployingStacks names the stacks of those deploys.
+	DeployingStacks []string `json:"deployingStacks,omitempty"`
+	Connections     int64    `json:"connections"` // requests in flight: browsers, guests, waiting commands
+	Watching        int      `json:"watching"`    // Kubernetes clusters recorded, or waited on, with nobody looking
+	IdleSince       string   `json:"idleSince,omitempty"`
 }
 
 func (k soloKeepAlive) busy() bool {
@@ -91,7 +94,14 @@ func (a *App) soloKeepAlive() soloKeepAlive {
 	a.store.db.QueryRow(`SELECT COUNT(*) FROM deployments
 		WHERE COALESCE(container_id, '') <> '' OR state IN ('pending', 'provisioning')`).Scan(&k.Containers)
 	a.store.db.QueryRow(`SELECT COUNT(*) FROM deployments WHERE container_id LIKE ?`, limaPrefix+"%").Scan(&k.VMs)
-	a.deploys.Range(func(_, _ any) bool { k.Deploying++; return true })
+	a.deploys.Range(func(id, _ any) bool {
+		k.Deploying++
+		if st, err := a.store.GetStack(id.(int64)); err == nil {
+			k.DeployingStacks = append(k.DeployingStacks, st.Name)
+		}
+		return true
+	})
+	sort.Strings(k.DeployingStacks)
 	k.Watching = a.k8sWatchedUnseen()
 	if a.activity != nil {
 		k.Connections = a.activity.active.Load()
@@ -151,19 +161,40 @@ func (a *App) handleSoloStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSoloStop answers `dbcanvas stop` on the control socket, then stops the service.
+// handleSoloStop answers `dbcanvas stop` on the control socket, then stops the service. With
+// ?unlessDeploying=1 (`dbcanvas selfupdate`) it refuses while a deploy runs, and no deploy can
+// start between that check and the stop.
 func (a *App) handleSoloStop(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalOf(r); !ok || !p.Socket {
 		writeErr(w, http.StatusForbidden, "stop is given on the control socket only")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"stopping": true, "keepAlive": a.soloKeepAlive()})
+	keep := a.soloKeepAlive()
+	if r.URL.Query().Get("unlessDeploying") != "" {
+		// Closed to new deploys first, then counted again: one that got in before is seen here,
+		// one that comes after is refused by beginDeploy.
+		a.deploysClosed.Store(true)
+		if keep = a.soloKeepAlive(); keep.Deploying > 0 {
+			a.deploysClosed.Store(false)
+			writeErr(w, http.StatusConflict, deployingNow(keep))
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"stopping": true, "keepAlive": keep})
 	if a.soloStop != nil {
 		go func() {
 			time.Sleep(100 * time.Millisecond) // let the answer go out first
 			a.soloStop()
 		}()
 	}
+}
+
+// deployingNow says which deploys run, for a command that has to wait for them.
+func deployingNow(k soloKeepAlive) string {
+	if len(k.DeployingStacks) == 0 {
+		return fmt.Sprintf("%d %s running", k.Deploying, plural(k.Deploying, "deploy is", "deploys are"))
+	}
+	return fmt.Sprintf("%s %s being deployed", strings.Join(k.DeployingStacks, ", "), plural(len(k.DeployingStacks), "is", "are"))
 }
 
 // runService is the service process: it takes the engine lock and serves until it is
@@ -271,18 +302,29 @@ func ensureService(dir string) error {
 	if err != nil {
 		return err
 	}
+	_, err = startService(exe, dir)
+	return err
+}
+
+// serviceStartWait is how long a starting service has to answer. A var for the tests.
+var serviceStartWait = time.Minute
+
+// startService starts exe as the service of dir and returns once it answers on the control
+// socket. The process is returned with an error too, when it was started, for a caller that has
+// to be sure it is gone.
+func startService(exe, dir string) (*os.Process, error) {
 	logPath := filepath.Join(dir, soloLogName)
 	if fi, err := os.Stat(logPath); err == nil && fi.Size() > soloLogMax {
 		os.Rename(logPath, logPath+".1")
 	}
 	logf, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer logf.Close()
 	devnull, err := os.Open(os.DevNull)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer devnull.Close()
 	before, _ := logf.Seek(0, 2)
@@ -291,14 +333,14 @@ func ensureService(dir string) error {
 	// Detached: no terminal to lose, and Ctrl-C in this one does not reach it.
 	cmd.SysProcAttr = detachedProcAttr()
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start the dbcanvas service: %v", err)
+		return nil, fmt.Errorf("start the dbcanvas service: %v", err)
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
-	deadline := time.Now().Add(60 * time.Second)
+	deadline := time.Now().Add(serviceStartWait)
 	for time.Now().Before(deadline) {
 		if ctlReachable(dir) {
-			return nil
+			return cmd.Process, nil
 		}
 		select {
 		case err := <-exited:
@@ -308,14 +350,14 @@ func ensureService(dir string) error {
 					time.Sleep(200 * time.Millisecond)
 				}
 				if ctlReachable(dir) {
-					return nil
+					return cmd.Process, nil
 				}
 			}
-			return fmt.Errorf("the dbcanvas service did not start: %s", logTail(logPath, before))
+			return cmd.Process, fmt.Errorf("the dbcanvas service did not start: %s", logTail(logPath, before))
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return fmt.Errorf("the dbcanvas service did not answer within a minute; see %s", logPath)
+	return cmd.Process, fmt.Errorf("the dbcanvas service did not answer within %s; see %s", serviceStartWait, logPath)
 }
 
 // logTail is what the log gained after offset, last lines first, for an error message.

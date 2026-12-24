@@ -3,6 +3,7 @@ import { Badge, Button } from './ui.jsx'
 import { Icon } from './Icons.jsx'
 import { docURL } from '../lib/repo.js'
 import { api } from '../lib/api.js'
+import { CopyButton } from './Secret.jsx'
 
 // UpdateCheck — "is there a newer DBCanvas?", answered only when the button is pressed.
 //
@@ -16,6 +17,9 @@ import { api } from '../lib/api.js'
 // An available update does not fade: it is the one answer somebody has to act on.
 const STATUS_MS = 60_000
 const FADE_MS = 700
+
+// The command that installs the release (app/selfupdate.go).
+const UPDATE_COMMAND = 'dbcanvas selfupdate'
 
 export function UpdateCheckButton() {
   const [state, setState] = useState({ phase: 'idle' }) // idle | checking | done | error
@@ -195,12 +199,19 @@ export function UpdateDialog({ res, onClose }) {
         </div>
 
         <div className="flex items-center justify-between gap-3 border-t px-5 py-3">
-          <span className="text-xs text-muted">
-            {res.download
-              ? <><a className="text-primary hover:underline" href={res.download} target="_blank" rel="noreferrer">Download {res.asset}</a> and put it in place of this dbcanvas; </>
-              : <>Replace this dbcanvas with the new release{res.releaseUrl && <> (<a className="text-primary hover:underline" href={res.releaseUrl} target="_blank" rel="noreferrer">release page</a>)</>}; </>}
-            the running service switches to it once no deploy is running and no DBCanvas tab is open.
-          </span>
+          <div className="min-w-0 text-xs text-muted">
+            <p className="flex flex-wrap items-center gap-x-1.5">
+              <span>To update, run in a terminal:</span>
+              <code className="font-mono text-fg">{UPDATE_COMMAND}</code>
+              <CopyButton text={UPDATE_COMMAND} />
+            </p>
+            <p className="mt-1">
+              It checks the download, keeps the previous version and restarts DBCanvas. Nodes keep running.{' '}
+              {res.download
+                ? <>By hand: <a className="text-primary hover:underline" href={res.download} target="_blank" rel="noreferrer">Download {res.asset}</a> and put it in place of this dbcanvas.</>
+                : res.releaseUrl && <a className="text-primary hover:underline" href={res.releaseUrl} target="_blank" rel="noreferrer">Release page</a>}
+            </p>
+          </div>
           <Button onClick={onClose}>Close</Button>
         </div>
       </div>

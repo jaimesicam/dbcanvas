@@ -34,6 +34,9 @@ func cliToken(args []string) error {
 	case "create", "new":
 		return cliTokenCreate(args)
 	case "ls", "list", "":
+		if err := noArguments("token ls", args); err != nil {
+			return err
+		}
 		return withDBCanvas(cliTokenList)
 	case "rm", "revoke", "delete":
 		if len(args) != 1 {

@@ -98,6 +98,8 @@ dbcanvas opsummary still FILE|ID [STACK|CLUSTER [FRAME]] [--cluster NAME] [--scr
                               is each problem still there
 dbcanvas opsummary report FILE|ID [FILE|ID] [--cluster NAME] [--format md|pdf|json] [-o FILE]
 dbcanvas opsummary file FILE|ID [PATH[:LINE]] [--around 10] [--json]
+dbcanvas selfupdate [--check | --yes] [--json]
+                              update dbcanvas itself to the latest release
 dbcanvas versions [update|reset]
 dbcanvas doctor
 dbcanvas network check
@@ -107,7 +109,8 @@ dbcanvas version
 
 `STACK` is a stack's name or its ID, as `dbcanvas ls` shows them. `NODE` is a node's label
 (`ps-01`) or its ID. `FRAME` is a Kubernetes cluster's label or its ID; leave it out when the
-stack has one. `dbcanvas COMMAND -h` prints one command's flags.
+stack has one. `dbcanvas COMMAND --help` prints one command's arguments and flags, and does nothing
+else.
 
 ## The service
 
@@ -115,7 +118,7 @@ The web app and the deploy engine run as a background service of your own user. 
 nothing to install or enable:
 
 - Any command that needs the service starts it when it is not running, in the background,
-  and returns the prompt at once. Only `status`, `stop`, `kinds`, `commands`, `versions`,
+  and returns the prompt at once. Only `status`, `stop`, `selfupdate`, `kinds`, `commands`, `versions`,
   `doctor`, `network check`, `rotate-key`, `version`, `cadet validate`, `cadet new-lab`,
   `opsummary` on a cluster-dump file and the help do without it.
 - It stops by itself when no stack has containers and nothing has used it for 10 minutes
@@ -872,6 +875,75 @@ end, printing each step and expectation, and exits with how it ended:
 
 ## Maintenance
 
+### `dbcanvas selfupdate`
+
+Replaces this `dbcanvas` with the latest release from GitHub:
+
+```console
+$ dbcanvas selfupdate
+dbcanvas 0.1.4 → 0.1.5
+
+  0.1.5    The title of each thing that is new
+  https://github.com/jaimesicam/dbcanvas/releases/tag/v0.1.5
+
+It replaces /home/you/.local/bin/dbcanvas, and keeps this one as dbcanvas.previous.
+The service is stopped, its database copied, and the service started again. Nodes keep running.
+Update now? [y/N]
+```
+
+| Flag | |
+| --- | --- |
+| `--check` | Only say whether there is a newer release and what is new. |
+| `--yes` | Do not ask. Needed where there is no terminal to ask on. |
+| `--json` | Print the result as one object: `current`, `latest`, `available`, `notes`, `updated`, `rolledBack`, `signature`, `previousBinary`, `databaseBackup`, `serviceRestarted`, `error`. With `--check` or `--yes`. |
+
+| Exit status | |
+| --- | --- |
+| `0` | Updated, or there is nothing newer. |
+| `1` | Not updated; the reason is on standard error. Also when you answer no. |
+| `2` | A usage error, or no terminal to ask on and no `--yes`. |
+| `3` | `--check` found a newer release. |
+| `130` | Stopped with Ctrl-C before anything was changed. |
+
+What it does, in order:
+
+1. Downloads the file for this computer into the folder the current one is in, and compares its
+   SHA-256 with the release's `dbcanvas-checksums.txt`. A file that is not listed there is not used.
+2. When `cosign` is on the `PATH`, checks that the checksums were signed by this repository's release
+   workflow at that version's tag, and stops if they were not. Without `cosign` it says that the
+   signature was not checked; see [Verifying a download](GETTING_STARTED.md#verifying-a-download).
+3. Runs the new file once, to see that it works here and is the version it should be.
+4. Stops the service if it runs, copies the database to `dbcanvas.db.before-<new version>` in the data
+   folder, and swaps the binaries. The old one stays beside the new one as `dbcanvas.previous`
+   (`dbcanvas.previous.exe` on Windows). Only the last of each is kept.
+5. Starts the service again if it was running, and waits until it answers as the new version. If it
+   does not, the previous binary and database are put back and the previous version is started.
+
+Nodes keep running throughout. Browser tabs, shared sessions and commands that wait lose their
+connection for a moment, and so does the link of [VM nodes](VM_NODES.md) to their stack network.
+
+It changes nothing, and says why, when:
+
+- a deploy is running: try again when it has finished;
+- the binary was built from a checkout (it lies in the source tree, or has no version number): run
+  `git pull` and `make dbcanvas` there;
+- you cannot write to the folder the binary is in: move it to a folder of your own that is on your
+  `PATH`. It never uses `sudo`;
+- another `selfupdate` is replacing the same file.
+
+Other instances that run from the same file, each with its own `DBCANVAS_DATA`, are listed and left
+running. Each switches to the new version by itself once it has no deploy running and nothing connected;
+their databases are not copied.
+
+To go back to the previous version, run `dbcanvas stop`, rename `dbcanvas.previous` to `dbcanvas`,
+delete `dbcanvas.db-wal` and `dbcanvas.db-shm` from the data folder if they are there, and copy
+`dbcanvas.db.before-<version>` over `dbcanvas.db`. Changes made since the update are lost with that.
+If you replaced the encryption key since (`dbcanvas rotate-key`), put the key from before back too.
+
+On Windows a running program can be renamed but not replaced, so for an instant between two renames
+there is no `dbcanvas.exe`. If the computer goes down exactly then, rename `dbcanvas.previous.exe` to
+`dbcanvas.exe`.
+
 ### `dbcanvas versions [update|reset]`
 
 DBCanvas offers the database versions its version catalogue lists, one catalogue per
@@ -926,8 +998,8 @@ Prints the version.
 | --- | --- |
 | `0` | Success. |
 | `1` | The command failed; the reason is on standard error. `doctor` exits 1 when a check fails, `query` when the database refuses the statement, `datagen run` and `fill` with `--wait` when the job did not end *done*, `queryrun run` and `packets run` when an expectation is not met, and `notebook run` when a cell failed. |
-| `2` | A usage error: an unknown command or flag, or missing arguments. `queryrun run`, `packets run` and `notebook run` also exit 2 when they could not run. |
-| `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`; `perfsim run --wait`: the scenario was aborted; `k8s watch --until`: not ready within `--timeout`; `operator trace --until` and `operator run --until`: not reached within `--for`; `operator make` and `unmake`: not done within `--timeout`; `opsummary read`, `compare` and `still` with `--fail-on`: a problem that severe was found; `opsummary capture`: not finished within `--timeout`. |
+| `2` | A usage error: an unknown command or flag, missing arguments, or arguments a command does not take. `queryrun run`, `packets run` and `notebook run` also exit 2 when they could not run. |
+| `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`; `perfsim run --wait`: the scenario was aborted; `k8s watch --until`: not ready within `--timeout`; `operator trace --until` and `operator run --until`: not reached within `--for`; `operator make` and `unmake`: not done within `--timeout`; `opsummary read`, `compare` and `still` with `--fail-on`: a problem that severe was found; `opsummary capture`: not finished within `--timeout`; `selfupdate --check`: there is a newer release. |
 | `4`, `5` | `perfsim run --wait`: the scenario was invalid, or stopped. |
-| `130` | `k8s watch --until`, `operator trace --until` or `operator run --until` was stopped with Ctrl-C before it was reached. Without `--until`, Ctrl-C ends it with `0`. Also `opsummary capture`, which then goes on without the command. |
+| `130` | `k8s watch --until`, `operator trace --until` or `operator run --until` was stopped with Ctrl-C before it was reached. Without `--until`, Ctrl-C ends it with `0`. Also `opsummary capture`, which then goes on without the command, and `selfupdate` before it changed anything. |
 | any | `exec` exits with the command's own status (124 when `--timeout` stopped it). |

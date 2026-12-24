@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -320,7 +321,7 @@ var cliCommands = []cliCommand{
 			{Name: "json", Kind: "bool", Help: "print JSON; with --follow one pass on each line"},
 		}},
 	{Name: "operator trace", Args: "STACK|CLUSTER [FRAME]", Stack: 1, Service: true,
-		Summary: "attach the debugger, read the operator's passes by markers that pause it for well under a millisecond each, and print each pass as it ends; puts the session back afterwards",
+		Summary: "attach the debugger, read the operator's passes by markers that pause it for a few milliseconds each, and print each pass as it ends; puts the session back afterwards",
 		Flags: []cliFlag{
 			{Name: "for", Kind: "duration", Value: "30s", Default: "30s", Help: "how long; 0 is until Ctrl-C"},
 			{Name: "until", Kind: "string", Value: "change|error|n=5", Help: "end with exit status 0 at the first pass that changed something, that failed, or after 5 passes; exit status 3 when --for runs out first"},
@@ -492,6 +493,13 @@ var cliCommands = []cliCommand{
 	{Name: "commands", Summary: "every command with its arguments and flags", Flags: []cliFlag{jsonFlag}},
 	{Name: "status", Summary: "whether the dbcanvas service runs, and what keeps it up", Flags: []cliFlag{jsonFlag}},
 	{Name: "stop", Summary: "stop the service (stacks keep running; it starts again with the next command that needs it)"},
+	{Name: "selfupdate",
+		Summary: "update this dbcanvas to the latest release: download it, check it, keep the previous one, and restart the service if it runs (nodes keep running)",
+		Flags: []cliFlag{
+			{Name: "check", Kind: "bool", Help: "only say whether there is a newer release, and what is new; exit status 3 when there is"},
+			{Name: "yes", Kind: "bool", Help: "do not ask (for scripts)"},
+			{Name: "json", Kind: "bool", Help: "print JSON instead of text; with --check or --yes"},
+		}},
 	{Name: "versions", Args: "[update|reset]",
 		Summary: "show the version catalogue in use; update downloads the newest into the data folder, reset goes back to the built-in one"},
 	{Name: "cadet validate", Args: "[DIR]",
@@ -558,6 +566,64 @@ func cmdFlags(name string) *flag.FlagSet {
 		}
 	}
 	return fs
+}
+
+// noArguments parses the arguments of a command that takes none: -h prints its usage, and
+// anything else is a usage error rather than something ignored.
+func noArguments(name string, args []string) error {
+	fs := cmdFlags(name)
+	if err := fs.Parse(args); err != nil {
+		return flagErr(err)
+	}
+	if fs.NArg() > 0 {
+		return usageErr(name)
+	}
+	return nil
+}
+
+// cliHelpAsked prints the usage of the command in args when they ask for it, and reports whether
+// they did. It covers what the commands' own flag parsing does not: a command with no flags (stop,
+// token rm), where -h counts anywhere, and a group of commands (token, k8s), whose members it
+// lists. A command with flags takes -h itself, since there it can be a flag's value or part of a
+// command to run in a node.
+func cliHelpAsked(args []string) bool {
+	isHelp := func(s string) bool { return s == "-h" || s == "-help" || s == "--help" }
+	var words []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			break
+		}
+		words = append(words, a)
+	}
+	if len(words) == 0 || words[0] == "help" || !slices.ContainsFunc(args, isHelp) {
+		return false
+	}
+	if as := map[string]string{"list": "ls", "password": "passwords", "tokens": "token"}[words[0]]; as != "" {
+		words[0] = as
+	}
+	for n := min(len(words), 3); n > 0; n-- {
+		name := strings.Join(words[:n], " ")
+		var group []cliCommand
+		for _, c := range cliCommands {
+			if c.Name == name {
+				if len(c.Flags) > 0 && !isHelp(args[n]) {
+					return false
+				}
+				cmdFlags(name).Usage()
+				return true
+			}
+			if strings.HasPrefix(c.Name, name+" ") {
+				group = append(group, c)
+			}
+		}
+		if len(group) > 0 {
+			for _, c := range group {
+				fmt.Fprintf(os.Stderr, "usage: %s\n    %s\n", usageLine(c), strings.ReplaceAll(c.Summary, "\n", " "))
+			}
+			return true
+		}
+	}
+	return false
 }
 
 func flagString(fs *flag.FlagSet, name string) string { return fs.Lookup(name).Value.String() }

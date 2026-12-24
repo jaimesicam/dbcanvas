@@ -33,6 +33,10 @@ const soloPort = "8080"
 
 func runCLI(args []string) int {
 	log.SetFlags(log.LstdFlags)
+	// Before anything else, so that asking for help never does what the command does.
+	if cliHelpAsked(args) {
+		return 0
+	}
 	// ~/.dbcanvas/config.yaml, below the environment, before any default is chosen.
 	switch firstArg(args) {
 	case "help", "--help", "-h", "version", "--version", "-v":
@@ -78,7 +82,9 @@ func runCLI(args []string) int {
 	case "status":
 		err = cliStatus(rest)
 	case "stop":
-		err = cliStop()
+		err = cliStop(rest)
+	case "selfupdate":
+		err = cliSelfUpdate(rest)
 	case "passwords", "password":
 		err = cliPasswords(rest)
 	case "token", "tokens":
@@ -138,7 +144,9 @@ func runCLI(args []string) int {
 	case "rm":
 		err = cliStackAction(rest, "rm", "DELETE", "", "Deleted %s and everything it deployed.")
 	case "version", "--version", "-v":
-		fmt.Println("dbcanvas", appVersion)
+		if err = noArguments("version", rest); err == nil {
+			fmt.Println("dbcanvas", appVersion)
+		}
 	case "help", "--help", "-h":
 		dir, _ := dataDir()
 		fmt.Printf(cliUsage, dir)
@@ -334,7 +342,10 @@ func cliStatus(args []string) error {
 }
 
 // cliStop stops the service. It never starts it.
-func cliStop() error {
+func cliStop(args []string) error {
+	if err := noArguments("stop", args); err != nil {
+		return err
+	}
 	dir, err := ensureDataDir()
 	if err != nil {
 		return err

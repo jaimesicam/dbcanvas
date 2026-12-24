@@ -18,8 +18,8 @@ import (
 // <key>.old until it is deleted.
 
 func cliRotateKey(args []string) error {
-	if len(args) != 0 {
-		return errors.New("usage: dbcanvas rotate-key")
+	if err := noArguments("rotate-key", args); err != nil {
+		return err
 	}
 	dir, err := ensureDataDir()
 	if err != nil {

@@ -231,6 +231,7 @@ the data folder; the browser signs in with a one-time link the command prints or
 | `commands` | `--json` → `{version, commands}` |
 | `status` | `--json`; never starts the service |
 | `stop`, `doctor`, `network check`, `rotate-key`, `version`, `help` | |
+| `selfupdate` | `--check`, `--yes`, `--json`; restarts the service only if it runs |
 | `versions [update\|reset]` | |
 
 - Aliases: `list`, `password`, `tokens`, `token new|list|revoke|delete`. The hidden `_service`
@@ -764,16 +765,24 @@ Header `Authorization: Bearer dbc_…` (scheme case-insensitive).
   with `go/parser`, for the notes between current and latest.
 - Response `{current, latest, available, dev?, releaseUrl, download, asset, notes, notesError?,
   checkedAt}`; 502 when GitHub is unreachable.
+- `dbcanvas selfupdate` (`app/selfupdate.go`): refuse a build of one's own; the same check; ask, or
+  `--yes`; lock `.<name>.update.lock` beside the binary; refuse while a deploy runs; download beside the
+  binary; SHA-256 from `dbcanvas-checksums.txt`, its signature with `cosign` when installed (identity
+  `release.yml@refs/tags/v<version>`); run `version`; `POST /api/solo/stop?unlessDeploying=1`; take the
+  engine lock; copy the database to `dbcanvas.db.before-<version>`; swap, keeping `<name>.previous`; start
+  and wait for the new version, or put binary and database back.
 - `compareVersions`: integer segments, a missing one is 0, a non-numeric suffix is ignored; `dev`
   is newer than any release.
 
 **Decisions**
 - Nothing phones home on a timer — because hosts may be air-gapped or proxied.
+- On Linux and macOS the swap links the old binary to its second name, then renames the new one over the
+  path — so a kill at any moment leaves a working binary there.
 - Notes are parsed from the Go source — so the check shows exactly what the new binary will show.
 
 **Check** — `app/updatecheck_test.go` `TestParseReleaseNotesMatchesCompiledNotes`,
 `TestCheckForUpdates`, `TestReleaseAssetIsTheBinaryNotItsSignature`; `app/version_test.go`
-`TestCompareVersions`.
+`TestCompareVersions`; `app/selfupdate_test.go`.
 
 ### Bundle unpacking and the relay forwarder
 **Build**

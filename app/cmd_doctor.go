@@ -17,8 +17,8 @@ import (
 var errDoctorFailed = errors.New("a check failed")
 
 func cliDoctor(args []string) error {
-	if len(args) != 0 {
-		return errors.New("usage: dbcanvas doctor")
+	if err := noArguments("doctor", args); err != nil {
+		return err
 	}
 	dir, err := ensureDataDir()
 	if err != nil {

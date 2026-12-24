@@ -26,12 +26,19 @@ const cancelDeployWait = 45 * time.Second
 
 // beginDeploy registers a run for the stack. ok is false when a deploy is
 // already in flight for it (the caller should reject the request rather than
-// race a second set of provisioners onto the same nodes).
+// race a second set of provisioners onto the same nodes), or when the service is stopping
+// to be updated.
 func (a *App) beginDeploy(stackID int64) (*deployRun, bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &deployRun{ctx: ctx, cancel: cancel}
 	if _, loaded := a.deploys.LoadOrStore(stackID, r); loaded {
 		cancel()
+		return nil, false
+	}
+	// Looked at after the run is registered, so handleSoloStop either sees this run or closed
+	// deploys before it.
+	if a.deploysClosed.Load() {
+		a.abortDeploy(stackID, r)
 		return nil, false
 	}
 	return r, true

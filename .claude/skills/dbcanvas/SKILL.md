@@ -409,7 +409,9 @@ dbcanvas versions                                  # the version catalogue in us
 api "$URL/api/dashboard/updates" | jq '{current, latest, available}'
 ```
 
-The update check asks GitHub, and only when called. Updating the binary, or refreshing the
+The update check asks GitHub, and only when called; `dbcanvas selfupdate --check --json` is the same
+from the command line (exit status 3 when there is a newer release). Updating the binary
+(`dbcanvas selfupdate`), or refreshing the
 catalogue with `dbcanvas versions update`, is the user's call: report what is available, and
 do not do it yourself.
 
@@ -453,6 +455,7 @@ exact action.
 | `up` on an existing stack, or a design `DELETE` | Removes the containers of nodes no longer in the design. |
 | `dbcanvas exec … -- systemctl stop/restart …`, `kill`, `rm` | Interrupts or changes a running database. |
 | `dbcanvas stop` | Stops the service for everyone using it (their browser tabs, shared sessions). Stacks keep running. |
+| `dbcanvas selfupdate` | Replaces the binary and restarts the service. `--check` only looks. |
 | `dbcanvas token rm` | Breaks whatever holds that token, at once. |
 | `dbcanvas rotate-key` | Re-keys their database; they must back up the new key. |
 | `dbcanvas versions update` / `reset` | Changes which versions every later deploy offers. |

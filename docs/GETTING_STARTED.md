@@ -95,7 +95,22 @@ Nodes can also run as virtual machines with their own kernel, when [Lima](https:
 installed; without it every node runs in a container. See
 [Nodes that run as virtual machines](VM_NODES.md#install-lima).
 
+### Updating
+
+```sh
+dbcanvas selfupdate
+```
+
+It shows what is new, asks, then downloads the latest release, checks it and puts it in place. The
+service restarts if it was running, your nodes keep running, and the previous version is kept beside the
+new one. If the new version does not start, the previous one is put back. **Check for updates**, in your
+avatar's menu, shows the same news in the browser. See
+[`dbcanvas selfupdate`](CLI.md#dbcanvas-selfupdate).
+
 ### Verifying a download
+
+`dbcanvas selfupdate` checks what it downloads in this way itself, the signature when `cosign` is
+installed. This is how to check a file by hand.
 
 Each release lists the SHA-256 of every binary in `dbcanvas-checksums.txt`, and signs every file
 with Sigstore: the signature says the file was built by this repository's release workflow from
@@ -225,7 +240,7 @@ side panel: **Console**, **Files** and **Restart** as buttons, the rest under **
 | Group | Actions |
 | --- | --- |
 | **Open** | **Console** (a root shell in the browser), **Files** (browse, upload, download, edit, permissions), **Upload files…** (into `/tmp` on the node, like dropping files on its card), each web page by name (**Open webmail**, **Open the stats page**, **Open PMM**) in a new tab or the VNC Browser; on a VNC node, **Open the desktop** in a window |
-| **Work with it** | On a database node: **Query in Explorer**, **Generate data**, **Benchmark**, **Run queries in parallel**, those its engine has, each opening on this node |
+| **Work with it** | On a database node: **Query in Explorer**, **Generate data**, **Benchmark**, **Run concurrent sessions**, those its engine has, each opening on this node |
 | **Investigate** | **Logs**, **Activity…**, **pt-stalk**, **Packets**, **FTDC**, those its engine has, with this node picked |
 | **Copy** | **docker exec command** (a shell from your own terminal; **limactl shell command** on a [VM node](VM_NODES.md)), **Client command** (for example `mysql -h ps-01.example.net -u root -p`, to run from another node in the stack), **SSH tunnel command** when `SSH_FORWARDING_HOST` is set under `env:` in `config.yaml` — see [Connecting](#connecting-to-your-databases) |
 | **Cluster** | On a cluster member: replication role, rebuild, rolling restart, failure drill, configuration compare, database users |

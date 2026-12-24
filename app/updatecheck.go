@@ -103,30 +103,37 @@ func releaseAsset(rel latestRelease, goos, goarch string) (name, url string) {
 }
 
 func checkForUpdates(ctx context.Context, current string) (updateCheck, error) {
+	res, _, err := checkLatestRelease(ctx, current)
+	return res, err
+}
+
+// checkLatestRelease is checkForUpdates with the release it read, whose other files
+// `dbcanvas selfupdate` needs.
+func checkLatestRelease(ctx context.Context, current string) (updateCheck, latestRelease, error) {
+	var rel latestRelease
 	res := updateCheck{Current: current, Notes: []releaseNote{}, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
 	raw, err := fetchURL(ctx, updateAPIBase+"/releases/latest")
 	if errors.Is(err, errNotFound) {
-		return res, fmt.Errorf("no dbcanvas release is published yet")
+		return res, rel, fmt.Errorf("no dbcanvas release is published yet")
 	}
 	if err != nil {
-		return res, err
+		return res, rel, err
 	}
-	var rel latestRelease
 	if err := json.Unmarshal(raw, &rel); err != nil {
-		return res, fmt.Errorf("the latest release: %v", err)
+		return res, rel, fmt.Errorf("the latest release: %v", err)
 	}
 	res.Latest = strings.TrimPrefix(strings.TrimSpace(rel.Tag), "v")
 	if res.Latest == "" {
-		return res, fmt.Errorf("the latest release has no tag")
+		return res, rel, fmt.Errorf("the latest release has no tag")
 	}
 	res.ReleaseURL = rel.HTMLURL
 	res.Asset, res.Download = releaseAsset(rel, runtime.GOOS, runtime.GOARCH)
 	if current == devVersion {
 		res.Dev = true
-		return res, nil
+		return res, rel, nil
 	}
 	if compareVersions(res.Latest, current) <= 0 {
-		return res, nil
+		return res, rel, nil
 	}
 	res.Available = true
 
@@ -140,7 +147,7 @@ func checkForUpdates(ctx context.Context, current string) (updateCheck, error) {
 	if err != nil {
 		res.NotesError = err.Error()
 	}
-	return res, nil
+	return res, rel, nil
 }
 
 // notesBetween keeps the notes newer than current and no newer than latest. The

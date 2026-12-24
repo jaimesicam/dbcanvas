@@ -65,7 +65,7 @@ API page or `GET /api/meta/endpoints`:
 | --- | --- |
 | Issue a start link (`dbcanvas open`) | `POST /api/solo/start-link` |
 | Whether the service runs, its address, version and architecture (`dbcanvas status`) | `GET /api/solo/status` |
-| Stop the service (`dbcanvas stop`) | `POST /api/solo/stop` |
+| Stop the service (`dbcanvas stop`); `?unlessDeploying=1` answers `409` instead while a deploy runs | `POST /api/solo/stop` |
 | The node account passwords (`dbcanvas passwords`) | `GET /api/solo/passwords` |
 
 ## Your preferences

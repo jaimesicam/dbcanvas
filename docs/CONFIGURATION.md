@@ -16,6 +16,7 @@ readable by your user only.
 | --- | --- |
 | `config.yaml` | Settings (below). Written on the first run with every setting commented out. |
 | `dbcanvas.db` | The database: stacks, designs, tokens, settings, history. |
+| `dbcanvas.db.before-<version>` | The database as it was before `dbcanvas selfupdate` installed that version. Only the last one is kept. |
 | `dbcanvas-encryption.key` | The key the database's secrets are encrypted with. See [The encryption key](#the-encryption-key). |
 | `dbcanvas.log` | The service's log. |
 | `dbcanvas.sock` | The service's control socket. When the folder's path is too long for a socket, it is in `/tmp/dbcanvas-<uid>/` instead, so `DBCANVAS_DATA` can be any folder; `dbcanvas status` says where. |
@@ -39,7 +40,7 @@ readable by your user only.
 read without the key, so keep them together, or the key somewhere safer.
 
 **Uninstall:** `dbcanvas rm` every stack (or `dbcanvas down` them), `dbcanvas stop`, then delete
-the `dbcanvas` binary and `~/.dbcanvas`.
+the `dbcanvas` binary, `dbcanvas.previous` beside it if there is one, and `~/.dbcanvas`.
 
 ## `config.yaml`
 

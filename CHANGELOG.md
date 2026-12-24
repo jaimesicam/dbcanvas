@@ -10,7 +10,13 @@ What changed in each DBCanvas release, newest first. To upgrade, see
 
 **Passwords** in the stack's toolbar lists every account of the stack, by node or cluster, with its password, what it is for, and a command or link to sign in with. Passwords stay hidden until you show them, and can be copied without showing. The accounts of Kubernetes clusters are read from the operators' Secrets when you ask, OpenEverest's databases included. `dbcanvas passwords STACK [NODE]` prints the same list; `dbcanvas passwords` on its own still lists the settings. See [Every password of a stack](docs/STACKS.md#every-password-of-a-stack).
 
-Every database is deployed with the generated passwords: the `rootPassword` field a stack file could set on Valkey and on an All-in-One instance is ignored. Fixed: the All-in-One node's page shows the right password for PostgreSQL, MongoDB and Valkey, the commands suggested for a PostgreSQL operator cluster reach its primary, and an error from reading a Kubernetes cluster no longer includes what was read. `aioctl connect` signs in to MongoDB on an All-in-One node.
+Every database is deployed with the generated passwords: the `rootPassword` field a stack file could set on Valkey and on an All-in-One instance is ignored. Fixed: the All-in-One node's page shows the right password for PostgreSQL, MongoDB and Valkey, the commands suggested for a PostgreSQL operator cluster reach its primary, and an error from reading a Kubernetes cluster no longer includes what was read. `aioctl connect` signs in to MongoDB on an All-in-One node. `--help` on any `dbcanvas` command only prints its help; `dbcanvas stop --help` stopped the service.
+</details>
+
+<details>
+<summary><b>dbcanvas selfupdate: update to the latest release with one command</b></summary>
+
+**`dbcanvas selfupdate`** shows what is new in the latest release, asks, then downloads it, checks it against the release's checksums (and its Sigstore signature when `cosign` is installed) and puts it in place. The service restarts if it was running and **your nodes keep running**. The previous version and a copy of the database are kept, and both go back if the new version does not start. `--check` only looks, `--yes` does not ask. The **Check for updates** dialog shows the command. A dbcanvas built from source is not replaced. See [Updating](docs/GETTING_STARTED.md#updating).
 </details>
 
 <details>

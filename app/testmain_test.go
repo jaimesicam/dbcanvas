@@ -14,6 +14,10 @@ import (
 // run's, under /tmp (on Windows the user's temporary folder) so the paths stay short, removed at
 // the end.
 func TestMain(m *testing.M) {
+	// Started by a test as a stand-in dbcanvas (selfupdate_test.go), not to run tests.
+	if role := os.Getenv("DBCANVAS_TEST_ROLE"); role != "" {
+		os.Exit(selfUpdateTestRole(role))
+	}
 	base, err := os.MkdirTemp(shortTempBase(), "dbct")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "TestMain:", err)

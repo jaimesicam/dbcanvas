@@ -167,7 +167,7 @@ dbcanvas rm pxc-lab                  # remove everything
 | Databases | `query`, `check`, `members`, `notebook` |
 | Load and captures | `datagen`, `queryrun`, `perfsim`, `packets`, `coreclient` |
 | Kubernetes | `k8s`, `operator`, `opsummary` |
-| Upkeep | `versions [update\|reset]`, `doctor`, `network check`, `rotate-key`, `version` |
+| Upkeep | `selfupdate`, `versions [update\|reset]`, `doctor`, `network check`, `rotate-key`, `version` |
 | Scripts | `--json` on most commands; `kinds`, `commands --json` |
 
 Everything else is in the [HTTP API](docs/API.md), with a token. → [The `dbcanvas` command](docs/CLI.md)
@@ -236,10 +236,17 @@ the service starts.
 
 ## Upgrade
 
-Replace the `dbcanvas` file with the new release. A running service switches to it once no
-deploy is running and no browser tab is open; `dbcanvas stop` makes that happen now. Running
-stacks keep running. **Check for updates**, in your avatar's menu, says whether a newer release exists
-and what changed.
+```sh
+dbcanvas selfupdate
+```
+
+It shows what is new and asks; then it downloads the latest release, checks it, keeps the previous
+version and restarts the service. Running stacks keep running, and a version that does not start is
+taken back. **Check for updates**, in your avatar's menu, says whether a newer release exists and what
+changed. See [`dbcanvas selfupdate`](docs/CLI.md#dbcanvas-selfupdate).
+
+You can also replace the `dbcanvas` file with the new release yourself. A running service switches to it
+once no deploy is running and no browser tab is open; `dbcanvas stop` makes that happen now.
 
 `dbcanvas versions update` refreshes the database versions DBCanvas offers between releases.
 

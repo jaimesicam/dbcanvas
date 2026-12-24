@@ -9183,10 +9183,11 @@ check('VM node shell: limactl for a VM, docker exec stays for a container', () =
   return cmd
 })
 
-check('update dialog: links the binary for this machine, or the release page', () => {
+check('update dialog: the command to run, and the binary for this machine or the release page', () => {
   const base = { current: '0.0.30', latest: '0.1.0', available: true, notes: [] }
   const withAsset = renderToString(<UpdateDialog res={{ ...base, download: 'https://example.com/d', asset: 'dbcanvas-darwin-arm64', releaseUrl: 'https://example.com/r' }} onClose={noop} />).replaceAll('<!-- -->', '')
   if (!withAsset.includes('href="https://example.com/d"') || !withAsset.includes('Download dbcanvas-darwin-arm64')) throw new Error('no download link: ' + withAsset)
+  if (!withAsset.includes('>dbcanvas selfupdate</code>') || !withAsset.includes('title="Copy"')) throw new Error('no update command to copy: ' + withAsset)
   if (/make compose|git pull/.test(withAsset)) throw new Error('still tells you to git pull')
   const page = renderToString(<UpdateDialog res={{ ...base, releaseUrl: 'https://example.com/r' }} onClose={noop} />)
   if (!page.includes('href="https://example.com/r"')) throw new Error('no release page link')

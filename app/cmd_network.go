@@ -17,7 +17,7 @@ import (
 
 func cliNetwork(args []string) error {
 	if len(args) != 1 || args[0] != "check" {
-		return fmt.Errorf("usage: dbcanvas network check")
+		return usageErr("network check")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

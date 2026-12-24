@@ -74,6 +74,9 @@ func cliVersions(args []string) error {
 	if len(args) > 0 {
 		sub = args[0]
 	}
+	if len(args) > 1 {
+		return usageErr("versions")
+	}
 	switch sub {
 	case "":
 		path := versionsFilePath()
