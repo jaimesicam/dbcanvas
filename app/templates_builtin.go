@@ -46,7 +46,7 @@ var builtinTemplateDefs = []struct {
 	{
 		Slug:        "pxc-proxysql-perfsim",
 		Name:        "PXC + ProxySQL + PerfSim",
-		Description: "A 3-node Percona XtraDB Cluster behind a ProxySQL router, with the Performance Sim linked to the cluster to make it misbehave on purpose, and a PMM server monitoring the cluster and ProxySQL. The reference MySQL high-availability stack.",
+		Description: "A 3-node Percona XtraDB Cluster behind a ProxySQL router, with the Performance Sim linked to ProxySQL to load the cluster through it and make it misbehave on purpose, and a PMM server monitoring the cluster and ProxySQL. The reference MySQL high-availability stack.",
 		Category:    "MySQL",
 		Design:      tplPXCProxySQLPerfSimDesign,
 	},
@@ -221,14 +221,14 @@ var tplPXCProxySQLPerfSimDesign = json.RawMessage(`{
     {"id":"tpl-pxc-1","type":"pxc","label":"pxc-1","role":"regular","frameId":"tpl-pxc","exportEnabled":false,"exportHostPort":0,"x":574,"y":66},
     {"id":"tpl-pxc-2","type":"pxc","label":"pxc-2","role":"regular","frameId":"tpl-pxc","exportEnabled":false,"exportHostPort":0,"x":702,"y":66},
     {"id":"tpl-pxc-3","type":"pxc","label":"pxc-3","role":"regular","frameId":"tpl-pxc","exportEnabled":false,"exportHostPort":0,"x":830,"y":66},
-    {"id":"tpl-perfsim","type":"perfsim","label":"perfsim-01","psMode":"linked","x":700,"y":240}
+    {"id":"tpl-perfsim","type":"perfsim","label":"perfsim-01","psMode":"linked","x":300,"y":240}
   ],
   "frames": [
     {"id":"tpl-pxc","type":"pxc","label":"pxc-cluster-01","os":"oraclelinux","osVersion":"9","pxcMajor":"8.0","pxcVersion":"","gtid":true,"pmmNodeId":"tpl-pmm","rootPassword":"","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [
-    {"id":"tpl-edge-proxysql","from":{"node":"tpl-proxysql","port":"right"},"to":{"node":"tpl-pxc","port":"left"},"type":"directional"},
-    {"id":"tpl-edge-perfsim","from":{"node":"tpl-pxc","port":"bottom"},"to":{"node":"tpl-perfsim","port":"top"},"type":"directional"}
+    {"id":"tpl-edge-proxysql","from":{"node":"tpl-pxc","port":"left"},"to":{"node":"tpl-proxysql","port":"right"},"type":"directional"},
+    {"id":"tpl-edge-perfsim","from":{"node":"tpl-proxysql","port":"bottom"},"to":{"node":"tpl-perfsim","port":"top"},"type":"directional"}
   ],
   "view": {"x":0,"y":0,"z":1}
 }`)

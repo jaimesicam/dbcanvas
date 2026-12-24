@@ -61,6 +61,29 @@ func TestBuiltinTemplatesAreDeployableDesigns(t *testing.T) {
 	}
 }
 
+// The Performance Sim of PXC + ProxySQL + PerfSim goes through ProxySQL, and still has the three
+// cluster members behind it to stress.
+func TestPerfSimTemplateGoesThroughProxySQL(t *testing.T) {
+	var doc designDoc
+	if err := json.Unmarshal(tplPXCProxySQLPerfSimDesign, &doc); err != nil {
+		t.Fatal(err)
+	}
+	kind, id, ok := perfSimLink(doc, "tpl-perfsim")
+	if !ok || kind != "proxysql" || id != "tpl-proxysql" {
+		t.Fatalf("linked to %s %s (%v), want the ProxySQL node", kind, id, ok)
+	}
+	if ms := perfSimMembers(doc, kind, id, nil, ""); len(ms) != 3 || ms[0].Type != "pxc" {
+		t.Errorf("members %+v, want the three PXC nodes", ms)
+	}
+	for _, n := range doc.Nodes {
+		if n.Type == "perfsim" {
+			if is := perfSimIssues(doc, n); len(is) > 0 {
+				t.Errorf("issues %+v", is)
+			}
+		}
+	}
+}
+
 // pinnedVersionKeys are the "minor version" fields a template must leave empty.
 // Major/series fields (pxcMajor, pgMajor…) are deliberately not here: those are the
 // supported series, always present in the catalog.
