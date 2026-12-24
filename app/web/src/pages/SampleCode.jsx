@@ -5,8 +5,9 @@ import { useTerminals } from '../terminal/TerminalProvider.jsx'
 import { usePolling } from '../lib/usePolling.jsx'
 import { useHandoff } from '../lib/handoff.js'
 import {
-  sampleApi, sampleNodeApi, nodeKey, LOG_TONE, LOG_PREFIX, TLS_MODES, FILE_LANG, downloadFile,
+  sampleApi, sampleNodeApi, nodeKey, LOG_TONE, LOG_PREFIX, TLS_MODES, FILE_LANG, downloadFile, hideSecrets,
 } from '../lib/sampleApi.js'
+import { noteSecret } from '../lib/secretRegistry.js'
 import { TOOL_HELP } from '../lib/help.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { TargetPicker } from '../components/TargetPicker.jsx'
@@ -60,6 +61,7 @@ export default function SampleCode() {
   const [jobId, setJobId] = useState('')
   const [job, setJob] = useState(null)
   const [copied, setCopied] = useState('')
+  const [showSecrets, setShowSecrets] = useState(false)
 
   const node = useMemo(() => (nodes || []).find((n) => nodeKey(n) === nodeId) || null, [nodes, nodeId])
   const api = useMemo(() => (node ? sampleNodeApi(node.stackId, node.nodeId) : null), [node])
@@ -145,7 +147,7 @@ export default function SampleCode() {
     if (!client.scenarios.includes(scenario)) setScenario(client.scenarios[client.scenarios.length - 1])
   }, [client]) // eslint-disable-line react-hooks/exhaustive-deps
   // A TLS override belongs to the endpoint that was chosen when it was made.
-  useEffect(() => { setTls(''); setClientCert('') }, [targetId])
+  useEffect(() => { setTls(''); setClientCert(''); setShowSecrets(false) }, [targetId])
 
   const sampleId = target && client && scenario ? `${target.engine}/${client.id}/${scenario}` : ''
   const request = () => ({ sample: sampleId, target: targetId, tls, clientCert })
@@ -250,6 +252,10 @@ export default function SampleCode() {
 
   const files = gen?.files || []
   const file = files[activeFile] || null
+  // The password is masked until it is asked for, as components/Secret.jsx does; Copy, Download
+  // and Run always use the whole program.
+  gen?.secrets?.forEach(noteSecret)
+  const hides = !!file && !!gen.secrets?.some((s) => file.body.includes(s))
 
   return (
     <div className="space-y-4">
@@ -379,6 +385,12 @@ export default function SampleCode() {
             subtitle={`Written to ${gen.dir} on ${node?.label}`}
             action={file && (
               <div className="flex gap-1.5">
+                {hides && (
+                  <Button size="sm" variant="ghost" aria-pressed={showSecrets} onClick={() => setShowSecrets((x) => !x)}
+                    title="Only what this page shows changes: Copy and Download always have the password in them.">
+                    {showSecrets ? <Icon.EyeOff size={15} /> : <Icon.Eye size={15} />} {showSecrets ? 'Hide password' : 'Reveal password'}
+                  </Button>
+                )}
                 <Button size="sm" variant="ghost" onClick={() => copy(file.body, file.name)}>
                   {copied === file.name ? <Icon.Check size={15} /> : <Icon.Copy size={15} />} Copy
                 </Button>
@@ -400,7 +412,7 @@ export default function SampleCode() {
             </div>
             {file && (
               <pre className="max-h-[32rem] overflow-auto whitespace-pre rounded-lg border bg-bg p-3 font-mono text-[11px] leading-relaxed text-fg">
-                {file.body}
+                {showSecrets ? file.body : hideSecrets(file.body, gen.secrets)}
               </pre>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2">

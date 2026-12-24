@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -188,6 +189,23 @@ var scFuncs = template.FuncMap{
 		}
 		return strings.Join(out, ", ")
 	},
+}
+
+// scSecretForms is every way scFuncs writes a password into a file, the longest first: a form
+// can contain another.
+func scSecretForms(pw string) []string {
+	if pw == "" {
+		return nil
+	}
+	q, cs := strconv.Quote(pw), scCSharpQuote(pw)
+	var out []string
+	for _, f := range []string{pw, q[1 : len(q)-1], cs[1 : len(cs)-1], strings.ReplaceAll(pw, "'", `'\''`), url.QueryEscape(pw)} {
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b string) int { return len(b) - len(a) })
+	return out
 }
 
 // scCSharpQuote renders s as a C# regular string literal.

@@ -148,6 +148,9 @@ type scGenerated struct {
 	RunCmd   string      `json:"runCmd"`
 	Deps     []scDep     `json:"deps"`
 	Requires []string    `json:"requires"`
+	// Secrets is the account's password as the files write it, so the page can show the files
+	// with it hidden while Copy, Download and Run use them as they are.
+	Secrets []string `json:"secrets,omitempty"`
 }
 
 // scBuild resolves a request against a stack and a Linux Client into everything the rest of the
@@ -383,6 +386,7 @@ func (a *App) handleSampleCodeGenerate(w http.ResponseWriter, r *http.Request) {
 		Sample: req.Sample, Title: scTitle(c, g), Explain: scExplain(c, g),
 		Target: g.Target.dto(), Dir: plan.Dir, Files: plan.Files, Plan: plan,
 		RunCmd: plan.Run.Show, Deps: c.Deps, Requires: scRequirementLabels(c),
+		Secrets: scSecretForms(g.Target.Password),
 	})
 }
 

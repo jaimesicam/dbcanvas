@@ -102,3 +102,9 @@ export function downloadFile(name, body) {
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+// hideSecrets shows dots for the password wherever a file writes it. secrets are the ways it is
+// written, the longest first (scSecretForms in app/samplecode_gen.go).
+export function hideSecrets(text, secrets) {
+  return (secrets || []).reduce((t, s) => t.split(s).join('•'.repeat(Math.min(24, s.length))), text || '')
+}

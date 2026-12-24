@@ -84,6 +84,31 @@ func TestSampleCodeRendersEverySample(t *testing.T) {
 	}
 }
 
+// Whatever a password holds, hiding its forms (scSecretForms) hides it in every sample's files.
+func TestSampleCodeSecretForms(t *testing.T) {
+	for _, c := range scClients {
+		target := scTestTarget(c.Database)
+		target.Password = `Zq1'Zq2"Zq3\Zq4&Zq5 Zq6/Zq7`
+		id := scSampleID(c.Database, c.Language, c.ID, "crud")
+		for _, f := range c.Files(scNewGen(id, c, scScenarios[len(scScenarios)-1], target, "ubuntu", "")) {
+			body, n := f.Body, 0
+			for _, form := range scSecretForms(target.Password) {
+				n += strings.Count(body, form)
+				body = strings.ReplaceAll(body, form, "")
+			}
+			if strings.Contains(body, "Zq") {
+				t.Errorf("%s %s still shows part of the password", id, f.Name)
+			}
+			if strings.Contains(f.Body, "Zq") && n == 0 {
+				t.Errorf("%s %s: no form found", id, f.Name)
+			}
+		}
+	}
+	if len(scSecretForms("")) != 0 || len(scSecretForms("plain_password")) != 1 {
+		t.Errorf("forms: %v, %v", scSecretForms(""), scSecretForms("plain_password"))
+	}
+}
+
 // The generated code must actually carry the deployment's coordinates — the failure this guards
 // against is a template that renders beautifully and connects to nothing.
 func TestSampleCodeCarriesTheDeployment(t *testing.T) {

@@ -18,7 +18,9 @@ come from the real deployment, so the program works without edits.
 3. Pick the **Linux Client**, the **Target**, the **Client** and the **Example**. Adjust **TLS** and
    **Client certificate (mutual TLS)** if you need to.
 4. Press **Generate**. The page shows the project files, what the example requires, and the
-   third-party dependencies it will install with their licences.
+   third-party dependencies it will install with their licences. The account's password is hidden in
+   the files until you press **Reveal password**; **Copy** and **Download** always give the whole
+   program, password included.
 5. Press **Run**. DBCanvas installs whatever is missing, runs the program, and shows each command,
    its output and the exit code.
 
