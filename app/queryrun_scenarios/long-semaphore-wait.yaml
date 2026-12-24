@@ -14,8 +14,8 @@ note: >-
   past 600 s for more than 10 of its rounds. Then "Assertion failure: srv0srv.cc ...
   ib::fatal triggered", "mysqld got signal 6", its stack trace and "Writing a core
   file"; the fault ends as soon as that line appears, and systemd restarts mysqld in
-  about 6 s. The core is collected by
-  systemd-coredump on the root disk, not in the frozen data directory. Needs a VM node
+  about 6 s. The core is written to the root disk (systemd-coredump's store, or
+  /var/lib/dbcanvas-crash on Ubuntu), not to the frozen data directory. Needs a VM node
   whose data directory was moved to a disk of its own (Prepare a slow disk) and
   keepCoreDumps on; the fault asks you to confirm it on every run.
 engines: [mysql]

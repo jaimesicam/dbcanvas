@@ -302,6 +302,9 @@ func coreAbortEligible(f coreNodeFacts) (bool, string) {
 		if strings.HasPrefix(p, "|") && (strings.Contains(p, "/bin/false") || strings.Contains(p, "/bin/true")) {
 			return false, fmt.Sprintf("kernel.core_pattern is %q: cores are thrown away on this node", p)
 		}
+		if strings.HasPrefix(p, "|") && strings.Contains(p, "apport") {
+			return false, "kernel.core_pattern hands cores to apport, which does not keep a database server's: Wait for the next crash points it at " + coreArmCrashDir + " while the node waits"
+		}
 		return true, ""
 	}
 	// A container node: the Docker host's kernel decides (D11).

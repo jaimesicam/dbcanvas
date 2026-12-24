@@ -111,6 +111,27 @@ const coreListScript = coreEngineNames + `D=""
 case "${ENGINE:-mysql}" in
   postgres) D="/var/lib/pgsql/*/data /var/lib/postgresql/*/main /var/lib/pgsql/data" ;;
   mongodb) D="/var/lib/mongo /var/lib/mongodb" ;;
+// coreOwnerFn is ownedcore FILE: whether a core in a directory every program's cores go to is one
+// of $NAMES (coreEngineNames). Its name often says so (systemd-coredump's and apport's names hold
+// the program), but core_pattern's %e is the name of the thread that crashed: InnoDB's own abort
+// leaves core.ib_srv_err.<pid>.<time>. So the core's own list of mapped files is read (NT_FILE, in
+// the first segment of a core the kernel wrote): the program that ran is mapped several times,
+// while a program that was only given the server's path as an argument names it once.
+const coreOwnerFn = `u64() { od -An -tu8 -j"$2" -N8 "$1" 2>/dev/null | tr -d ' '; }
+ownedcore() {
+  for n in $NAMES; do case "${1##*/}" in *"$n"*) return 0 ;; esac; done
+  [ "$(head -c 5 "$1" 2>/dev/null | od -An -tx1 | tr -d ' ')" = 7f454c4602 ] || return 1
+  ph=$(u64 "$1" 32); [ -n "$ph" ] && [ "$ph" -lt 1048576 ] || return 1
+  [ "$(od -An -tu4 -j"$ph" -N4 "$1" | tr -d ' ')" = 4 ] || return 1
+  no=$(u64 "$1" $((ph + 8))); nz=$(u64 "$1" $((ph + 32)))
+  [ -n "$no" ] && [ -n "$nz" ] && [ "$nz" -lt 67108864 ] || return 1
+  for n in $NAMES; do
+    [ "$(tail -c +$((no + 1)) "$1" | head -c "$nz" | tr '\0' '\n' | LC_ALL=C grep -a -c -E "/$n( \(deleted\))?\$")" -ge 2 ] && return 0
+  done
+  return 1
+}
+`
+
   valkey) D="/var/lib/valkey /var/lib/redis" ;;
   *) D="$(my_print_defaults mysqld 2>/dev/null | sed -n 's/^--datadir=//p' | tail -1) /var/lib/mysql" ;;
 esac

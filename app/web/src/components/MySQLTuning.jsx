@@ -81,7 +81,7 @@ export function MySQLTuningFields({ obj: f, onPatch, deployed, cluster }) {
           Keep core dumps
           <span className="block text-xs text-muted">
             Writes {mono('core_file')}, so a crash leaves a core for Diagnose, Core dump. On a VM node the node's own
-            kernel keeps it (systemd-coredump, or the data directory). A container shares this machine's kernel, which
+            kernel keeps it (systemd-coredump, {mono('/var/lib/dbcanvas-crash')} on Ubuntu, or the data directory). A container shares this machine's kernel, which
             decides where cores go, and usually none is written: use a VM node to reproduce a crash.
           </span>
         </span>

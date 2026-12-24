@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -185,6 +187,11 @@ func TestCoreArmPollScript(t *testing.T) {
 	}
 	_ = os.WriteFile(live+".beside/writer.json", []byte("{}"), 0o644)
 	inData := mk("var/lib/mysql/core.4100")
+	// %e is the thread that crashed: the core's own notes say whose it is.
+	thread := mk("var/lib/dbcanvas-crash/core.ib_srv_err.28219.1798104905")
+	elfCore(t, thread, "/usr/sbin/mysqld --core-file", "/usr/sbin/mysqld", "/usr/sbin/mysqld", "/usr/lib/libc.so.6")
+	other := mk("var/lib/dbcanvas-crash/core.vi.99.1798104905")
+	elfCore(t, other, "vi /usr/sbin/mysqld", "/usr/bin/vi", "/usr/bin/vi", "/usr/lib/libc.so.6")
 	out := n.run(t, "ENGINE=mysql\nSINCE=0\n"+coreArmPollScript)
 	kv, _ := coreArmParse(out)
 	if kv["pid"] != "4242" || kv["reraised"] != "1" || kv["limit"] != "unlimited:unlimited" {
@@ -196,8 +203,44 @@ func TestCoreArmPollScript(t *testing.T) {
 			got = append(got, f[3])
 		}
 	}
-	if strings.Join(got, ",") != strings.Join([]string{inData, crash}, ",") && strings.Join(got, ",") != strings.Join([]string{crash, inData}, ",") {
+	want := []string{inData, crash, thread}
+	sort.Strings(got)
+	sort.Strings(want)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("cores: %q", got)
+	}
+}
+
+// elfCore writes the start of a core as the kernel does: the notes first, with the command line
+// (NT_PRPSINFO) and the mapped files (NT_FILE), then 200 KiB of memory.
+func elfCore(t *testing.T, p, args string, files ...string) {
+	t.Helper()
+	le := binary.LittleEndian
+	note := func(kind uint32, desc []byte) []byte {
+		b := le.AppendUint32(le.AppendUint32(le.AppendUint32(nil, 5), uint32(len(desc))), kind)
+		b = append(b, "CORE\x00\x00\x00\x00"...)
+		b = append(b, desc...)
+		return append(b, make([]byte, (4-len(b)%4)%4)...)
+	}
+	ps := make([]byte, 136)
+	copy(ps[56:], args)
+	fd := le.AppendUint64(le.AppendUint64(nil, uint64(len(files))), 4096)
+	for i := range files {
+		for _, v := range []uint64{0x400000 + uint64(i)<<12, 0x401000 + uint64(i)<<12, uint64(i)} {
+			fd = le.AppendUint64(fd, v)
+		}
+	}
+	fd = append(fd, strings.Join(files, "\x00")+"\x00"...)
+	notes := append(note(3, ps), note(0x46494c45, fd)...)
+	h := make([]byte, 64+56)
+	copy(h, "\x7fELF\x02\x01\x01")
+	le.PutUint16(h[16:], 4)
+	le.PutUint64(h[32:], 64)
+	le.PutUint32(h[64:], 4)
+	le.PutUint64(h[64+8:], 120)
+	le.PutUint64(h[64+32:], uint64(len(notes)))
+	if err := os.WriteFile(p, append(append(h, notes...), make([]byte, 200<<10)...), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -33,7 +33,8 @@ type mysqlTuning struct {
 	InnoDBFlushLogAtTrxCommit cnfValue `json:"innodbFlushLogAtTrxCommit"` // "0" | "1" | "2"
 	// KeepCoreDumps writes core_file, so a crashing mysqld leaves a core for the Core dump
 	// analyzer. Where the core lands is the kernel's decision (core_pattern): on a VM node the
-	// kernel is the node's own and keeps it (systemd-coredump, or the data directory); a container
+	// kernel is the node's own and keeps it (systemd-coredump, /var/lib/dbcanvas-crash on Ubuntu
+	// (limaBootOrder), or the data directory); a container
 	// shares the Docker host's kernel, whose pattern usually points somewhere the container
 	// cannot write, so there the option is recorded and may produce nothing.
 	KeepCoreDumps bool `json:"keepCoreDumps"`

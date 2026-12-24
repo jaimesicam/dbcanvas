@@ -388,8 +388,8 @@ thaw. The Long semaphore wait preset uses it. Measured on Percona Server 8.4 (VM
 directory on its own ext4): with `fsfreeze`, the first `MY-012985` long semaphore wait comes
 about 240 s after the freeze, then one about every 30 s, and `MY-012872` with the abort about
 950 s after it (not 600 s: the monitor must see the same waiter past 600 s for more than ten of
-its rounds). `dmsuspend` gets there much later (about 1,500 s) and SIGSTOP never does: the
-monitor stops with the server.
+its rounds). `dmsuspend` takes the same time: about 240 s to the first long wait and about 950 s
+to the abort. SIGSTOP never gets there: the monitor stops with the server.
 
 ## API
 

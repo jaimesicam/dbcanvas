@@ -178,7 +178,7 @@ echo "armed=1"`
 const coreArmMyCnfMark = "# added by DBCanvas (wait for the next crash); removed when the node is disarmed"
 
 const coreArmPollScript = `R=${ROOT:-}; P=${PROCFS:-/proc}
-` + coreEngineNames + coreArmRaiseFn + `PID=""
+` + coreEngineNames + coreOwnerFn + coreArmRaiseFn + `PID=""
 for n in $NAMES; do p=$(pgrep -o -x "$n" 2>/dev/null) && PID=$p && break; done
 echo "pid=$PID"
 if [ -n "$PID" ]; then
@@ -229,9 +229,7 @@ done | sort -u -t "$TAB" -k3,3 | while IFS="$TAB" read -r sz mt f; do
   mt=${mt%.*}
   case "$f" in
     "$R/var/lib/systemd/coredump/"*|"$R/var/lib/apport/coredump/"*|"$R/var/crash/"*|"$R` + coreArmCrashDir + `/"*)
-      ok=0; b=${f##*/}
-      for n in $NAMES; do case "$b" in *"$n"*) ok=1 ;; esac; done
-      [ "$ok" = 1 ] || continue ;;
+      ownedcore "$f" || continue ;;
   esac
   taken "$f" "$mt" && continue
   printf 'core\t%s\t%s\t%s\n' "$sz" "$mt" "$f"

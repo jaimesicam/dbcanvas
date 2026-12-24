@@ -430,6 +430,16 @@ const limaBootOrder = `
 # (keepCoreDumps, the Query Runner's fatal core).
 mkdir -p /etc/systemd/coredump.conf.d
 printf '[Coredump]\nProcessSizeMax=32G\nExternalSizeMax=32G\n' > /etc/systemd/coredump.conf.d/50-dbcanvas.conf
+# Ubuntu pipes cores to apport, which reports crashes of Ubuntu's own packages and keeps no core of
+# a database's. apport sets core_pattern when it starts, at every boot, so it is turned off here.
+if [ -e /usr/share/apport/apport ]; then
+  systemctl disable --now apport.service >/dev/null 2>&1 || true
+  systemctl mask apport.service >/dev/null 2>&1 || true
+  mkdir -p ` + coreArmCrashDir + `
+  chmod 1777 ` + coreArmCrashDir + `
+  echo 'kernel.core_pattern=` + coreArmCrashDir + `/core.%e.%p.%t' > /etc/sysctl.d/60-dbcanvas-core.conf
+  sysctl -q -p /etc/sysctl.d/60-dbcanvas-core.conf
+fi
 mkdir -p /etc/dbcanvas /etc/systemd/system-generators
 systemctl list-unit-files --no-legend --type=service | awk '{print $1}' | sort -u > /etc/dbcanvas/base-units
 cat > /etc/systemd/system/dbcanvas-stack-link.service <<'UNIT'

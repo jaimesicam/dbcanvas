@@ -108,6 +108,12 @@ Fixed: on newly deployed Valkey nodes, a role changed by Sentinel is written to 
 </details>
 
 <details>
+<summary><b>Core dump: crash cores are kept and caught on Ubuntu VM nodes</b></summary>
+
+Fixed: **Wait for the next crash** also catches a core whose crashed thread has a name of its own, such as InnoDB's abort after a long semaphore wait. **Keep core dumps** works on **Ubuntu VM nodes**: DBCanvas turns off apport there, which keeps no core of a database, and the cores are in `/var/lib/dbcanvas-crash`. See [Core dump](docs/CORE_DUMP.md).
+</details>
+
+<details>
 <summary><b>VM nodes: the Lima folder's length</b></summary>
 
 Fixed: a data folder whose Lima folder is a little too long for Lima (61 to 70 characters on macOS) passed DBCanvas's check, and then no VM node could be created. DBCanvas now uses its short folder there, `~/.dbcanvas-lima`, or says that `DBCANVAS_LIMA_HOME` needs a shorter path.

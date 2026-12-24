@@ -25,6 +25,7 @@ func TestCoreAbortEligible(t *testing.T) {
 		{"vm absolute path", coreNodeFacts{VM: true, Engine: "postgres", CoreFile: true, Pattern: "/var/crash/core.%e.%p", Limit: "unlimited"}, true, ""},
 		{"vm cores thrown away", coreNodeFacts{VM: true, Engine: "valkey", CoreFile: true, Pattern: "|/bin/false", Limit: "unlimited"}, false, "thrown away"},
 		{"vm limit 0", coreNodeFacts{VM: true, Engine: "mongodb", CoreFile: true, Pattern: "core", Limit: "0"}, false, "limit is 0"},
+		{"VM, apport", coreNodeFacts{VM: true, Engine: "mysql", CoreFile: true, Pattern: "|/usr/share/apport/apport -p%p", Limit: "unlimited"}, false, "apport"},
 		{"mysql without core_file", coreNodeFacts{VM: true, Engine: "mysql", CoreFile: false, Pattern: "core", Limit: "unlimited"}, false, "keepCoreDumps"},
 		{"container relative core", coreNodeFacts{Engine: "valkey", CoreFile: true, Pattern: "core", Limit: "unlimited"}, true, ""},
 		{"container relative core.%p", coreNodeFacts{Engine: "postgres", CoreFile: true, Pattern: "core.%e.%p", Limit: "18446744073709551615"}, true, ""},
