@@ -59,6 +59,9 @@ type coreListEntry struct {
 	TakenBy *coreQRLink `json:"takenBy,omitempty"`
 	// What today's listing says about the core, for the old page's checks.
 	BuildIDMatch bool `json:"buildIdMatch"`
+	// OtherBuild: both build ids are known and differ. Without the program's own, as while its client
+	// is still being set up, nothing is known about it.
+	OtherBuild bool `json:"otherBuild,omitempty"`
 	// dir is the host directory of a core on a hidden analysis client (corehelper.go).
 	dir     string
 	Missing []string `json:"missing"`
@@ -192,7 +195,8 @@ func coreListEntryOf(reg *coreRegistry, tgt gdbTarget, c gdbCore) coreListEntry 
 	e := coreListEntry{ID: id.String(), Name: c.Name, Engine: coreEngineOf(tgt.Product), Product: tgt.Product,
 		Version: tgt.Version, Build: c.BuildID, Size: c.Size, Signal: c.Signal, Node: tgt.Label,
 		StackID: tgt.StackID, NodeID: tgt.NodeID, NodeKind: "container", How: "crash", At: c.Modified,
-		Binary: tgt.Binary, BuildIDMatch: c.BuildIDMatch, Missing: c.Missing, Note: c.Note}
+		Binary: tgt.Binary, BuildIDMatch: c.BuildIDMatch, Missing: c.Missing, Note: c.Note,
+		OtherBuild: c.BuildID != "" && tgt.BuildID != "" && !c.BuildIDMatch}
 	if e.Missing == nil {
 		e.Missing = []string{}
 	}

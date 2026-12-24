@@ -235,3 +235,22 @@ func TestCoreUploadCorrectBuild(t *testing.T) {
 		t.Errorf("the list: %+v", l)
 	}
 }
+
+// The list calls the analysis client's program another build only when it knows both build ids.
+func TestCoreListOtherBuild(t *testing.T) {
+	for _, c := range []struct {
+		name, core, client string
+		match, other       bool
+	}{
+		{"client still being set up", "aa", "", false, false},
+		{"core without a build id", "", "aa", false, false},
+		{"same build", "aa", "aa", true, false},
+		{"another build", "aa", "bb", false, true},
+	} {
+		e := coreListEntryOf(nil, gdbTarget{StackID: 1, NodeID: "n", Product: "ps", BuildID: c.client},
+			gdbCore{Name: "core.mysqld.7", BuildID: c.core, BuildIDMatch: c.match})
+		if e.OtherBuild != c.other {
+			t.Errorf("%s: another build %v, want %v", c.name, e.OtherBuild, c.other)
+		}
+	}
+}

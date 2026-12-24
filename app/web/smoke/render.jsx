@@ -5089,7 +5089,8 @@ check('core dump: an uploaded core — no fitting client, a stand-in, a failure 
   for (const want of ['Build the analysis client: the image is not on this host</div>', 'Try again', 'Correct the build', 'Remove']) if (!failed.includes(want)) throw new Error(`failed: no "${want}"`)
   const two = row({ state: 'ready', stackId: 3, name: 'core.mysqld.7-2', file: 'core.mysqld.7', upload: up({ ok: true }) })
   if (!two.includes('core.mysqld.7-2') || !two.includes('a core of that name is on this analysis client already')) throw new Error('the second core of one name')
-  const other = row({ state: 'ready', stackId: 3, build: 'aa', buildIdMatch: false, upload: up({ ok: true }) })
+  const other = row({ state: 'ready', stackId: 3, build: 'aa', buildIdMatch: false, otherBuild: true, upload: up({ ok: true }) })
+  if (row({ state: 'ready', stackId: 3, build: 'aa', buildIdMatch: false, upload: up({ ok: true }) }).includes('another build than')) throw new Error('a build id that is not known yet is called another build')
   if (!other.includes('another build than the one that wrote this core') || two.includes('another build than')) throw new Error('a client of another build is not said')
   const systems = [{ id: 'rhel', label: 'RHEL, Rocky Linux', versions: ['10', '9', '8'] }, { id: 'ubuntu', label: 'Ubuntu', versions: ['24.04', '22.04'] }]
   const c = renderToString(<CoreCorrectBuild core={{ name: 'core.mysqld.7', state: 'failed', why: 'no image', upload: up({ ok: true, server: 'Ubuntu 24.04' }) }} api={FIXTURE_API} initialSystems={systems} />)

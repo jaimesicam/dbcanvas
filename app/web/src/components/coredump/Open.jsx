@@ -258,7 +258,7 @@ export function CoresList({ cores, error, openId, onOpen, onAnalyse, onRefresh, 
                       {c.verdict?.class && ready && <StatusPill tone={CLASS_TONE[c.verdict.class] || 'muted'} label={classLabel(c.verdict.class)} />}
                       {c.verdict?.line && <div className="mt-0.5 text-fg">{c.verdict.line}</div>}
                       {c.state === 'failed' && c.why && <div className="text-danger">{c.why}</div>}
-                      {ready && c.stackId && c.build && c.buildIdMatch === false && <div className="text-danger">The server program on its analysis client is another build than the one that wrote this core: what the readers say is not reliable.{c.upload ? ' Correct the build.' : ''}</div>}
+                      {ready && c.stackId && c.otherBuild && <div className="text-danger">The server program on its analysis client is another build than the one that wrote this core: what the readers say is not reliable.{c.upload ? ' Correct the build.' : ''}</div>}
                       {noFit && <div className="text-fg">{fit.text}</div>}
                       {fit?.ok && fit.standIn && <div className="mt-0.5 text-muted" title={fit.text}>{`${fit.client} stands in for ${fit.server}`}</div>}
                     </td>
