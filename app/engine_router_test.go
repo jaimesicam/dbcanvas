@@ -363,3 +363,30 @@ func TestVMNeedsALimaTemplate(t *testing.T) {
 		}
 	}
 }
+
+// TestVMDatabaseCores: only a VM with a database server from packages gets core_pattern changed. A
+// Kubernetes node keeps its distribution's, which decides about every pod's cores.
+func TestVMDatabaseCores(t *testing.T) {
+	want := map[string]bool{
+		"ps": true, "pxc": true, "mysql": true, "innodb": true, "mariadb": true, "mariadbgalera": true, "mariadbrepl": true,
+		"mysqlce": true, "mysqlcerepl": true, "mysqlceinnodb": true,
+		"pg": true, "patroni": true, "repmgr": true, "pgstream": true, "spock": true,
+		"psm": true, "psmrs": true, "psmdb": true, "valkey": true, "valkeycluster": true,
+	}
+	doc := designDoc{}
+	for typ := range vmNodeTypes {
+		doc.Nodes = append(doc.Nodes, designNode{ID: "n-" + typ, Type: typ, Runtime: runtimeVM})
+	}
+	design, _ := json.Marshal(doc)
+	got := stackDatabaseCores(Stack{ID: 3, Design: design})
+	for typ := range vmNodeTypes {
+		db := got[containerName(3, "n-"+typ)]
+		if db != want[typ] {
+			t.Errorf("%s: keeps a database server's cores = %v, want %v", typ, db, want[typ])
+		}
+		s := limaPrepareScript(limaMeta{OS: "ubuntu", DatabaseCores: db}, typ == "kubeadm")
+		if touched := strings.Contains(s, "core_pattern") || strings.Contains(s, "apport"); touched != want[typ] {
+			t.Errorf("%s: the VM's preparation changes core_pattern = %v, want %v", typ, touched, want[typ])
+		}
+	}
+}

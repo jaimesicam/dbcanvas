@@ -86,8 +86,8 @@ or Valkey.
 collected:
 
 - On a **VM node**, the node's own kernel writes it: into systemd-coredump's store (Oracle Linux),
-  or into `/var/lib/dbcanvas-crash` (Ubuntu, where DBCanvas turns off apport, which keeps no core
-  of a database). Not when the core size limit is 0, the
+  or into `/var/lib/dbcanvas-crash` (Ubuntu, where DBCanvas turns off apport on a database node: it
+  keeps no core of a database). Not when the core size limit is 0, the
   `core_pattern` throws cores away, or (MySQL) `core_file` is off (`keepCoreDumps` in the design).
 - On a **container node**, the Docker host's kernel decides. An abort is offered only when its
   `core_pattern` is a plain file name (the core lands in the server's working directory inside the
@@ -130,7 +130,7 @@ arms the node. What it changes:
 | The running server's core size limit (and its processes': PostgreSQL's backends) is raised to unlimited with `prlimit` (python3 where util-linux is missing). A container's hard limit can only be raised with `CAP_SYS_RESOURCE`: below that the soft limit goes up to the hard one. | now |
 | The server's systemd unit gets `LimitCORE=infinity` in `/etc/systemd/system/<unit>.d/dbcanvas-core.conf` | when the unit next starts |
 | VM, `core_pattern` pipes to systemd-coredump: `ProcessSizeMax` and `ExternalSizeMax` are raised to 32G in `/etc/systemd/coredump.conf.d/dbcanvas-core.conf` (the 2G default cuts a large server's core) | now |
-| VM, `core_pattern` throws cores away (`\|/bin/false`, empty) or hands them to apport: it is set to `/var/lib/dbcanvas-crash/core.%e.%p.%t` while the node is armed. An Ubuntu VM deployed with DBCanvas 0.1.5 or newer has this from the start | now |
+| VM, `core_pattern` throws cores away (`\|/bin/false`, empty) or hands them to apport: it is set to `/var/lib/dbcanvas-crash/core.%e.%p.%t` while the node is armed. An Ubuntu VM of a database node deployed with DBCanvas 0.1.5 or newer has this from the start | now |
 | MySQL, PXC and MariaDB without `core_file`: `core-file` under `[mysqld]` in the option directory (`zz-dbcanvas-core.cnf`); `keepCoreDumps` in the design does the same at deploy | when mysqld next restarts |
 
 PostgreSQL, MongoDB and Valkey need no setting of their own. The armed node shows **armed** with

@@ -69,6 +69,8 @@ type limaMeta struct {
 	Network  string `json:"network,omitempty"`
 	IP       string `json:"ip,omitempty"`      // the node's address on Network
 	SELinux  string `json:"selinux,omitempty"` // enforcing or permissive, on an OS with SELinux
+	// DatabaseCores: the node is a database server, whose crash cores the VM keeps (limaDatabaseCores).
+	DatabaseCores bool `json:"databaseCores,omitempty"`
 	// Ports are the node's published ports, guest port → host port, which Lima forwards from
 	// BindIP on the host, as Docker publishes a container's.
 	Ports  map[int]int `json:"ports,omitempty"`
@@ -430,16 +432,6 @@ const limaBootOrder = `
 # (keepCoreDumps, the Query Runner's fatal core).
 mkdir -p /etc/systemd/coredump.conf.d
 printf '[Coredump]\nProcessSizeMax=32G\nExternalSizeMax=32G\n' > /etc/systemd/coredump.conf.d/50-dbcanvas.conf
-# Ubuntu pipes cores to apport, which reports crashes of Ubuntu's own packages and keeps no core of
-# a database's. apport sets core_pattern when it starts, at every boot, so it is turned off here.
-if [ -e /usr/share/apport/apport ]; then
-  systemctl disable --now apport.service >/dev/null 2>&1 || true
-  systemctl mask apport.service >/dev/null 2>&1 || true
-  mkdir -p ` + coreArmCrashDir + `
-  chmod 1777 ` + coreArmCrashDir + `
-  echo 'kernel.core_pattern=` + coreArmCrashDir + `/core.%e.%p.%t' > /etc/sysctl.d/60-dbcanvas-core.conf
-  sysctl -q -p /etc/sysctl.d/60-dbcanvas-core.conf
-fi
 mkdir -p /etc/dbcanvas /etc/systemd/system-generators
 systemctl list-unit-files --no-legend --type=service | awk '{print $1}' | sort -u > /etc/dbcanvas/base-units
 cat > /etc/systemd/system/dbcanvas-stack-link.service <<'UNIT'
@@ -478,6 +470,20 @@ GEN
 chmod 755 /etc/systemd/system-generators/dbcanvas-stack-link
 systemctl daemon-reload`
 
+// limaDatabaseCores is for a VM whose node is a database server (coreTakeEngine). Ubuntu pipes
+// cores to apport, which reports crashes of Ubuntu's own packages and keeps no core of a database's;
+// it sets core_pattern when it starts, at every boot, so it is turned off here. Any other VM keeps
+// its distribution's setting: on a Kubernetes node core_pattern decides about every pod's cores.
+const limaDatabaseCores = `
+if [ -e /usr/share/apport/apport ]; then
+  systemctl disable --now apport.service >/dev/null 2>&1 || true
+  systemctl mask apport.service >/dev/null 2>&1 || true
+  mkdir -p ` + coreArmCrashDir + `
+  chmod 1777 ` + coreArmCrashDir + `
+  echo 'kernel.core_pattern=` + coreArmCrashDir + `/core.%e.%p.%t' > /etc/sysctl.d/60-dbcanvas-core.conf
+  sysctl -q -p /etc/sysctl.d/60-dbcanvas-core.conf
+fi`
+
 // limaPrepareScript is what a new VM runs to become a node: its hostname, the image's tooling,
 // its SELinux mode, a Kubeadm node's container runtime, and, last, the boot ordering. That comes
 // last because it records the units present when it runs: what the preparation installed
@@ -493,6 +499,9 @@ func limaPrepareScript(m limaMeta, kubeadm bool) string {
 	script := base + limaSELinuxScript(m.SELinux) + limaNetemModule
 	if kubeadm {
 		script += limaKubeadmBaseline
+	}
+	if m.DatabaseCores {
+		script += limaDatabaseCores
 	}
 	script += limaBootOrder
 	if m.Hostname != "" {
@@ -736,7 +745,7 @@ func (l *Lima) ContainerCreate(ctx context.Context, spec ContainerSpec) (string,
 		l.ContainerRemove(ctx, id)
 		return "", fmt.Errorf("limactl create %s (%s): %v: %s", spec.Name, template, err, limaTail(errb, 800))
 	}
-	meta := limaMeta{Name: spec.Name, Hostname: spec.Hostname, OS: os_, Version: version, Arch: arch, Network: spec.Network, IP: spec.IPv4Address, SELinux: spec.SELinux}
+	meta := limaMeta{Name: spec.Name, Hostname: spec.Hostname, OS: os_, Version: version, Arch: arch, Network: spec.Network, IP: spec.IPv4Address, SELinux: spec.SELinux, DatabaseCores: spec.DatabaseCores}
 	if len(ports) > 0 {
 		meta.Ports, meta.BindIP = ports, bind
 	}

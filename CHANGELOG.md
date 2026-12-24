@@ -114,7 +114,7 @@ A core is best read on the operating system, release and CPU architecture of the
 
 A failed analysis shows its reason in the list, with **Try again** and **Correct the build**: change the product, version or operating system of an uploaded core without uploading it again. Fixed: two uploaded cores with the same file name are listed and opened as two cores. On an **Ubuntu** analysis client, the Stack tab no longer calls the right server program a different build, and two cores prepared at once both get their debug packages. The Server tab gives the Overview's verdict on a hang instead of calling it a crash. **Waits** names the redo log's flusher, not its writer, as the thread that sessions waiting for a flush wait for.
 
-Fixed: **Wait for the next crash** also catches a core whose crashed thread has a name of its own, such as InnoDB's abort after a long semaphore wait. **Keep core dumps** works on **Ubuntu VM nodes**: DBCanvas turns off apport there, which keeps no core of a database, and the cores are in `/var/lib/dbcanvas-crash`. See [Core dump](docs/CORE_DUMP.md#the-same-system-as-the-server).
+Fixed: **Wait for the next crash** also catches a core whose crashed thread has a name of its own, such as InnoDB's abort after a long semaphore wait. **Keep core dumps** works on **Ubuntu VM nodes**: DBCanvas turns off apport on a VM with a database server, whose cores apport does not keep, and the cores are in `/var/lib/dbcanvas-crash`. See [Core dump](docs/CORE_DUMP.md#the-same-system-as-the-server).
 </details>
 
 <details>

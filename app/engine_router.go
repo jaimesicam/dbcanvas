@@ -127,6 +127,22 @@ func stackVMSELinux(st Stack) map[string]string {
 	return out
 }
 
+// stackDatabaseCores is the nodes of a stack that are database servers, by container name: the ones
+// Keep core dumps and Wait for the next crash are about.
+func stackDatabaseCores(st Stack) map[string]bool {
+	var doc designDoc
+	if json.Unmarshal(st.Design, &doc) != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, n := range doc.Nodes {
+		if coreTakeEngine(n.Type) != "" {
+			out[containerName(st.ID, n.ID)] = true
+		}
+	}
+	return out
+}
+
 // vmPreviewTypes is DBCANVAS_VM_PREVIEW: node types allowed to run as a VM before their own
 // support is switched on (vmNodeTypes), for working on that support.
 func vmPreviewTypes() map[string]bool {
@@ -337,6 +353,7 @@ type engineRouter struct {
 	lima    *Lima
 	vm      map[string]bool
 	selinux map[string]string // each VM node's SELinux mode, by container name
+	dbCores map[string]bool   // the database servers, whose VM keeps their cores, by container name
 }
 
 func isLimaID(id string) bool { return strings.HasPrefix(id, limaPrefix) }
@@ -402,6 +419,7 @@ func (r *engineRouter) ContainerCreate(ctx context.Context, spec ContainerSpec) 
 	if mode := r.selinux[spec.Name]; mode != "" {
 		spec.SELinux = mode
 	}
+	spec.DatabaseCores = r.dbCores[spec.Name]
 	id, err := r.lima.ContainerCreate(ctx, spec)
 	if err != nil {
 		return "", err

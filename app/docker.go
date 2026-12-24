@@ -715,6 +715,9 @@ type ContainerSpec struct {
 	DevicePath     string
 	// SELinux is the mode a VM runs SELinux in ("enforcing", "permissive"); Docker ignores it.
 	SELinux string
+	// DatabaseCores says the node is a database server whose crash cores its VM should keep
+	// (limaDatabaseCores); Docker ignores it: a container has the Docker host's kernel.
+	DatabaseCores bool
 	// StopTimeout is how many seconds a stop or restart gives the container's systemd before
 	// Docker kills it; 0 is systemdStopTimeout for a node built on the dbcanvas-systemd images, and
 	// Docker's default (10) for any other.
