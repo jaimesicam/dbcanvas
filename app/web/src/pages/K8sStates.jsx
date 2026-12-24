@@ -89,7 +89,8 @@ export default function K8sStates() {
   const [shutFolds, setShutFolds] = useState(NONE) // the ones closed while a kind is asked for
   const [hover, setHover] = useState('')
   const [menu, setMenu] = useState(null)   // { type: 'object' | 'more' | 'view', uid, x, y }
-  const [dialog, setDialog] = useState('') // compare | recordings | cluster
+  const [dialog, setDialog] = useState(link?.cmp ? 'compare' : '') // compare | recordings | cluster
+  const [versus, setVersus] = useState(link?.cmp ? { a: link.cmp, b: link.src } : null) // the two an address asked to compare
   const [noteOn, setNoteOn] = useState(null)
   const [filesOpen, setFilesOpen] = useState(false)
   const [said, setSaid] = useState('')
@@ -294,6 +295,7 @@ export default function K8sStates() {
       if (l.src || l.q !== undefined) setQuery(l.q || '')
       setAt(l.at || null)
       if (l.o) setWant({ o: l.o, tab: l.tab })
+      if (l.cmp) { setVersus({ a: l.cmp, b: l.src }); setDialog('compare') }
     }
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
@@ -537,7 +539,7 @@ export default function K8sStates() {
           })}
         </Menu>
       )}
-      {dialog === 'compare' && <Compare ctx={ctx} sources={sources} onClose={() => setDialog('')} />}
+      {dialog === 'compare' && <Compare key={versus ? `${versus.a}|${versus.b}` : ''} ctx={ctx} sources={sources} start={versus} onClose={() => { setDialog(''); setVersus(null) }} />}
       {dialog === 'recordings' && <Recordings ctx={ctx} onOpen={setSrc} onClose={() => { setDialog(''); sources.reload() }} />}
       {dialog === 'cluster' && <AddCluster onAdded={(s) => { setDialog(''); sources.reload(); setSrc(s) }} onClose={() => setDialog('')} />}
       {noteOn && <NoteEditor ctx={ctx} uid={noteOn} onClose={() => setNoteOn(null)} />}

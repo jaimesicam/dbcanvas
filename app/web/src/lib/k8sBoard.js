@@ -789,6 +789,7 @@ export function decodeLink(hash) {
   if (p.o && TABS.includes(p.tab)) out.tab = p.tab
   if (/^\d{12,14}$/.test(p.at || '')) out.at = Number(p.at)
   if (p.solo === '1') out.solo = true
+  if (p.cmp && parseSourceId(p.cmp)) out.cmp = p.cmp // another source, to compare this one with
   return Object.keys(out).length ? out : null
 }
 

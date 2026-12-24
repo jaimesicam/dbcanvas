@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"reflect"
 	"sort"
@@ -308,6 +309,9 @@ func jsonFieldTypes(t reflect.Type) map[string]string {
 func jsonShape(t reflect.Type) string {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
+	}
+	if t == reflect.TypeOf(json.RawMessage(nil)) { // a mapping of its own, kept as written
+		return "object"
 	}
 	switch t.Kind() {
 	case reflect.String:

@@ -108,6 +108,7 @@ func TestAdminRoutesUnchanged(t *testing.T) {
 		"PUT /api/k8sstates/clusters/{kid}":        true,
 		"POST /api/k8sstates/clusters/{kid}/check": true,
 		"DELETE /api/k8sstates/clusters/{kid}":     true,
+		"POST /api/opsummary/capture/kubeconfig":   true, // the same, for one capture (opscaptureapi.go)
 	}
 	got := map[string]bool{}
 	for _, rt := range apiRoutes() {

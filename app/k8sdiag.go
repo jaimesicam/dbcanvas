@@ -9,8 +9,8 @@ package main
 // database summary it makes by port-forwarding into a database pod and running
 // pt-mysql-summary / pt-mongodb-summary / pg_gather — which need real clients. So
 // a capture creates one throwaway container from dbcanvas-k8scollector on the
-// stack network, writes the cluster's kubeconfig into it, runs the collector,
-// reads the archive back out and removes the container. Same shape as
+// stack network, gives it the cluster's kubeconfig, runs the collector, reads the
+// archive back out and removes the container (opscapture.go). Same shape as
 // gdbcore.go's mount probe.
 //
 // Two things about the tool that its documentation does not say, both found by
@@ -29,21 +29,19 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 )
 
 const (
-	k8sCollectDir     = "/capture"
-	k8sDumpPath       = k8sCollectDir + "/cluster-dump.tar.gz"
-	k8sKubeconfigPath = k8sCollectDir + "/kubeconfig.yaml"
-	k8sCollectKind    = "k8scollect"
+	k8sCollectDir  = "/capture"
+	k8sDumpPath    = k8sCollectDir + "/cluster-dump.tar.gz"
+	k8sCollectKind = "k8scollect"
 	// A capture of a large cluster port-forwards into every database pod in turn.
 	// Generous on purpose.
 	k8sCollectTimeout = 20 * time.Minute
@@ -93,6 +91,18 @@ type k8sDump struct {
 	// An uploaded capture (k8suploads.go) has no stack: when it arrived and its file's name.
 	UploadedAt string `json:"uploadedAt,omitempty"`
 	FileName   string `json:"fileName,omitempty"`
+	// What was said about it, and what took it (opsarchive_keep.go). Note is its name.
+	CaseRef string `json:"caseRef,omitempty"`
+	Remark  string `json:"remark,omitempty"`
+	Keep    bool   `json:"keep,omitempty"`    // for good: the retention setting passes it by
+	Trigger string `json:"trigger,omitempty"` // "cluster1 left ready: it is initializing"
+	WhenID  int64  `json:"whenId,omitempty"`  // the condition that took it
+	RunID   int64  `json:"runId,omitempty"`   // the series it belongs to, and its place there
+	RunN    int    `json:"runN,omitempty"`
+	Missing bool   `json:"missing,omitempty"` // its file is not there any more
+	// In the trash since, and why; such a one is not a capture to anybody else.
+	TrashedAt  string `json:"trashedAt,omitempty"`
+	TrashedWhy string `json:"trashedWhy,omitempty"`
 }
 
 // k8sDumpDir sits beside the SQLite file, like the pt-stalk archives: one volume
@@ -117,71 +127,63 @@ func (s *Store) InsertK8sDump(d k8sDump) (int64, error) {
 	return res.LastInsertId()
 }
 
-func (s *Store) K8sDumps(stackID int64, frameID string) ([]k8sDump, error) {
-	rows, err := s.db.Query(
-		`SELECT id, stack_id, frame_id, cluster, operator, captured_at, size_bytes, note, path
-		   FROM k8s_dumps WHERE stack_id=? AND frame_id=? ORDER BY captured_at DESC, id DESC`,
-		stackID, frameID)
+const k8sDumpSelect = `SELECT d.id, d.stack_id, d.frame_id, d.cluster, d.operator, d.captured_at, d.size_bytes, d.note, d.path,
+       COALESCE(st.name,''), COALESCE(u.uploaded_at,''), COALESCE(u.file_name,''),
+       COALESCE(b.case_ref,''), COALESCE(b.remark,''), COALESCE(b.keep,0), COALESCE(b.trigger_text,''), COALESCE(b.when_id,0),
+       COALESCE(b.run_id,0), COALESCE(b.run_n,0), COALESCE(b.trashed_at,''), COALESCE(b.trashed_why,'')
+  FROM k8s_dumps d LEFT JOIN stacks st ON st.id = d.stack_id
+  LEFT JOIN k8s_dump_uploads u ON u.dump_id = d.id
+  LEFT JOIN k8s_dump_about b ON b.dump_id = d.id `
+
+const k8sDumpKept = `COALESCE(b.trashed_at,'')=''`
+
+// k8sDumpsWhere lists captures, newest first, those in the trash included unless where leaves them out.
+func (s *Store) k8sDumpsWhere(where string, args ...any) ([]k8sDump, error) {
+	rows, err := s.db.Query(k8sDumpSelect+where+` ORDER BY d.captured_at DESC, d.id DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanK8sDumps(rows)
+	var out []k8sDump
+	for rows.Next() {
+		var d k8sDump
+		if err := rows.Scan(&d.ID, &d.StackID, &d.FrameID, &d.Cluster, &d.Operator, &d.CapturedAt, &d.SizeBytes, &d.Note, &d.Path,
+			&d.StackName, &d.UploadedAt, &d.FileName, &d.CaseRef, &d.Remark, &d.Keep, &d.Trigger, &d.WhenID,
+			&d.RunID, &d.RunN, &d.TrashedAt, &d.TrashedWhy); err != nil {
+			return nil, err
+		}
+		_, err := os.Stat(d.Path)
+		d.Missing = os.IsNotExist(err)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) K8sDumps(stackID int64, frameID string) ([]k8sDump, error) {
+	return s.k8sDumpsWhere(`WHERE d.stack_id=? AND d.frame_id=? AND `+k8sDumpKept, stackID, frameID)
 }
 
 // AllK8sDumps powers the Operator Summary picker: every dump this installation
 // holds, newest first, with the stack name so a row is identifiable after the
 // stack it came from is gone.
-func (s *Store) AllK8sDumps() ([]k8sDump, error) {
-	rows, err := s.db.Query(
-		`SELECT d.id, d.stack_id, d.frame_id, d.cluster, d.operator, d.captured_at,
-		        d.size_bytes, d.note, d.path, COALESCE(st.name,''), COALESCE(u.uploaded_at,''), COALESCE(u.file_name,'')
-		   FROM k8s_dumps d LEFT JOIN stacks st ON st.id = d.stack_id
-		   LEFT JOIN k8s_dump_uploads u ON u.dump_id = d.id
-		  ORDER BY d.captured_at DESC, d.id DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []k8sDump
-	for rows.Next() {
-		var d k8sDump
-		if err := rows.Scan(&d.ID, &d.StackID, &d.FrameID, &d.Cluster, &d.Operator,
-			&d.CapturedAt, &d.SizeBytes, &d.Note, &d.Path, &d.StackName, &d.UploadedAt, &d.FileName); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
-}
-
-func scanK8sDumps(rows *sql.Rows) ([]k8sDump, error) {
-	var out []k8sDump
-	for rows.Next() {
-		var d k8sDump
-		if err := rows.Scan(&d.ID, &d.StackID, &d.FrameID, &d.Cluster, &d.Operator,
-			&d.CapturedAt, &d.SizeBytes, &d.Note, &d.Path); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
-}
+func (s *Store) AllK8sDumps() ([]k8sDump, error) { return s.k8sDumpsWhere(`WHERE ` + k8sDumpKept) }
 
 func (s *Store) K8sDump(id int64) (k8sDump, error) {
-	var d k8sDump
-	err := s.db.QueryRow(
-		`SELECT d.id, d.stack_id, d.frame_id, d.cluster, d.operator, d.captured_at, d.size_bytes, d.note, d.path,
-		        COALESCE(u.uploaded_at,''), COALESCE(u.file_name,'')
-		   FROM k8s_dumps d LEFT JOIN k8s_dump_uploads u ON u.dump_id = d.id WHERE d.id=?`, id).
-		Scan(&d.ID, &d.StackID, &d.FrameID, &d.Cluster, &d.Operator,
-			&d.CapturedAt, &d.SizeBytes, &d.Note, &d.Path, &d.UploadedAt, &d.FileName)
-	return d, err
+	l, err := s.k8sDumpsWhere(`WHERE d.id=? AND `+k8sDumpKept, id)
+	if err == nil && len(l) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return k8sDump{}, err
+	}
+	return l[0], nil
 }
 
 func (s *Store) DeleteK8sDump(id int64) error {
-	if _, err := s.db.Exec(`DELETE FROM k8s_dump_uploads WHERE dump_id=?`, id); err != nil {
-		return err
+	for _, t := range []string{"k8s_dump_uploads", "k8s_dump_about"} {
+		if _, err := s.db.Exec(`DELETE FROM `+t+` WHERE dump_id=?`, id); err != nil {
+			return err
+		}
 	}
 	_, err := s.db.Exec(`DELETE FROM k8s_dumps WHERE id=?`, id)
 	return err
@@ -189,100 +191,7 @@ func (s *Store) DeleteK8sDump(id int64) error {
 
 // ---------------------------------------------------------------- the capture
 
-// runK8sCollect performs one capture end to end and returns the archive bytes.
-// Everything it creates is torn down before it returns, including on failure.
-func (a *App) runK8sCollect(ctx context.Context, st Stack, frame designFrame, server Deployment) ([]byte, error) {
-	cluster := k3dDeployedCluster(st.ID, frame, server)
-	kubeconfig, err := a.k3dFetchKubeconfig(ctx, server.ContainerID, cluster)
-	if err != nil {
-		return nil, fmt.Errorf("fetch the cluster's kubeconfig: %w", err)
-	}
-
-	eng := a.engCtx(ctx)
-	if err := a.ensureImage(ctx, eng, k8sCollectorImage(), nil); err != nil {
-		return nil, fmt.Errorf("the collector image: %w", err)
-	}
-	cid, err := eng.ContainerCreate(ctx, ContainerSpec{
-		Name:      helperName("k8scollect", time.Now().UnixNano()),
-		Image:     k8sCollectorImage(),
-		Cmd:       []string{"sleep", strconv.Itoa(int(k8sCollectTimeout.Seconds()))},
-		Network:   networkName(st.ID),
-		NoRestart: true,
-		Platform:  "linux/" + platformArch(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("create the collector container: %w", err)
-	}
-	defer eng.ContainerRemove(context.WithoutCancel(ctx), cid)
-	if err := eng.ContainerStart(ctx, cid); err != nil {
-		return nil, fmt.Errorf("start the collector container: %w", err)
-	}
-
-	// The kubeconfig goes in through exec rather than a bind mount: a mount would
-	// need a path on the Docker host, which is wrong under the Vagrant engine and
-	// wrong again when DBCanvas is itself containerised.
-	enc := base64.StdEncoding.EncodeToString([]byte(kubeconfig))
-	if res, err := eng.Exec(ctx, cid, []string{"bash", "-c",
-		"umask 077 && echo '" + enc + "' | base64 -d > " + k8sKubeconfigPath}, nil); err != nil || res.Code != 0 {
-		return nil, fmt.Errorf("write the kubeconfig into the collector: %v %s", err, strings.TrimSpace(res.Stderr))
-	}
-
-	// Double-dash flags: percona-toolkit 3.7 takes only those, and earlier releases
-	// take both. The archive is cluster-dump.tar.gz up to 3.6 and
-	// cluster-dump_<timestamp>.tar.gz from 3.7; whichever was written is moved to the
-	// one name this reads back.
-	res, err := eng.Exec(ctx, cid, []string{"bash", "-c",
-		"cd " + k8sCollectDir + " && pt-k8s-debug-collector" +
-			" --kubeconfig " + k8sKubeconfigPath +
-			" --resource $RESOURCE" +
-			" 2>&1 | tail -40;" +
-			" f=$(ls -t cluster-dump*.tar.gz 2>/dev/null | head -1);" +
-			" [ -z \"$f\" ] || [ \"$f\" = cluster-dump.tar.gz ] || mv \"$f\" cluster-dump.tar.gz;" +
-			" test -s " + k8sDumpPath},
-		[]string{"RESOURCE=" + k8sCollectResource(frame.K3DOperator)})
-	if err != nil {
-		return nil, fmt.Errorf("run the collector: %w", err)
-	}
-	if res.Code != 0 {
-		return nil, fmt.Errorf("the collector produced no archive: %s", lastLines(res.Stdout+res.Stderr, 400))
-	}
-	data, err := a.readContainerFile(ctx, cid, k8sDumpPath)
-	if err != nil {
-		return nil, fmt.Errorf("read the archive back: %w", err)
-	}
-	if len(data) == 0 {
-		return nil, fmt.Errorf("the collector's archive was empty")
-	}
-	return data, nil
-}
-
-// keepK8sDump writes a finished capture to disk and indexes it.
-func (a *App) keepK8sDump(st Stack, frame designFrame, server Deployment, data []byte) (k8sDump, error) {
-	dir := k8sDumpDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return k8sDump{}, err
-	}
-	now := time.Now().UTC()
-	cluster := k3dDeployedCluster(st.ID, frame, server)
-	name := fmt.Sprintf("clusterdump-%s-%s.tar.gz", sanitizeName(cluster), now.Format("20060102-150405"))
-	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return k8sDump{}, err
-	}
-	d := k8sDump{
-		StackID: st.ID, FrameID: frame.ID, Cluster: cluster,
-		Operator:   frame.K3DOperator,
-		CapturedAt: now.Format(time.RFC3339), SizeBytes: int64(len(data)), Path: path,
-	}
-	id, err := a.store.InsertK8sDump(d)
-	if err != nil {
-		os.Remove(path)
-		return k8sDump{}, err
-	}
-	d.ID = id
-	a.k8sMarkCapture(d)
-	return d, nil
-}
+// The capture itself is in opscapture.go, for every kind of cluster.
 
 // ---------------------------------------------------------------- handlers
 
@@ -293,7 +202,7 @@ func k8sCollectKey(stackID int64, frameID string) string {
 }
 
 func (a *App) handleK8sCollectStatus(w http.ResponseWriter, r *http.Request) {
-	st, frame, _, ok := a.k3dRBACContext(w, r)
+	st, frame, _, ok := a.k8sCollectContext(w, r)
 	if !ok {
 		return
 	}
@@ -311,7 +220,7 @@ func (a *App) handleK8sCollectStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleK8sCollectStart(w http.ResponseWriter, r *http.Request) {
-	st, frame, dep, ok := a.k3dRBACContext(w, r)
+	st, frame, dep, ok := a.k8sCollectContext(w, r)
 	if !ok {
 		return
 	}
@@ -323,50 +232,29 @@ func (a *App) handleK8sCollectStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
 }
 
-// k8sStartCollect starts a capture in the background, and says no when one
-// runs already. The bell says how it ended.
+// k8sStartCollect starts a whole capture of a cluster of a stack in the background, and says no when
+// one runs already.
 func (a *App) k8sStartCollect(ctx context.Context, st Stack, frame designFrame, dep Deployment) bool {
-	key := k8sCollectKey(st.ID, frame.ID)
-	if v, loaded := a.captures.Load(key); loaded && v.(*captureState).Status == captureRunning {
-		return false
+	return a.opsStartCapture(ctx, a.opsLiveTarget(st, frame, dep), opsCaptureOptions{Namespaces: []string{}})
+}
+
+// k8sCollectContext is k3dRBACContext for a capture, which a Kubeadm cluster can give too.
+func (a *App) k8sCollectContext(w http.ResponseWriter, r *http.Request) (Stack, designFrame, Deployment, bool) {
+	st, _, ok := a.loadOwnedStack(w, r)
+	if !ok {
+		return Stack{}, designFrame{}, Deployment{}, false
 	}
-	a.captures.Store(key, &captureState{Status: captureRunning, Started: time.Now().UTC().Format(time.RFC3339)})
-	eng := a.engCtx(ctx)
-	go func() {
-		ctx, cancel := context.WithTimeout(withEngine(context.Background(), eng), k8sCollectTimeout)
-		defer cancel()
-		state := &captureState{Name: "cluster-dump.tar.gz", Finished: time.Now().UTC().Format(time.RFC3339)}
-		if v, loaded := a.captures.Load(key); loaded {
-			state.Started = v.(*captureState).Started
-		}
-		data, err := a.runK8sCollect(ctx, st, frame, dep)
-		if err != nil {
-			state.Status, state.Message = captureError, lastLines(err.Error(), 400)
-			a.captures.Store(key, state)
-			a.notifyStack(st.ID, "capture.error", "error", "Cluster dump failed",
-				st.Name+": "+lastLines(err.Error(), 160), "")
-			return
-		}
-		if _, err := a.keepK8sDump(st, frame, dep, data); err != nil {
-			state.Status, state.Message = captureError, "keep the capture: "+err.Error()
-			a.captures.Store(key, state)
-			return
-		}
-		state.Status = captureDone
-		state.Message = fmt.Sprintf("cluster-dump.tar.gz ready (%s)", humanBytes(float64(len(data))))
-		state.Finished = time.Now().UTC().Format(time.RFC3339)
-		a.captures.Store(key, state)
-		// A capture is a job: it ends whether or not anybody kept its panel open, so the
-		// ending is announced. Operator Summary lists it under Kept captures.
-		a.notifyStack(st.ID, "capture.done", "success", "Cluster dump ready",
-			st.Name+": "+state.Message+". Open it in Diagnose, Operator Summary.", "")
-	}()
-	return true
+	frame, dep, err := a.k8sFrameAndServer(st, buildDoc(st), r.PathValue("fid"))
+	if err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return Stack{}, designFrame{}, Deployment{}, false
+	}
+	return st, frame, dep, true
 }
 
 // handleK8sDumps lists the dumps kept for one cluster.
 func (a *App) handleK8sDumps(w http.ResponseWriter, r *http.Request) {
-	st, frame, _, ok := a.k3dRBACContext(w, r)
+	st, frame, _, ok := a.k8sCollectContext(w, r)
 	if !ok {
 		return
 	}
@@ -379,75 +267,52 @@ func (a *App) handleK8sDumps(w http.ResponseWriter, r *http.Request) {
 }
 
 // loadOwnedDump resolves a kept dump, checks the caller owns the stack it came
-// from, and reads it off disk. Mirrors ptstalkarchive.go's ownedArchive, including
+// from, and that its file is there. Mirrors ptstalkarchive.go's ownedArchive, including
 // its one subtlety: a dump whose stack has since been deleted stays readable by an
 // admin — the whole point of keeping captures is that they outlive what they came
 // from — but is not offered to anyone else.
-func (a *App) loadOwnedDump(w http.ResponseWriter, r *http.Request) (k8sDump, []byte, bool) {
-	_, ok := a.currentUser(r)
-	if !ok {
-		writeErr(w, http.StatusUnauthorized, "authentication required")
-		return k8sDump{}, nil, false
-	}
-	id, err := strconv.ParseInt(r.PathValue("did"), 10, 64)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad capture id")
-		return k8sDump{}, nil, false
-	}
-	d, err := a.store.K8sDump(id)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, "no such capture")
-		return k8sDump{}, nil, false
-	}
-	data, err := os.ReadFile(d.Path)
-	if err != nil {
+//
+// The file is not read here: a capture can be gigabytes (opsarchive.go).
+func (a *App) loadOwnedDump(w http.ResponseWriter, r *http.Request) (k8sDump, bool) {
+	d, ok := a.k8sDumpOfPath(w, r)
+	if ok && d.Missing {
 		writeErr(w, http.StatusNotFound, "the capture's file is missing from storage")
-		return k8sDump{}, nil, false
+		return k8sDump{}, false
 	}
-	return d, data, true
+	return d, ok
 }
 
 func (a *App) handleK8sDumpDownload(w http.ResponseWriter, r *http.Request) {
-	d, data, ok := a.loadOwnedDump(w, r)
+	d, ok := a.loadOwnedDump(w, r)
 	if !ok {
 		return
 	}
+	f, err := os.Open(d.Path)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "the capture's file is missing from storage")
+		return
+	}
+	defer f.Close()
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition",
 		fmt.Sprintf("attachment; filename=%q", "cluster-dump-"+sanitizeName(d.Cluster)+".tar.gz"))
-	w.WriteHeader(http.StatusOK)
-	w.Write(data)
+	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
+// handleK8sDumpDelete puts a capture in the trash, where it stays for a day (opsarchive_keep.go).
 func (a *App) handleK8sDumpDelete(w http.ResponseWriter, r *http.Request) {
 	d, ok := a.k8sDumpOfPath(w, r)
 	if !ok {
 		return
 	}
-	os.Remove(d.Path)
-	k8sForgetArchive(d.Path)
-	if err := a.store.DeleteK8sDump(d.ID); err != nil {
+	if err := a.opsTrash(d, "deleted by hand"); err != nil {
 		writeErr(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": d.ID})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": d.ID, "until": time.Now().Add(opsTrashKeep).UTC().Format(time.RFC3339)})
 }
 
 // ---------------------------------------------------------------- summary API
-
-func (a *App) handleOpSummaryDumps(w http.ResponseWriter, r *http.Request) {
-	_, ok := a.currentUser(r)
-	if !ok {
-		writeErr(w, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	dumps, err := a.store.AllK8sDumps()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "list captures: "+err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"dumps": dumps})
-}
 
 // opCluster is a running Kubernetes cluster a capture can be taken from.
 type opCluster struct {
@@ -480,15 +345,23 @@ func (a *App) handleOpSummaryClusters(w http.ResponseWriter, r *http.Request) {
 		}
 		doc := buildDoc(st)
 		for _, f := range doc.Frames {
-			if f.Type != "k3d" {
+			if f.Type != "k3d" && f.Type != "kubeadm" {
 				continue
 			}
-			cfg, containerID, ok := a.k3dServerConfig(st.ID, doc, f.ID)
-			if !ok || containerID == "" {
+			_, dep, err := a.k8sFrameAndServer(st, doc, f.ID)
+			if err != nil {
 				continue
+			}
+			name := orDefault(f.Label, f.ID)
+			if f.Type == "k3d" {
+				var cfg k3dConfig
+				json.Unmarshal(dep.Config, &cfg)
+				name = cfg.ClusterName
+			} else if !a.kubeadmInitialized(withEngine(r.Context(), a.depEngine(st, dep.NodeID)), dep.ContainerID) {
+				continue // nobody has run kubeadm init: there is no API server yet
 			}
 			c := opCluster{StackID: st.ID, StackName: st.Name, FrameID: f.ID,
-				Cluster: cfg.ClusterName, Operator: f.K3DOperator, Capture: captureIdle}
+				Cluster: name, Operator: f.K3DOperator, Capture: captureIdle}
 			if v, loaded := a.captures.Load(k8sCollectKey(st.ID, f.ID)); loaded {
 				cs := v.(*captureState)
 				c.Capture, c.Started, c.Message = cs.Status, cs.Started, cs.Message
@@ -500,15 +373,20 @@ func (a *App) handleOpSummaryClusters(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleOpSummaryFromDump(w http.ResponseWriter, r *http.Request) {
-	d, data, ok := a.loadOwnedDump(w, r)
+	d, ok := a.loadOwnedDump(w, r)
 	if !ok {
+		return
+	}
+	files, err := opsReadDump(d)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	origin := "node"
 	if d.UploadedAt != "" {
 		origin = "upload"
 	}
-	m, err := a.opAnalyse(data, d.label(), origin, d.StackID, d.Cluster)
+	m, err := a.opAnalyseFiles(files, d.label(), origin, d.StackID, d.Cluster)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -523,20 +401,31 @@ func (a *App) handleOpSummaryUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	data, name, ok := k8sUploadedFile(w, r)
+	up, ok := a.opsReceive(w, r)
 	if !ok {
 		return
 	}
-	// Registered as a Log Summary bundle like any capture: an archive from a
-	// cluster this installation has never seen gets the same timeline.
-	m, err := a.opAnalyse(data, name, "upload", 0, "")
+	defer up.drop()
+	// Kept like a capture taken here. One that cannot be is still read, and says so.
+	d, keepErr := a.opsKeepUpload(up)
+	file := d.Path
+	if keepErr != nil {
+		file = up.path
+	}
+	files, err := opsReadUpload(file, keepErr)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// Kept like a capture taken here. One that cannot be is still read, and says so.
-	if d, err := a.keepK8sUpload(name, data); err != nil {
-		m.NotKept = err.Error()
+	// Registered as a Log Summary bundle like any capture: an archive from a
+	// cluster this installation has never seen gets the same timeline.
+	m, err := a.opAnalyseFiles(files, up.name, "upload", 0, "")
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if keepErr != nil {
+		m.NotKept = keepErr.Error()
 	} else {
 		m.CapturedAt, m.DumpID = d.CapturedAt, d.ID
 	}
@@ -546,7 +435,7 @@ func (a *App) handleOpSummaryUpload(w http.ResponseWriter, r *http.Request) {
 // handleOpSummaryNode captures and analyses in one request — the "just tell me
 // what is wrong" path from a K3D node's Diagnostics tab.
 func (a *App) handleOpSummaryNode(w http.ResponseWriter, r *http.Request) {
-	st, frame, dep, ok := a.k3dRBACContext(w, r)
+	st, frame, dep, ok := a.k8sCollectContext(w, r)
 	if !ok {
 		return
 	}
@@ -554,21 +443,25 @@ func (a *App) handleOpSummaryNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "the cluster's server node is not running")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), k8sCollectTimeout)
-	defer cancel()
-	data, err := a.runK8sCollect(ctx, st, frame, dep)
+	d, err := a.opsCaptureNow(r.Context(), a.opsLiveTarget(st, frame, dep), opsCaptureOptions{})
+	if err != nil {
+		code := http.StatusBadGateway
+		if errors.Is(err, errOpsCapturing) {
+			code = http.StatusConflict
+		}
+		writeErr(w, code, err.Error())
+		return
+	}
+	data, err := os.ReadFile(d.Path)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "read the capture: "+err.Error())
+		return
+	}
+	m, err := a.opAnalyse(data, d.Cluster, "node", st.ID, st.Name)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	d, keepErr := a.keepK8sDump(st, frame, dep, data)
-	m, err := a.opAnalyse(data, k3dDeployedCluster(st.ID, frame, dep), "node", st.ID, st.Name)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	if keepErr == nil {
-		m.CapturedAt = d.CapturedAt
-	}
+	m.CapturedAt, m.DumpID = d.CapturedAt, d.ID
 	writeJSON(w, http.StatusOK, m)
 }

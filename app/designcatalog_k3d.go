@@ -110,6 +110,10 @@ var catalogK3D = []catalogEntry{
 			{Field: "k3dStorage", Values: []string{"", "ceph"}, Desc: "Where volumes live: \"\" k3s local-path (a node directory, cannot be resized); \"ceph\" RBD images on the Ceph node (relation storage) through Ceph CSI, which can grow.", When: "k3dOperator is set and not everest"},
 			{Field: "k3dStorageGb", Desc: "Database volume per pod, GiB; 0 keeps the operator's cr.yaml default (pxc 6 GB, ps 2 GiB, psmdb 3 GiB, pg 1 GiB).", When: "k3dOperator is pxc, ps, psmdb or pg"},
 
+			// The custom resource
+			{Field: "k3dCrSpec", Desc: "The custom resource's whole spec (what stands under spec:), in place of the one the operator's cr.yaml ships. DBCanvas fills in what only the deploy knows: the names of the Secrets it made, the SeaweedFS storage \"seaweedfs\" (repo1 on PostgreSQL), PMM and the certificate issuer; the options above that write into cr.yaml are not used. On everest it is the spec of a DatabaseCluster to create. Fields the release does not have are left out and named in the deploy log.", When: "k3dOperator is set"},
+			{Field: "k3dCopyOf", Desc: "Which cluster of which capture this one is a copy of, as Operator Summary writes it. Only a cluster deployed with it takes POST /api/opsummary/make.", When: "k3dCrSpec is set"},
+
 			// Operator debugging
 			{Field: "k3dDebug", Desc: "Build the operator from its source with optimisation off and run it under Delve (--continue); the Operator Debugger attaches over the stack network. A running cluster can be made debuggable too: POST /api/opdebug/make.", When: "k3dOperator is pxc, ps, psmdb or pg"},
 			{Field: "k3dDebugNoPublish", Default: true, Desc: "Do not publish Delve's port to the host: the in-app debugger does not need it. Set it to false for an external IDE; the port can only be published when the cluster is created.", When: "k3dDebug is on"},

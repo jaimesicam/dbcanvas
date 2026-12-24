@@ -217,3 +217,20 @@ func TestK8sMaskFixtures(t *testing.T) {
 		}
 	}
 }
+
+// A volume that is named after its Secret: what the kubelet says about it is no value.
+func TestK8sMaskSecretNotFound(t *testing.T) {
+	for _, s := range []string{
+		`MountVolume.SetUp failed for volume "db-encryption-key" : secret "db-encryption-key" not found`,
+		"  note: 'MountVolume.SetUp failed for volume \"db-encryption-key\" : secret",
+		"  encryptionKey: a1-mongodb-encryption-key",
+		`{"message":"MountVolume.SetUp failed for volume \"db-encryption-key\" : secret \"db-encryption-key\" not found"}`,
+	} {
+		if got := k8sMaskText(s); got != s {
+			t.Errorf("%s\nbecame %s", s, got)
+		}
+	}
+	if got := k8sMaskText(`encryption-key : secret "hunter2" is it`); strings.Contains(got, "key : secret ") {
+		t.Errorf("a value got through: %s", got)
+	}
+}

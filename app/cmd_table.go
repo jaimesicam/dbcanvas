@@ -45,6 +45,11 @@ var jsonFlag = cliFlag{Name: "json", Kind: "bool", Help: "print JSON instead of 
 // idFlag names a stack by its id alone, instead of the STACK argument, which is a name or an id.
 var idFlag = cliFlag{Name: "id", Kind: "int", Value: "ID", Help: "the stack with this id, instead of STACK (never matched against a name)"}
 
+var (
+	opsClusterFlag = cliFlag{Name: "cluster", Kind: "string", Value: "NAME", Help: "only this cluster of the capture: its name, or namespace/name"}
+	opsFailFlag    = cliFlag{Name: "fail-on", Kind: "string", Value: "critical|warning|note", Help: "exit status 3 when a problem is this severe or worse"}
+)
+
 var cliCommands = []cliCommand{
 	{Name: "open", Service: true,
 		Summary: "open dbcanvas in the browser, signed in (also what `dbcanvas` alone does)",
@@ -391,6 +396,76 @@ var cliCommands = []cliCommand{
 		Flags: []cliFlag{
 			{Name: "o", Kind: "string", Value: "FILE", Help: "write to FILE instead of standard output"},
 			{Name: "import", Kind: "string", Value: "FILE", Help: "add the markers in FILE (- for standard input) to the session"},
+			jsonFlag,
+		}},
+	{Name: "opsummary list", Service: true, Summary: "the cluster-dump captures DBCanvas keeps, taken here or uploaded, with the id the other commands take",
+		Flags: []cliFlag{jsonFlag}},
+	{Name: "opsummary read", Args: "FILE|ID",
+		Summary: "what is wrong in a cluster-dump, from cause to consequence, with the lines that say so; FILE is read here with no service running, ID is a kept capture",
+		Flags: []cliFlag{
+			opsClusterFlag,
+			{Name: "problem", Kind: "string", Value: "N|ID", Help: "one problem whole, with its excerpts, what to do and what would settle it"},
+			{Name: "md", Kind: "bool", Help: "print it as a note for a case, in Markdown"},
+			{Name: "json", Kind: "bool", Help: "print the problem model as JSON"},
+			opsFailFlag,
+		}},
+	{Name: "opsummary capture", Args: "STACK|CLUSTER [FRAME]", Stack: 1, Service: true,
+		Summary: "take a cluster-dump of a running cluster and keep it; prints its id",
+		Flags: []cliFlag{
+			{Name: "n", Kind: "list", Value: "NAMESPACE", Help: "only this namespace (repeatable)"},
+			{Name: "resource", Kind: "string", Value: "KIND", Help: "the collector's --resource: pxc, ps, psmdb, pg, … (default by the cluster's operator)"},
+			{Name: "no-summaries", Kind: "bool", Help: "without the summary of each database, which runs statements on it"},
+			{Name: "lines", Kind: "int", Value: "N", Help: "only the last N lines of each container's log"},
+			{Name: "no-extra", Kind: "bool", Help: "without what DBCanvas adds: previous logs, Services, field managers"},
+			{Name: "command", Kind: "bool", Help: "print the command that would run, to use elsewhere, and take nothing"},
+			{Name: "no-wait", Kind: "bool", Help: "return at once"},
+			{Name: "timeout", Kind: "duration", Value: "30m", Default: "30m", Help: "how long to wait before giving up with exit status 3; the capture goes on"},
+			jsonFlag,
+		}},
+	{Name: "opsummary compare", Args: "FILE|ID FILE|ID",
+		Summary: "two captures of a cluster: which problems are new, still there and gone, and what changed between them",
+		Flags: []cliFlag{
+			opsClusterFlag,
+			{Name: "md", Kind: "bool", Help: "print Markdown"},
+			jsonFlag,
+			{Name: "fail-on", Kind: "string", Value: "critical|warning|note", Help: "exit status 3 when a new problem is this severe or worse"},
+		}},
+	{Name: "opsummary ask", Args: "FILE|ID",
+		Summary: "the request to send to whoever runs the cluster: what the capture lacks, why it matters and the commands that get it",
+		Flags: []cliFlag{
+			opsClusterFlag,
+			{Name: "problem", Kind: "string", Value: "N|ID", Help: "only what this problem needs"},
+			{Name: "o", Kind: "string", Value: "FILE", Help: "write to FILE instead of standard output"},
+			jsonFlag,
+		}},
+	{Name: "opsummary copy", Args: "FILE|ID",
+		Summary: "a stack file that builds a copy of the captured cluster, for dbcanvas up -f; what differs from the original goes to standard error",
+		Flags: []cliFlag{
+			opsClusterFlag,
+			{Name: "o", Kind: "string", Value: "FILE", Help: "write to FILE instead of standard output"},
+			{Name: "json", Kind: "bool", Help: "print the file with every change and why, as JSON"},
+		}},
+	{Name: "opsummary still", Args: "FILE|ID [STACK|CLUSTER [FRAME]]",
+		Summary: "ask a running cluster whether each problem of a kept capture is still true, with commands that only read; for a cluster elsewhere, a script to run there and what it printed",
+		Flags: []cliFlag{
+			opsClusterFlag,
+			{Name: "script", Kind: "bool", Help: "print the script that asks, instead"},
+			{Name: "o", Kind: "string", Value: "FILE", Help: "write the script to FILE"},
+			{Name: "paste", Kind: "string", Value: "FILE", Help: "read what the script printed (- for standard input)"},
+			jsonFlag,
+			{Name: "fail-on", Kind: "string", Value: "critical|warning|note", Help: "exit status 3 when a problem this severe or worse is not fixed"},
+		}},
+	{Name: "opsummary report", Args: "FILE|ID [FILE|ID]",
+		Summary: "a capture as a report with its excerpts and timeline, or the comparison of two; secrets appear by name only",
+		Flags: []cliFlag{
+			opsClusterFlag,
+			{Name: "format", Kind: "string", Value: "md|pdf|json", Help: "default by the ending of -o, else md"},
+			{Name: "o", Kind: "string", Value: "FILE", Help: "write to FILE instead of standard output"},
+		}},
+	{Name: "opsummary file", Args: "FILE|ID [PATH[:LINE]]",
+		Summary: "print a file of a capture with secrets masked, or the lines around a place a problem cites (pxc/pods.yaml:2340); without PATH, list the files",
+		Flags: []cliFlag{
+			{Name: "around", Kind: "int", Value: "10", Default: "10", Help: "how many lines before and after LINE"},
 			jsonFlag,
 		}},
 	{Name: "token create", Args: "NAME", Service: true,

@@ -77,6 +77,10 @@ func (a *App) k8sHandoffOf(s *k8sSource) k8sHandoffFacts {
 			}
 		}
 	}
+	f.CanTake = true
+	if v, ok := a.captures.Load(k8sCollectKey(s.StackID, s.FrameID)); ok {
+		f.Capture = v.(*captureState)
+	}
 	if f.Frame != "k3d" {
 		return f
 	}
@@ -88,7 +92,7 @@ func (a *App) k8sHandoffOf(s *k8sSource) k8sHandoffFacts {
 			}
 		}
 	}
-	f.Editors, f.PodShell, f.CanTake = true, true, true
+	f.Editors, f.PodShell = true, true
 	var cfg k3dConfig
 	json.Unmarshal(s.Dep.Config, &cfg)
 	if kind := k3dCREditKinds[cfg.Operator]; kind != "" && cfg.ClusterName != "" {
@@ -96,9 +100,6 @@ func (a *App) k8sHandoffOf(s *k8sSource) k8sHandoffFacts {
 	}
 	if _, err := a.k3dDebugResolveTarget(st, doc, s.FrameID); err == nil {
 		f.Debug = true
-	}
-	if v, ok := a.captures.Load(k8sCollectKey(s.StackID, s.FrameID)); ok {
-		f.Capture = v.(*captureState)
 	}
 	return f
 }

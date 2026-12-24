@@ -247,7 +247,7 @@ func lsResolveNameClashes(b *lsBundle, inputs []lsInput) {
 				continue
 			}
 			if a.FirstTS <= o.LastTS && o.FirstTS <= a.LastTS {
-				a.Node = lsNodeFromName(inputs[i].Name)
+				a.Node = lsOr(inputs[i].Node, lsNodeFromName(inputs[i].Name))
 				break
 			}
 		}
@@ -785,7 +785,7 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 	lsSourceStatus(&src, data)
 	src.Observed = in.Observed
 	if src.Node == "" {
-		src.Node = lsNodeFromName(in.Name)
+		src.Node = lsOr(in.Node, lsNodeFromName(in.Name))
 	}
 	// A Valkey Cluster node's own id, paired with whatever name it ended up with. Registered
 	// here rather than in the switch because the name may have come from the file name a

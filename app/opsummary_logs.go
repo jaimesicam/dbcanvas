@@ -31,9 +31,9 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// opLogBundleLimit caps how much log text is handed to lsBuild from one archive.
-// A cluster-dump of a busy cluster carries every pod's full log; lsBuild is happy
-// to parse a few million lines, but the result has to travel to a browser.
+// opLogBundleLimit is the most log text one source may hand to lsBuild. The logs of an
+// archive together are held under it by the reader, which keeps both ends of the largest
+// (opsLogBudget, opsarchive.go); only Kubernetes events can be larger.
 const opLogBundleLimit = 64 << 20
 
 // opLogInputs picks the log-shaped files out of an archive and labels them the way
@@ -43,13 +43,12 @@ const opLogBundleLimit = 64 << 20
 // lsSniffEngine tells them apart by vocabulary.
 func opLogInputs(f opFiles) []lsInput {
 	var inputs []lsInput
-	total := 0
-	add := func(name, origin, engine string, data []byte) {
-		if len(data) == 0 || total+len(data) > opLogBundleLimit {
+	add := func(name, origin, engine string, data []byte, pod ...string) {
+		if len(data) == 0 || len(data) > opLogBundleLimit {
 			return
 		}
-		total += len(data)
-		inputs = append(inputs, lsInput{Name: name, Path: name, Origin: origin, Engine: engine, Data: data})
+		data = opsUnmarked(data) // a log of which only both ends were read
+		inputs = append(inputs, lsInput{Name: name, Path: name, Origin: origin, Engine: engine, Data: data, Node: strings.Join(pod, "")})
 	}
 
 	names := make([]string, 0, len(f))
@@ -89,7 +88,7 @@ func opLogInputs(f opFiles) []lsInput {
 			if isSystemNamespace(ns) {
 				continue
 			}
-			add(parts[1]+" (stdout)", ns+"/"+parts[1], "", f[name])
+			add(parts[1]+" (stdout)", ns+"/"+parts[1], "", f[name], parts[1])
 
 		// The current layout: one file per container, so each is classified on
 		// its own vocabulary and named after the container it came from.
@@ -97,7 +96,7 @@ func opLogInputs(f opFiles) []lsInput {
 			if isSystemNamespace(ns) {
 				continue
 			}
-			add(parts[1]+"/"+strings.TrimSuffix(base, ".log"), ns+"/"+parts[1], "", f[name])
+			add(parts[1]+"/"+strings.TrimSuffix(base, ".log"), ns+"/"+parts[1], "", opCollectedLog(f, name), parts[1])
 
 		// The database's own error log, which is a different document from the pod
 		// stdout that wraps it. The collector copies these off the filesystem — and
@@ -236,6 +235,7 @@ func opFoldCreation(m *opModel, b *lsBundle) {
 	young := b.Summary.LastTS > 0 && b.Summary.LastTS <= created+opCreationCapture.Seconds()
 	var keep []opLogFinding
 	var folded []string
+	var which []lsFinding
 	for i, f := range b.Finding {
 		if i >= len(m.Logs.Findings) {
 			break
@@ -253,6 +253,7 @@ func opFoldCreation(m *opModel, b *lsBundle) {
 		initStop := f.ID == "pxcop-probe-restart" && f.At > 0 && f.At <= created+120
 		if (f.Sev == lsSevWarn && inWindow) || initStop || (f.ID == "disjoint" && timeless) {
 			folded = append(folded, strings.TrimRight(f.Title, "."))
+			which = append(which, f)
 			continue
 		}
 		keep = append(keep, m.Logs.Findings[i])
@@ -270,6 +271,7 @@ func opFoldCreation(m *opModel, b *lsBundle) {
 	}
 	m.Logs.Findings = append([]opLogFinding{note}, keep...)
 	m.Logs.Folded = len(folded)
+	m.Logs.startup, m.Logs.began, m.Logs.beganByLog = which, began, fromLog
 }
 
 // opAnalyse parses an archive and registers its logs as a Log Summary bundle, so
@@ -282,7 +284,15 @@ func opFoldCreation(m *opModel, b *lsBundle) {
 // customer's cluster got the digest and nothing more. Now it gets the timeline,
 // the per-source ranges and the event browser, exactly like a capture taken here.
 func (a *App) opAnalyse(data []byte, source, origin string, stackID int64, stack string) (*opModel, error) {
-	m, err := parseOpDump(data, source)
+	files, err := readOpArchive(data)
+	if err != nil {
+		return nil, err
+	}
+	return a.opAnalyseFiles(files, source, origin, stackID, stack)
+}
+
+func (a *App) opAnalyseFiles(files opFiles, source, origin string, stackID int64, stack string) (*opModel, error) {
+	m, err := parseOpFiles(files, source)
 	if err != nil {
 		return nil, err
 	}
@@ -320,10 +330,10 @@ func opPodLogIndex(f opFiles) map[[2]string][]opPodLog {
 		switch {
 		case len(parts) == 3 && parts[2] == "logs.txt":
 			k := [2]string{parts[0], parts[1]}
-			idx[k] = append(idx[k], opPodLog{Data: data})
+			idx[k] = append(idx[k], opPodLog{Data: opsUnmarked(data)})
 		case opIsContainerLog(parts):
 			k := [2]string{parts[0], parts[1]}
-			idx[k] = append(idx[k], opPodLog{Container: strings.TrimSuffix(parts[2], ".log"), Data: data})
+			idx[k] = append(idx[k], opPodLog{Container: strings.TrimSuffix(parts[2], ".log"), Data: opsUnmarked(data)})
 		}
 	}
 	for _, logs := range idx {
@@ -335,13 +345,13 @@ func opPodLogIndex(f opFiles) map[[2]string][]opPodLog {
 // opPodLogs is one pod's stdout logs in the capture.
 func opPodLogs(f opFiles, ns, pod string) []opPodLog {
 	if data, ok := f[ns+"/"+pod+"/logs.txt"]; ok {
-		return []opPodLog{{Data: data}}
+		return []opPodLog{{Data: opsUnmarked(data)}}
 	}
 	var logs []opPodLog
 	prefix := ns + "/" + pod + "/"
 	for name, data := range f {
 		if rest, ok := strings.CutPrefix(name, prefix); ok && !strings.Contains(rest, "/") && opIsContainerLog([]string{ns, pod, rest}) {
-			logs = append(logs, opPodLog{Container: strings.TrimSuffix(rest, ".log"), Data: data})
+			logs = append(logs, opPodLog{Container: strings.TrimSuffix(rest, ".log"), Data: opsUnmarked(data)})
 		}
 	}
 	sort.Slice(logs, func(i, j int) bool { return logs[i].Container < logs[j].Container })

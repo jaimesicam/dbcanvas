@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../components/Icons.jsx'
+import { usePageVisible } from '../../lib/usePolling.jsx'
 import { sourceApi, pieces, placeMarker, whyNoMarkers, windowOf } from '../../lib/opdFind.js'
 
 // What the panels that find code share: a request with its three states, a long list, a dialog, and
@@ -122,7 +123,12 @@ export function moveIn(key, at, count, page = 12) {
 
 // Overlay is a dialog over the page. Escape or a press outside closes it, Tab stays inside, and the
 // focus goes back to where it was.
-export function Overlay({ label, onClose, wide = 'max-w-2xl', children, top = 'pt-[10vh]' }) {
+// A page that is left stays mounted: its dialog must not lie over the next one.
+export function Overlay(props) {
+  return usePageVisible() ? <OverlayBox {...props} /> : null
+}
+
+function OverlayBox({ label, onClose, wide = 'max-w-2xl', children, top = 'pt-[10vh]' }) {
   const ref = useRef(null)
   const close = useRef(onClose)
   close.current = onClose

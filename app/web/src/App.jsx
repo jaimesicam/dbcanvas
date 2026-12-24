@@ -36,7 +36,7 @@ import { NODE_TOOLS, toolAddress } from './lib/nodeTools.js'
 import { engineOf } from './lib/engines.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
 import { ProfileDialog } from './components/ProfileFields.jsx'
-import { notifApi, notifStack, withNotification } from './lib/notifApi.js'
+import { notifApi, notifStack, openNotifDump, withNotification } from './lib/notifApi.js'
 import { Time } from './lib/time.js'
 import WhatsNew, { useWhatsNew } from './components/WhatsNew.jsx'
 import { ShortcutSheet, typingIn } from './components/Shortcuts.jsx'
@@ -746,6 +746,7 @@ function NotificationBell() {
       notifApi.markRead(n.id).catch(() => {})
     }
     const stackId = notifStack(n)
+    if (openNotifDump(n)) { setOpen(false); return }
     if (stackId) openStackInDesigner((page) => { location.hash = page }, stackId)
     else location.hash = routeFor(n)
     setOpen(false)

@@ -38,6 +38,9 @@ type captureState struct {
 	Started  string `json:"started,omitempty"`
 	Finished string `json:"finished,omitempty"`
 	Name     string `json:"name,omitempty"` // download filename
+	// A cluster-dump's: the kept capture, and what did not go as asked or was cut (opscapture.go).
+	Dump     int64    `json:"dump,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 func captureKey(stackID int64, nodeID, kind string) string {

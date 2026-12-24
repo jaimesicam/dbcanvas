@@ -38,6 +38,13 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.4",
 		Date:    "2026-12-23",
+		Title:   "Operator Summary: the cause, what followed, and what to ask for",
+		Body:    "Operator Summary opens on one account of a cluster-dump and its problems: each a cause with everything that followed from it, the lines of the capture that say so, what to do with your names filled in, what else would look like it, and what would settle it. Tabs hold a timeline of everything in the archive that has a time, its objects and files, the database's own view beside Kubernetes', the operator's messages with the code behind them, backups with the newest point to restore to, certificates and risky settings. Compare two captures, ask whether each problem is still true, or deploy a copy. Capture any cluster by its kubeconfig, or when something happens. Report writes a case note, Markdown, PDF or evidence for an investigation, and dbcanvas opsummary does the same from a terminal, on a file without starting the service.",
+		Doc:     "docs/OPERATOR_SUMMARY.md",
+	},
+	{
+		Version: "0.1.4",
+		Date:    "2026-12-23",
 		Title:   "Operator Debugger: why the operator did that, without stopping it",
 		Body:    "The Operator Debugger opens on passes: each run of a controller, for which object, why it ran and what it did. Watch reads them from outside and works on any operator. Trace reads one pass from the inside without stopping it: its steps, each write with what was there against what was sent, and the chain from cause to effect. Step is the debugger from before, with conditions, keys and values as YAML. Snapshot says what an operator that does nothing is waiting for. A running cluster can be made debuggable, and dbcanvas operator does the same from a terminal.",
 		Doc:     "docs/OPERATOR_DEBUGGER.md",

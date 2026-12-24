@@ -308,7 +308,7 @@ cluster misbehave on purpose and show the impact live.
 | [**Stalk Summary**](docs/STALK_SUMMARY.md) | Charts and recommendations from a pt-stalk capture. |
 | [**FTDC Summary**](docs/FTDC_SUMMARY.md) | Read MongoDB's diagnostic data. |
 | [**Kubernetes States**](docs/KUBERNETES_STATES.md) | The board of a Kubernetes cluster as it happens: what is broken and why, who depends on it, every change recorded and replayed, logs and events in one stream. |
-| [**Operator Summary**](docs/OPERATOR_SUMMARY.md) | Read a pt-k8s-debug-collector dump. |
+| [**Operator Summary**](docs/OPERATOR_SUMMARY.md) | What is wrong in a pt-k8s-debug-collector cluster-dump: the cause and what followed, with the lines that say so, what to do and what to ask for; compare two, or build a copy. |
 | [**Operator Debugger**](docs/OPERATOR_DEBUGGER.md) | Watch, trace and step through a Kubernetes operator: why it did something, or why it does nothing. |
 | [**Core dump**](docs/CORE_DUMP.md) | Take a core of a database server and read it: threads, waits, sessions, locks, the engine and the cluster, and a verdict that names its evidence. |
 | [**All in One**](docs/ALL_IN_ONE.md) | Many database instances in one node, side by side. |

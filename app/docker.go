@@ -692,6 +692,7 @@ type ContainerSpec struct {
 	// whose command fails restart-loops, and anything trying to Exec into it
 	// races the restart (found live via handleStockSimTest).
 	NoRestart   bool
+	AutoRemove  bool     // the engine removes it when it ends, also when nobody is left to do so
 	IPv4Address string   // static IPv4 on Network (empty = auto-assign)
 	Binds       []string // extra bind mounts ("src:dst[:mode]"), e.g. the docker socket
 	// Platform selects the manifest-list entry when the image is a multi-arch
@@ -807,6 +808,9 @@ func (d *Docker) ContainerCreate(ctx context.Context, spec ContainerSpec) (strin
 	}
 	if len(spec.DNSSearch) > 0 {
 		host["DnsSearch"] = spec.DNSSearch
+	}
+	if spec.AutoRemove {
+		host["AutoRemove"] = true
 	}
 	if len(spec.ExtraHosts) > 0 {
 		host["ExtraHosts"] = spec.ExtraHosts

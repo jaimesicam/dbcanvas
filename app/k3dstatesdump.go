@@ -2,10 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path"
 	"sort"
 	"strconv"
@@ -334,7 +332,7 @@ func k3dStatesFromArchive(f opFiles) (objs []k3dStateObj, namespaces, kinds, war
 // Its entries are paragraphs of "<command>\n<failure>", so the count is paragraphs and the
 // first line of the first one is what the board quotes.
 func k3dArchiveCollectorErrors(f opFiles) (int, string) {
-	body := strings.TrimSpace(string(f["errors.txt"]))
+	body := strings.TrimSpace(string(opsUnmarked(f["errors.txt"])))
 	if body == "" {
 		return 0, ""
 	}
@@ -481,6 +479,9 @@ func k3dArchiveTree(f opFiles) []k3dArchiveEntry {
 	out := make([]k3dArchiveEntry, 0, len(f))
 	for name, data := range f {
 		e := k3dArchiveEntry{Path: name, Size: len(data), Kind: "other"}
+		if g := opsGapOf(data); g != nil { // only its ends are in memory
+			e.Size = int(g.size)
+		}
 		switch {
 		case events[name]:
 			e.Kind = "events"
@@ -550,42 +551,17 @@ func (a *App) k3dStateArchiveOf(w http.ResponseWriter, r *http.Request) (opFiles
 	if id == "" {
 		id = strings.TrimSpace(r.URL.Query().Get("upload"))
 	}
-	d, data, ok := a.loadOwnedDumpID(w, r, id)
+	r.SetPathValue("did", id)
+	d, ok := a.loadOwnedDump(w, r)
 	if !ok {
 		return nil, "", false
 	}
-	files, err := readOpArchive(data)
+	files, err := opsReadDump(d)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return nil, "", false
 	}
 	return files, d.label(), true
-}
-
-// loadOwnedDumpID is loadOwnedDump (k8sdiag.go) addressed by a query parameter rather than a
-// path value, which is what lets one endpoint serve both sources.
-func (a *App) loadOwnedDumpID(w http.ResponseWriter, r *http.Request, id string) (k8sDump, []byte, bool) {
-	_, ok := a.currentUser(r)
-	if !ok {
-		writeErr(w, http.StatusUnauthorized, "authentication required")
-		return k8sDump{}, nil, false
-	}
-	n, err := strconv.ParseInt(id, 10, 64)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad capture id")
-		return k8sDump{}, nil, false
-	}
-	d, err := a.store.K8sDump(n)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, "no such capture")
-		return k8sDump{}, nil, false
-	}
-	data, err := os.ReadFile(d.Path)
-	if err != nil {
-		writeErr(w, http.StatusGone, "the capture file is missing from this installation")
-		return k8sDump{}, nil, false
-	}
-	return d, data, true
 }
 
 // k3dStateArchiveSample writes the board's sample for one archive.
@@ -599,11 +575,11 @@ func k3dStateArchiveSample(w http.ResponseWriter, f opFiles, label, capturedAt s
 }
 
 func (a *App) handleK3DStatesFromDump(w http.ResponseWriter, r *http.Request) {
-	d, data, ok := a.loadOwnedDump(w, r)
+	d, ok := a.loadOwnedDump(w, r)
 	if !ok {
 		return
 	}
-	files, err := readOpArchive(data)
+	files, err := opsReadDump(d)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -617,25 +593,21 @@ func (a *App) handleK3DStatesUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	data, name, ok := k8sUploadedFile(w, r)
+	up, ok := a.opsReceive(w, r)
 	if !ok {
 		return
 	}
-	files, err := readOpArchive(data)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
+	defer up.drop()
 	// Kept only after it has parsed: an upload that is not a cluster-dump never occupies
 	// anything.
-	d, err := a.keepK8sUpload(name, data)
+	d, err := a.opsKeepUpload(up)
 	if err != nil {
-		code := http.StatusInternalServerError
-		var refused k8sUploadRefused
-		if errors.As(err, &refused) {
-			code = http.StatusBadRequest
-		}
-		writeErr(w, code, err.Error())
+		writeErr(w, opsUploadCode(err), err.Error())
+		return
+	}
+	files, err := opsReadDump(d)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	objs, nss, kinds, warnings := k3dStatesFromArchive(files)

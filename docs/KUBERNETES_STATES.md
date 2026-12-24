@@ -70,9 +70,12 @@ token with the `admin` scope, can add or change these clusters.
 A capture is one moment: no changes, no replay, no history, and no CPU or memory readings. If the
 collector could not read something, the board says how many things and quotes the first.
 
-An upload is kept like a capture taken here, until you delete it, and [Operator
-Summary](OPERATOR_SUMMARY.md) lists the same ones. One archive can be up to 512 MB, and all uploads
-together up to 2 GB. The same file uploaded again is the same capture.
+An upload is kept like a capture taken here, and [Operator Summary](OPERATOR_SUMMARY.md) lists the same ones. The
+same file uploaded again is the same capture. How long captures are kept, and the trash a deleted one stays in
+for a day, are set [there](OPERATOR_SUMMARY.md#how-long-captures-are-kept).
+
+This page shows a capture as a board of objects. [Operator Summary](OPERATOR_SUMMARY.md) reads the same capture for
+what is wrong with the database cluster: the cause, what followed from it, and what to do.
 
 | In the capture | Where you see it |
 | --- | --- |
@@ -340,7 +343,7 @@ bell, on an operation and on each property of the **State** tab:
 - an object of a kind appears or disappears.
 
 When it happens you get a DBCanvas notification, and the recording gets a mark. It can also start a
-capture for Operator Summary (K3D clusters), or end **Keep recording**. A condition is over once it has
+capture for [Operator Summary](OPERATOR_SUMMARY.md), or end **Keep recording**. A condition is over once it has
 come true, unless you ask for it **every time**; then it speaks at most once a minute.
 
 The server waits, not the page: it goes on with nobody watching and after a restart of DBCanvas. An object
@@ -453,6 +456,9 @@ Objects are matched by their identity first and then by name. For one that was d
 or two clusters, addresses, generated names and hashes are not counted as differences. Between a capture and
 a watched cluster, the kinds that only one of them ever holds are left out and named.
 
+This compares objects. For what it means, which problems are new, still there or gone between two captures, use
+[Operator Summary](OPERATOR_SUMMARY.md#compare-two-captures); each page opens the other with both captures.
+
 ## Kept recordings
 
 **Keep this recording** on the strip gives the recording, or the part in the window, a name and keeps it
@@ -477,7 +483,7 @@ object or the source is not offered.
 | **Core dump**: the commands that take a core of the database | a database pod | running clusters |
 | The **cr.yaml form**, the **Secrets** and **ConfigMaps** editors | the cluster's custom resource, a Secret, a ConfigMap | K3D |
 | **[Operator debugger](OPERATOR_DEBUGGER.md)**: its controller, or **Why did this object change?** on a change the operator wrote, which opens the pass that made it | a resource the operator handles | clusters of a stack |
-| **Capture now**, and its reading in **Operator Summary** | the board | K3D |
+| **Capture now**, and its reading in **[Operator Summary](OPERATOR_SUMMARY.md)** | the board | clusters of a stack |
 | **Send to an investigation**: a window, a moment or an object | the board, the strip, a change, a card | every source |
 
 A window of a running cluster sent to an investigation is kept as a recording first, so its link goes on

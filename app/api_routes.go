@@ -1703,7 +1703,7 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "This catalogue: every endpoint, its group, what it does, and the access it needs."},
 		{Method: "GET", Path: "/api/meta/openapi.json", Group: gMeta, Handler: m((*App).handleAPIOpenAPI),
 			Summary: "The same surface as an OpenAPI 3.1 document, for generated clients and API tools."},
-	}, dexRoutes()...)
+	}, append(dexRoutes(), opsRoutes...)...)
 }
 
 // registerRoutes installs every route on the mux, wrapping each in the two things

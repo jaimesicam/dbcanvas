@@ -142,7 +142,21 @@ import K8sStates from '../src/pages/K8sStates.jsx'
 import { StateCard, PropRow, visibleProps, CardName, toneOf } from '../src/pages/k8s/Card.jsx'
 import { StatePane, StateBody, YamlBody, viewsFor } from '../src/pages/k8s/Pane.jsx'
 import { CaptureFiles, sizeLabel as stSizeLabel } from '../src/pages/k8s/CaptureFiles.jsx'
+import ops_archive from './ops-archive.jsx'
+import ops_config from './ops-config.jsx'
 import opd_shell from './opd-shell.jsx'
+import ops_shell from './ops-shell.jsx'
+import ops_db from './ops-db.jsx'
+import ops_capture from './ops-capture.jsx'
+import ops_find from './ops-find.jsx'
+import ops_away from './ops-away.jsx'
+import ops_still from './ops-still.jsx'
+import ops_security from './ops-security.jsx'
+import ops_operator from './ops-operator.jsx'
+import ops_time from './ops-time.jsx'
+import ops_backup from './ops-backup.jsx'
+import ops_compare from './ops-compare.jsx'
+import ops_copy from './ops-copy.jsx'
 import opd_passes from './opd-passes.jsx'
 import opd_pass from './opd-pass.jsx'
 import opd_step from './opd-step.jsx'
@@ -4151,7 +4165,7 @@ check('k8s states: a sparkline leaves out what was not watched', () => {
 })
 // ---- end of quantities and nodes
 k8sBoardChecks(check)
-for (const part of [opd_shell, opd_passes, opd_pass, opd_step, opd_values, opd_goroutines, opd_find, opd_do]) await part(check)
+for (const part of [ops_archive, ops_shell, ops_still, ops_security, ops_operator, ops_time, ops_backup, ops_compare, ops_copy, ops_db, ops_capture, ops_find, ops_away, ops_config, opd_shell, opd_passes, opd_pass, opd_step, opd_values, opd_goroutines, opd_find, opd_do]) await part(check)
 k8sSourceChecks(check)
 // ---- logs and events (Kubernetes States)
 {
@@ -6858,7 +6872,7 @@ check('refresh: every page with server data offers the top-bar Refresh', () => {
     const file = { 'stack-designer': 'StackDesigner', 'data-generator': 'DataGenerator', queryrun: 'QueryRunner',
       benchmark: 'Benchmark', 'sample-code': 'SampleCode', 'packet-inspector': 'PacketInspector',
       'operator-debugger': 'opdebug/Shell', 'core-dump': 'CoreDumpAnalyzer', 'stalk-summary': 'StalkSummary',
-      'log-summary': 'LogSummary', 'ftdc-summary': 'FTDCSummary', 'operator-summary': 'OperatorSummary',
+      'log-summary': 'LogSummary', 'ftdc-summary': 'FTDCSummary', 'operator-summary': 'opsum/Shell',
       'k8s-states': 'K8sStates', api: 'Api', profile: 'Profile', kanban: 'Kanban', 'case-analysis': 'CaseAnalysis' }[n.id]
     if (!file) { missing.push(`${n.id} (no file mapped — add it here)`); continue }
     const text = readFileSync(new URL(`../src/pages/${file}.jsx`, import.meta.url), 'utf8')

@@ -17,6 +17,9 @@ export function statesAddress({ src, view = '', object = '', kind = '', ns = '',
   return `#diagnose/k8s?${q.join('&')}`
 }
 
+// statesCompare is Kubernetes States with two sources in Compare: from the first to the second.
+export const statesCompare = (a, b) => `#diagnose/k8s?c=${enc(b)}&cmp=${enc(a)}`
+
 // liveSource is the source of a cluster of a stack.
 export const liveSource = (stackId, frameId) => `live:${stackId}/${frameId}`
 
@@ -107,6 +110,7 @@ export function podTaps(facts, obj, peer = null) {
 export function objectHandoffs(obj, facts, { now = true, objects = [] } = {}) {
   if (!obj?.kind) return []
   const out = []
+  if (facts?.captureId && !obj.gone) out.push({ id: 'summary', group: 'Look closer', label: 'Operator Summary: this object', help: 'What the capture says of it: its place in the files, its events and log, and the problems it is part of.' })
   const live = now && !obj.gone && (facts?.kind === 'live' || facts?.kind === 'kc')
   if (live) {
     const node = facts.nodes?.[obj.kind === 'Node' ? obj.name : obj.node]

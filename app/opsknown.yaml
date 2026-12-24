@@ -1,0 +1,34 @@
+# Known issues of the operators: signatures that were seen, and the upstream issue each belongs to.
+#
+# An entry says "this looks like that issue", never "this is that issue": a match is on a log line or on a
+# rule of Operator Summary, together with the operator's version. The page labels it so.
+#
+# Add an entry only from a case that was looked into and an issue that exists. Every entry has:
+#
+#   key       the upstream issue, as its tracker writes it
+#   url       its address (https)
+#   title     what goes wrong, in one plain sentence
+#   operator  pxc | ps | psmdb | pg | pgo | cnpg | everest
+#   versions  the operator releases that have it: ">=1.14.0 <1.16.1". Conditions are joined by "and";
+#             >=, >, <=, < and = are read. A capture whose operator version is not known never matches.
+#   log       a regular expression (Go's syntax) that a line of the operator's or the database's log matches
+#   rule      a rule of Operator Summary, the part of a problem's signature before the ":" (oom, cert-expired)
+#             At least one of log and rule. With both, both have to match.
+#   fixed     the release that has the fix; leave it out when there is none
+#   added     the day the entry was added, 2026-12-23
+#   checked   the operator versions the signature was seen on or tried against, a list
+#
+# For example (this one is not an issue, it shows the form):
+#
+#   - key: EXAMPLE-1
+#     url: https://issues.example.org/browse/EXAMPLE-1
+#     title: The operator restarts a pod for ever when its Secret has an empty password.
+#     operator: pxc
+#     versions: ">=1.0.0 <1.0.2"
+#     log: 'reconcile users: .* password is empty'
+#     fixed: 1.0.2
+#     added: 2026-12-23
+#     checked: [1.0.0, 1.0.1]
+#
+# There is no entry yet.
+known: []

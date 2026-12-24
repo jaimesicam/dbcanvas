@@ -495,10 +495,15 @@ func (a *App) installPSMDBOperator(ctx context.Context, st Stack, frame designFr
 	// mode is the operator's default, written out because the section is being created.
 	newCR = k3dCRIssuer(newCR, string(raw), issuer, nil, cfg, pr.logln, "mode: preferTLS")
 	newCR = k3dStorageCR(newCR, frame, cfg.Operator, cfg.OperatorVer, pr.logln)
+	crOut, err := k3dCRWithSpec([]byte(newCR), frame, pr.logln)
+	if err != nil {
+		return err
+	}
+	newCR = string(crOut)
 	if err := a.engCtx(ctx).CopyFile(ctx, serverID, cfg.OperatorSrc+"/deploy", "cr.yaml", 0o644, []byte(newCR)); err != nil {
 		pr.logln("could not write the rewritten cr.yaml back to the source tree: " + err.Error())
 	}
-	if err := a.kubectlApply(ctx, serverID, ns, []byte(newCR)); err != nil {
+	if err := a.kubectlApplyCR(ctx, serverID, ns, frame, []byte(newCR), pr.logln); err != nil {
 		return err
 	}
 	topology := "replica set (rs0)"

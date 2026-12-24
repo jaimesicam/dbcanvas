@@ -68,6 +68,22 @@ dbcanvas operator make|unmake STACK|CLUSTER [FRAME] [--yes] [--no-wait] [--timeo
                               run it under the debugger, and back
 dbcanvas operator report STACK|CLUSTER [FRAME] [--pass ID|--stop N|--snapshot ID] [-o FILE] [--json]
 dbcanvas operator markers STACK|CLUSTER [FRAME] [-o FILE|--import FILE] [--json]
+dbcanvas opsummary read FILE|ID [--cluster NAME] [--problem N|ID] [--md|--json] [--fail-on SEVERITY]
+                              what is wrong in a cluster-dump, and why
+dbcanvas opsummary list [--json]
+                              the captures that are kept
+dbcanvas opsummary capture STACK|CLUSTER [FRAME] [-n NAMESPACE]... [--resource KIND]
+            [--no-summaries] [--lines N] [--no-extra] [--command] [--no-wait] [--timeout 30m] [--json]
+dbcanvas opsummary compare FILE|ID FILE|ID [--cluster NAME] [--md|--json] [--fail-on SEVERITY]
+dbcanvas opsummary ask FILE|ID [--cluster NAME] [--problem N|ID] [-o FILE] [--json]
+                              the request for whoever runs the cluster
+dbcanvas opsummary copy FILE|ID [--cluster NAME] [-o FILE] [--json]
+                              a stack file that builds a copy of it
+dbcanvas opsummary still FILE|ID [STACK|CLUSTER [FRAME]] [--cluster NAME] [--script [-o FILE]]
+            [--paste FILE] [--json] [--fail-on SEVERITY]
+                              is each problem still there
+dbcanvas opsummary report FILE|ID [FILE|ID] [--cluster NAME] [--format md|pdf|json] [-o FILE]
+dbcanvas opsummary file FILE|ID [PATH[:LINE]] [--around 10] [--json]
 dbcanvas versions [update|reset]
 dbcanvas doctor
 dbcanvas network check
@@ -447,6 +463,105 @@ prints the session's markers as YAML, and `--import FILE` adds them to another s
 dbcanvas operator report pxc-op --pass "$(dbcanvas operator passes pxc-op --class errors --json | jq -r '.passes[0].id')" -o pass.md
 ```
 
+## Operator Summary: `dbcanvas opsummary`
+
+[Operator Summary](OPERATOR_SUMMARY.md) from a terminal: what is wrong in a cluster-dump of
+pt-k8s-debug-collector, from cause to consequence, and what to do.
+
+A capture is named in one of two ways:
+
+- **`FILE`**, an archive on this computer. It is read by the command itself: the service is not started,
+  nothing is kept, and nothing leaves the computer. Marks, known captures and running clusters are not
+  consulted.
+- **`ID`**, a capture DBCanvas keeps, as `dbcanvas opsummary list` shows it: `12` or `dump:12`. For a file that
+  is called `12`, write `./12`.
+
+When a capture holds several database clusters, `--cluster` picks one by its name, or as `namespace/name`.
+Everything printed has Secrets by name only and passwords masked. Times are UTC.
+
+### `dbcanvas opsummary read FILE|ID`
+
+Prints the account, the seven checks, each problem with its chain and the place it was read from, and the
+findings no problem explains. `--problem 1` prints one problem whole, with its excerpts, what else would look
+like it and what would settle it. `--md` prints the [case note](OPERATOR_SUMMARY.md#take-it-away), and
+`--json` [the problem model](OPERATOR_SUMMARY.md#the-json).
+
+```sh
+dbcanvas opsummary read cluster-dump.tar.gz
+dbcanvas opsummary read cluster-dump.tar.gz --problem 1
+dbcanvas opsummary read 12 --cluster pxc/cluster1 --md > note.md
+```
+
+`--fail-on critical` ends with exit status 3 when a problem is critical, `--fail-on warning` when one is a
+warning or worse. A problem that was marked as expected does not count. The output is printed either way.
+
+```sh
+# in a pipeline: stop when the lab cluster is not well
+id=$(dbcanvas opsummary capture pxc-op --json | jq .dump)
+dbcanvas opsummary read "$id" --fail-on critical --md > note.md || cat note.md
+```
+
+### `dbcanvas opsummary list` and `capture STACK|CLUSTER [FRAME]`
+
+`list` shows the kept captures with their ids. `capture` takes one of a cluster of a stack, or of a cluster
+that was added by its kubeconfig, waits for it and prints its id. `-n` keeps one namespace (repeat it for
+more), `--no-summaries` leaves out the summary of each database, `--lines` shortens the containers' logs.
+`--command` prints the collector's command line instead, to run it elsewhere. With `--timeout` passed it
+gives up with exit status 3, and the capture goes on; so it does after Ctrl-C (130).
+
+### `dbcanvas opsummary compare FILE|ID FILE|ID`
+
+Which problems are new, still there and gone, and what changed. The order does not matter: the earlier
+capture is "before". One can be a file and the other a kept capture. `--fail-on` looks at the new problems only.
+
+### `dbcanvas opsummary ask FILE|ID`
+
+One message to send to whoever runs the cluster: what the capture lacks, why it matters and the commands that
+get it. With `--problem`, only what that problem needs.
+
+### `dbcanvas opsummary copy FILE|ID`
+
+Prints a [stack file](#stack-files) that builds a copy of the captured cluster on K3D. What differs from the original
+goes to standard error, so the file can be redirected.
+
+```sh
+dbcanvas opsummary copy cluster-dump.tar.gz -o copy.yaml
+dbcanvas up -f copy.yaml --wait
+```
+
+### `dbcanvas opsummary still FILE|ID [STACK|CLUSTER [FRAME]]`
+
+Asks whether each problem is still true. A kept capture is asked on a running cluster, with commands that only
+read; without a cluster, the capture's own is looked for. For a cluster DBCanvas cannot reach, `--script`
+prints a script to run there and `--paste` reads what it printed; both work on a file too. `--fail-on` counts
+the problems that are still true or have changed.
+
+```sh
+dbcanvas opsummary still 12
+dbcanvas opsummary still cluster-dump.tar.gz --script -o still-true.sh
+dbcanvas opsummary still cluster-dump.tar.gz --paste output.txt
+```
+
+### `dbcanvas opsummary report FILE|ID [FILE|ID]`
+
+The [report](OPERATOR_SUMMARY.md#take-it-away): the note with its excerpts, the checks, the database, backups,
+certificates and the timeline as a table. With two captures, their comparison. The form follows the ending of
+`-o` (`.md`, `.pdf`, `.json`) or `--format`. A PDF needs `-o`; `-o -` writes it to standard output.
+
+```sh
+dbcanvas opsummary report cluster-dump.tar.gz -o case.pdf
+```
+
+### `dbcanvas opsummary file FILE|ID [PATH[:LINE]]`
+
+Prints a file of the capture, or the lines around a place that `read` cites. Without a path, or with a folder
+or a pattern, it lists the files.
+
+```sh
+dbcanvas opsummary file cluster-dump.tar.gz pxc/pods.yaml:2340
+dbcanvas opsummary file cluster-dump.tar.gz 'pxc/*.yaml'
+```
+
 ## Scripting
 
 - `--json` on `ls`, `status`, `up`, `exec`, `k8s ls`, `k8s why` and `k8s record` prints JSON instead
@@ -710,7 +825,7 @@ Prints the version.
 | `0` | Success. |
 | `1` | The command failed; the reason is on standard error. `doctor` exits 1 when a check fails. |
 | `2` | A usage error: an unknown command or flag, or missing arguments. |
-| `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`; `perfsim run --wait`: the scenario was aborted; `k8s watch --until`: not ready within `--timeout`; `operator trace --until` and `operator run --until`: not reached within `--for`; `operator make` and `unmake`: not done within `--timeout`. |
+| `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`; `perfsim run --wait`: the scenario was aborted; `k8s watch --until`: not ready within `--timeout`; `operator trace --until` and `operator run --until`: not reached within `--for`; `operator make` and `unmake`: not done within `--timeout`; `opsummary read`, `compare` and `still` with `--fail-on`: a problem that severe was found; `opsummary capture`: not finished within `--timeout`. |
 | `4`, `5` | `perfsim run --wait`: the scenario was invalid, or stopped. |
-| `130` | `k8s watch --until`, `operator trace --until` or `operator run --until` was stopped with Ctrl-C before it was reached. Without `--until`, Ctrl-C ends it with `0`. |
+| `130` | `k8s watch --until`, `operator trace --until` or `operator run --until` was stopped with Ctrl-C before it was reached. Without `--until`, Ctrl-C ends it with `0`. Also `opsummary capture`, which then goes on without the command. |
 | any | `exec` exits with the command's own status (124 when `--timeout` stopped it). |

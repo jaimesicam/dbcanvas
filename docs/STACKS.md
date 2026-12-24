@@ -938,6 +938,18 @@ Also:
   host* is only for an external IDE: it opens Delve on a host port (40000 by default), and two such
   clusters need different ports.
 
+### A custom resource of your own
+
+A K3D frame writes its custom resource from the operator's shipped `cr.yaml` and the frame's
+options. In a stack file, `k3dCrSpec` gives the whole spec instead: what stands under `spec:`.
+DBCanvas fills in what only the deploy knows (the Secrets it made, the SeaweedFS storage
+`seaweedfs`, PMM, the certificate issuer), and a field the operator's release does not have is left
+out and named in the deploy log. On OpenEverest it is the spec of a `DatabaseCluster` to create.
+
+Operator Summary's **Deploy a copy** writes such a file from a captured cluster, with every change
+it made and why at the top. `k3dCopyOf` names the capture; **Make it happen** works only on a
+cluster that was deployed with it.
+
 ### Replicate one PXC cluster into another
 Draw a link between two K3D frames that both run the **PXC operator** and pick the direction.
 Both frames need a SeaweedFS backup store. On Deploy:
@@ -1477,7 +1489,7 @@ same name or address, survives redeploys, and is removed with the stack. Each ha
 **Diagnostics captures.** From a running node's **Diagnostics** tab, capture and download
 **pg_gather** (`GatherReport.html`) on PostgreSQL, **pt-stalk** with `pt-summary` and
 `pt-mysql-summary` on MySQL/PXC, or a **pt-k8s-debug-collector** dump on a K3D server node. Open
-a pt-stalk archive in [Stalk Summary](STALK_SUMMARY.md) and a cluster dump in
+a pt-stalk archive in [Stalk Summary](STALK_SUMMARY.md) and a cluster-dump in
 [Operator Summary](OPERATOR_SUMMARY.md).
 
 ## Templates — save a topology, deploy it again
@@ -1583,7 +1595,7 @@ Benchmark, Sample Client Code), **Diagnose**, **Scratchboard** and **Kanban**, w
 Escape closes it. Hover a rail icon for its name.
 
 **Diagnose** is one page with a tab per tool: **Logs**, **pt-stalk**, **FTDC**, **Packets**,
-**Core dump**, then the Kubernetes tools, **Kubernetes**, **Cluster dump** and **Operator
+**Core dump**, then the Kubernetes tools, **Kubernetes**, **Operator Summary** and **Operator
 debugger**. It opens on the tab you used last, each at its own address (`#diagnose/logs`,
 `#diagnose/ftdc`, …), and each tab keeps its work while another is shown. A tab that cannot read
 the node you are working on is greyed, with the reason under the tabs (FTDC reads MongoDB only,

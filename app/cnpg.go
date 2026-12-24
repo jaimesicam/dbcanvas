@@ -222,6 +222,17 @@ func (ar *cnpgArchiver) apply(ctx context.Context, ns, name string, manifest []b
 	return ar.app.kubectlApply(ctx, ar.serverID, ns, manifest)
 }
 
+// applyCR is apply for the database's custom resource, which may be the frame's own (k3dcrspec.go).
+func (ar *cnpgArchiver) applyCR(ctx context.Context, ns, name string, frame designFrame, manifest []byte) error {
+	ar.step++
+	file := fmt.Sprintf("%02d-%s.yaml", ar.step, name)
+	ar.files = append(ar.files, file)
+	if !ar.app.cnpgArchive(ctx, ar.serverID, ar.dir, file, manifest, ar.pr) {
+		ar.ok = false
+	}
+	return ar.app.kubectlApplyCR(ctx, ar.serverID, ns, frame, manifest, ar.pr.logln)
+}
+
 // applyLarge is apply for a manifest too big for `kubectl apply`.
 //
 // kubectl's client-side apply records the entire manifest in the object's
@@ -701,7 +712,11 @@ func (a *App) installCNPGOperator(ctx context.Context, st Stack, frame designFra
 	pr.phase("Applying the Cluster CR", 88)
 	manifest := cnpgClusterManifest(cfg.ClusterName, ns,
 		cnpgInstances(frame), cnpgStorageGB(frame), frame.K3DCNPGVersion, objectStore, frame.K3DPgVector)
-	if err := apply("cluster", ns, manifest); err != nil {
+	manifest, err := k3dCRWithSpec(manifest, frame, pr.logln)
+	if err != nil {
+		return err
+	}
+	if err := ar.applyCR(ctx, ns, "cluster", frame, manifest); err != nil {
 		return fmt.Errorf("apply the CNPG Cluster: %w", err)
 	}
 	pr.logln(fmt.Sprintf("Cluster %s applied: %d instance(s), %dGi storage%s",

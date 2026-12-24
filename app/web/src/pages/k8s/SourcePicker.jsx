@@ -58,7 +58,7 @@ export default function SourcePicker({ sources, value, onPick, label, onAdd, onU
   const remove = async (it) => {
     const yes = await ask.confirm(isCluster(it)
       ? { title: `Remove ${it.name}?`, body: 'DBCanvas forgets its kubeconfig and its running recording. Nothing changes in the cluster, and recordings you kept stay.', confirmLabel: 'Remove', danger: true }
-      : { title: `Delete ${it.name}?`, body: `The ${it.kind === 'upload' ? 'uploaded archive' : 'capture'} is deleted from this computer, and from Operator Summary too.`, confirmLabel: 'Delete', danger: true })
+      : { title: `Delete ${it.name}?`, body: `The ${it.kind === 'upload' ? 'uploaded archive' : 'capture'} goes from here and from Operator Summary. It can be brought back there for a day; then its file is deleted.`, confirmLabel: 'Delete', danger: true })
     if (!yes) return
     await act(() => (isCluster(it) ? k8sSourcesApi.removeCluster(it.row.id) : k8sSourcesApi.removeCapture(it.row.id)).then(() => ''))
     if (it.src === chosen?.src) onPick('')

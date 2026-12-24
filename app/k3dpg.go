@@ -705,10 +705,15 @@ func (a *App) installPGOperator(ctx context.Context, st Stack, frame designFrame
 	newCR := pgTransform(string(raw), opts)
 	newCR = k3dCRIssuer(newCR, string(raw), issuer, nil, cfg, pr.logln)
 	newCR = k3dStorageCR(newCR, frame, cfg.Operator, cfg.OperatorVer, pr.logln)
+	crOut, err := k3dCRWithSpec([]byte(newCR), frame, pr.logln)
+	if err != nil {
+		return err
+	}
+	newCR = string(crOut)
 	if err := a.engCtx(ctx).CopyFile(ctx, serverID, cfg.OperatorSrc+"/deploy", "cr.yaml", 0o644, []byte(newCR)); err != nil {
 		pr.logln("could not write the rewritten cr.yaml back to the source tree: " + err.Error())
 	}
-	if err := a.kubectlApply(ctx, serverID, ns, []byte(newCR)); err != nil {
+	if err := a.kubectlApplyCR(ctx, serverID, ns, frame, []byte(newCR), pr.logln); err != nil {
 		return err
 	}
 	pr.logln(fmt.Sprintf("cr.yaml applied (resources commented out, postgres %s / pgBouncer %s)",

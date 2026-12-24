@@ -113,6 +113,8 @@ func runCLI(args []string) int {
 		err = cliK8s(rest)
 	case "operator":
 		err = cliOperator(rest)
+	case "opsummary":
+		err = cliOpSummary(rest)
 	case "kinds":
 		err = cliKinds(rest)
 	case "commands":

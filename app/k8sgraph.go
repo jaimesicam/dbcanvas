@@ -468,14 +468,23 @@ func (m *k8sMoment) manageEdges(dep *k3dRawItem, custom []*k3dRawItem, add func(
 	}
 }
 
-// k8sWatchedNamespaces is where an operator looks, from its environment; nil means everywhere.
+// k8sWatchVars name the variable that says where an operator looks: the Percona ones and CloudNativePG,
+// then Crunchy's.
+var k8sWatchVars = map[string]bool{"WATCH_NAMESPACE": true, "WATCH_NAMESPACES": true, "PGO_TARGET_NAMESPACE": true, "PGO_TARGET_NAMESPACES": true}
+
+// k8sWatchedNamespaces is where an operator looks, from its environment; nil means everywhere. The value
+// may stand there, or be the operator's own namespace (the Percona bundles), or an annotation that OLM writes.
 func k8sWatchedNamespaces(dep *k3dRawItem) map[string]bool {
 	return k8sRemember(dep, "watches", func() map[string]bool {
 		var s struct {
 			Template struct {
-				Spec struct {
+				Metadata struct{ Annotations map[string]string } `json:"metadata"`
+				Spec     struct {
 					Containers []struct {
-						Env []struct{ Name, Value string } `json:"env"`
+						Env []struct {
+							Name, Value string
+							ValueFrom   struct{ FieldRef struct{ FieldPath string } }
+						} `json:"env"`
 					} `json:"containers"`
 				} `json:"spec"`
 			} `json:"template"`
@@ -484,13 +493,23 @@ func k8sWatchedNamespaces(dep *k3dRawItem) map[string]bool {
 		var watch map[string]bool
 		for _, c := range s.Template.Spec.Containers {
 			for _, e := range c.Env {
-				if (e.Name == "WATCH_NAMESPACE" || e.Name == "WATCH_NAMESPACES") && e.Value != "" {
+				if !k8sWatchVars[e.Name] {
+					continue
+				}
+				switch f := e.ValueFrom.FieldRef.FieldPath; {
+				case f == "metadata.namespace":
+					e.Value = dep.Metadata.Namespace
+				case strings.HasPrefix(f, "metadata.annotations['"):
+					e.Value = s.Template.Metadata.Annotations[strings.TrimSuffix(strings.TrimPrefix(f, "metadata.annotations['"), "']")]
+				}
+				for _, n := range strings.Split(e.Value, ",") {
+					if n = strings.TrimSpace(n); n == "" {
+						continue
+					}
 					if watch == nil {
 						watch = map[string]bool{}
 					}
-					for _, n := range strings.Split(e.Value, ",") {
-						watch[strings.TrimSpace(n)] = true
-					}
+					watch[n] = true
 				}
 			}
 		}

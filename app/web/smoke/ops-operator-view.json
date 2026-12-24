@@ -1,0 +1,1555 @@
+{
+ "operators": [
+  {
+   "obj": {
+    "kind": "Pod",
+    "ns": "default",
+    "name": "percona-xtradb-cluster-operator-5dfbf7b796-dqrvm",
+    "uid": "pod/default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm"
+   },
+   "kind": "pxc",
+   "version": "1.20.0",
+   "tone": "warn",
+   "lead": "The operator is running and ready since 14:29 UTC, never restarted, and leads since 14:29 UTC. The operator has failed the same pass for ospxc since 14:41 UTC, every 2 s. For PerconaXtraDBClusterBackup before-upgrade it has said since 14:40 UTC, every 5 s: “Cluster is not ready for backup”.",
+   "restarts": 0,
+   "groups": [
+    {
+     "id": "208eddcaeac1",
+     "sig": "13485281da35",
+     "level": "error",
+     "message": "Reconciler error: pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod \u003cname\u003e-pxc-\u003cn\u003e is in CrashLoopBackOff state",
+     "count": 59,
+     "first": 1798036887835,
+     "last": 1798037032998,
+     "bars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      5,
+      3,
+      9,
+      8,
+      5,
+      8,
+      9,
+      10
+     ],
+     "obj": {
+      "kind": "PerconaXtraDBCluster",
+      "ns": "default",
+      "name": "ospxc",
+      "uid": "perconaxtradbcluster/default/ospxc"
+     },
+     "backoff": "every 2 s",
+     "cite": {
+      "claim": "The last of 59 lines.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 733,
+      "excerpt": [
+       {
+        "n": 731,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 732,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tpod already updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 733,
+        "t": "2026-12-23T14:43:52.998Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\", \"errorVerbose\": \"pod ospxc-pxc-2 is in CrashLoopBackOff state\\ngithub.com/percona/percona-xtradb-cluster-operator/pkg/controller/pxc.(*Reconcile…",
+        "mark": "2026-12-23T14:43:52.998Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\", \"errorVerbose\": \"pod ospxc-pxc-2 is in CrashLoopBackOff state\\ngithub.com/percona/percona-xtradb-cluster-operator/pkg/controller/pxc.(*Reconcile…"
+       },
+       {
+        "n": 734,
+        "t": "sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).reconcileHandler"
+       },
+       {
+        "n": 735,
+        "t": "\t/go/pkg/mod/sigs.k8s.io/controller-runtime@v0.24.1/pkg/internal/controller/controller.go:494"
+       }
+      ],
+      "at": 1798037032998
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "controller": "pxc-controller",
+     "frame": {
+      "func": "pxc.(*ReconcilePerconaXtraDBCluster).waitPodRestart.func1",
+      "file": "pkg/controller/pxc/upgrade.go",
+      "line": 517
+     },
+     "stack": [
+      "pod ospxc-pxc-2 is in CrashLoopBackOff state",
+      "pxc.(*ReconcilePerconaXtraDBCluster).waitPodRestart.func1  pkg/controller/pxc/upgrade.go:517",
+      "pxc.retry  pkg/controller/pxc/upgrade.go:435",
+      "pxc.(*ReconcilePerconaXtraDBCluster).waitPodRestart  pkg/controller/pxc/upgrade.go:497",
+      "pxc.(*ReconcilePerconaXtraDBCluster).applyNWait  pkg/controller/pxc/upgrade.go:324",
+      "pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate  pkg/controller/pxc/upgrade.go:288",
+      "pxc.(*ReconcilePerconaXtraDBCluster).updatePod  pkg/controller/pxc/upgrade.go:185",
+      "pxc.(*ReconcilePerconaXtraDBCluster).Reconcile  pkg/controller/pxc/controller.go:398",
+      "5 calls inside libraries",
+      "failed to wait pod",
+      "pxc.(*ReconcilePerconaXtraDBCluster).applyNWait  pkg/controller/pxc/upgrade.go:325",
+      "pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate  pkg/controller/pxc/upgrade.go:288",
+      "pxc.(*ReconcilePerconaXtraDBCluster).updatePod  pkg/controller/pxc/upgrade.go:185",
+      "pxc.(*ReconcilePerconaXtraDBCluster).Reconcile  pkg/controller/pxc/controller.go:398",
+      "5 calls inside libraries",
+      "failed to apply changes",
+      "pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate  pkg/controller/pxc/upgrade.go:289",
+      "pxc.(*ReconcilePerconaXtraDBCluster).updatePod  pkg/controller/pxc/upgrade.go:185",
+      "pxc.(*ReconcilePerconaXtraDBCluster).Reconcile  pkg/controller/pxc/controller.go:398",
+      "5 calls inside libraries",
+      "smart update",
+      "pxc.(*ReconcilePerconaXtraDBCluster).updatePod  pkg/controller/pxc/upgrade.go:186",
+      "pxc.(*ReconcilePerconaXtraDBCluster).Reconcile  pkg/controller/pxc/controller.go:398",
+      "5 calls inside libraries",
+      "pxc upgrade error",
+      "pxc.(*ReconcilePerconaXtraDBCluster).Reconcile  pkg/controller/pxc/controller.go:400",
+      "5 calls inside libraries"
+     ],
+     "sample": "2026-12-23T14:43:52.998Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\"}",
+     "ongoing": true,
+     "since": 1798036887835
+    },
+    {
+     "id": "3b5e9e13828d",
+     "sig": "d1b4f2ac4ae8",
+     "level": "error",
+     "message": "Reconciler error: failed to deploy haproxy: updatePod for haproxy: reconcile config: reconcile custom config: create or update config map: configmaps \"\u003cname\u003e-pxc\" already exists",
+     "count": 1,
+     "first": 1798036835771,
+     "last": 1798036835771,
+     "bars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "obj": {
+      "kind": "PerconaXtraDBCluster",
+      "ns": "default",
+      "name": "ospxc",
+      "uid": "perconaxtradbcluster/default/ospxc"
+     },
+     "cite": {
+      "claim": "The line.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 40,
+      "excerpt": [
+       {
+        "n": 38,
+        "t": "2026-12-23T14:33:43.510Z\tINFO\tupdate PXC version (fetched from db)\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"115360a9-fb2b-41ba-bba2-75b00633d24f\", \"new version\": \"8.4.8-8.1\"}"
+       },
+       {
+        "n": 39,
+        "t": "2026-12-23T14:40:35.058Z\tINFO\tCreated a new backup job\t{\"controller\": \"pxcbackup-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBClusterBackup\", \"PerconaXtraDBClusterBackup\": {\"name\":\"before-upgrade\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"before-upgrade\", \"reconcileID\": \"c4d6136c-24c0-42e2-bfba-d4db901ed940\", \"namespace\": \"default\", \"name\": \"xb-before-upgrade\"}"
+       },
+       {
+        "n": 40,
+        "t": "2026-12-23T14:40:35.771Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"2b4fa329-2559-4b6b-90dd-2b24190c67d1\", \"error\": \"failed to deploy haproxy: updatePod for haproxy: reconcile config: reconcile custom config: create or update config map: configmaps \\\"ospxc-pxc\\\" already exists\", \"errorVerbose\": \"configmaps \\\"ospxc-pxc\\\" already exists\\ncreate or update config map\\ngithub.com/percona/…",
+        "mark": "2026-12-23T14:40:35.771Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"2b4fa329-2559-4b6b-90dd-2b24190c67d1\", \"error\": \"failed to deploy haproxy: updatePod for haproxy: reconcile config: reconcile custom config: create or update config map: configmaps \\\"ospxc-pxc\\\" already exists\", \"errorVerbose\": \"configmaps \\\"ospxc-pxc\\\" already exists\\ncreate or update config map\\ngithub.com/percona/…"
+       },
+       {
+        "n": 41,
+        "t": "sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).reconcileHandler"
+       },
+       {
+        "n": 42,
+        "t": "\t/go/pkg/mod/sigs.k8s.io/controller-runtime@v0.24.1/pkg/internal/controller/controller.go:494"
+       }
+      ],
+      "at": 1798036835771
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "controller": "pxc-controller",
+     "frame": {
+      "func": "pxc.(*ReconcilePerconaXtraDBCluster).reconcileCustomConfigMap",
+      "file": "pkg/controller/pxc/config.go",
+      "line": 124
+     },
+     "stack": [
+      "configmaps \"ospxc-pxc\" already exists",
+      "create or update config map",
+      "pxc.(*ReconcilePerconaXtraDBCluster).reconcileCustomConfigMap  pkg/controller/pxc/config.go:124",
+      "pxc.(*ReconcilePerconaXtraDBCluster).reconcileConfigMaps  pkg/controller/pxc/config.go:32",
+      "pxc.(*ReconcilePerconaXtraDBCluster).updatePod  pkg/controller/pxc/upgrade.go:57",
+      "pxc.(*ReconcilePerconaXtraDBCluster).deploy.func1  pkg/controller/pxc/controller.go:567",
+      "pxc.(*ReconcilePerconaXtraDBCluster).deploy  pkg/controller/pxc/controller.go:580",
+      "pxc.(*ReconcilePerconaXtraDBCluster).Reconcile  pkg/controller/pxc/controller.go:392",
+      "5 calls inside libraries",
+      "reconcile custom config",
+      "pxc.(*ReconcilePerconaXtraDBCluster).reconcileConfigMaps  pkg/controller/pxc/config.go:34",
+      "pxc.(*ReconcilePerconaXtraDBCluster).updatePod  pkg/controller/pxc/upgrade.go:57",
+      "pxc.(*ReconcilePerconaXtraDBCluster).deploy.func1  pkg/controller/pxc/controller.go:567",
+      "pxc.(*ReconcilePerconaXtraDBCluster).deploy  pkg/controller/pxc/controller.go:580",
+      "pxc.(*ReconcilePerconaXtraDBCluster).Reconcile  pkg/controller/pxc/controller.go:392",
+      "5 calls inside libraries",
+      "reconcile config",
+      "pxc.(*ReconcilePerconaXtraDBCluster).updatePod  pkg/controller/pxc/upgrade.go:59",
+      "pxc.(*ReconcilePerconaXtraDBCluster).deploy.func1  pkg/controller/pxc/controller.go:567",
+      "pxc.(*ReconcilePerconaXtraDBCluster).deploy  pkg/controller/pxc/controller.go:580",
+      "pxc.(*ReconcilePerconaXtraDBCluster).Reconcile  pkg/controller/pxc/controller.go:392",
+      "5 calls inside libraries",
+      "updatePod for haproxy",
+      "pxc.(*ReconcilePerconaXtraDBCluster).deploy.func1  pkg/controller/pxc/controller.go:568",
+      "pxc.(*ReconcilePerconaXtraDBCluster).deploy  pkg/controller/pxc/controller.go:580",
+      "pxc.(*ReconcilePerconaXtraDBCluster).Reconcile  pkg/controller/pxc/controller.go:392",
+      "5 calls inside libraries",
+      "failed to deploy haproxy",
+      "pxc.(*ReconcilePerconaXtraDBCluster).deploy  pkg/controller/pxc/controller.go:581",
+      "pxc.(*ReconcilePerconaXtraDBCluster).Reconcile  pkg/controller/pxc/controller.go:392",
+      "5 calls inside libraries"
+     ],
+     "sample": "2026-12-23T14:40:35.771Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"2b4fa329-2559-4b6b-90dd-2b24190c67d1\", \"error\": \"failed to deploy haproxy: updatePod for haproxy: reconcile config: reconcile custom config: create or update config map: configmaps \\\"ospxc-pxc\\\" already exists\"}"
+    },
+    {
+     "id": "db097586164e",
+     "sig": "c75630eb9560",
+     "level": "info",
+     "message": "primary pod",
+     "count": 59,
+     "first": 1798036836786,
+     "last": 1798037031986,
+     "bars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      2,
+      4,
+      4,
+      9,
+      8,
+      4,
+      9,
+      9,
+      9
+     ],
+     "obj": {
+      "kind": "PerconaXtraDBCluster",
+      "ns": "default",
+      "name": "ospxc",
+      "uid": "perconaxtradbcluster/default/ospxc"
+     },
+     "backoff": "every 2 s",
+     "cite": {
+      "claim": "The last of 59 lines.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 730,
+      "excerpt": [
+       {
+        "n": 728,
+        "t": "\t/go/pkg/mod/sigs.k8s.io/controller-runtime@v0.24.1/pkg/internal/controller/controller.go:312"
+       },
+       {
+        "n": 729,
+        "t": "2026-12-23T14:43:51.984Z\tINFO\tstatefulSet was changed, run smart update\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\"}"
+       },
+       {
+        "n": 730,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tprimary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-0.ospxc-pxc.default\"}",
+        "mark": "2026-12-23T14:43:51.986Z\tINFO\tprimary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-0.ospxc-pxc.default\"}"
+       },
+       {
+        "n": 731,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 732,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tpod already updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       }
+      ],
+      "at": 1798037031986
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "controller": "pxc-controller",
+     "values": [
+      {
+       "name": "pod",
+       "n": 1,
+       "values": [
+        "ospxc-pxc-0.ospxc-pxc.default"
+       ]
+      }
+     ],
+     "sample": "2026-12-23T14:43:51.986Z\tINFO\tprimary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-0.ospxc-pxc.default\"}",
+     "ongoing": true,
+     "since": 1798036836786
+    },
+    {
+     "id": "014b29733875",
+     "sig": "b24ea173c24b",
+     "level": "info",
+     "message": "apply changes to secondary pod",
+     "count": 59,
+     "first": 1798036836786,
+     "last": 1798037031986,
+     "bars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      2,
+      4,
+      4,
+      9,
+      8,
+      4,
+      9,
+      9,
+      9
+     ],
+     "obj": {
+      "kind": "PerconaXtraDBCluster",
+      "ns": "default",
+      "name": "ospxc",
+      "uid": "perconaxtradbcluster/default/ospxc"
+     },
+     "backoff": "every 2 s",
+     "cite": {
+      "claim": "The last of 59 lines.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 731,
+      "excerpt": [
+       {
+        "n": 729,
+        "t": "2026-12-23T14:43:51.984Z\tINFO\tstatefulSet was changed, run smart update\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\"}"
+       },
+       {
+        "n": 730,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tprimary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-0.ospxc-pxc.default\"}"
+       },
+       {
+        "n": 731,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}",
+        "mark": "2026-12-23T14:43:51.986Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 732,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tpod already updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 733,
+        "t": "2026-12-23T14:43:52.998Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\", \"errorVerbose\": \"pod ospxc-pxc-2 is in CrashLoopBackOff state\\ngithub.com/percona/percona-xtradb-cluster-operator/pkg/controller/pxc.(*Reconcile…"
+       }
+      ],
+      "at": 1798037031986
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "controller": "pxc-controller",
+     "values": [
+      {
+       "name": "pod",
+       "n": 1,
+       "values": [
+        "ospxc-pxc-2"
+       ]
+      }
+     ],
+     "sample": "2026-12-23T14:43:51.986Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}",
+     "ongoing": true,
+     "since": 1798036836786
+    },
+    {
+     "id": "3bfd12f59b2b",
+     "sig": "60d6638976e2",
+     "level": "info",
+     "message": "statefulSet was changed, run smart update",
+     "count": 59,
+     "first": 1798036836784,
+     "last": 1798037031984,
+     "bars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      2,
+      4,
+      4,
+      9,
+      8,
+      4,
+      9,
+      9,
+      9
+     ],
+     "obj": {
+      "kind": "PerconaXtraDBCluster",
+      "ns": "default",
+      "name": "ospxc",
+      "uid": "perconaxtradbcluster/default/ospxc"
+     },
+     "backoff": "every 2 s",
+     "cite": {
+      "claim": "The last of 59 lines.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 729,
+      "excerpt": [
+       {
+        "n": 727,
+        "t": "sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).Start.func1.1"
+       },
+       {
+        "n": 728,
+        "t": "\t/go/pkg/mod/sigs.k8s.io/controller-runtime@v0.24.1/pkg/internal/controller/controller.go:312"
+       },
+       {
+        "n": 729,
+        "t": "2026-12-23T14:43:51.984Z\tINFO\tstatefulSet was changed, run smart update\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\"}",
+        "mark": "2026-12-23T14:43:51.984Z\tINFO\tstatefulSet was changed, run smart update\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\"}"
+       },
+       {
+        "n": 730,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tprimary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-0.ospxc-pxc.default\"}"
+       },
+       {
+        "n": 731,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       }
+      ],
+      "at": 1798037031984
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "controller": "pxc-controller",
+     "sample": "2026-12-23T14:43:51.984Z\tINFO\tstatefulSet was changed, run smart update\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\"}",
+     "ongoing": true,
+     "since": 1798036836784
+    },
+    {
+     "id": "8942016737f6",
+     "sig": "1c0c9f047128",
+     "level": "info",
+     "message": "pod already updated",
+     "count": 58,
+     "first": 1798036888849,
+     "last": 1798037031986,
+     "bars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      4,
+      4,
+      9,
+      8,
+      4,
+      9,
+      9,
+      9
+     ],
+     "obj": {
+      "kind": "PerconaXtraDBCluster",
+      "ns": "default",
+      "name": "ospxc",
+      "uid": "perconaxtradbcluster/default/ospxc"
+     },
+     "backoff": "every 2 s",
+     "cite": {
+      "claim": "The last of 58 lines.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 732,
+      "excerpt": [
+       {
+        "n": 730,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tprimary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-0.ospxc-pxc.default\"}"
+       },
+       {
+        "n": 731,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 732,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tpod already updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}",
+        "mark": "2026-12-23T14:43:51.986Z\tINFO\tpod already updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 733,
+        "t": "2026-12-23T14:43:52.998Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\", \"errorVerbose\": \"pod ospxc-pxc-2 is in CrashLoopBackOff state\\ngithub.com/percona/percona-xtradb-cluster-operator/pkg/controller/pxc.(*Reconcile…"
+       },
+       {
+        "n": 734,
+        "t": "sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).reconcileHandler"
+       }
+      ],
+      "at": 1798037031986
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "controller": "pxc-controller",
+     "values": [
+      {
+       "name": "pod",
+       "n": 1,
+       "values": [
+        "ospxc-pxc-2"
+       ]
+      }
+     ],
+     "sample": "2026-12-23T14:43:51.986Z\tINFO\tpod already updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}",
+     "ongoing": true,
+     "since": 1798036888849
+    },
+    {
+     "id": "20c713c9bf2a",
+     "sig": "22a0dde90597",
+     "level": "info",
+     "message": "Cluster is not ready for backup",
+     "count": 40,
+     "first": 1798036840063,
+     "last": 1798037030111,
+     "bars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      5,
+      3,
+      4,
+      4,
+      3,
+      4,
+      3,
+      4,
+      3,
+      4,
+      3
+     ],
+     "obj": {
+      "kind": "PerconaXtraDBClusterBackup",
+      "ns": "default",
+      "name": "before-upgrade",
+      "uid": "perconaxtradbclusterbackup/default/before-upgrade"
+     },
+     "backoff": "every 5 s",
+     "cite": {
+      "claim": "The last of 40 lines.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 721,
+      "excerpt": [
+       {
+        "n": 719,
+        "t": "2026-12-23T14:43:49.963Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"d4162415-75f5-45b0-8200-eb8caf04f4cc\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 720,
+        "t": "2026-12-23T14:43:49.963Z\tINFO\tpod already updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"d4162415-75f5-45b0-8200-eb8caf04f4cc\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 721,
+        "t": "2026-12-23T14:43:50.111Z\tINFO\tCluster is not ready for backup\t{\"controller\": \"pxcbackup-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBClusterBackup\", \"PerconaXtraDBClusterBackup\": {\"name\":\"before-upgrade\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"before-upgrade\", \"reconcileID\": \"b2aadec0-6247-48bd-9301-888824bd823b\", \"cluster\": \"ospxc\", \"reason\": \"unsafe.backupIfUnhealthy must be true to run backup on cluster with status initializing\"}",
+        "mark": "2026-12-23T14:43:50.111Z\tINFO\tCluster is not ready for backup\t{\"controller\": \"pxcbackup-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBClusterBackup\", \"PerconaXtraDBClusterBackup\": {\"name\":\"before-upgrade\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"before-upgrade\", \"reconcileID\": \"b2aadec0-6247-48bd-9301-888824bd823b\", \"cluster\": \"ospxc\", \"reason\": \"unsafe.backupIfUnhealthy must be true to run backup on cluster with status initializing\"}"
+       },
+       {
+        "n": 722,
+        "t": "2026-12-23T14:43:50.979Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"d4162415-75f5-45b0-8200-eb8caf04f4cc\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\", \"errorVerbose\": \"pod ospxc-pxc-2 is in CrashLoopBackOff state\\ngithub.com/percona/percona-xtradb-cluster-operator/pkg/controller/pxc.(*Reconcile…"
+       },
+       {
+        "n": 723,
+        "t": "sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).reconcileHandler"
+       }
+      ],
+      "at": 1798037030111
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "controller": "pxcbackup-controller",
+     "values": [
+      {
+       "name": "cluster",
+       "n": 1,
+       "values": [
+        "ospxc"
+       ]
+      },
+      {
+       "name": "reason",
+       "n": 2,
+       "values": [
+        "unsafe.backupIfUnhealthy must be true to run backup on cluster with status error",
+        "unsafe.backupIfUnhealthy must be true to run backup on cluster with status initializing"
+       ]
+      }
+     ],
+     "sample": "2026-12-23T14:43:50.111Z\tINFO\tCluster is not ready for backup\t{\"controller\": \"pxcbackup-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBClusterBackup\", \"PerconaXtraDBClusterBackup\": {\"name\":\"before-upgrade\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"before-upgrade\", \"reconcileID\": \"b2aadec0-6247-48bd-9301-888824bd823b\", \"cluster\": \"ospxc\", \"reason\": \"unsafe.backupIfUnhealthy must be true to run backup on cluster with status initializing\"}",
+     "ongoing": true,
+     "since": 1798036840063
+    },
+    {
+     "id": "546ccfe248dd",
+     "sig": "57e57e8c75f9",
+     "level": "info",
+     "message": "Password expiration policy updated",
+     "count": 5,
+     "first": 1798036278999,
+     "last": 1798036422483,
+     "bars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      4,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "obj": {
+      "kind": "PerconaXtraDBCluster",
+      "ns": "default",
+      "name": "ospxc",
+      "uid": "perconaxtradbcluster/default/ospxc"
+     },
+     "cite": {
+      "claim": "The last of 5 lines.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 37,
+      "excerpt": [
+       {
+        "n": 35,
+        "t": "2026-12-23T14:31:19.070Z\tINFO\tUser xtrabackup: granted privileges\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"9b642c42-59ce-406c-a3f7-ec1e9af937b6\"}"
+       },
+       {
+        "n": 36,
+        "t": "2026-12-23T14:31:19.075Z\tINFO\tPassword expiration policy updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"9b642c42-59ce-406c-a3f7-ec1e9af937b6\", \"user\": \"replication\"}"
+       },
+       {
+        "n": 37,
+        "t": "2026-12-23T14:33:42.483Z\tINFO\tPassword expiration policy updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"115360a9-fb2b-41ba-bba2-75b00633d24f\", \"user\": \"root\"}",
+        "mark": "2026-12-23T14:33:42.483Z\tINFO\tPassword expiration policy updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"115360a9-fb2b-41ba-bba2-75b00633d24f\", \"user\": \"root\"}"
+       },
+       {
+        "n": 38,
+        "t": "2026-12-23T14:33:43.510Z\tINFO\tupdate PXC version (fetched from db)\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"115360a9-fb2b-41ba-bba2-75b00633d24f\", \"new version\": \"8.4.8-8.1\"}"
+       },
+       {
+        "n": 39,
+        "t": "2026-12-23T14:40:35.058Z\tINFO\tCreated a new backup job\t{\"controller\": \"pxcbackup-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBClusterBackup\", \"PerconaXtraDBClusterBackup\": {\"name\":\"before-upgrade\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"before-upgrade\", \"reconcileID\": \"c4d6136c-24c0-42e2-bfba-d4db901ed940\", \"namespace\": \"default\", \"name\": \"xb-before-upgrade\"}"
+       }
+      ],
+      "at": 1798036422483
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "controller": "pxc-controller",
+     "values": [
+      {
+       "name": "user",
+       "n": 5,
+       "values": [
+        "monitor",
+        "operator",
+        "replication",
+        "root",
+        "xtrabackup"
+       ]
+      }
+     ],
+     "sample": "2026-12-23T14:33:42.483Z\tINFO\tPassword expiration policy updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"115360a9-fb2b-41ba-bba2-75b00633d24f\", \"user\": \"root\"}"
+    }
+   ],
+   "id": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm",
+   "label": "Percona Operator for MySQL (PXC)",
+   "deploy": {
+    "kind": "Deployment",
+    "ns": "default",
+    "name": "percona-xtradb-cluster-operator",
+    "uid": "deployment/default/percona-xtradb-cluster-operator"
+   },
+   "files": [
+    "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log"
+   ],
+   "from": 1798036190188,
+   "to": 1798037032998,
+   "lines": 739,
+   "errors": 60,
+   "warnings": 0,
+   "passes": [
+    {
+     "controller": "pxc-controller",
+     "obj": {
+      "kind": "PerconaXtraDBCluster",
+      "ns": "default",
+      "name": "ospxc",
+      "uid": "perconaxtradbcluster/default/ospxc"
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "passes": 63,
+     "failed": 60,
+     "first": 1798036192702,
+     "last": 1798037031984,
+     "lastGood": 1798036423510,
+     "every": "every 2 s",
+     "bars": [
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      2,
+      4,
+      4,
+      9,
+      8,
+      4,
+      9,
+      9,
+      9
+     ],
+     "badBars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      2,
+      4,
+      4,
+      9,
+      8,
+      4,
+      9,
+      9,
+      9
+     ],
+     "streaks": [
+      {
+       "group": "208eddcaeac1",
+       "message": "Reconciler error: pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod \u003cname\u003e-pxc-\u003cn\u003e is in CrashLoopBackOff state",
+       "count": 59,
+       "since": 1798036887835,
+       "last": 1798037032998,
+       "backoff": "every 2 s",
+       "pace": "fixed",
+       "now": true,
+       "text": "The operator has failed the same pass for ospxc since 14:41 UTC, every 2 s."
+      }
+     ],
+     "gaps": [
+      {
+       "from": 1798036422483,
+       "to": 1798036835771,
+       "text": "No pass wrote a line for 6 min 53 s, from 14:33 UTC to 14:40 UTC."
+      },
+      {
+       "from": 1798036278999,
+       "to": 1798036422483,
+       "text": "No pass wrote a line for 2 min 23 s, from 14:31 UTC to 14:33 UTC."
+      }
+     ],
+     "tone": "bad",
+     "text": "The operator has failed the same pass for ospxc since 14:41 UTC, every 2 s.",
+     "cite": {
+      "claim": "The last pass of ospxc in the log.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 733,
+      "excerpt": [
+       {
+        "n": 731,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 732,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tpod already updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 733,
+        "t": "…controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\", \"errorVerbose\": \"pod ospxc-pxc-2 is in CrashLoopBackOff state\\ngithub.com/percona/percona-xtradb-cluster-operator/pkg/controller/pxc.(*ReconcilePerconaXtraDBCluster).waitPodRestart.func1\\n\\t/go/src/github.com/percona/percona-x…",
+        "mark": "ffaf844f-6b41-4fd7-96fa-e80c174fe92c"
+       },
+       {
+        "n": 734,
+        "t": "sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).reconcileHandler"
+       },
+       {
+        "n": 735,
+        "t": "\t/go/pkg/mod/sigs.k8s.io/controller-runtime@v0.24.1/pkg/internal/controller/controller.go:494"
+       }
+      ],
+      "at": 1798037032998
+     }
+    },
+    {
+     "controller": "pxcbackup-controller",
+     "obj": {
+      "kind": "PerconaXtraDBClusterBackup",
+      "ns": "default",
+      "name": "before-upgrade",
+      "uid": "perconaxtradbclusterbackup/default/before-upgrade"
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "passes": 41,
+     "failed": 0,
+     "first": 1798036835058,
+     "last": 1798037030111,
+     "lastGood": 1798037030111,
+     "every": "every 5 s",
+     "bars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      5,
+      3,
+      4,
+      4,
+      3,
+      4,
+      3,
+      4,
+      3,
+      4,
+      3
+     ],
+     "badBars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "tone": "good",
+     "text": "None of its 41 passes in the log had an error.",
+     "cite": {
+      "claim": "The last pass of before-upgrade in the log.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 721,
+      "excerpt": [
+       {
+        "n": 719,
+        "t": "2026-12-23T14:43:49.963Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"d4162415-75f5-45b0-8200-eb8caf04f4cc\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 720,
+        "t": "2026-12-23T14:43:49.963Z\tINFO\tpod already updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"d4162415-75f5-45b0-8200-eb8caf04f4cc\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 721,
+        "t": "2026-12-23T14:43:50.111Z\tINFO\tCluster is not ready for backup\t{\"controller\": \"pxcbackup-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBClusterBackup\", \"PerconaXtraDBClusterBackup\": {\"name\":\"before-upgrade\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"before-upgrade\", \"reconcileID\": \"b2aadec0-6247-48bd-9301-888824bd823b\", \"cluster\": \"ospxc\", \"reason\": \"unsafe.backupIfUnhealthy must be true to run backup on cluster with status initializing\"}",
+        "mark": "b2aadec0-6247-48bd-9301-888824bd823b"
+       },
+       {
+        "n": 722,
+        "t": "2026-12-23T14:43:50.979Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"d4162415-75f5-45b0-8200-eb8caf04f4cc\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\", \"errorVerbose\": \"pod ospxc-pxc-2 is in CrashLoopBackOff state\\ngithub.com/percona/percona-xtradb-cluster-operator/pkg/controller/pxc.(*Reconcile…"
+       },
+       {
+        "n": 723,
+        "t": "sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).reconcileHandler"
+       }
+      ],
+      "at": 1798037030111
+     }
+    }
+   ],
+   "passNote": "A pass that finds nothing to do usually writes no line. These are the passes that wrote one; a silence is not a stop.",
+   "failing": "The operator has failed the same pass for ospxc since 14:41 UTC, every 2 s.",
+   "waiting": [
+    "For PerconaXtraDBClusterBackup before-upgrade it has said since 14:40 UTC, every 5 s: “Cluster is not ready for backup”."
+   ],
+   "health": [
+    {
+     "label": "Pod",
+     "value": "running and ready since 14:29 UTC",
+     "tone": "good",
+     "cite": {
+      "claim": "When its container started.",
+      "file": "default/pods.yaml",
+      "line": 3014,
+      "excerpt": [
+       {
+        "n": 3012,
+        "t": "      state:"
+       },
+       {
+        "n": 3013,
+        "t": "        running:"
+       },
+       {
+        "n": 3014,
+        "t": "          startedAt: \"2026-12-23T14:29:50Z\"",
+        "mark": "startedAt: \"2026-12-23T14:29:50Z\""
+       },
+       {
+        "n": 3015,
+        "t": "      user:"
+       },
+       {
+        "n": 3016,
+        "t": "        linux:"
+       }
+      ],
+      "obj": {
+       "kind": "Pod",
+       "ns": "default",
+       "name": "percona-xtradb-cluster-operator-5dfbf7b796-dqrvm",
+       "uid": "pod/default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm"
+      },
+      "path": "status.containerStatuses[0].state.running.startedAt"
+     }
+    },
+    {
+     "label": "Restarts",
+     "value": "none",
+     "tone": "good",
+     "cite": {
+      "claim": "How often its container was started again.",
+      "file": "default/pods.yaml",
+      "line": 3010,
+      "excerpt": [
+       {
+        "n": 3008,
+        "t": "          cpu: 100m"
+       },
+       {
+        "n": 3009,
+        "t": "          memory: 20Mi"
+       },
+       {
+        "n": 3010,
+        "t": "      restartCount: 0",
+        "mark": "restartCount: 0"
+       },
+       {
+        "n": 3011,
+        "t": "      started: true"
+       },
+       {
+        "n": 3012,
+        "t": "      state:"
+       }
+      ],
+      "obj": {
+       "kind": "Pod",
+       "ns": "default",
+       "name": "percona-xtradb-cluster-operator-5dfbf7b796-dqrvm",
+       "uid": "pod/default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm"
+      },
+      "path": "status.containerStatuses[0].restartCount"
+     }
+    },
+    {
+     "label": "Leader",
+     "value": "leads since 14:29 UTC",
+     "tone": "good",
+     "cite": {
+      "claim": "It took the leader lease.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 15,
+      "excerpt": [
+       {
+        "n": 13,
+        "t": "2026-12-23T14:29:50.636Z\tINFO\tcontroller-runtime.certwatcher\tStarting certificate poll+watcher\t{\"cert\": \"/tmp/k8s-webhook-server/serving-certs/tls.crt\", \"key\": \"/tmp/k8s-webhook-server/serving-certs/tls.key\", \"interval\": \"10s\"}"
+       },
+       {
+        "n": 14,
+        "t": "2026-12-23T14:29:50.661Z\tINFO\tAttempting to acquire leader lease...\t{\"lock\": \"default/08db1feb.percona.com\"}"
+       },
+       {
+        "n": 15,
+        "t": "2026-12-23T14:29:50.663Z\tINFO\tSuccessfully acquired lease\t{\"lock\": \"default/08db1feb.percona.com\"}",
+        "mark": "2026-12-23T14:29:50.663Z\tINFO\tSuccessfully acquired lease\t{\"lock\": \"default/08db1feb.percona.com\"}"
+       },
+       {
+        "n": 16,
+        "t": "2026-12-23T14:29:50.664Z\tINFO\tStarting EventSource\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"source\": \"kind source: *v1.Secret\"}"
+       },
+       {
+        "n": 17,
+        "t": "2026-12-23T14:29:50.664Z\tINFO\tStarting EventSource\t{\"controller\": \"pxcrestore-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBClusterRestore\", \"source\": \"kind source: *v1.PerconaXtraDBClusterRestore\"}"
+       }
+      ],
+      "at": 1798036190663
+     }
+    },
+    {
+     "label": "Last line",
+     "value": "14:43 UTC",
+     "hint": "An operator with nothing to do is silent.",
+     "cite": {
+      "claim": "The last line of its log.",
+      "file": "default/percona-xtradb-cluster-operator-5dfbf7b796-dqrvm/percona-xtradb-cluster-operator.log",
+      "line": 733,
+      "excerpt": [
+       {
+        "n": 731,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tapply changes to secondary pod\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 732,
+        "t": "2026-12-23T14:43:51.986Z\tINFO\tpod already updated\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"pod\": \"ospxc-pxc-2\"}"
+       },
+       {
+        "n": 733,
+        "t": "2026-12-23T14:43:52.998Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\", \"errorVerbose\": \"pod ospxc-pxc-2 is in CrashLoopBackOff state\\ngithub.com/percona/percona-xtradb-cluster-operator/pkg/controller/pxc.(*Reconcile…",
+        "mark": "2026-12-23T14:43:52.998Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\", \"errorVerbose\": \"pod ospxc-pxc-2 is in CrashLoopBackOff state\\ngithub.com/percona/percona-xtradb-cluster-operator/pkg/controller/pxc.(*Reconcile…"
+       },
+       {
+        "n": 734,
+        "t": "sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).reconcileHandler"
+       },
+       {
+        "n": 735,
+        "t": "\t/go/pkg/mod/sigs.k8s.io/controller-runtime@v0.24.1/pkg/internal/controller/controller.go:494"
+       }
+      ],
+      "at": 1798037032998
+     }
+    }
+   ],
+   "watches": {
+    "known": true,
+    "all": false,
+    "ns": [
+     "default"
+    ],
+    "text": "It looks at the namespace default only.",
+    "cite": {
+     "claim": "WATCH_NAMESPACE says where it looks.",
+     "file": "default/deployments.yaml",
+     "line": 42,
+     "excerpt": [
+      {
+       "n": 40,
+       "t": "          - name: LOG_LEVEL"
+      },
+      {
+       "n": 41,
+       "t": "            value: INFO"
+      },
+      {
+       "n": 42,
+       "t": "          - name: WATCH_NAMESPACE",
+       "mark": "name: WATCH_NAMESPACE"
+      },
+      {
+       "n": 43,
+       "t": "            valueFrom:"
+      },
+      {
+       "n": 44,
+       "t": "              fieldRef:"
+      }
+     ],
+     "obj": {
+      "kind": "Deployment",
+      "ns": "default",
+      "name": "percona-xtradb-cluster-operator",
+      "uid": "deployment/default/percona-xtradb-cluster-operator"
+     },
+     "path": "spec.template.spec.containers[0].env[2].name"
+    }
+   },
+   "owns": [
+    {
+     "obj": {
+      "kind": "PerconaXtraDBCluster",
+      "ns": "default",
+      "name": "ospxc",
+      "uid": "perconaxtradbcluster/default/ospxc"
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "database": true,
+     "state": "initializing",
+     "wrote": 1798037029000,
+     "wroteHow": "condition initializing",
+     "lastGood": 1798036423510,
+     "lastBad": 1798037032998,
+     "tone": "bad",
+     "text": "Its status last changed at the capture (condition initializing). The operator has failed the same pass for ospxc since 14:41 UTC, every 2 s.",
+     "cites": [
+      {
+       "claim": "The newest time in its status: condition initializing.",
+       "file": "default/perconaxtradbclusters.yaml",
+       "line": 218,
+       "excerpt": [
+        {
+         "n": 216,
+         "t": "      status: \"True\""
+        },
+        {
+         "n": 217,
+         "t": "      type: error"
+        },
+        {
+         "n": 218,
+         "t": "    - lastTransitionTime: \"2026-12-23T14:43:49Z\"",
+         "mark": "- lastTransitionTime: \"2026-12-23T14:43:49Z\""
+        },
+        {
+         "n": 219,
+         "t": "      status: \"True\""
+        },
+        {
+         "n": 220,
+         "t": "      type: initializing"
+        }
+       ],
+       "obj": {
+        "kind": "PerconaXtraDBCluster",
+        "ns": "default",
+        "name": "ospxc",
+        "uid": "perconaxtradbcluster/default/ospxc"
+       },
+       "path": "status.conditions[19].lastTransitionTime",
+       "at": 1798037029000
+      }
+     ]
+    },
+    {
+     "obj": {
+      "kind": "PerconaXtraDBClusterBackup",
+      "ns": "default",
+      "name": "before-upgrade",
+      "uid": "perconaxtradbclusterbackup/default/before-upgrade"
+     },
+     "cluster": "default/PerconaXtraDBCluster/ospxc",
+     "database": false,
+     "state": "Suspended",
+     "lastGood": 1798037030111,
+     "tone": "good",
+     "text": "Its status carries no time.",
+     "cites": []
+    }
+   ],
+   "code": {
+    "repo": "percona/percona-xtradb-cluster-operator",
+    "version": "1.20.0",
+    "have": false
+   }
+  }
+ ],
+ "unserved": []
+}

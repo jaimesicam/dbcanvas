@@ -25,11 +25,9 @@ package main
 // than reporting a hundred empty namespaces.
 
 import (
-	"archive/tar"
-	"compress/gzip"
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"path"
 	"regexp"
 	"sort"
@@ -40,12 +38,9 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// opArchiveLimit caps how much of an uploaded archive is read into memory. A real
-// capture of a busy cluster is a few megabytes, but a long-lived cluster with verbose
-// pod logs runs to gigabytes, so this is deliberately generous: it is a guard against
-// exhausting the process, not a statement about normal sizes. The archive is held
-// uncompressed in memory, so this costs RAM roughly one-for-one.
-const opArchiveLimit = 4 << 30
+// opArchiveLimit is how large an archive may be once unpacked. It is read as a stream and only its
+// ends are held (opsarchive.go), so this guards against an archive made to never end.
+const opArchiveLimit int64 = 256 << 30
 
 // ---------------------------------------------------------------- the model
 
@@ -98,6 +93,7 @@ type opModel struct {
 	// same bundle with Log Summary without re-reading the archive. Unexported: it
 	// is the raw log text and has no business in the JSON that goes to a browser.
 	logInputs []lsInput
+	bundle    *lsBundle // what they came to
 	// crCreated is when the earliest custom resource was created: the start of the creation
 	// window opFoldCreation reads the logs against.
 	crCreated time.Time
@@ -196,6 +192,10 @@ type opLogs struct {
 	Worst    []opLogEvent   `json:"worst,omitempty"`
 	// Folded is how many start-up warnings were folded into the creation line.
 	Folded int `json:"folded,omitempty"`
+
+	startup    []lsFinding // the folded ones, for the Overview's fold
+	began      time.Time   // when the cluster began
+	beganByLog bool        // read from the bootstrap in the logs, not from the resource
 }
 
 type opLogFinding struct {
@@ -560,51 +560,9 @@ type k8sNode struct {
 // opFiles is one archive, flattened: path inside cluster-dump/ -> content.
 type opFiles map[string][]byte
 
-// readOpArchive un-tars a gzipped collector archive. Paths are kept relative to
-// the cluster-dump/ root the collector writes, so a re-tarred archive that lost
-// that prefix still parses.
+// readOpArchive reads an archive that is in memory (opsReadStream, opsarchive.go).
 func readOpArchive(gzData []byte) (opFiles, error) {
-	zr, err := gzip.NewReader(strings.NewReader(string(gzData)))
-	if err != nil {
-		return nil, fmt.Errorf("not a gzipped archive: %w", err)
-	}
-	defer zr.Close()
-
-	files := opFiles{}
-	tr := tar.NewReader(zr)
-	var total int64
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read archive: %w", err)
-		}
-		if h.Typeflag != tar.TypeReg {
-			continue
-		}
-		if total += h.Size; total > opArchiveLimit {
-			return nil, fmt.Errorf("archive is larger than %d bytes uncompressed", int64(opArchiveLimit))
-		}
-		data, err := io.ReadAll(io.LimitReader(tr, opArchiveLimit))
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", h.Name, err)
-		}
-		name := path.Clean(h.Name)
-		// Every path is under cluster-dump/; drop it so lookups are by namespace.
-		if i := strings.Index(name, "cluster-dump/"); i >= 0 {
-			name = name[i+len("cluster-dump/"):]
-		}
-		if name == "" || name == "." {
-			continue
-		}
-		files[name] = data
-	}
-	if len(files) == 0 {
-		return nil, fmt.Errorf("archive is empty — is this a pt-k8s-debug-collector cluster-dump?")
-	}
-	return files, nil
+	return opsReadStream(bytes.NewReader(gzData), nil)
 }
 
 // items unmarshals one resource file into its List items. A missing file, an empty
@@ -702,9 +660,13 @@ func parseOpDump(gzData []byte, source string) (*opModel, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseOpFiles(files, source)
+}
+
+func parseOpFiles(files opFiles, source string) (*opModel, error) {
 	m := &opModel{Source: source, Available: map[string]bool{}}
 
-	if errs := strings.TrimSpace(string(files["errors.txt"])); errs != "" {
+	if errs := strings.TrimSpace(string(opsUnmarked(files["errors.txt"]))); errs != "" {
 		for _, ln := range strings.Split(errs, "\n") {
 			if ln = strings.TrimSpace(ln); ln != "" {
 				m.CollectorErrors = append(m.CollectorErrors, ln)
@@ -733,6 +695,7 @@ func parseOpDump(gzData []byte, source string) (*opModel, error) {
 	m.logInputs = opLogInputs(files)
 	if len(m.logInputs) > 0 {
 		b := lsBuild(m.logInputs)
+		m.bundle = b
 		m.Logs = opDigestLogs(b)
 		opFoldCreation(m, b)
 	}
@@ -1647,9 +1610,10 @@ func opAll(n int, one, many string) string {
 var opSystemNamespaces = map[string]bool{
 	"kube-system": true, "kube-public": true, "kube-node-lease": true,
 	"metallb-system": true, "local-path-storage": true, "kube-flannel": true,
+	"everest-system": true, "everest-olm": true, "everest-monitoring": true, "olm": true,
 }
 
-func isSystemNamespace(ns string) bool { return opSystemNamespaces[ns] }
+func isSystemNamespace(ns string) bool { return opSystemNamespaces[ns] || k8sSystemNS(ns) }
 
 // ---------------------------------------------------------------- deployment
 
@@ -2157,6 +2121,7 @@ func parseOpPodSummaries(m *opModel, f opFiles) {
 		if path.Base(name) != "summary.txt" {
 			continue
 		}
+		data = opsUnmarked(data)
 		parts := strings.Split(name, "/")
 		if len(parts) < 3 || isSystemNamespace(parts[0]) {
 			continue
@@ -2236,6 +2201,7 @@ func parseOpBackupLogs(m *opModel, f opFiles) {
 		if !strings.HasPrefix(base, "innobackup.") || !strings.HasSuffix(base, ".log") {
 			continue
 		}
+		data = opsUnmarked(data)
 		parts := strings.Split(name, "/")
 		if len(parts) < 3 || len(data) == 0 {
 			continue

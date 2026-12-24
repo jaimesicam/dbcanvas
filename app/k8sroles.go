@@ -70,6 +70,11 @@ func k8sDBPodOf(it *k3dRawItem) (k8sDBPod, bool) {
 			}
 		case "haproxy", "proxysql", "router":
 			p.kind, p.proxy = "proxy", comp
+		case "proxy": // Percona Server's operator from 1.0 on: the name label says which
+			switch n := l["app.kubernetes.io/name"]; n {
+			case "haproxy", "proxysql", "router":
+				p.kind, p.proxy = "proxy", n
+			}
 		case "mongod", "nonVoting", "hidden", "arbiter":
 			p.kind, p.set = "mongo", l["app.kubernetes.io/replset"]
 		case "mongos":
@@ -197,7 +202,16 @@ func (m *k8sMoment) rootOwner(it *k3dRawItem) *k3dRawItem {
 		var up *k3dRawItem
 		for _, r := range it.Metadata.OwnerReferences {
 			if up == nil || r.Controller {
-				if o := m.item(r.UID); o != nil {
+				o := m.item(r.UID)
+				if o == nil { // a newer collector's capture has no uid on the objects
+					if o = m.find(r.Kind, it.Metadata.Namespace, r.Name); o == nil {
+						o = m.find(r.Kind, "", r.Name)
+					}
+					if o != nil && o.Metadata.UID != "" { // made again under the same name
+						o = nil
+					}
+				}
+				if o != nil {
 					up = o
 				}
 			}

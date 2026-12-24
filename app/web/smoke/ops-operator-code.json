@@ -1,0 +1,724 @@
+{
+ "found": true,
+ "message": "Reconciler error: pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod \u003cname\u003e-pxc-\u003cn\u003e is in CrashLoopBackOff state",
+ "sample": "2026-12-23T14:43:52.998Z\tERROR\tReconciler error\t{\"controller\": \"pxc-controller\", \"controllerGroup\": \"pxc.percona.com\", \"controllerKind\": \"PerconaXtraDBCluster\", \"PerconaXtraDBCluster\": {\"name\":\"ospxc\",\"namespace\":\"default\"}, \"namespace\": \"default\", \"name\": \"ospxc\", \"reconcileID\": \"ffaf844f-6b41-4fd7-96fa-e80c174fe92c\", \"error\": \"pxc upgrade error: smart update: failed to apply changes: failed to wait pod: pod ospxc-pxc-2 is in CrashLoopBackOff state\"}",
+ "operator": "pxc",
+ "repo": "percona/percona-xtradb-cluster-operator",
+ "version": "1.20.0",
+ "file": "pkg/controller/pxc/upgrade.go",
+ "line": 517,
+ "func": "pxc.(*ReconcilePerconaXtraDBCluster).waitPodRestart",
+ "lines": [
+  {
+   "n": 505,
+   "t": "            if err := r.updateStatus(ctx, cr, true, nil); err != nil {"
+  },
+  {
+   "n": 506,
+   "t": "                return false, errors.Wrap(err, \"update status\")"
+  },
+  {
+   "n": 507,
+   "t": "            }"
+  },
+  {
+   "n": 508,
+   "t": ""
+  },
+  {
+   "n": 509,
+   "t": "            ready := false"
+  },
+  {
+   "n": 510,
+   "t": "            for _, container := range pod.Status.ContainerStatuses {"
+  },
+  {
+   "n": 511,
+   "t": "                if container.Name == naming.ContainerNamePXC {"
+  },
+  {
+   "n": 512,
+   "t": "                    ready = container.Ready"
+  },
+  {
+   "n": 513,
+   "t": ""
+  },
+  {
+   "n": 514,
+   "t": "                    if container.State.Waiting != nil {"
+  },
+  {
+   "n": 515,
+   "t": "                        switch container.State.Waiting.Reason {"
+  },
+  {
+   "n": 516,
+   "t": "                        case \"ImagePullBackOff\", \"ErrImagePull\", \"CrashLoopBackOff\":"
+  },
+  {
+   "n": 517,
+   "t": "                            return false, errors.Errorf(\"pod %s is in %s state\", pod.Name, container.State.Waiting.Reason)",
+   "mark": "return false, errors.Errorf(\"pod %s is in %s state\", pod.Name, container.State.Waiting.Reason)"
+  },
+  {
+   "n": 518,
+   "t": "                        default:"
+  },
+  {
+   "n": 519,
+   "t": "                            log.Info(\"pod is waiting\", \"pod\", pod.Name, \"reason\", container.State.Waiting.Reason)"
+  },
+  {
+   "n": 520,
+   "t": "                        }"
+  },
+  {
+   "n": 521,
+   "t": "                    }"
+  },
+  {
+   "n": 522,
+   "t": "                }"
+  },
+  {
+   "n": 523,
+   "t": "            }"
+  },
+  {
+   "n": 524,
+   "t": ""
+  },
+  {
+   "n": 525,
+   "t": "            for _, cond := range pod.Status.Conditions {"
+  },
+  {
+   "n": 526,
+   "t": "                if cond.Type != corev1.PodScheduled {"
+  },
+  {
+   "n": 527,
+   "t": "                    continue"
+  },
+  {
+   "n": 528,
+   "t": "                }"
+  },
+  {
+   "n": 529,
+   "t": ""
+  },
+  {
+   "n": 530,
+   "t": "                if cond.Status != corev1.ConditionFalse {"
+  },
+  {
+   "n": 531,
+   "t": "                    continue"
+  }
+ ],
+ "places": [
+  {
+   "file": "pkg/controller/pxc/upgrade.go",
+   "line": 517,
+   "func": "pxc.(*ReconcilePerconaXtraDBCluster).waitPodRestart",
+   "kind": "stack",
+   "says": "Where the error was made, by its own stack.",
+   "sure": true,
+   "lines": [
+    {
+     "n": 505,
+     "t": "            if err := r.updateStatus(ctx, cr, true, nil); err != nil {"
+    },
+    {
+     "n": 506,
+     "t": "                return false, errors.Wrap(err, \"update status\")"
+    },
+    {
+     "n": 507,
+     "t": "            }"
+    },
+    {
+     "n": 508,
+     "t": ""
+    },
+    {
+     "n": 509,
+     "t": "            ready := false"
+    },
+    {
+     "n": 510,
+     "t": "            for _, container := range pod.Status.ContainerStatuses {"
+    },
+    {
+     "n": 511,
+     "t": "                if container.Name == naming.ContainerNamePXC {"
+    },
+    {
+     "n": 512,
+     "t": "                    ready = container.Ready"
+    },
+    {
+     "n": 513,
+     "t": ""
+    },
+    {
+     "n": 514,
+     "t": "                    if container.State.Waiting != nil {"
+    },
+    {
+     "n": 515,
+     "t": "                        switch container.State.Waiting.Reason {"
+    },
+    {
+     "n": 516,
+     "t": "                        case \"ImagePullBackOff\", \"ErrImagePull\", \"CrashLoopBackOff\":"
+    },
+    {
+     "n": 517,
+     "t": "                            return false, errors.Errorf(\"pod %s is in %s state\", pod.Name, container.State.Waiting.Reason)",
+     "mark": "return false, errors.Errorf(\"pod %s is in %s state\", pod.Name, container.State.Waiting.Reason)"
+    },
+    {
+     "n": 518,
+     "t": "                        default:"
+    },
+    {
+     "n": 519,
+     "t": "                            log.Info(\"pod is waiting\", \"pod\", pod.Name, \"reason\", container.State.Waiting.Reason)"
+    },
+    {
+     "n": 520,
+     "t": "                        }"
+    },
+    {
+     "n": 521,
+     "t": "                    }"
+    },
+    {
+     "n": 522,
+     "t": "                }"
+    },
+    {
+     "n": 523,
+     "t": "            }"
+    },
+    {
+     "n": 524,
+     "t": ""
+    },
+    {
+     "n": 525,
+     "t": "            for _, cond := range pod.Status.Conditions {"
+    },
+    {
+     "n": 526,
+     "t": "                if cond.Type != corev1.PodScheduled {"
+    },
+    {
+     "n": 527,
+     "t": "                    continue"
+    },
+    {
+     "n": 528,
+     "t": "                }"
+    },
+    {
+     "n": 529,
+     "t": ""
+    },
+    {
+     "n": 530,
+     "t": "                if cond.Status != corev1.ConditionFalse {"
+    },
+    {
+     "n": 531,
+     "t": "                    continue"
+    }
+   ],
+   "url": "https://github.com/percona/percona-xtradb-cluster-operator/blob/v1.20.0/pkg/controller/pxc/upgrade.go#L517"
+  },
+  {
+   "file": "pkg/controller/pxc/upgrade.go",
+   "line": 435,
+   "func": "pxc.retry",
+   "kind": "stack",
+   "says": "Where the error was made, by its own stack.",
+   "sure": true,
+   "lines": [
+    {
+     "n": 434,
+     "t": "func retry(in, limit time.Duration, f func() (bool, error)) error {"
+    },
+    {
+     "n": 435,
+     "t": "    fdone, err := f()",
+     "mark": "fdone, err := f()"
+    },
+    {
+     "n": 436,
+     "t": "    if err != nil {"
+    },
+    {
+     "n": 437,
+     "t": "        return err"
+    },
+    {
+     "n": 438,
+     "t": "    }"
+    },
+    {
+     "n": 439,
+     "t": "    if fdone {"
+    },
+    {
+     "n": 440,
+     "t": "        return nil"
+    },
+    {
+     "n": 441,
+     "t": "    }"
+    },
+    {
+     "n": 442,
+     "t": ""
+    },
+    {
+     "n": 443,
+     "t": "    done := time.NewTimer(limit)"
+    },
+    {
+     "n": 444,
+     "t": "    defer done.Stop()"
+    },
+    {
+     "n": 445,
+     "t": "    tk := time.NewTicker(in)"
+    },
+    {
+     "n": 446,
+     "t": "    defer tk.Stop()"
+    },
+    {
+     "n": 447,
+     "t": ""
+    },
+    {
+     "n": 448,
+     "t": "    for {"
+    },
+    {
+     "n": 449,
+     "t": "        select {"
+    }
+   ],
+   "url": "https://github.com/percona/percona-xtradb-cluster-operator/blob/v1.20.0/pkg/controller/pxc/upgrade.go#L435"
+  },
+  {
+   "file": "pkg/controller/pxc/upgrade.go",
+   "line": 325,
+   "func": "pxc.(*ReconcilePerconaXtraDBCluster).applyNWait",
+   "kind": "wrapped",
+   "says": "Wrapped the error with these words.",
+   "sure": true,
+   "lines": [
+    {
+     "n": 313,
+     "t": "    }"
+    },
+    {
+     "n": 314,
+     "t": ""
+    },
+    {
+     "n": 315,
+     "t": "    orderInSts, err := getPodOrderInSts(sfs, pod)"
+    },
+    {
+     "n": 316,
+     "t": "    if err != nil {"
+    },
+    {
+     "n": 317,
+     "t": "        return errors.Errorf(\"compute pod order err, sfs name: %s, pod name: %s\", sfs.Name, pod.Name)"
+    },
+    {
+     "n": 318,
+     "t": "    }"
+    },
+    {
+     "n": 319,
+     "t": "    if int32(orderInSts) \u003e= *sfs.Spec.Replicas {"
+    },
+    {
+     "n": 320,
+     "t": "        log.Info(\"sfs scaled down, pod will not be started\", \"sfs\", sfs.Name, \"pod\", pod.Name)"
+    },
+    {
+     "n": 321,
+     "t": "        return nil"
+    },
+    {
+     "n": 322,
+     "t": "    }"
+    },
+    {
+     "n": 323,
+     "t": ""
+    },
+    {
+     "n": 324,
+     "t": "    if err := r.waitPodRestart(ctx, cr, sfs.Status.UpdateRevision, pod, waitLimit); err != nil {"
+    },
+    {
+     "n": 325,
+     "t": "        return errors.Wrap(err, \"failed to wait pod\")",
+     "mark": "return errors.Wrap(err, \"failed to wait pod\")"
+    },
+    {
+     "n": 326,
+     "t": "    }"
+    },
+    {
+     "n": 327,
+     "t": ""
+    },
+    {
+     "n": 328,
+     "t": "    if err := r.waitPXCSynced(ctx, cr, pxc.PodFQDN(pod.Name, sfs), waitLimit); err != nil {"
+    },
+    {
+     "n": 329,
+     "t": "        return errors.Wrap(err, \"failed to wait pxc sync\")"
+    },
+    {
+     "n": 330,
+     "t": "    }"
+    },
+    {
+     "n": 331,
+     "t": ""
+    },
+    {
+     "n": 332,
+     "t": "    if err := r.waitHostgroups(ctx, cr, sfs, pod, waitLimit); err != nil {"
+    },
+    {
+     "n": 333,
+     "t": "        return errors.Wrap(err, \"failed to wait hostgroups status\")"
+    },
+    {
+     "n": 334,
+     "t": "    }"
+    },
+    {
+     "n": 335,
+     "t": ""
+    },
+    {
+     "n": 336,
+     "t": "    if err := r.waitUntilOnline(ctx, cr, sfs, pod, waitLimit); err != nil {"
+    },
+    {
+     "n": 337,
+     "t": "        return errors.Wrap(err, \"failed to wait pxc status\")"
+    },
+    {
+     "n": 338,
+     "t": "    }"
+    }
+   ],
+   "url": "https://github.com/percona/percona-xtradb-cluster-operator/blob/v1.20.0/pkg/controller/pxc/upgrade.go#L325"
+  },
+  {
+   "file": "pkg/controller/pxc/upgrade.go",
+   "line": 289,
+   "func": "pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate",
+   "kind": "wrapped",
+   "says": "Wrapped the error with these words.",
+   "sure": true,
+   "lines": [
+    {
+     "n": 277,
+     "t": ""
+    },
+    {
+     "n": 278,
+     "t": "    sort.Slice(list.Items, func(i, j int) bool {"
+    },
+    {
+     "n": 279,
+     "t": "        return list.Items[i].Name \u003e list.Items[j].Name"
+    },
+    {
+     "n": 280,
+     "t": "    })"
+    },
+    {
+     "n": 281,
+     "t": ""
+    },
+    {
+     "n": 282,
+     "t": "    var primaryPod corev1.Pod"
+    },
+    {
+     "n": 283,
+     "t": "    for _, pod := range list.Items {"
+    },
+    {
+     "n": 284,
+     "t": "        if strings.HasPrefix(primary, pxc.PodFQDN(pod.Name, currentSet)) {"
+    },
+    {
+     "n": 285,
+     "t": "            primaryPod = pod"
+    },
+    {
+     "n": 286,
+     "t": "        } else {"
+    },
+    {
+     "n": 287,
+     "t": "            log.Info(\"apply changes to secondary pod\", \"pod\", pod.Name)"
+    },
+    {
+     "n": 288,
+     "t": "            if err := r.applyNWait(ctx, cr, currentSet, \u0026pod, waitLimit); err != nil {"
+    },
+    {
+     "n": 289,
+     "t": "                return errors.Wrap(err, \"failed to apply changes\")",
+     "mark": "return errors.Wrap(err, \"failed to apply changes\")"
+    },
+    {
+     "n": 290,
+     "t": "            }"
+    },
+    {
+     "n": 291,
+     "t": "        }"
+    },
+    {
+     "n": 292,
+     "t": "    }"
+    },
+    {
+     "n": 293,
+     "t": ""
+    },
+    {
+     "n": 294,
+     "t": "    log.Info(\"apply changes to primary pod\", \"pod\", primaryPod.Name)"
+    },
+    {
+     "n": 295,
+     "t": "    if err := r.applyNWait(ctx, cr, currentSet, \u0026primaryPod, waitLimit); err != nil {"
+    },
+    {
+     "n": 296,
+     "t": "        return errors.Wrap(err, \"failed to apply changes\")"
+    },
+    {
+     "n": 297,
+     "t": "    }"
+    },
+    {
+     "n": 298,
+     "t": ""
+    },
+    {
+     "n": 299,
+     "t": "    log.Info(\"smart update finished\")"
+    },
+    {
+     "n": 300,
+     "t": ""
+    },
+    {
+     "n": 301,
+     "t": "    return nil"
+    },
+    {
+     "n": 302,
+     "t": "}"
+    }
+   ],
+   "url": "https://github.com/percona/percona-xtradb-cluster-operator/blob/v1.20.0/pkg/controller/pxc/upgrade.go#L289"
+  },
+  {
+   "file": "pkg/controller/pxc/upgrade.go",
+   "line": 296,
+   "func": "pxc.(*ReconcilePerconaXtraDBCluster).smartUpdate",
+   "kind": "wrapped",
+   "says": "Wrapped the error with these words.",
+   "sure": true,
+   "lines": [
+    {
+     "n": 284,
+     "t": "        if strings.HasPrefix(primary, pxc.PodFQDN(pod.Name, currentSet)) {"
+    },
+    {
+     "n": 285,
+     "t": "            primaryPod = pod"
+    },
+    {
+     "n": 286,
+     "t": "        } else {"
+    },
+    {
+     "n": 287,
+     "t": "            log.Info(\"apply changes to secondary pod\", \"pod\", pod.Name)"
+    },
+    {
+     "n": 288,
+     "t": "            if err := r.applyNWait(ctx, cr, currentSet, \u0026pod, waitLimit); err != nil {"
+    },
+    {
+     "n": 289,
+     "t": "                return errors.Wrap(err, \"failed to apply changes\")"
+    },
+    {
+     "n": 290,
+     "t": "            }"
+    },
+    {
+     "n": 291,
+     "t": "        }"
+    },
+    {
+     "n": 292,
+     "t": "    }"
+    },
+    {
+     "n": 293,
+     "t": ""
+    },
+    {
+     "n": 294,
+     "t": "    log.Info(\"apply changes to primary pod\", \"pod\", primaryPod.Name)"
+    },
+    {
+     "n": 295,
+     "t": "    if err := r.applyNWait(ctx, cr, currentSet, \u0026primaryPod, waitLimit); err != nil {"
+    },
+    {
+     "n": 296,
+     "t": "        return errors.Wrap(err, \"failed to apply changes\")",
+     "mark": "return errors.Wrap(err, \"failed to apply changes\")"
+    },
+    {
+     "n": 297,
+     "t": "    }"
+    },
+    {
+     "n": 298,
+     "t": ""
+    },
+    {
+     "n": 299,
+     "t": "    log.Info(\"smart update finished\")"
+    },
+    {
+     "n": 300,
+     "t": ""
+    },
+    {
+     "n": 301,
+     "t": "    return nil"
+    },
+    {
+     "n": 302,
+     "t": "}"
+    }
+   ],
+   "url": "https://github.com/percona/percona-xtradb-cluster-operator/blob/v1.20.0/pkg/controller/pxc/upgrade.go#L296"
+  },
+  {
+   "file": "pkg/controller/pxc/upgrade.go",
+   "line": 497,
+   "func": "pxc.(*ReconcilePerconaXtraDBCluster).waitPodRestart",
+   "kind": "stack",
+   "says": "Where the error was made, by its own stack.",
+   "sure": true,
+   "lines": [
+    {
+     "n": 494,
+     "t": "func (r *ReconcilePerconaXtraDBCluster) waitPodRestart(ctx context.Context, cr *api.PerconaXtraDBCluster, updateRevision string, pod *corev1.Pod, waitLimit int) error {"
+    },
+    {
+     "n": 495,
+     "t": "    log := logf.FromContext(ctx)"
+    },
+    {
+     "n": 496,
+     "t": ""
+    },
+    {
+     "n": 497,
+     "t": "    return retry(time.Second*10, time.Duration(waitLimit)*time.Second,",
+     "mark": "return retry(time.Second*10, time.Duration(waitLimit)*time.Second,"
+    },
+    {
+     "n": 498,
+     "t": "        func() (bool, error) {"
+    },
+    {
+     "n": 499,
+     "t": "            err := r.client.Get(ctx, types.NamespacedName{Name: pod.Name, Namespace: pod.Namespace}, pod)"
+    },
+    {
+     "n": 500,
+     "t": "            if err != nil \u0026\u0026 !k8serrors.IsNotFound(err) {"
+    },
+    {
+     "n": 501,
+     "t": "                return false, errors.Wrap(err, \"fetch pod\")"
+    },
+    {
+     "n": 502,
+     "t": "            }"
+    },
+    {
+     "n": 503,
+     "t": ""
+    },
+    {
+     "n": 504,
+     "t": "            // We update status in every loop to not wait until the end of smart update"
+    },
+    {
+     "n": 505,
+     "t": "            if err := r.updateStatus(ctx, cr, true, nil); err != nil {"
+    },
+    {
+     "n": 506,
+     "t": "                return false, errors.Wrap(err, \"update status\")"
+    },
+    {
+     "n": 507,
+     "t": "            }"
+    },
+    {
+     "n": 508,
+     "t": ""
+    },
+    {
+     "n": 509,
+     "t": "            ready := false"
+    },
+    {
+     "n": 510,
+     "t": "            for _, container := range pod.Status.ContainerStatuses {"
+    },
+    {
+     "n": 511,
+     "t": "                if container.Name == naming.ContainerNamePXC {"
+    }
+   ],
+   "url": "https://github.com/percona/percona-xtradb-cluster-operator/blob/v1.20.0/pkg/controller/pxc/upgrade.go#L497"
+  }
+ ]
+}

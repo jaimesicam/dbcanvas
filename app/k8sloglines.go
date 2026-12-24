@@ -94,17 +94,59 @@ func k8sMaskLine(s string) string {
 	if !strings.ContainsAny(s, "=:'") && !strings.Contains(s, "earer") {
 		return s
 	}
-	s = k8sLogSecret.ReplaceAllStringFunc(s, func(m string) string {
-		p := k8sLogSecret.FindStringSubmatch(m)
-		switch strings.ToLower(strings.Trim(p[2], "*.")) {
-		case "", "yes", "no", "true", "false", "null", "nil", "none":
-			return m
-		}
-		return p[1] + k8sMasked
-	})
-	s = k8sLogIdent.ReplaceAllString(s, "${1}'"+k8sMasked+"'")
-	s = k8sLogBearer.ReplaceAllString(s, "${1}"+k8sMasked)
+	low := k8sLower(s)
+	if k8sHasAny(low, k8sLogHints) {
+		s = k8sMaskLogSecrets(s)
+	}
+	if strings.Contains(low, "identified") {
+		s = k8sLogIdent.ReplaceAllString(s, "${1}'"+k8sMasked+"'")
+	}
+	if strings.Contains(low, "bearer") {
+		s = k8sLogBearer.ReplaceAllString(s, "${1}"+k8sMasked)
+	}
 	return k8sMaskText(s)
+}
+
+var (
+	k8sLogHints = []string{"password", "passwd", "secret", "access", "private", "api", "token"}
+	k8sLogHere  = regexp.MustCompile("^" + strings.Replace(k8sLogSecret.String(), "(?i)", "(?i:", 1) + ")")
+	k8sLogName  = k8sCharSet(true, ".-")
+)
+
+// k8sMaskLogSecrets masks what k8sLogSecret finds, but for a value that says nothing.
+func k8sMaskLogSecrets(s string) string {
+	keep := func(v string) bool {
+		switch strings.ToLower(strings.Trim(v, "*.")) {
+		case "", "yes", "no", "true", "false", "null", "nil", "none":
+			return true
+		}
+		return false
+	}
+	jump := k8sJumpIn(s, k8sLogHints)
+	if jump == nil {
+		return k8sLogSecret.ReplaceAllStringFunc(s, func(m string) string {
+			p := k8sLogSecret.FindStringSubmatch(m)
+			if keep(p[2]) {
+				return m
+			}
+			return p[1] + k8sMasked
+		})
+	}
+	var out strings.Builder
+	done := 0
+	for pos := 0; pos < len(s); {
+		m := jump.find(k8sLogHere, &k8sLogName, nil, pos)
+		if m == nil {
+			break
+		}
+		if from, to := pos+m[4], pos+m[5]; !keep(s[from:to]) {
+			out.WriteString(s[done:from])
+			out.WriteString(k8sMasked)
+			done = to
+		}
+		pos += m[1]
+	}
+	return out.String() + s[done:]
 }
 
 // ---------------------------------------------------------------- structure

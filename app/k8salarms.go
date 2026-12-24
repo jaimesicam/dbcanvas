@@ -36,7 +36,7 @@ CREATE INDEX IF NOT EXISTS idx_k8s_alarms_src ON k8s_alarms(src);`
 
 // k8sAlarmSpec is the condition. An object goes by its address: a pod that is replaced keeps it.
 type k8sAlarmSpec struct {
-	Kind      string `json:"kind"`                // property | tone | operation | restart | object
+	Kind      string `json:"kind"`                // property | tone | operation | restart | object, and for a capture (opswhen.go) unready | restarts | backup
 	ObjKind   string `json:"objKind,omitempty"`   // "PerconaXtraDBCluster"
 	Namespace string `json:"namespace,omitempty"` // restart, object: "" is every namespace
 	Name      string `json:"name,omitempty"`      // restart, object: may hold *, "" is any
@@ -47,6 +47,8 @@ type k8sAlarmSpec struct {
 	Title     string `json:"title,omitempty"`     // operation: what it is called
 	Then      string `json:"then,omitempty"`      // capture | stop
 	Repeat    bool   `json:"repeat,omitempty"`    // stays after it fired
+	More      int    `json:"more,omitempty"`      // restarts: more than so many since it was set, or since it fired last
+	Cool      int    `json:"cool,omitempty"`      // minutes in which it does not fire again
 }
 
 type k8sAlarm struct {
@@ -103,12 +105,19 @@ func (s *k8sAlarmSpec) check() string {
 			return "say which operation"
 		}
 	case "restart":
+	case "unready", "restarts", "backup":
+		if s.More < 0 || s.More > 1000 {
+			return "the number of restarts is from 0 to 1000"
+		}
 	case "object":
 		if s.ObjKind == "" || !in(s.When, "appears", "disappears") {
 			return "name the kind of object, and say appears or disappears"
 		}
 	default:
 		return "kind is one of property, tone, operation, restart, object"
+	}
+	if s.Cool < 0 || s.Cool > 7*24*60 {
+		return "the pause between two is at most a week"
 	}
 	if _, err := path.Match(s.Name, ""); err != nil {
 		return "the name is not a pattern: " + s.Name
@@ -142,6 +151,8 @@ func (s *k8sAlarmSpec) words() string {
 			return "A pod named " + s.Name + where + " restarts"
 		}
 		return "Any pod" + where + " restarts"
+	case "unready", "restarts", "backup":
+		return s.whenWords(where)
 	}
 	who := "A " + s.ObjKind
 	if s.Name != "" {
@@ -325,11 +336,13 @@ func (a *App) k8sAlarmsFired(src string, now *k8sMoment, entries []k8sEntry) (fi
 	for _, al := range list {
 		last := al.last
 		text := al.look(now, ops, entries)
-		// A condition that repeats is not said more than once a minute.
-		if at, err := time.Parse(time.RFC3339, al.FiredAt); text != "" && err == nil && now.At.Sub(at) < time.Minute {
+		// A condition that repeats is not said more than once a minute, or as often as it asked for.
+		quiet := max(time.Minute, time.Duration(al.Cool)*time.Minute)
+		if at, err := time.Parse(time.RFC3339, al.FiredAt); text != "" && err == nil && now.At.Sub(at) < quiet {
 			text = ""
 		}
 		if text != "" {
+			al.whenFired(now)
 			al.FiredAt, al.FiredText = now.At.UTC().Format(time.RFC3339), text
 			c := *al
 			fired = append(fired, &c)
@@ -384,6 +397,8 @@ func (al *k8sAlarm) look(now *k8sMoment, ops []k8sOperation, entries []k8sEntry)
 			return op.Title + "."
 		}
 		return "It is over: " + orDefault(al.Title, al.Operation) + "."
+	case "unready", "restarts", "backup":
+		return al.whenLook(now)
 	case "restart":
 		for _, e := range entries {
 			if e.Kind != "Pod" || e.Op != jMod || !al.fits(e) {
@@ -474,7 +489,7 @@ func (a *App) k8sAlarmFire(w *k8sWatcher, al *k8sAlarm, now *k8sMoment) {
 	switch al.Then {
 	case "capture":
 		did = " A capture has started; it will be in Operator Summary."
-		started, err := a.k8sCaptureNow(w.t.StackID, w.t.FrameID)
+		started, err := a.opsCaptureFor(w.t.StackID, w.t.FrameID, opsCaptureWhy{Trigger: al.FiredText, When: al.ID}, nil)
 		if err != nil {
 			did = " The capture could not be started: " + err.Error() + "."
 		} else if !started {
@@ -485,7 +500,7 @@ func (a *App) k8sAlarmFire(w *k8sWatcher, al *k8sAlarm, now *k8sMoment) {
 		did = " The recording is not kept going any longer."
 	}
 	severity := "success"
-	if al.Kind == "restart" || al.Kind == "tone" && al.When == "bad" || al.Kind == "object" && al.When == "disappears" {
+	if al.Kind == "restart" || al.whenKind() || al.Kind == "tone" && al.When == "bad" || al.Kind == "object" && al.When == "disappears" {
 		severity = "warning"
 	}
 	a.notify(Notification{Type: "k8s.alarm", Severity: severity, Title: strings.TrimSuffix(al.FiredText, "."),
@@ -496,6 +511,11 @@ func (a *App) k8sAlarmFire(w *k8sWatcher, al *k8sAlarm, now *k8sMoment) {
 	}
 	w.mark(e)
 }
+
+// k8sCaptureTakes says which clusters of a stack a capture can be taken from.
+func k8sCaptureTakes(kubeadm bool) bool { return true }
+
+var errK8sCaptureTakes = errors.New("an alarm takes captures of clusters of a stack only. Take one of this cluster in Operator Summary, under Capture now")
 
 // k8sCaptureNow starts a capture of a cluster of a stack, as Operator Summary's button does.
 // It says no when one was running already.
@@ -511,9 +531,6 @@ func (a *App) k8sCaptureNow(stackID int64, frameID string) (bool, error) {
 	frame, dep, err := a.k8sFrameAndServer(st, doc, frameID)
 	if err != nil {
 		return false, err
-	}
-	if frame.Type != "k3d" {
-		return false, errors.New("captures are taken from K3D clusters only")
 	}
 	return a.k8sStartCollect(context.Background(), st, frame, dep), nil
 }
@@ -562,8 +579,8 @@ func (a *App) handleK8sAlarmAdd(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, why)
 		return
 	}
-	if al.Then == "capture" && (src.StackID == 0 || src.target.Kubeadm) {
-		writeErr(w, http.StatusConflict, "captures are taken from K3D clusters only")
+	if al.Then == "capture" && (src.StackID == 0 || !k8sCaptureTakes(src.target.Kubeadm)) {
+		writeErr(w, http.StatusConflict, errK8sCaptureTakes.Error())
 		return
 	}
 	had, err := a.store.k8sAlarmsQuery("WHERE user_id=? AND src=?", u.ID, src.ID)
@@ -597,6 +614,8 @@ func (a *App) handleK8sAlarmAdd(w http.ResponseWriter, r *http.Request) {
 		}
 		al.last = v
 		already = al.Kind == "tone" && v == al.When || al.When == "is" && strings.EqualFold(v, al.Value)
+	case "unready", "restarts", "backup":
+		al.whenLook(m)
 	case "operation":
 		found := false
 		for _, op := range k8sOperationsOf(m) {

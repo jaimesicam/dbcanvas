@@ -3,6 +3,7 @@ import { Icon } from './Icons.jsx'
 import { explorerKeys } from '../lib/dbxKeys.js'
 import { k8sShortcuts } from '../lib/k8sKeys.js'
 import { opdShortcuts } from '../lib/opdKeys.js'
+import { opsShortcuts } from '../lib/opsKeys.js'
 
 // Shortcuts.jsx — the keyboard shortcut sheet, opened with "?" anywhere outside a text field.
 // It lists the shortcuts the app actually has; a shortcut added in a page belongs here too,
@@ -26,6 +27,7 @@ export const SHORTCUTS = [
   ] },
   ...explorerKeys(),
   ...k8sShortcuts(),
+  ...opsShortcuts(),
   ...opdShortcuts(),
   { area: 'Scratchboard', keys: [
     [[MOD, 'Z'], 'Bring back a closed card, cleared board or removed arrow'],

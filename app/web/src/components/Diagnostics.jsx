@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Field, inputCls } from './ui.jsx'
 import { Icon } from './Icons.jsx'
 import { diagApi, k3dApi } from '../lib/stackApi.js'
-import { sendHandoff } from '../lib/handoff.js'
+import { nudgeHandoff, sendHandoff } from '../lib/handoff.js'
 import { datagenApi } from '../lib/datagenApi.js'
 import { TOOL_HELP } from '../lib/help.js'
 import { Time } from '../lib/time.js'
@@ -225,7 +225,7 @@ export function K8sCollectorCard({ stackId, frameId, operator }) {
                 <a href={`/api/k8sdumps/${d.id}/download`} download
                   className="rounded-md border px-2 py-1 font-medium text-fg hover:bg-surface2">Download</a>
                 <button
-                  onClick={() => { sendHandoff('op.dump', String(d.id)); location.hash = 'operator-summary' }}
+                  onClick={() => { sendHandoff('op.dump', String(d.id)); location.hash = 'diagnose/k8s-dump'; nudgeHandoff() }}
                   className="rounded-md border px-2 py-1 font-medium text-fg hover:bg-surface2">Operator Summary</button>
               </div>
             </div>

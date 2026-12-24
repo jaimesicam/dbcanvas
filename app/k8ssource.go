@@ -159,7 +159,7 @@ func (a *App) k8sSourceOf(ctx context.Context, src string) (*k8sSource, int, err
 		}
 		s.ID, s.Kind = fmt.Sprintf("dump:%d", n), "dump"
 		s.Label, s.Operator, s.when, s.path = d.label(), d.Operator, d.CapturedAt, d.Path
-		if s.Files, err = k8sArchiveFiles(d.Path, func() ([]byte, error) { return os.ReadFile(d.Path) }); err != nil {
+		if s.Files, err = k8sArchiveFiles(d.Path); err != nil {
 			return nil, http.StatusGone, errors.New("the capture file is missing from this installation or cannot be read")
 		}
 	default:
@@ -191,31 +191,45 @@ var k8sArchiveCache = struct {
 	order   []string
 	files   map[string]opFiles
 	moments map[string]*k8sMoment
-}{files: map[string]opFiles{}, moments: map[string]*k8sMoment{}}
+	reading map[string]*opsReading
+}{files: map[string]opFiles{}, moments: map[string]*k8sMoment{}, reading: map[string]*opsReading{}}
 
-func k8sArchiveFiles(id string, read func() ([]byte, error)) (opFiles, error) {
+// k8sArchiveFiles is the content of a kept capture, by its path. Two who ask at once wait for one
+// reading, and other captures can be opened meanwhile.
+func k8sArchiveFiles(file string) (opFiles, error) {
 	c := &k8sArchiveCache
 	c.Lock()
-	defer c.Unlock()
-	if f := c.files[id]; f != nil {
+	if f := c.files[file]; f != nil {
+		c.Unlock()
 		return f, nil
 	}
-	data, err := read()
-	if err != nil {
-		return nil, err
+	if r := c.reading[file]; r != nil {
+		c.Unlock()
+		<-r.done
+		return r.files, r.err
 	}
-	f, err := readOpArchive(data)
-	if err != nil {
-		return nil, err
-	}
-	c.files[id] = f
-	c.order = append(c.order, id)
-	for len(c.order) > 3 {
-		delete(c.files, c.order[0])
-		delete(c.moments, c.order[0])
-		c.order = c.order[1:]
-	}
-	return f, nil
+	r := &opsReading{done: make(chan struct{}), err: errors.New("the capture could not be read")}
+	c.reading[file] = r
+	c.Unlock()
+	defer func() {
+		c.Lock()
+		defer c.Unlock()
+		if c.reading[file] == r { // not deleted meanwhile
+			delete(c.reading, file)
+			if r.err == nil {
+				c.files[file] = r.files
+				c.order = append(c.order, file)
+			}
+		}
+		for len(c.order) > 3 {
+			delete(c.files, c.order[0])
+			delete(c.moments, c.order[0])
+			c.order = c.order[1:]
+		}
+		close(r.done)
+	}()
+	r.files, r.err = opsReadArchive(file, r)
+	return r.files, r.err
 }
 
 // k8sForgetArchive drops a deleted capture from the cache.
@@ -225,6 +239,7 @@ func k8sForgetArchive(key string) {
 	defer c.Unlock()
 	delete(c.files, key)
 	delete(c.moments, key)
+	delete(c.reading, key)
 	c.order = slices.DeleteFunc(c.order, func(k string) bool { return k == key })
 }
 
@@ -466,6 +481,14 @@ func k8sArchiveWarnings(f opFiles, objects int) []string {
 	var out []string
 	if n, first := k3dArchiveCollectorErrors(f); n > 0 {
 		out = append(out, fmt.Sprintf("The collector could not read %s. The first: %s", fmt.Sprintf("%d %s", n, plural(n, "thing", "things")), first))
+	}
+	for _, name := range sortedFileNames(f) {
+		if !opsIsYAML(name) {
+			continue
+		}
+		if g := opsGapOf(f[name]); g != nil {
+			out = append(out, fmt.Sprintf("%s is %s: only the objects in its first %s lines are shown.", name, humanBytes(float64(g.size)), opsThousands(g.From-1)))
+		}
 	}
 	if objects == 0 {
 		out = append(out, "There are no objects in this archive. Is it a pt-k8s-debug-collector cluster-dump?")

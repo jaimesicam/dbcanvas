@@ -136,7 +136,9 @@ type k3dConfig struct {
 	TLSHosts       map[string]string `json:"tlsHosts,omitempty"`
 	TLSHostList    []k3dTLSHost      `json:"tlsHostList,omitempty"`
 	TLSHostsInCert bool              `json:"tlsHostsInCert,omitempty"`
-	Operator       string            `json:"operator"` // "" | "pxc" | "ps" | "psmdb" | "pg"
+	// CopyOf is the frame's K3DCopyOf as the cluster was built with it (opscopy.go, opsmake.go).
+	CopyOf   string `json:"copyOf,omitempty"`
+	Operator string `json:"operator"` // "" | "pxc" | "ps" | "psmdb" | "pg"
 	// Storage is "ceph" when the cluster's volumes are RBD images on CephNodeID (ceph.go), whose
 	// monitor Ceph CSI was given CephMonitor; "" is k3s's local-path.
 	Storage     string `json:"storage,omitempty"`
@@ -537,6 +539,7 @@ func (a *App) k3dFrameIssues(ctx context.Context, f designFrame, members int, op
 	}
 
 	out = append(out, everestFrameIssues(f)...)
+	out = append(out, k3dCRSpecIssues(f)...)
 
 	// The CPU/memory budget is for the whole cluster, split across its nodes.
 	cpus, memGB := k3dCPUs(f), k3dMemoryGB(f)
@@ -924,6 +927,7 @@ func (a *App) provisionK3DFrame(st Stack, frame designFrame, doc designDoc) {
 		MonitoredBy: monitoredBy, BackupRepo: backupRepo, ClusterName: k3dCRName(frame),
 		DiskLimit: k3dDiskLimitLabel(frame),
 		ReplRole:  replRole, ReplChannel: replChannel,
+		CopyOf: strings.TrimSpace(frame.K3DCopyOf),
 	}
 	// A redeploy must not forget that this cluster has already been seeded — base is built from
 	// the design, not from what is on disk, and without this the seed would run again and replace
@@ -2275,11 +2279,16 @@ func (a *App) installPXCOperator(ctx context.Context, st Stack, frame designFram
 		cfg.TLSHostsInCert = false // the SANs were replication's, not host names
 	}
 	newCR = k3dStorageCR(newCR, frame, cfg.Operator, cfg.OperatorVer, pr.logln)
+	crOut, err := k3dCRWithSpec([]byte(newCR), frame, pr.logln)
+	if err != nil {
+		return err
+	}
+	newCR = string(crOut)
 	// Keep /root in sync with what was actually applied — the source is there to be read.
 	if err := a.engCtx(ctx).CopyFile(ctx, serverID, cfg.OperatorSrc+"/deploy", "cr.yaml", 0o644, []byte(newCR)); err != nil {
 		pr.logln("could not write the rewritten cr.yaml back to the source tree: " + err.Error())
 	}
-	if err := a.kubectlApply(ctx, serverID, ns, []byte(newCR)); err != nil {
+	if err := a.kubectlApplyCR(ctx, serverID, ns, frame, []byte(newCR), pr.logln); err != nil {
 		return err
 	}
 	pr.logln(fmt.Sprintf("cr.yaml applied (affinity none, resources commented out, %s front end, pxc %s / %s %s)",

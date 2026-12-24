@@ -13151,6 +13151,15 @@ function K3DFrameForm({ stackId, watchable = false, frame: f, nodes, frames = []
           </div>
         )}
 
+        {/* A custom resource of the frame's own (k3dCrSpec): Operator Summary's Deploy a copy, or a stack file. */}
+        {op && f.k3dCrSpec && (
+          <div className="rounded-lg bg-surface2 p-2 text-xs text-muted">
+            <span className="font-medium text-fg">{f.k3dCopyOf ? `A copy of ${f.k3dCopyOf}.` : 'The custom resource is given by the stack file.'}</span>{' '}
+            Its settings are used in place of the ones above, except the operator, its version, backups and PMM.
+            {!deployed && <Button size="sm" variant="outline" className="mt-1.5" onClick={() => patchFrame(f.id, { k3dCrSpec: undefined, k3dCopyOf: undefined })}>Use the settings above instead</Button>}
+          </div>
+        )}
+
         {/* Only the host port has to be decided here: k3d fixes a cluster's published ports when it
             creates it. The rest can be done to a running cluster from the Operator debugger page
             (Make debuggable), so the box is about having it from the first reconcile. */}

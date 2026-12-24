@@ -553,7 +553,11 @@ func (a *App) installPGOOperator(ctx context.Context, st Stack, frame designFram
 	}
 	manifest := pgoClusterManifest(cluster, ns, cfg.PGOInstances, cfg.PGOStorageGB, cfg.PGOPGVersion,
 		cfg.ExposePG, cfg.ExposePGBouncer, s3, monitoring, frame.K3DPgVector)
-	if err := ar.apply(ctx, ns, "postgrescluster", manifest); err != nil {
+	manifest, err := k3dCRWithSpec(manifest, frame, pr.logln)
+	if err != nil {
+		return err
+	}
+	if err := ar.applyCR(ctx, ns, "postgrescluster", frame, manifest); err != nil {
 		return fmt.Errorf("apply the PostgresCluster: %w", err)
 	}
 	pr.logln(fmt.Sprintf("PostgresCluster %s: %d instance(s) × %dGi, PostgreSQL %s, pgBouncer (postgres %s / pgBouncer %s)",

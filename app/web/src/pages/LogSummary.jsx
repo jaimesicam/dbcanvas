@@ -132,11 +132,18 @@ export default function LogSummary() {
   // it is read, so it is not fetched again.
   useLiveRefresh(() => Promise.all([loadTargets(), refreshBundles()]))
 
+  const wanted = useRef(null) // the window or incident to show once the bundle is open
   // Operator Summary hands a bundle over here: a cluster-dump's logs are
   // classified by this page's own readers, and the timeline is where they belong.
   // Works the same for an uploaded archive as for a captured one — and for a tab
   // that was already open, which a mount-only effect would have missed.
-  useHandoff('ls.bundle', (bid) => open(bid))
+  // { id, at }: at a moment, in ms: ten minutes on each side of it are shown.
+  useHandoff('ls.bundle', (raw) => {
+    let h = { id: raw }
+    if (raw.startsWith('{')) { try { h = JSON.parse(raw) } catch { return } }
+    if (h.at > 0) wanted.current = { from: (h.at / 1000 - 600).toFixed(6), to: (h.at / 1000 + 600).toFixed(6) }
+    open(h.id)
+  })
   // An error in the Database Explorer: that server's log, read now and shown around the moment.
   useHandoff('ls.at', (raw) => {
     let h
@@ -147,7 +154,6 @@ export default function LogSummary() {
   // The address keeps where the reader is: the bundle, the open incident and the window.
   // Reload, Back or a copied link land in the same place. Written with
   // replaceState, so moving around does not fill the history.
-  const wanted = useRef(null)
   useEffect(() => {
     const q = new URLSearchParams(location.hash.split('?')[1] || '')
     if (q.get('bundle')) {

@@ -1473,16 +1473,94 @@ Charts, verdicts and configuration advice from a `pt-stalk` capture. See
 
 ## Operator Summary
 
-Workload health, custom-resource status and operator errors from a
-`pt-k8s-debug-collector` cluster-dump, taken here or on any cluster. See
-[Operator Summary](OPERATOR_SUMMARY.md).
+What a `pt-k8s-debug-collector` cluster-dump says of the cluster it was taken of: its problems with their
+evidence, and everything the page's tabs show. See [Operator Summary](OPERATOR_SUMMARY.md); the shape of the
+answers is described under [The JSON](OPERATOR_SUMMARY.md#the-json).
+
+`src` is a kept capture, `dump:<id>`. `cluster` is the `id` of one of its database clusters, as `read` lists them, or
+`all`; without it, the only one, or all. Times are milliseconds since 1970, UTC. Secrets appear by name only.
+
+**The reading**
 
 | To do this | API |
 | --- | --- |
+| The account, the checks, the problems, what is missing (`dbcanvas opsummary read --json`) | `GET /api/opsummary/read?src=[&cluster=]` |
+| One problem | `GET /api/opsummary/problem?src=&id=` |
+| The logs as a bundle of Log Summary: its `id` there | `GET /api/opsummary/logs?src=` |
+| How far the reading of a large capture is, while another request waits for it: `reading`, `percent` | `GET /api/opsummary/opening?src=` |
+| Mark a problem as expected, or take that back | `POST /api/opsummary/mark` `{"src", "sig", "on", "reason"}` |
+| What to ask the customer for: `asks` and one message as `text` (`dbcanvas opsummary ask`) | `GET /api/opsummary/ask?src=[&cluster=\|&problem=]` |
+| Known upstream issues it matches | `GET /api/opsummary/known?src=[&cluster=]` |
+
+**The tabs**
+
+| To do this | API |
+| --- | --- |
+| The timeline: lanes, moments, what the order shows. `at` adds the records within 30 s of it, `only=around` gives those alone | `GET /api/opsummary/timeline?src=[&cluster=&window=1h\|24h\|7d\|all\|&from=&to=][&at=&only=around]` |
+| Every object · one, with its events, owners and logs | `GET /api/opsummary/objects?src=[&cluster=]` · `GET /api/opsummary/object?src=&kind=&ns=&name=` |
+| The files · lines of one, masked, or those that hold a text | `GET /api/opsummary/files?src=` · `GET /api/opsummary/file?src=&path=[&from=&n=\|&q=][&whole=1]` |
+| Search names, YAML, events and logs | `GET /api/opsummary/search?src=&q=[&cluster=&group=]` |
+| The databases' own view | `GET /api/opsummary/database?src=[&cluster=]` |
+| Backups, schedules, the newest point to restore to | `GET /api/opsummary/backups?src=[&cluster=]` |
+| Settings that were judged · the settings themselves against the release's defaults | `GET /api/opsummary/lint?src=[&cluster=]` · `GET /api/opsummary/config?src=[&cluster=]` |
+| Certificates, Secrets by name, RBAC · where everything runs | `GET /api/opsummary/security?src=[&cluster=]` · `GET /api/opsummary/nodes?src=[&cluster=]` |
+| The operators and their messages · the code that writes one | `GET /api/opsummary/operator?src=[&cluster=]` · `GET /api/opsummary/operator/code?src=&group=` |
+
+**Comparing, asking again, copying**
+
+| To do this | API |
+| --- | --- |
+| Compare two captures. The earlier one is "before"; `asked=1` keeps the order given (`dbcanvas opsummary compare`) | `GET /api/opsummary/compare?a=&b=[&cluster=&asked=1]` |
+| The captures of the same cluster, with the problems found in each | `GET /api/opsummary/series?src=[&cluster=]` |
+| Where a capture can be asked again, and the last answers | `GET /api/opsummary/still?src=[&cluster=]` |
+| Ask whether each problem is still true on a running cluster (`dbcanvas opsummary still`) | `POST /api/opsummary/still` `{"src", "cluster", "live"}` |
+| The same as a script · read what it printed | `GET /api/opsummary/still/script?src=[&cluster=&format=sh]` · `POST /api/opsummary/still/paste` `{"src", "cluster", "text"}` |
+| A stack file that builds a copy, with every change (`dbcanvas opsummary copy`). With `options=1`: `name`, `nodes`, `cpus`, `memoryGb`, `storageGb`, `backup`, `monitor`, `perfsim`, `delve`, `vault` | `GET /api/opsummary/copy?src=[&cluster=&problem=&options=1&…]` |
+| Make the stack of a copy, and deploy it | `POST /api/opsummary/copy` `{"file", "deploy"}` |
+| What can be made to happen on a copy · do or undo it | `GET /api/opsummary/make?src=&problem=` or `?stack=&frame=` · `POST /api/opsummary/make` `{"stack", "frame", "id", "action": "do" \| "undo", "confirm"}` |
+
+**Taking it away**
+
+| To do this | API |
+| --- | --- |
+| The case note, Markdown, as `text` | `GET /api/opsummary/note?src=[&cluster=\|&problem=]` |
+| The report as a file (`dbcanvas opsummary report`); with `with`, the comparison of the two; `inline=1` shows it instead of saving it | `GET /api/opsummary/report?src=[&cluster=&format=md\|pdf\|json&with=dump:<id>&inline=1]` |
+| Send the capture, a problem or a moment of the timeline to an investigation, a new one without `caseId`. Answers `caseId`, `title`, `added`, `skipped`, `links` | `POST /api/opsummary/case` `{"src", "cluster", "problem" \| "at", "caseId" \| "title", "note"}` |
+
+**Capturing**
+
+| To do this | API |
+| --- | --- |
+| The clusters, the options, and the command they make | `GET /api/opsummary/capture/options[?src=&ns=&resource=&nosummaries=1&lines=&noextra=1&namespaces=1]` |
+| Take a capture (`dbcanvas opsummary capture`). `src` is `live:<stack>/<frame>`, `kc:<id>` or `kubeconfig`; answers `job` | `POST /api/opsummary/capture` `{"src", "options": {"namespaces", "resource", "noSummaries", "logLines", "noExtra"}}`, and `"kubeconfig"`, `"context"`, `"name"` |
+| How it goes: `status`, `message`, `dump` when it is kept, `warnings` | `GET /api/opsummary/capture?job=` |
+| What a kubeconfig holds, before it is used (`admin` scope). Nothing of it is stored | `POST /api/opsummary/capture/kubeconfig` `{"kubeconfig", "context", "try"}` |
+| The conditions that take a capture · add one (`kind`: `unready`, `restarts`, `backup`) · remove it | `GET /api/opsummary/when` · `POST /api/opsummary/when` `{"src", "kind", "ns", "name", "more", "cool"}` · `DELETE /api/opsummary/when/{wid}` |
+| The series · start one, a capture every so many minutes · stop it | `GET /api/opsummary/runs` · `POST /api/opsummary/runs` `{"src", "every", "hours"}` · `POST /api/opsummary/runs/{rid}/stop` |
+
+**The captures that are kept**
+
+| To do this | API |
+| --- | --- |
+| Every one (`dbcanvas opsummary list`) | `GET /api/opsummary/dumps` |
+| Upload one and keep it | `POST /api/opsummary/dumps` *(multipart `file`, optionally `name`, `caseRef`, `remark`)* |
+| Name it, say what case it is of, keep it for good | `PUT /api/opsummary/dumps/{did}` `{"name", "caseRef", "remark", "keep"}` |
+| Put it in the trash | `DELETE /api/opsummary/dumps/{did}` |
+| The trash · bring one back · delete it now | `GET /api/opsummary/trash` · `POST /api/opsummary/trash/{did}/restore` · `DELETE /api/opsummary/trash/{did}` |
+| How long captures are kept · set it; `?try=1` only says what would go | `GET /api/opsummary/retention` · `PUT /api/opsummary/retention` `{"mode": "all"}`, `{"mode": "days", "days"}` or `{"mode": "size", "bytes"}` |
+
+**The first page's summary**, for scripts that read it: a flat list of findings and one section per kind.
+
+| To do this | API |
+| --- | --- |
+| The running clusters of your stacks | `GET /api/opsummary/clusters` |
 | Capture and analyse in one request | `POST …/frames/{fid}/k3d/opsummary` |
 | Analyse a kept cluster-dump | `POST /api/opsummary/dumps/{did}` |
-| Every kept cluster-dump | `GET /api/opsummary/dumps` |
 | Upload a cluster-dump, analyse it and keep it | `POST /api/opsummary/upload` *(multipart)* |
+| A stack file that builds a copy of a captured cluster, with every change and why | `GET /api/opsummary/copy?src=dump:<id>&cluster=<id>` |
+| Make the stack of a copy, and deploy it when asked | `POST /api/opsummary/copy` `{file, deploy}` |
+| What can be made to happen on a copy, and the run in progress | `GET /api/opsummary/make?stack=<id>&frame=<id>` |
+| Make a problem happen on a copy, or undo it | `POST /api/opsummary/make` `{stack, frame, id, action, confirm}` |
 
 ## Diagnostic captures
 

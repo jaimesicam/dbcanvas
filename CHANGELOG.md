@@ -6,6 +6,16 @@ What changed in each DBCanvas release, newest first. To upgrade, see
 ## 0.1.4
 
 <details open>
+<summary><b>Operator Summary: the cause, what followed, and what to ask for</b></summary>
+
+Operator Summary now opens on **one account** of a cluster-dump and its **problems**. A problem is a cause with everything that followed from it, so a member killed for memory is one thing and not five alerts. Each step says whether it is recorded, inferred or not in the capture, and shows the **lines it was read from**; each problem says what to do with your names filled in, what else would look like it, and what would settle it. Tabs hold a **Timeline** of everything in the archive that has a time, every **object** and **file**, the **database's own view** beside Kubernetes', the **operator's** messages with their rate and the code behind them, **backups** with the newest point to restore to, **certificates**, Secrets by name, and settings that are risky. A healthy capture is one sentence. **What this capture cannot tell you** becomes one request for the customer.
+
+**Compare** says which problems are new, still there or gone and which change came first. **Is it still true** asks each problem again on a running cluster, or by a script for somebody else's. **Deploy a copy** writes a stack file of the captured cluster for K3D. Capture K3D and Kubeadm clusters, or any cluster by a kubeconfig that is used once and not stored; have a capture taken **when something happens** or every few minutes. Uploads are kept with a case reference, under a retention setting, and a deleted capture can be brought back for a day. **Report** gives a case note, a Markdown or PDF report, evidence for an investigation and a checklist per problem on the Scratchboard.
+
+New commands: `dbcanvas opsummary read`, `list`, `capture`, `compare`, `ask`, `copy`, `still`, `report` and `file`. They read an archive on your computer without starting the service, and `--json` prints the problem model. See [Operator Summary](docs/OPERATOR_SUMMARY.md).
+</details>
+
+<details>
 <summary><b>Operator Debugger: why the operator did that, without stopping it</b></summary>
 
 The Operator Debugger now opens on **passes**: each run of a controller's `Reconcile`, for which object, why it ran, what it did and how long it took. **Watch** reads this from the operator's metrics, its log and the API server, so it works on any operator, with no debug build and without touching it; it groups errors and points out loops, with the two writers that fight over a field. **Trace** puts markers in the operator that pause it for a moment and let it run on: a pass then shows its steps on a time line, each write to Kubernetes with what was there against what was sent, each statement and command, and the chain from cause to effect. Two passes can be compared. Markers that cost too much take themselves out. **Step** is the debugger from before with conditions, hit counts, stops for one object, on an error, on a panic or when a value changes, a keyboard, values beside the code, and **Finish, then run**.
@@ -22,7 +32,7 @@ Kubernetes States now **follows** a cluster through its API server instead of sa
 
 A drain, a rolling update, a backup, a failover or a restart loop is shown as one **operation** with its steps and what it waits for, and **Tell me when** sends a notification when something you name happens. Database pods show their **role** and which one takes the writes. **Logs and events** puts the logs of any pods, all events and the changes in one stream, with search, levels, JSON as text and the operator's code behind a line. **Compare** takes two moments, captures or clusters. Any cluster can be added **by its kubeconfig**, Kubeadm clusters show their custom resources, and uploaded cluster-dumps are kept. New commands: `dbcanvas k8s ls`, `watch`, `why` and `record`.
 
-Fixed: a cluster with the Percona Operator for MySQL based on Percona Server 1.3.0 deploys. That version refuses a cluster without a CPU and memory request, so DBCanvas now gives MySQL one that fits the frame. Operator Summary showed rates per day as a PXC member's cluster size and commit numbers; it now shows how many members the member itself last listed.
+Fixed: a cluster with the Percona Operator for MySQL based on Percona Server 1.3.0 deploys. That version refuses a cluster without a CPU and memory request, so DBCanvas now gives MySQL one that fits the frame. Operator Summary showed rates per day as a PXC member's cluster size and commit numbers; it now shows how many members the member itself last listed. A dialog of Kubernetes States or the Operator debugger no longer stays open over the page you go to next, and the name of a Secret is no longer masked in what Kubernetes says about it.
 
 The colour of a card still comes from the object's own status only, the page still only reads, and Secret values are never recorded. See [Kubernetes States](docs/KUBERNETES_STATES.md).
 </details>

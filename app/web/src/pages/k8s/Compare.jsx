@@ -9,17 +9,18 @@ import { JournalTable } from './JournalView.jsx'
 import { Problem, Window, smallField } from './timeParts.jsx'
 
 // Compare: any two of a moment, a capture, a recording and a cluster, as one board: the second one
-// with what is different lit, what it was, and what only the first had. Props: { ctx, sources, onClose }.
+// with what is different lit, what it was, and what only the first had. Props: { ctx, sources, start, onClose };
+// start { a, b } are two sources to compare at once.
 
 const timed = (src) => /^(live|rec|kc):/.test(src || '')
 let last = null // { a, b, r } of the last comparison, for when the dialog is opened again
 
-export default function Compare({ ctx, sources, onClose }) {
+export default function Compare({ ctx, sources, start, onClose }) {
   const here = ctx?.src || ''
-  const [a, setA] = useState(() => last?.a || { src: here, at: 0, first: !ctx?.at && timed(here), ...(ctx?.at ? { at: ctx.at } : {}) })
-  const [b, setB] = useState(() => last?.b || { src: timed(here) ? here : '', at: 0 })
+  const [a, setA] = useState(() => (start && { src: start.a, at: 0 }) || last?.a || { src: here, at: 0, first: !ctx?.at && timed(here), ...(ctx?.at ? { at: ctx.at } : {}) })
+  const [b, setB] = useState(() => (start && { src: start.b, at: 0 }) || last?.b || { src: timed(here) ? here : '', at: 0 })
   const [recordings, setRecordings] = useState([])
-  const [r, setR] = useState(last?.r || null)
+  const [r, setR] = useState(start ? null : last?.r || null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   useEffect(() => { let over = false; k8sTimeApi.recordings().then((l) => { if (!over) setRecordings(l) }).catch(() => {}); return () => { over = true } }, [])
@@ -40,6 +41,7 @@ export default function Compare({ ctx, sources, onClose }) {
       setR(all)
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
+  useEffect(() => { if (start) run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const show = async () => {
     setBusy(true); setErr('')
     try {

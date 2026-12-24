@@ -1,0 +1,632 @@
+# What deploy/cr.yaml of each release sets: written by scripts/opsmatrix.py, not by hand. Read 2026-12-23 from
+# https://github.com/percona/<operator>/blob/v<release>/deploy/cr.yaml. Lines that are commented out there are not here: they are
+# examples. A release that differs from the one before it lists only what differs ("from" names it, null takes a line away).
+pxc:
+  repository: percona/percona-xtradb-cluster-operator
+  releases:
+    "1.14.0":
+      set:
+        "crVersion": "1.14.0"
+        "allowUnsafeConfigurations": false
+        "updateStrategy": "SmartUpdate"
+        "upgradeOptions.versionServiceEndpoint": "https://check.percona.com"
+        "upgradeOptions.apply": "disabled"
+        "upgradeOptions.schedule": "0 4 * * *"
+        "pxc.size": 3
+        "pxc.image": "percona/percona-xtradb-cluster:8.0.35-27.1"
+        "pxc.autoRecovery": true
+        "pxc.resources.requests.memory": "1G"
+        "pxc.resources.requests.cpu": "600m"
+        "pxc.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "pxc.podDisruptionBudget.maxUnavailable": 1
+        "pxc.volumeSpec.persistentVolumeClaim.resources.requests.storage": "6G"
+        "pxc.gracePeriod": 600
+        "haproxy.enabled": true
+        "haproxy.size": 3
+        "haproxy.image": "percona/percona-xtradb-cluster-operator:1.14.0-haproxy"
+        "haproxy.resources.requests.memory": "1G"
+        "haproxy.resources.requests.cpu": "600m"
+        "haproxy.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "haproxy.podDisruptionBudget.maxUnavailable": 1
+        "haproxy.gracePeriod": 30
+        "proxysql.enabled": false
+        "proxysql.size": 3
+        "proxysql.image": "percona/percona-xtradb-cluster-operator:1.14.0-proxysql"
+        "proxysql.resources.requests.memory": "1G"
+        "proxysql.resources.requests.cpu": "600m"
+        "proxysql.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "proxysql.volumeSpec.persistentVolumeClaim.resources.requests.storage": "2G"
+        "proxysql.podDisruptionBudget.maxUnavailable": 1
+        "proxysql.gracePeriod": 30
+        "logcollector.enabled": true
+        "logcollector.image": "percona/percona-xtradb-cluster-operator:1.14.0-logcollector"
+        "logcollector.resources.requests.memory": "100M"
+        "logcollector.resources.requests.cpu": "200m"
+        "pmm.enabled": false
+        "pmm.image": "percona/pmm-client:2.41.1"
+        "pmm.serverHost": "monitoring-service"
+        "pmm.resources.requests.memory": "150M"
+        "pmm.resources.requests.cpu": "300m"
+        "backup.image": "percona/percona-xtradb-cluster-operator:1.14.0-pxc8.0-backup-pxb8.0.35"
+        "backup.pitr.enabled": false
+        "backup.pitr.timeBetweenUploads": 60
+        "backup.pitr.timeoutSeconds": 60
+    "1.14.1":
+      from: "1.14.0"
+      set:
+        "crVersion": "1.14.1"
+        "haproxy.image": "percona/percona-xtradb-cluster-operator:1.14.1-haproxy"
+        "proxysql.image": "percona/percona-xtradb-cluster-operator:1.14.1-proxysql"
+        "logcollector.image": "percona/percona-xtradb-cluster-operator:1.14.1-logcollector"
+        "backup.image": "percona/percona-xtradb-cluster-operator:1.14.1-pxc8.0-backup-pxb8.0.35"
+    "1.15.0":
+      from: "1.14.1"
+      set:
+        "crVersion": "1.15.0"
+        "tls.enabled": true
+        "pxc.image": "percona/percona-xtradb-cluster:8.0.36-28.1"
+        "haproxy.image": "percona/haproxy:2.8.5"
+        "proxysql.image": "percona/proxysql2:2.5.5"
+        "logcollector.image": "percona/percona-xtradb-cluster-operator:1.15.0-logcollector-fluentbit3.1.4"
+        "pmm.image": "percona/pmm-client:2.42.0"
+        "backup.image": "percona/percona-xtradb-cluster-operator:1.15.0-pxc8.0-backup-pxb8.0.35"
+        "allowUnsafeConfigurations": null
+    "1.15.1":
+      from: "1.15.0"
+      set:
+        "crVersion": "1.15.1"
+        "logcollector.image": "percona/percona-xtradb-cluster-operator:1.15.1-logcollector-fluentbit3.1.4"
+        "backup.image": "percona/percona-xtradb-cluster-operator:1.15.1-pxc8.0-backup-pxb8.0.35"
+    "1.16.0":
+      from: "1.15.1"
+      set:
+        "crVersion": "1.16.0"
+        "pxc.image": "percona/percona-xtradb-cluster:8.0.39-30.1"
+        "haproxy.image": "percona/haproxy:2.8.11"
+        "proxysql.image": "percona/proxysql2:2.7.1"
+        "logcollector.image": "percona/percona-xtradb-cluster-operator:1.16.0-logcollector-fluentbit3.2.2"
+        "pmm.image": "percona/pmm-client:2.44.0"
+        "backup.image": "percona/percona-xtradb-cluster-operator:1.16.0-pxc8.0-backup-pxb8.0.35"
+    "1.16.1":
+      from: "1.16.0"
+      set:
+        "crVersion": "1.16.1"
+        "logcollector.image": "percona/percona-xtradb-cluster-operator:1.16.1-logcollector-fluentbit3.2.2"
+        "backup.image": "percona/percona-xtradb-cluster-operator:1.16.1-pxc8.0-backup-pxb8.0.35"
+    "1.17.0":
+      from: "1.16.1"
+      set:
+        "crVersion": "1.17.0"
+        "pxc.image": "percona/percona-xtradb-cluster:8.0.41-32.1"
+        "haproxy.image": "percona/haproxy:2.8.14"
+        "logcollector.image": "percona/percona-xtradb-cluster-operator:1.17.0-logcollector-fluentbit4.0.0"
+        "backup.image": "percona/percona-xtradb-cluster-operator:1.17.0-pxc8.0-backup-pxb8.0.35"
+    "1.18.0":
+      from: "1.17.0"
+      set:
+        "crVersion": "1.18.0"
+        "pxc.image": "percona/percona-xtradb-cluster:8.0.42-33.1"
+        "haproxy.image": "percona/haproxy:2.8.15"
+        "proxysql.image": "percona/proxysql2:2.7.3"
+        "logcollector.image": "percona/fluentbit:4.0.1"
+        "pmm.image": "percona/pmm-client:3.3.1"
+        "backup.image": "percona/percona-xtrabackup:8.0.35-34.1"
+    "1.19.0":
+      from: "1.18.0"
+      set:
+        "crVersion": "1.19.0"
+        "pxc.image": "percona/percona-xtradb-cluster:8.4.7-7.1"
+        "haproxy.image": "percona/haproxy:2.8.17"
+        "proxysql.image": "percona/proxysql2:2.7.3-1.2"
+        "logcollector.image": "percona/fluentbit:4.0.1-1"
+        "pmm.image": "percona/pmm-client:3.5.0"
+        "backup.image": "percona/percona-xtrabackup:8.4.0-5.1"
+    "1.19.1":
+      from: "1.19.0"
+      set:
+        "crVersion": "1.19.1"
+    "1.20.0":
+      from: "1.19.1"
+      set:
+        "crVersion": "1.20.0"
+        "pxc.image": "percona/percona-xtradb-cluster:8.4.8-8.1"
+        "haproxy.image": "percona/haproxy:2.8.18-1"
+        "proxysql.image": "percona/proxysql2:2.7.3-1.3"
+        "logcollector.image": "percona/fluentbit:5.0.6-1"
+        "pmm.image": "percona/pmm-client:3.8.0"
+ps:
+  repository: percona/percona-server-mysql-operator
+  releases:
+    "0.8.0":
+      set:
+        "crVersion": "0.8.0"
+        "updateStrategy": "SmartUpdate"
+        "upgradeOptions.versionServiceEndpoint": "https://check.percona.com"
+        "upgradeOptions.apply": "disabled"
+        "mysql.clusterType": "group-replication"
+        "mysql.autoRecovery": true
+        "mysql.image": "percona/percona-server:8.0.36-28"
+        "mysql.imagePullPolicy": "Always"
+        "mysql.size": 3
+        "mysql.resources.requests.memory": "1G"
+        "mysql.resources.limits.memory": "2G"
+        "mysql.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "mysql.volumeSpec.persistentVolumeClaim.resources.requests.storage": "2G"
+        "proxy.haproxy.enabled": true
+        "proxy.haproxy.size": 3
+        "proxy.haproxy.image": "percona/haproxy:2.8.5"
+        "proxy.haproxy.imagePullPolicy": "Always"
+        "proxy.haproxy.resources.requests.memory": "1G"
+        "proxy.haproxy.resources.requests.cpu": "600m"
+        "proxy.haproxy.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "proxy.router.enabled": false
+        "proxy.router.image": "percona/percona-mysql-router:8.0.36"
+        "proxy.router.imagePullPolicy": "Always"
+        "proxy.router.size": 3
+        "proxy.router.resources.requests.memory": "256M"
+        "proxy.router.resources.limits.memory": "256M"
+        "proxy.router.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "orchestrator.enabled": true
+        "orchestrator.image": "percona/percona-orchestrator:3.2.6-12"
+        "orchestrator.imagePullPolicy": "Always"
+        "orchestrator.size": 3
+        "orchestrator.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "orchestrator.resources.requests.memory": "128M"
+        "orchestrator.resources.limits.memory": "256M"
+        "orchestrator.volumeSpec.persistentVolumeClaim.resources.requests.storage": "1G"
+        "pmm.enabled": false
+        "pmm.image": "percona/pmm-client:2.42.0"
+        "pmm.imagePullPolicy": "Always"
+        "pmm.resources.requests.memory": "150M"
+        "pmm.resources.requests.cpu": "300m"
+        "pmm.serverHost": "monitoring-service"
+        "pmm.serverUser": "admin"
+        "backup.enabled": true
+        "backup.image": "percona/percona-xtrabackup:8.0.35-31"
+        "backup.imagePullPolicy": "Always"
+        "toolkit.image": "percona/percona-toolkit:3.6.0"
+        "toolkit.imagePullPolicy": "Always"
+    "0.9.0":
+      from: "0.8.0"
+      set:
+        "crVersion": "0.9.0"
+        "mysql.image": "percona/percona-server:8.0.40-31"
+        "proxy.haproxy.image": "percona/haproxy:2.8.11"
+        "proxy.router.image": "percona/percona-mysql-router:8.0.40"
+        "orchestrator.image": "percona/percona-orchestrator:3.2.6-15"
+        "pmm.image": "percona/pmm-client:2.44.0"
+        "toolkit.image": "percona/percona-toolkit:3.7.0"
+    "0.10.0":
+      from: "0.9.0"
+      set:
+        "crVersion": "0.10.0"
+        "mysql.image": "percona/percona-server:8.0.42-33"
+        "proxy.haproxy.image": "percona/haproxy:2.8.14"
+        "proxy.router.image": "percona/percona-mysql-router:8.0.42"
+        "orchestrator.enabled": false
+        "orchestrator.image": "percona/percona-orchestrator:3.2.6-17"
+        "pmm.image": "percona/pmm-client:3.2.0"
+        "backup.image": "percona/percona-xtrabackup:8.0.35-33"
+    "0.11.0":
+      from: "0.10.0"
+      set:
+        "crVersion": "0.11.0"
+        "mysql.resources.requests.memory": "2G"
+        "mysql.resources.limits.memory": "4G"
+        "mysql.exposePrimary.enabled": true
+        "mysql.gracePeriod": 600
+        "proxy.haproxy.image": "percona/haproxy:2.8.15"
+        "proxy.haproxy.gracePeriod": 30
+        "proxy.router.gracePeriod": 30
+        "orchestrator.gracePeriod": 30
+        "pmm.image": "percona/pmm-client:3.3.1"
+        "orchestrator.volumeSpec.persistentVolumeClaim.resources.requests.storage": null
+        "pmm.serverUser": null
+    "0.12.0":
+      from: "0.11.0"
+      set:
+        "crVersion": "0.12.0"
+        "mysql.image": "percona/percona-server:8.4.6-6.1"
+        "mysql.podDisruptionBudget.maxUnavailable": 1
+        "mysql.resources.requests.memory": "2Gi"
+        "mysql.resources.limits.memory": "4Gi"
+        "mysql.volumeSpec.persistentVolumeClaim.resources.requests.storage": "2Gi"
+        "proxy.haproxy.podDisruptionBudget.maxUnavailable": 1
+        "proxy.haproxy.resources.requests.memory": "1Gi"
+        "proxy.router.image": "percona/percona-mysql-router:8.4.6"
+        "proxy.router.podDisruptionBudget.maxUnavailable": 1
+        "orchestrator.image": "percona/percona-orchestrator:3.2.6-18"
+        "orchestrator.podDisruptionBudget.maxUnavailable": 1
+        "pmm.image": "percona/pmm-client:3.4.0"
+        "backup.image": "percona/percona-xtrabackup:8.4.0-4.1"
+        "toolkit.image": "percona/percona-toolkit:3.7.0-2"
+    "1.0.0":
+      from: "0.12.0"
+      set:
+        "crVersion": "1.0.0"
+        "pmm.image": "percona/pmm-client:3.4.1"
+    "1.1.0":
+      from: "1.0.0"
+      set:
+        "crVersion": "1.1.0"
+        "mysql.image": "percona/percona-server:8.4.8-8.1"
+        "proxy.haproxy.image": "percona/haproxy:2.8.18-1"
+        "proxy.router.image": "percona/percona-mysql-router:8.4.8"
+        "orchestrator.image": "percona/percona-orchestrator:3.2.6-20"
+        "orchestrator.configuration": ""
+        "pmm.image": "percona/pmm-client:3.7.0"
+        "pmm.livenessProbe.failureThreshold": 3
+        "pmm.livenessProbe.periodSeconds": 5
+        "pmm.livenessProbe.successThreshold": 1
+        "pmm.livenessProbe.timeoutSeconds": 3
+        "pmm.readinessProbe.failureThreshold": 3
+        "pmm.readinessProbe.periodSeconds": 5
+        "pmm.readinessProbe.successThreshold": 1
+        "pmm.readinessProbe.timeoutSeconds": 3
+        "backup.pitr.enabled": false
+        "backup.image": "percona/percona-xtrabackup:8.4.0-5.1"
+        "toolkit.image": "percona/percona-toolkit:3.7.1-3"
+    "1.2.0":
+      from: "1.1.0"
+      set:
+        "crVersion": "1.2.0"
+        "mysql.image": "percona/percona-server:8.4.10-10.1"
+        "proxy.router.image": "percona/percona-mysql-router:8.4.10"
+        "orchestrator.image": "percona/percona-orchestrator:3.2.6-22"
+        "pmm.image": "percona/pmm-client:3.8.1"
+        "backup.image": "percona/percona-xtrabackup:8.4.0-6.1"
+        "toolkit.image": "percona/percona-toolkit:3.7.1-4"
+        "orchestrator.configuration": null
+    "1.3.0":
+      from: "1.2.0"
+      set:
+        "crVersion": "1.3.0"
+        "mysql.image": "percona/percona-server:8.4.11-11.1"
+        "mysql.resources.limits.cpu": "4"
+        "mysql.resources.limits.memory": "8Gi"
+        "mysql.resources.requests.cpu": "2"
+        "mysql.resources.requests.memory": "4Gi"
+        "mysql.volumeSpec.persistentVolumeClaim.resources.requests.storage": "30Gi"
+        "mysql.autoConfig.enabled": true
+        "mysql.autoConfig.loadType": "someWrites"
+        "mysql.autoConfig.version": "8.4.0"
+        "proxy.haproxy.image": "percona/haproxy:2.8.29-1"
+        "proxy.router.image": "percona/percona-mysql-router:8.4.11-11.1"
+        "orchestrator.image": "percona/percona-orchestrator:3.2.6-24"
+        "orchestrator.resources.limits.memory": "512M"
+        "pmm.image": "percona/pmm-client:3.10.0"
+        "logcollector.enabled": true
+        "logcollector.image": "percona/fluentbit:5.1.4-1"
+        "backup.image": "percona/percona-xtrabackup:8.4.0-7.1"
+        "toolkit.image": "percona/percona-toolkit:3.7.2-1"
+    "1.3.1":
+      from: "1.3.0"
+      set:
+        "crVersion": "1.3.1"
+        "mysql.image": "percona/percona-server:8.4.13-13.1"
+        "mysql.autoConfig.version": "8.4.13"
+        "proxy.router.image": "percona/percona-mysql-router:8.4.13-13.1"
+        "orchestrator.image": "percona/percona-orchestrator:3.2.6-26.1"
+        "pmm.image": "percona/pmm-client:3.11.0"
+        "logcollector.image": "percona/fluentbit:5.2.1-1"
+        "backup.image": "percona/percona-xtrabackup:8.4.0-8.1"
+psmdb:
+  repository: percona/percona-server-mongodb-operator
+  releases:
+    "1.15.0":
+      set:
+        "crVersion": "1.15.0"
+        "image": "percona/percona-server-mongodb:6.0.9-7"
+        "imagePullPolicy": "Always"
+        "allowUnsafeConfigurations": false
+        "updateStrategy": "SmartUpdate"
+        "upgradeOptions.versionServiceEndpoint": "https://check.percona.com"
+        "upgradeOptions.apply": "disabled"
+        "upgradeOptions.schedule": "0 2 * * *"
+        "upgradeOptions.setFCV": false
+        "pmm.enabled": false
+        "pmm.image": "percona/pmm-client:2.39.0"
+        "pmm.serverHost": "monitoring-service"
+        "replsets[].size": 3
+        "replsets[].affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "replsets[].podDisruptionBudget.maxUnavailable": 1
+        "replsets[].expose.enabled": false
+        "replsets[].expose.exposeType": "ClusterIP"
+        "replsets[].resources.limits.cpu": "300m"
+        "replsets[].resources.limits.memory": "0.5G"
+        "replsets[].resources.requests.cpu": "300m"
+        "replsets[].resources.requests.memory": "0.5G"
+        "replsets[].volumeSpec.persistentVolumeClaim.resources.requests.storage": "3Gi"
+        "replsets[].nonvoting.enabled": false
+        "replsets[].nonvoting.size": 3
+        "replsets[].nonvoting.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "replsets[].nonvoting.podDisruptionBudget.maxUnavailable": 1
+        "replsets[].nonvoting.resources.limits.cpu": "300m"
+        "replsets[].nonvoting.resources.limits.memory": "0.5G"
+        "replsets[].nonvoting.resources.requests.cpu": "300m"
+        "replsets[].nonvoting.resources.requests.memory": "0.5G"
+        "replsets[].nonvoting.volumeSpec.persistentVolumeClaim.resources.requests.storage": "3Gi"
+        "replsets[].arbiter.enabled": false
+        "replsets[].arbiter.size": 1
+        "replsets[].arbiter.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "replsets[].arbiter.resources.limits.cpu": "300m"
+        "replsets[].arbiter.resources.limits.memory": "0.5G"
+        "replsets[].arbiter.resources.requests.cpu": "300m"
+        "replsets[].arbiter.resources.requests.memory": "0.5G"
+        "sharding.enabled": true
+        "sharding.configsvrReplSet.size": 3
+        "sharding.configsvrReplSet.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "sharding.configsvrReplSet.podDisruptionBudget.maxUnavailable": 1
+        "sharding.configsvrReplSet.expose.enabled": false
+        "sharding.configsvrReplSet.expose.exposeType": "ClusterIP"
+        "sharding.configsvrReplSet.resources.limits.cpu": "300m"
+        "sharding.configsvrReplSet.resources.limits.memory": "0.5G"
+        "sharding.configsvrReplSet.resources.requests.cpu": "300m"
+        "sharding.configsvrReplSet.resources.requests.memory": "0.5G"
+        "sharding.configsvrReplSet.volumeSpec.persistentVolumeClaim.resources.requests.storage": "3Gi"
+        "sharding.mongos.size": 3
+        "sharding.mongos.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "sharding.mongos.podDisruptionBudget.maxUnavailable": 1
+        "sharding.mongos.resources.limits.cpu": "300m"
+        "sharding.mongos.resources.limits.memory": "0.5G"
+        "sharding.mongos.resources.requests.cpu": "300m"
+        "sharding.mongos.resources.requests.memory": "0.5G"
+        "sharding.mongos.expose.exposeType": "ClusterIP"
+        "backup.enabled": true
+        "backup.image": "percona/percona-backup-mongodb:2.3.0"
+        "backup.serviceAccountName": "percona-server-mongodb-operator"
+        "backup.pitr.enabled": false
+        "backup.pitr.oplogOnly": false
+        "backup.pitr.compressionType": "gzip"
+        "backup.pitr.compressionLevel": 6
+    "1.16.0":
+      from: "1.15.0"
+      set:
+        "crVersion": "1.16.0"
+        "image": "percona/percona-server-mongodb:7.0.8-5"
+        "pmm.image": "percona/pmm-client:2.41.2"
+        "backup.image": "percona/percona-backup-mongodb:2.4.1"
+        "allowUnsafeConfigurations": null
+        "backup.serviceAccountName": null
+    "1.16.1":
+      from: "1.16.0"
+      set:
+        "crVersion": "1.16.1"
+    "1.16.2":
+      from: "1.16.1"
+      set:
+        "crVersion": "1.16.2"
+    "1.17.0":
+      from: "1.16.2"
+      set:
+        "crVersion": "1.17.0"
+        "image": "percona/percona-server-mongodb:7.0.12-7"
+        "pmm.image": "percona/pmm-client:2.42.0"
+        "backup.image": "percona/percona-backup-mongodb:2.5.0"
+    "1.18.0":
+      from: "1.17.0"
+      set:
+        "crVersion": "1.18.0"
+        "image": "percona/percona-server-mongodb:7.0.14-8-multi"
+        "pmm.image": "percona/pmm-client:2.43.2"
+        "replsets[].expose.type": "ClusterIP"
+        "sharding.configsvrReplSet.expose.type": "ClusterIP"
+        "sharding.mongos.expose.type": "ClusterIP"
+        "backup.image": "percona/percona-backup-mongodb:2.7.0-multi"
+        "replsets[].expose.exposeType": null
+        "sharding.configsvrReplSet.expose.exposeType": null
+        "sharding.mongos.expose.exposeType": null
+    "1.19.0":
+      from: "1.18.0"
+      set:
+        "crVersion": "1.19.0"
+        "image": "percona/percona-server-mongodb:8.0.4-1-multi"
+        "pmm.image": "percona/pmm-client:2.44.0"
+        "backup.image": "percona/percona-backup-mongodb:2.8.0-multi"
+    "1.19.1":
+      from: "1.19.0"
+      set:
+        "crVersion": "1.19.1"
+        "image": "percona/percona-server-mongodb:7.0.15-9-multi"
+    "1.20.0":
+      from: "1.19.1"
+      set:
+        "crVersion": "1.20.0"
+        "image": "percona/percona-server-mongodb:7.0.18-11"
+        "pmm.image": "percona/pmm-client:2.44.1"
+        "backup.image": "percona/percona-backup-mongodb:2.9.1"
+    "1.20.1":
+      from: "1.20.0"
+      set:
+        "crVersion": "1.20.1"
+    "1.21.0":
+      from: "1.20.1"
+      set:
+        "crVersion": "1.21.0"
+        "image": "percona/percona-server-mongodb:8.0.12-4"
+        "pmm.image": "percona/pmm-client:3.4.1"
+        "replsets[].resources.limits.cpu": "600m"
+        "replsets[].resources.limits.memory": "1Gi"
+        "replsets[].resources.requests.memory": "1Gi"
+        "replsets[].hidden.enabled": false
+        "replsets[].hidden.size": 2
+        "replsets[].hidden.affinity.antiAffinityTopologyKey": "kubernetes.io/hostname"
+        "replsets[].hidden.podDisruptionBudget.maxUnavailable": 1
+        "replsets[].hidden.resources.limits.cpu": "600m"
+        "replsets[].hidden.resources.limits.memory": "1Gi"
+        "replsets[].hidden.resources.requests.cpu": "300m"
+        "replsets[].hidden.resources.requests.memory": "1Gi"
+        "replsets[].hidden.volumeSpec.persistentVolumeClaim.resources.requests.storage": "3Gi"
+        "replsets[].nonvoting.resources.limits.cpu": "600m"
+        "replsets[].nonvoting.resources.limits.memory": "1Gi"
+        "replsets[].nonvoting.resources.requests.memory": "1Gi"
+        "replsets[].arbiter.resources.limits.cpu": "600m"
+        "replsets[].arbiter.resources.limits.memory": "1Gi"
+        "replsets[].arbiter.resources.requests.memory": "1Gi"
+        "sharding.configsvrReplSet.resources.limits.cpu": "600m"
+        "sharding.configsvrReplSet.resources.limits.memory": "1Gi"
+        "sharding.configsvrReplSet.resources.requests.memory": "1Gi"
+        "sharding.mongos.resources.limits.cpu": "600m"
+        "sharding.mongos.resources.limits.memory": "1Gi"
+        "sharding.mongos.resources.requests.memory": "1Gi"
+        "backup.image": "percona/percona-backup-mongodb:2.11.0"
+        "logcollector.enabled": true
+        "logcollector.image": "percona/fluentbit:4.0.1"
+        "logcollector.resources.requests.memory": "100M"
+        "logcollector.resources.requests.cpu": "200m"
+    "1.21.1":
+      from: "1.21.0"
+      set:
+        "crVersion": "1.21.1"
+    "1.21.2":
+      from: "1.21.1"
+      set:
+        "crVersion": "1.21.2"
+        "image": "percona/percona-server-mongodb:8.0.17-6"
+        "pmm.image": "percona/pmm-client:3.5.0"
+    "1.22.0":
+      from: "1.21.2"
+      set:
+        "crVersion": "1.22.0"
+        "image": "percona/percona-server-mongodb:8.0.19-7"
+        "pmm.image": "percona/pmm-client:3.6.0"
+        "backup.image": "percona/percona-backup-mongodb:2.12.0"
+        "logcollector.image": "percona/fluentbit:4.0.1-2"
+    "1.23.0":
+      from: "1.22.0"
+      set:
+        "crVersion": "1.23.0"
+        "image": "percona/percona-server-mongodb:8.0.26-11"
+        "pmm.image": "percona/pmm-client:3.8.1"
+        "backup.image": "percona/percona-backup-mongodb:2.15.0"
+        "logcollector.image": "percona/fluentbit:5.0.9-1"
+    "1.23.1":
+      from: "1.23.0"
+      set:
+        "crVersion": "1.23.1"
+        "image": "percona/percona-server-mongodb:8.0.32-14"
+        "pmm.image": "percona/pmm-client:3.9.1"
+        "logcollector.image": "percona/fluentbit:5.1.2-1"
+    "1.24.0":
+      from: "1.23.1"
+      set:
+        "crVersion": "1.24.0"
+        "image": "percona/percona-server-mongodb:8.3.17-5"
+        "pmm.image": "percona/pmm-client:3.11.0"
+        "backup.image": "percona/percona-backup-mongodb:2.17.1"
+        "logcollector.image": "percona/fluentbit:5.2.1-1"
+pg:
+  repository: percona/percona-postgresql-operator
+  releases:
+    "2.4.0":
+      set:
+        "crVersion": "2.4.0"
+        "image": "percona/percona-postgresql-operator:2.4.0-ppg16.3-postgres"
+        "imagePullPolicy": "Always"
+        "postgresVersion": 16
+        "instances[].replicas": 3
+        "instances[].affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution": [{"weight": 1, "podAffinityTerm": {"labelSelector": {"matchLabels": {"postgres-operator.crunchydata.com/data": "postgres"}}, "topologyKey": "kubernetes.io/hostname"}}]
+        "instances[].dataVolumeClaimSpec.accessModes": ["ReadWriteOnce"]
+        "instances[].dataVolumeClaimSpec.resources.requests.storage": "1Gi"
+        "proxy.pgBouncer.replicas": 3
+        "proxy.pgBouncer.image": "percona/percona-postgresql-operator:2.4.0-ppg16.3-pgbouncer1.22.1"
+        "proxy.pgBouncer.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution": [{"weight": 1, "podAffinityTerm": {"labelSelector": {"matchLabels": {"postgres-operator.crunchydata.com/role": "pgbouncer"}}, "topologyKey": "kubernetes.io/hostname"}}]
+        "backups.pgbackrest.image": "percona/percona-postgresql-operator:2.4.0-ppg16.3-pgbackrest2.51-1"
+        "backups.pgbackrest.repoHost.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution": [{"weight": 1, "podAffinityTerm": {"labelSelector": {"matchLabels": {"postgres-operator.crunchydata.com/data": "pgbackrest"}}, "topologyKey": "kubernetes.io/hostname"}}]
+        "pmm.enabled": false
+        "pmm.image": "percona/pmm-client:2.42.0"
+        "pmm.serverHost": "monitoring-service"
+    "2.4.1":
+      from: "2.4.0"
+      set:
+        "crVersion": "2.4.1"
+        "image": "percona/percona-postgresql-operator:2.4.1-ppg16.3-postgres"
+        "proxy.pgBouncer.image": "percona/percona-postgresql-operator:2.4.1-ppg16.3-pgbouncer1.22.1"
+        "backups.pgbackrest.image": "percona/percona-postgresql-operator:2.4.1-ppg16.3-pgbackrest2.51-1"
+    "2.5.0":
+      from: "2.4.1"
+      set:
+        "crVersion": "2.5.0"
+        "image": "percona/percona-postgresql-operator:2.5.0-ppg16.4-postgres"
+        "proxy.pgBouncer.image": "percona/percona-postgresql-operator:2.5.0-ppg16.4-pgbouncer1.23.1"
+        "backups.pgbackrest.image": "percona/percona-postgresql-operator:2.5.0-ppg16.4-pgbackrest2.53-1"
+        "pmm.image": "percona/pmm-client:2.43.1"
+    "2.5.1":
+      from: "2.5.0"
+      set:
+        "crVersion": "2.5.1"
+        "image": "percona/percona-postgresql-operator:2.5.1-ppg16.8-postgres"
+        "proxy.pgBouncer.image": "percona/percona-postgresql-operator:2.5.1-ppg16.8-pgbouncer1.24.0"
+        "backups.pgbackrest.image": "percona/percona-postgresql-operator:2.5.1-ppg16.8-pgbackrest2.54.2"
+        "pmm.image": "percona/pmm-client:2.44.0"
+    "2.6.0":
+      from: "2.5.1"
+      set:
+        "crVersion": "2.6.0"
+        "image": "percona/percona-postgresql-operator:2.6.0-ppg16.8-postgres"
+        "proxy.pgBouncer.image": "percona/percona-postgresql-operator:2.6.0-ppg16.8-pgbouncer1.24.0"
+        "backups.pgbackrest.image": "percona/percona-postgresql-operator:2.6.0-ppg16.8-pgbackrest2.54.2"
+    "2.7.0":
+      from: "2.6.0"
+      set:
+        "crVersion": "2.7.0"
+        "image": "docker.io/percona/percona-postgresql-operator:2.7.0-ppg17.5.2-postgres"
+        "postgresVersion": 17
+        "proxy.pgBouncer.image": "docker.io/percona/percona-pgbouncer:1.24.1"
+        "backups.pgbackrest.image": "docker.io/percona/percona-pgbackrest:2.55.0"
+        "pmm.image": "docker.io/percona/pmm-client:3.2.0"
+    "2.8.0":
+      from: "2.7.0"
+      set:
+        "crVersion": "2.8.0"
+        "image": "docker.io/percona/percona-distribution-postgresql:17.6-1"
+        "proxy.pgBouncer.image": "docker.io/percona/percona-pgbouncer:1.24.1-1"
+        "backups.pgbackrest.image": "docker.io/percona/percona-pgbackrest:2.56.0-1"
+        "pmm.image": "docker.io/percona/pmm-client:3.4.1"
+    "2.8.1":
+      from: "2.8.0"
+      set:
+        "crVersion": "2.8.1"
+        "image": "docker.io/percona/percona-distribution-postgresql:17.7-1"
+        "proxy.pgBouncer.image": "docker.io/percona/percona-pgbouncer:1.25.0-1"
+        "backups.pgbackrest.image": "docker.io/percona/percona-pgbackrest:2.57.0-1"
+        "pmm.image": "docker.io/percona/pmm-client:3.5.0"
+    "2.8.2":
+      from: "2.8.1"
+      set:
+        "crVersion": "2.8.2"
+        "image": "docker.io/percona/percona-distribution-postgresql:17.7-2"
+    "2.9.0":
+      from: "2.8.2"
+      set:
+        "crVersion": "2.9.0"
+        "image": "docker.io/percona/percona-distribution-postgresql:18.3-1"
+        "postgresVersion": 18
+        "proxy.pgBouncer.image": "docker.io/percona/percona-pgbouncer:1.25.1-1"
+        "backups.pgbackrest.image": "docker.io/percona/percona-pgbackrest:2.58.0-1"
+        "pmm.image": "docker.io/percona/pmm-client:3.6.0"
+    "3.0.0":
+      from: "2.9.0"
+      set:
+        "crVersion": "3.0.0"
+        "image": "docker.io/percona/percona-distribution-postgresql:18.3-2"
+        "pmm.image": "docker.io/percona/pmm-client:3.7.1"
+    "3.1.0":
+      from: "3.0.0"
+      set:
+        "crVersion": "3.1.0"
+        "image": "docker.io/percona/percona-distribution-postgresql:18.6.1-1"
+        "proxy.pgBouncer.image": "docker.io/percona/percona-pgbouncer:1.25.2-6"
+        "backups.pgbackrest.image": "docker.io/percona/percona-pgbackrest:2.59.0-1"
+        "pmm.image": "docker.io/percona/pmm-client:3.9.1"
+        "logcollector.enabled": true
+        "logcollector.image": "docker.io/percona/fluentbit:5.1.1-1"
+    "3.1.1":
+      from: "3.1.0"
+      set:
+        "crVersion": "3.1.1"
+        "image": "docker.io/percona/percona-distribution-postgresql:18.7.1-2"
+        "proxy.pgBouncer.image": "docker.io/percona/percona-pgbouncer:1.26.1-2"
+        "backups.pgbackrest.image": "docker.io/percona/percona-pgbackrest:2.60.1-2"
+        "pmm.image": "docker.io/percona/pmm-client:3.11.0"
+        "logcollector.image": "docker.io/percona/fluentbit:5.1.4-2"

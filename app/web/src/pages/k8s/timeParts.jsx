@@ -5,6 +5,7 @@ import { Button, inputCls } from '../../components/ui.jsx'
 import { casesApi } from '../../lib/casesApi.js'
 import { k8sTimeApi } from '../../lib/k8sApi.js'
 import { changeText, count, entryText, markTone } from '../../lib/k8sTime.js'
+import { usePageVisible } from '../../lib/usePolling.jsx'
 
 // Small parts the views of time share (Strip, JournalView, HistoryTab, Compare, Recordings).
 
@@ -169,7 +170,12 @@ export function CopyButton({ text, title = 'Copy' }) {
 }
 
 // Window is a dialog over the page. It closes on Escape and on a press outside it.
-export function Window({ title, sub, onClose, wide, children }) {
+// A page that is left stays mounted: its dialog must not lie over the next one.
+export function Window(props) {
+  return usePageVisible() ? <WindowBox {...props} /> : null
+}
+
+function WindowBox({ title, sub, onClose, wide, children }) {
   const box = useRef(null)
   useEffect(() => {
     const back = document.activeElement

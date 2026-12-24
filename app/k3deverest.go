@@ -308,6 +308,19 @@ func (a *App) installEverest(ctx context.Context, frame designFrame, serverID st
 		cfg.EverestEngines = a.waitEverestEngines(ctx, serverID, dbNS, chosen, deployTimeout(), pr)
 	}
 
+	// ---- a database of the frame's own (k3dcrspec.go); without one, databases are made in the UI ----
+	if k3dHasCRSpec(frame) {
+		pr.phase("Creating the DatabaseCluster", 92)
+		manifest, err := everestDBManifest(cfg.ClusterName, dbNS, frame.K3DCRSpec)
+		if err != nil {
+			return err
+		}
+		if err := ar.applyCR(ctx, dbNS, "databasecluster", frame, manifest); err != nil {
+			return fmt.Errorf("apply the DatabaseCluster: %w", err)
+		}
+		pr.logln("DatabaseCluster " + cfg.ClusterName + " applied into " + dbNS)
+	}
+
 	// ---- the host port, like a PMM node's ----
 	pr.phase("Exposing the Everest UI", 95)
 	if cfg.EverestHostPort > 0 {

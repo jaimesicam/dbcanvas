@@ -1,9 +1,15 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../components/Icons.jsx'
+import { usePageVisible } from '../../lib/usePolling.jsx'
 
 // Sheet is a dialog over the page, for what is opened, used and left: the log line search, a file.
-export default function Sheet({ title, onClose, children }) {
+// A page that is left stays mounted: its dialog must not lie over the next one.
+export default function Sheet(props) {
+  return usePageVisible() ? <SheetBox {...props} /> : null
+}
+
+function SheetBox({ title, onClose, children }) {
   const ref = useRef(null)
   const close = useRef(onClose)
   close.current = onClose

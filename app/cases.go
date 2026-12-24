@@ -74,6 +74,7 @@ const (
 	medClusterDump = "cluster-dump"
 	medK8sStates   = "k8s-states"
 	medOperator    = "operator-pass"
+	medOpSummary   = "operator-summary"
 	medPackets     = "packets"
 	medCore        = "core-dump"
 	medPaste       = "paste"
@@ -96,6 +97,7 @@ var caseMediumInfo = map[string]struct{ Label, Reader, Sees, Blind string }{
 	medClusterDump: {"Cluster dump", "operator-summary", "pods, workloads, custom resources, events, operator decisions", "history beyond the logs it carries"},
 	medK8sStates:   {"Kubernetes recording", "kubernetes-states", "every change of the cluster's objects, who made it, drains, backups, failovers", "inside the containers; what was not watched"},
 	medOperator:    {"Operator pass", "operator-debugger", "what the operator read, decided and sent, and where it waited", "what happened outside that pass"},
+	medOpSummary:   {"Operator Summary", "operator-summary", "what a capture of the cluster says: its problems from cause to consequence, and what happened when", "what the capture does not hold; each problem says so"},
 	medPackets:     {"Packet capture", "packet-inspector", "statements and responses on the wire, retransmits, resets", "TLS payloads; the server's inside"},
 	medCore:        {"Core dump", "core-dump", "every thread's stack at the crash", "anything before"},
 	medPaste:       {"Pasted output", "", "exactly what was asked", "everything else"},
@@ -104,7 +106,7 @@ var caseMediumInfo = map[string]struct{ Label, Reader, Sees, Blind string }{
 
 // caseWholeCluster says whether a medium is about a cluster and not one node of it.
 func caseWholeCluster(medium string) bool {
-	return medium == medClusterDump || medium == medK8sStates || medium == medOperator
+	return medium == medClusterDump || medium == medK8sStates || medium == medOperator || medium == medOpSummary
 }
 
 // ---- the model ----
@@ -380,8 +382,8 @@ type caseUpload struct {
 // caseLink is the way back from an item to the page it came from: a core's view, a moment in
 // Kubernetes States, a pass in the Operator Debugger.
 type caseLink struct {
-	Kind   string `json:"kind"`             // core | k8s | operator
-	Href   string `json:"href,omitempty"`   // k8s, operator: the page's address, "#diagnose/k8s?c=rec:5&at=…"
+	Kind   string `json:"kind"`             // core | k8s | operator | opsummary
+	Href   string `json:"href,omitempty"`   // k8s, operator, opsummary: the page's address, "#diagnose/k8s?c=rec:5&at=…"
 	Core   string `json:"core"`             // the core's id, <stackId>~<nodeId>~<core file>
 	View   string `json:"view,omitempty"`   // overview | waits | sessions | … (the page's tabs)
 	Reader string `json:"reader,omitempty"` // the reader a section came from

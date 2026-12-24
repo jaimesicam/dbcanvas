@@ -51,7 +51,7 @@ export function useFacts(src) {
 
 // ---------------------------------------------------------------- an object
 
-const ICONS = { packets: 'Packet', console: 'Terminal', core: 'CoreDump', edit: 'Pencil', debug: 'Bug', kubectl: 'Copy' }
+const ICONS = { packets: 'Packet', console: 'Terminal', core: 'CoreDump', edit: 'Pencil', debug: 'Bug', kubectl: 'Copy', summary: 'Logs' }
 
 // runHandoff does one of objectHandoffs' rows. It resolves to what to say, '' when the page changes.
 export async function runHandoff(h, { obj, facts, terminals, src = '' }) {
@@ -72,6 +72,9 @@ export async function runHandoff(h, { obj, facts, terminals, src = '' }) {
     sendHandoff(`dbcanvas.k3dPanel.${facts.stackId}/${facts.server}`, JSON.stringify({ tab: h.id === 'edit.cr' ? 'cr' : 'data', ...name }))
     openStackInDesigner(null, facts.stackId, facts.server)
     setTimeout(nudgeHandoff, 50)
+  } else if (kind === 'summary') {
+    sendHandoff('op.dump', JSON.stringify({ id: facts.captureId, obj: name }))
+    go('diagnose/k8s-dump')
   } else if (kind === 'debug') {
     openDebugger(facts, name, { src })
   }

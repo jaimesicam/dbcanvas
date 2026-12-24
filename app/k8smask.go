@@ -147,8 +147,17 @@ func k8sNoSecret(key, v string) bool {
 			return true
 		}
 	}
+	// A field that says which Secret, as pmm.secret does, names it by the custom of its operator.
+	if lk := strings.ToLower(key); (lk == "secret" || strings.HasSuffix(lk, ".secret")) && k8sNamedSecret.MatchString(v) {
+		return true
+	}
+	if strings.EqualFold(key, "encryptionKey") && strings.HasSuffix(v, "-mongodb-encryption-key") {
+		return true // the name the MongoDB operator gives that Secret
+	}
 	return k8sAReference.MatchString(v)
 }
+
+var k8sNamedSecret = regexp.MustCompile(`^[a-z][a-z0-9.\-]*-secrets?$`)
 
 // ---------------------------------------------------------------- text
 
@@ -185,7 +194,7 @@ func k8sMaskText(s string) string {
 	if len(s) < 4 {
 		return s
 	}
-	lower := strings.ToLower(s)
+	lower := k8sLower(s)
 	hit := false
 	for _, h := range k8sTextHints {
 		if strings.Contains(lower, h) {
@@ -207,7 +216,7 @@ func k8sMaskText(s string) string {
 	if has("private key") {
 		s = k8sPEMKey.ReplaceAllString(s, k8sMasked)
 	}
-	if has("://") {
+	if has("://") && has("@") {
 		s = k8sURLCred.ReplaceAllStringFunc(s, func(u string) string {
 			p := k8sURLCred.FindStringSubmatch(u)
 			if k8sAReference.MatchString(p[2]) {
@@ -249,7 +258,7 @@ func k8sMaskText(s string) string {
 	}
 	if has("pass", "pwd", "secret", "token", "key", "cred", "auth") {
 		s = k8sMaskPairs(s, k8sPair, true)
-		if has("-") {
+		if k8sMayFlag(s) {
 			s = k8sMaskPairs(s, k8sFlag, false)
 		}
 	}
@@ -273,6 +282,9 @@ func k8sMaskNamed(re *regexp.Regexp, s string) string {
 // k8sMaskCommands masks what client programs are given on their command line: mysql -pXXX,
 // mongosh -p XXX, valkey-cli -a XXX, curl -u user:XXX, pt-… p=XXX.
 func k8sMaskCommands(s string) string {
+	if !k8sHasAny(k8sLower(s), k8sClients) {
+		return s
+	}
 	at := k8sClient.FindAllStringSubmatchIndex(s, -1)
 	if at == nil {
 		return s
@@ -308,18 +320,180 @@ func k8sMaskCommands(s string) string {
 	return s
 }
 
+// ---------------------------------------------------------------- the same rules, sooner
+//
+// Most of a log's lines have a word like "key" somewhere, and an expression that begins with a run of
+// letters tries every letter of the line. A match has to hold one of a few words, so the search goes
+// from word to word instead, and tries the expression there only. TestK8sMaskSameAsSlow holds it to the
+// plain way.
+
+var (
+	k8sClients    = []string{"mysql", "mariadb", "mariabackup", "xtrabackup", "innobackupex", "mongo", "sshpass", "curl", "pt-", "redis-", "valkey-"}
+	k8sPairHints  = []string{"pass", "pwd", "secret", "token", "key", "cred", "auth"}
+	k8sGoneWords  = regexp.MustCompile(`^(?:secrets?|configmaps?) \\*"[\w.\-/]+\\*" (?:not found|is forbidden)`)
+	k8sPairHere   = regexp.MustCompile("^" + strings.Replace(k8sPair.String(), "(?i)", "(?i:", 1) + ")")
+	k8sPairName   = k8sCharSet(true, "./-")
+	k8sPairTail   = k8sCharSet(true, "./-[]\\\"' \t:=>")
+	k8sFoldedSign = []string{"\u212a", "\u017f"} // to a regular expression without case these are a k and an s
+)
+
+func k8sCharSet(word bool, more string) (t [256]bool) {
+	for c := range 256 {
+		b := byte(c)
+		t[c] = word && (b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z') || strings.IndexByte(more, b) >= 0
+	}
+	return t
+}
+
+func k8sHasAny(s string, l []string) bool {
+	for _, x := range l {
+		if strings.Contains(s, x) {
+			return true
+		}
+	}
+	return false
+}
+
+// k8sLower is a text in small letters with every byte in its place, but for the two signs above.
+func k8sLower(s string) string {
+	up := false
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 && k8sHasAny(s, k8sFoldedSign) {
+			return strings.ReplaceAll(strings.ToLower(s), "\u017f", "s")
+		}
+		up = up || s[i] >= 'A' && s[i] <= 'Z'
+		if s[i] >= 0x80 {
+			break
+		}
+	}
+	if !up && !strings.ContainsAny(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+		return s
+	}
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
+// k8sMayFlag: k8sFlag needs a dash that begins a word.
+func k8sMayFlag(s string) bool {
+	for i := 0; ; i++ {
+		j := strings.IndexByte(s[i:], '-')
+		if j < 0 {
+			return false
+		}
+		if i += j; i == 0 || strings.IndexByte(" \t\n\r\f\v\"'", s[i-1]) >= 0 {
+			return true
+		}
+	}
+}
+
+// k8sJump goes through a text from one of the words to the next.
+type k8sJump struct {
+	s, low string
+	hints  []string
+	next   []int // where each word stands next; -1 where it does not any more
+}
+
+// k8sJumpIn is nil for a text with one of the two signs: there the plain way is taken.
+func k8sJumpIn(s string, hints []string) *k8sJump {
+	low := k8sLower(s)
+	if len(low) != len(s) || k8sHasAny(s, k8sFoldedSign) {
+		return nil
+	}
+	j := &k8sJump{s: s, low: low, hints: hints, next: make([]int, len(hints))}
+	for i, h := range hints {
+		j.next[i] = strings.Index(low, h)
+	}
+	return j
+}
+
+// find is what re.FindStringSubmatchIndex(s[pos:]) gives, for an expression that is a run of the
+// characters in name with one of the words in it, and then something. here is that expression, held
+// to the start of the text; it reads no further than the characters in tail, where that is given.
+func (j *k8sJump) find(here *regexp.Regexp, name, tail *[256]bool, pos int) []int {
+	for at := pos; ; {
+		h := -1
+		for i, n := range j.next {
+			if n >= 0 && n < at {
+				if n = strings.Index(j.low[at:], j.hints[i]); n >= 0 {
+					n += at
+				}
+				j.next[i] = n
+			}
+			if n >= 0 && (h < 0 || n < h) {
+				h = n
+			}
+		}
+		if h < 0 {
+			return nil
+		}
+		from, to := h, h
+		for from > at && name[j.s[from-1]] {
+			from--
+		}
+		for to < len(j.s) && name[j.s[to]] {
+			to++
+		}
+		end := len(j.s)
+		if tail != nil {
+			for end = to; end < len(j.s) && tail[j.s[end]]; {
+				end++
+			}
+		}
+		if m := here.FindStringSubmatchIndex(j.s[from:end]); m != nil {
+			for i := range m {
+				if m[i] >= 0 {
+					m[i] += from - pos
+				}
+			}
+			return m
+		}
+		at = to
+	}
+}
+
+// k8sSaysGone: the words behind the colon are the kubelet's, not a value. A YAML file may break its line
+// after the first of them.
+func k8sSaysGone(s string, ks, vs int) bool {
+	if k8sGoneWords.MatchString(s[vs:min(len(s), vs+400)]) {
+		return true
+	}
+	line, _, _ := strings.Cut(s[vs:min(len(s), vs+20)], "\n")
+	word := strings.TrimSpace(line)
+	return (word == "secret" || word == "configmap") && strings.Contains(s[max(0, ks-12):ks], `volume "`)
+}
+
 // k8sMaskPairs masks the value after each name re finds, when the name holds a secret.
 func k8sMaskPairs(s string, re *regexp.Regexp, pair bool) string {
 	var out strings.Builder
 	done := 0
+	var jump *k8sJump
+	if pair {
+		jump = k8sJumpIn(s, k8sPairHints)
+	}
 	for pos := 0; pos < len(s); {
-		m := re.FindStringSubmatchIndex(s[pos:])
+		var m []int
+		if jump != nil {
+			m = jump.find(k8sPairHere, &k8sPairName, &k8sPairTail, pos)
+		} else {
+			m = re.FindStringSubmatchIndex(s[pos:])
+		}
 		if m == nil {
 			break
 		}
 		key, vs := s[pos+m[2]:pos+m[3]], pos+m[1]
 		ks := pos + m[2]
 		if !k8sHoldsSecret(strings.TrimLeft(key, "-/.")) {
+			pos = vs
+			continue
+		}
+		// The kubelet's own words behind a volume that is named after its Secret:
+		// failed for volume "encryption-key" : secret "encryption-key" not found
+		if pair && k8sSaysGone(s, ks, vs) {
 			pos = vs
 			continue
 		}

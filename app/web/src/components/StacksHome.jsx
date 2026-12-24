@@ -2,7 +2,7 @@ import { Icon } from './Icons.jsx'
 import { StatusPill as SharedPill } from './StatusPill.jsx'
 import { sparkPath, lifeText, SOON_FRAC } from '../lib/stacksHome.js'
 import { fmtBytes } from '../lib/dashApi.js'
-import { notifStack } from '../lib/notifApi.js'
+import { notifDump, notifStack, openNotifDump } from '../lib/notifApi.js'
 import { Time } from '../lib/time.js'
 
 // StacksHome.jsx — the parts of the Stacks home page that draw one thing each: a status pill,
@@ -155,11 +155,12 @@ export function ActivityCard({ items, onOpen }) {
           {items.slice(0, 6).map((n) => {
             const [bg, fg, Ico] = ACT_TONE[n.severity] || ACT_TONE.info
             const stackId = notifStack(n)
-            const Row = stackId ? 'button' : 'div'
+            const opens = !!stackId || notifDump(n) > 0
+            const Row = opens ? 'button' : 'div'
             return (
               <li key={n.id} className="border-t first:border-t-0">
-                <Row {...(stackId ? { type: 'button', onClick: () => onOpen(stackId) } : {})}
-                  className={`flex w-full gap-2.5 py-2 text-left ${stackId ? '-mx-1.5 rounded-lg px-1.5 hover:bg-surface2' : ''}`}>
+                <Row {...(opens ? { type: 'button', onClick: () => { if (!openNotifDump(n)) onOpen(stackId) } } : {})}
+                  className={`flex w-full gap-2.5 py-2 text-left ${opens ? '-mx-1.5 rounded-lg px-1.5 hover:bg-surface2' : ''}`}>
                   <span aria-hidden="true" className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg ${bg} ${fg}`}><Ico size={13} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12.5px]">{n.title}</span>

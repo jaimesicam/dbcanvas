@@ -73,6 +73,8 @@ var paramDocByPrefix = map[string]map[string]string{
 	"/api/cases":                {"cid": "The case's numeric id.", "iid": "An evidence item's id within the case, as the case lists it."},
 	"/api/share/sessions": {"sid": "The shared session's numeric id.", "gid": "A guest's numeric id within the session.",
 		"tid": "A shared terminal's id within the session."},
+	"/api/opsummary/when":       {"wid": "A condition's numeric id, as GET /api/opsummary/when lists it."},
+	"/api/opsummary/runs":       {"rid": "A series of captures: its numeric id, as GET /api/opsummary/runs lists it."},
 	"/api/k8sstates/recordings": {"rid": "A kept recording's numeric id, as GET /api/k8sstates/recordings lists it."},
 	"/api/share/recordings":     {"rid": "A session recording's numeric id."},
 	"/api/gdb/cores": {"core": "A core: its `id` from GET /api/gdb/cores, <stackId>~<nodeId>~<core file name> (or the same with ':'), naming the analysis client's stack and node and the file in its /coredumps; an uploaded core no analysis client mounts yet is upload~<upload id>~<core file> (Analyse takes it).",

@@ -1,0 +1,294 @@
+# What each release of an operator needs of the API server: the rules of the Role that the release
+# itself brings (deploy/rbac.yaml, in deploy/bundle.yaml), as they were read from captures of clusters
+# where that release was installed from its own bundle. opsrbac.go compares the operator's roles in a
+# capture with them. A release that is not here gets no judgement.
+#
+# To add one: take a capture of a cluster with that release installed from its bundle, and run
+#   OPS_RBAC_FROM=<archive.tar.gz> go test -run OpsSecurityRBACWrite -v .
+# It prints the entry. Put it under releases:, name the source, and leave the rest as it is.
+releases:
+- operator: pxc
+  release: 1.20.0
+  source: the Role in testdata/cluster-dump-pxc.tar.gz
+  rules:
+  - {apiGroups: [pxc.percona.com], resources: [perconaxtradbclusters, perconaxtradbclusters/status, perconaxtradbclusterbackups, perconaxtradbclusterbackups/status, perconaxtradbclusterrestores, perconaxtradbclusterrestores/status, perconaxtradbclusterrestores/finalizers], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [""], resources: [pods, pods/exec, pods/log, configmaps, services, persistentvolumeclaims, secrets], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [apps], resources: [deployments, replicasets, statefulsets], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [batch], resources: [jobs, cronjobs], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [policy], resources: [poddisruptionbudgets], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [events.k8s.io, ""], resources: [events], verbs: [create, patch, get, list, watch]}
+  - {apiGroups: [certmanager.k8s.io, cert-manager.io], resources: [issuers, certificates, certificates/status], verbs: [get, list, watch, create, update, patch, delete, deletecollection]}
+- operator: ps
+  release: 1.3.0
+  source: the Roles in a capture of 2026-12-23 (osps-healthy)
+  rules:
+  - {apiGroups: [""], resources: [configmaps, persistentvolumeclaims, secrets, serviceaccounts, services], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [""], resources: [pods, pods/exec], verbs: [create, delete, deletecollection, get, list, patch, update, watch]}
+  - {apiGroups: ["", events.k8s.io], resources: [events], verbs: [create, get, list, patch, watch]}
+  - {apiGroups: [apps], resources: [deployments, statefulsets], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [batch], resources: [jobs], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [cert-manager.io, certmanager.k8s.io], resources: [certificates, issuers], verbs: [create, delete, deletecollection, get, list, patch, update, watch]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [policy], resources: [poddisruptionbudgets, poddisruptionbudgets/finalizers], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [ps.percona.com], resources: [perconaservermysqlbackups, perconaservermysqlbackups/finalizers, perconaservermysqlbackups/status, perconaservermysqlclustersets, perconaservermysqlclustersets/finalizers, perconaservermysqlclustersets/status, perconaservermysqlrestores, perconaservermysqlrestores/finalizers, perconaservermysqlrestores/status, perconaservermysqls, perconaservermysqls/finalizers, perconaservermysqls/status], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [rbac.authorization.k8s.io], resources: [rolebindings, roles], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [""], resources: [configmaps], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [""], resources: [events], verbs: [create, patch]}
+- operator: psmdb
+  release: 1.23.0
+  source: the Role in testdata/cluster-dump-psmdb.tar.gz
+  rules:
+  - {apiGroups: [psmdb.percona.com], resources: [perconaservermongodbs, perconaservermongodbs/status, perconaservermongodbs/finalizers, perconaservermongodbbackups, perconaservermongodbbackups/status, perconaservermongodbbackups/finalizers, perconaservermongodbclustersyncs, perconaservermongodbclustersyncs/status, perconaservermongodbclustersyncs/finalizers, perconaservermongodbrestores, perconaservermongodbrestores/status, perconaservermongodbrestores/finalizers], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [""], resources: [pods, pods/exec, services, persistentvolumeclaims, secrets, configmaps], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [apps], resources: [deployments, replicasets, statefulsets], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [batch], resources: [cronjobs], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [policy], resources: [poddisruptionbudgets], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [events.k8s.io, ""], resources: [events], verbs: [get, list, watch, create, patch]}
+  - {apiGroups: [certmanager.k8s.io, cert-manager.io], resources: [issuers, certificates, certificaterequests], verbs: [get, list, watch, create, update, patch, delete, deletecollection]}
+  - {apiGroups: [net.gke.io, multicluster.x-k8s.io], resources: [serviceexports, serviceimports], verbs: [get, list, watch, create, update, patch, delete, deletecollection]}
+  - {apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshots], verbs: [get, list, watch, create, delete]}
+- operator: psmdb
+  release: 1.23.1
+  source: the Role in a capture of 2026-12-23 (ospsmdb-healthy)
+  rules:
+  - {apiGroups: [psmdb.percona.com], resources: [perconaservermongodbs, perconaservermongodbs/status, perconaservermongodbs/finalizers, perconaservermongodbbackups, perconaservermongodbbackups/status, perconaservermongodbbackups/finalizers, perconaservermongodbclustersyncs, perconaservermongodbclustersyncs/status, perconaservermongodbclustersyncs/finalizers, perconaservermongodbrestores, perconaservermongodbrestores/status, perconaservermongodbrestores/finalizers], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [""], resources: [pods, pods/exec, services, persistentvolumeclaims, secrets, configmaps], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [apps], resources: [deployments, replicasets, statefulsets], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [batch], resources: [cronjobs], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [policy], resources: [poddisruptionbudgets], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, list, watch, create, update, patch, delete]}
+  - {apiGroups: [events.k8s.io, ""], resources: [events], verbs: [get, list, watch, create, patch]}
+  - {apiGroups: [certmanager.k8s.io, cert-manager.io], resources: [issuers, certificates, certificaterequests], verbs: [get, list, watch, create, update, patch, delete, deletecollection]}
+  - {apiGroups: [net.gke.io, multicluster.x-k8s.io], resources: [serviceexports, serviceimports], verbs: [get, list, watch, create, update, patch, delete, deletecollection]}
+  - {apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshots], verbs: [get, list, watch, create, delete]}
+- operator: pg
+  release: 3.0.0
+  source: the Role in testdata/cluster-dump-pg.tar.gz
+  rules:
+  - {apiGroups: [""], resources: [configmaps, pods, secrets, serviceaccounts, services], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [""], resources: [endpoints], verbs: [create, delete, deletecollection, get, list, patch, watch]}
+  - {apiGroups: [""], resources: [endpoints/restricted, pods/exec, services], verbs: [create]}
+  - {apiGroups: [""], resources: [events], verbs: [create, patch]}
+  - {apiGroups: [""], resources: [persistentvolumeclaims], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [apps], resources: [deployments, replicasets, statefulsets], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [batch], resources: [cronjobs], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [batch], resources: [jobs], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [cert-manager.io, certmanager.k8s.io], resources: [certificaterequests, certificates, issuers], verbs: [create, delete, deletecollection, get, list, patch, update, watch]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [create, delete, get, list, update, watch]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgbackups], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgbackups/finalizers, perconapgclusters/status, perconapgrestores/finalizers, perconapgrestores/status, perconapgupgrades/finalizers, perconapgupgrades/status], verbs: [patch, update]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgbackups/status], verbs: [create, patch, update]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgclusters, perconapgupgrades], verbs: [create, get, list, patch, update, watch]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgclusters/finalizers], verbs: [update]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgrestores], verbs: [create, get, list, patch, watch]}
+  - {apiGroups: [policy], resources: [poddisruptionbudgets], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [postgres-operator.crunchydata.com], resources: [pgupgrades, postgresclusters], verbs: [get, list, watch]}
+  - {apiGroups: [rbac.authorization.k8s.io], resources: [rolebindings, roles], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshots], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [crunchybridgeclusters], verbs: [get, list, patch, update, watch]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [crunchybridgeclusters/finalizers, crunchybridgeclusters/status], verbs: [patch, update]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [pgadmins], verbs: [get, list, watch]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [pgadmins/finalizers, pgupgrades/finalizers, postgresclusters/finalizers], verbs: [update]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [pgadmins/status, pgupgrades/status], verbs: [patch]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [pgupgrades, postgresclusters], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [postgresclusters/status], verbs: [create, patch, update]}
+- operator: pg
+  release: 3.1.1
+  source: the Role in a capture of 2026-12-23 (ospg-healthy)
+  rules:
+  - {apiGroups: [""], resources: [configmaps, persistentvolumeclaims, services], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [""], resources: [endpoints], verbs: [create, delete, deletecollection, get, list, patch, watch]}
+  - {apiGroups: [""], resources: [endpoints/restricted, pods/exec, services], verbs: [create]}
+  - {apiGroups: [""], resources: [events], verbs: [create, patch]}
+  - {apiGroups: [""], resources: [pods, secrets, serviceaccounts], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [apps], resources: [deployments, replicasets], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [apps], resources: [statefulsets], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [batch], resources: [cronjobs], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [batch], resources: [jobs], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [cert-manager.io, certmanager.k8s.io], resources: [certificaterequests, certificates, issuers], verbs: [create, delete, deletecollection, get, list, patch, update, watch]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [create, delete, get, list, update, watch]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgbackups], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgbackups/finalizers, perconapgclusters/status, perconapgrestores/finalizers, perconapgrestores/status, perconapgupgrades/finalizers, perconapgupgrades/status], verbs: [patch, update]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgbackups/status], verbs: [create, patch, update]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgclusters, perconapgupgrades], verbs: [create, get, list, patch, update, watch]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgclusters/finalizers], verbs: [update]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgrestores], verbs: [create, get, list, patch, watch]}
+  - {apiGroups: [policy], resources: [poddisruptionbudgets], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [postgres-operator.crunchydata.com], resources: [pgupgrades, postgresclusters], verbs: [get, list, watch]}
+  - {apiGroups: [rbac.authorization.k8s.io], resources: [rolebindings, roles], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshots], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [crunchybridgeclusters], verbs: [get, list, patch, update, watch]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [crunchybridgeclusters/finalizers, crunchybridgeclusters/status], verbs: [patch, update]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [pgadmins], verbs: [get, list, watch]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [pgadmins/finalizers, pgupgrades/finalizers, postgresclusters/finalizers], verbs: [update]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [pgadmins/status, pgupgrades/status], verbs: [patch]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [pgupgrades, postgresclusters], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [upstream.pgv2.percona.com], resources: [postgresclusters/status], verbs: [create, patch, update]}
+- operator: cnpg
+  release: 1.31.0
+  source: the ClusterRole in a capture of 2026-12-23 (oscnpg-healthy)
+  rules:
+  - {apiGroups: [""], resources: [nodes], verbs: [get, list, watch]}
+  - {apiGroups: [admissionregistration.k8s.io], resources: [mutatingwebhookconfigurations, validatingwebhookconfigurations], verbs: [get, patch]}
+  - {apiGroups: [postgresql.cnpg.io], resources: [clusterimagecatalogs], verbs: [get, list, watch]}
+  - {apiGroups: [""], resources: [configmaps, secrets, services], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [""], resources: [configmaps/status, secrets/status], verbs: [get, patch, update]}
+  - {apiGroups: [""], resources: [events], verbs: [create, patch]}
+  - {apiGroups: [""], resources: [persistentvolumeclaims, pods, pods/exec], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [""], resources: [pods/resize], verbs: [patch]}
+  - {apiGroups: [""], resources: [pods/status], verbs: [get]}
+  - {apiGroups: [""], resources: [serviceaccounts], verbs: [create, get, list, patch, update, watch]}
+  - {apiGroups: [apps], resources: [deployments], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [batch], resources: [jobs], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [create, delete, get, list, update, watch]}
+  - {apiGroups: [discovery.k8s.io], resources: [endpointslices], verbs: [get, list, watch]}
+  - {apiGroups: [monitoring.coreos.com], resources: [podmonitors], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [policy], resources: [poddisruptionbudgets], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [postgresql.cnpg.io], resources: [backups, clusters, databaseroles, databases, poolers, publications, scheduledbackups, subscriptions], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [postgresql.cnpg.io], resources: [failoverquorums], verbs: [create, delete, get, list, watch]}
+  - {apiGroups: [postgresql.cnpg.io], resources: [backups/status, databases/status, publications/status, scheduledbackups/status, subscriptions/status], verbs: [get, patch, update]}
+  - {apiGroups: [postgresql.cnpg.io], resources: [imagecatalogs], verbs: [get, list, watch]}
+  - {apiGroups: [postgresql.cnpg.io], resources: [clusters/finalizers, databaseroles/finalizers, poolers/finalizers], verbs: [update]}
+  - {apiGroups: [postgresql.cnpg.io], resources: [clusters/status, databaseroles/status, poolers/status, failoverquorums/status], verbs: [get, patch, update, watch]}
+  - {apiGroups: [rbac.authorization.k8s.io], resources: [rolebindings, roles], verbs: [create, get, list, patch, update, watch]}
+  - {apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshots], verbs: [create, get, list, patch, watch]}
+- operator: pgo
+  release: 6.0.4
+  source: the ClusterRole in a capture of 2026-12-23 (ospgo-healthy)
+  rules:
+  - {apiGroups: [""], resources: [configmaps, persistentvolumeclaims, secrets, serviceaccounts, services], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [""], resources: [endpoints], verbs: [create, delete, deletecollection, get, list, patch, watch]}
+  - {apiGroups: [""], resources: [endpoints/restricted, pods/exec], verbs: [create]}
+  - {apiGroups: [""], resources: [events], verbs: [create, patch]}
+  - {apiGroups: [""], resources: [pods], verbs: [delete, get, list, patch, watch]}
+  - {apiGroups: [apps], resources: [deployments, statefulsets], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [authentication.k8s.io], resources: [tokenreviews], verbs: [create]}
+  - {apiGroups: [authorization.k8s.io], resources: [subjectaccessreviews], verbs: [create]}
+  - {apiGroups: [batch], resources: [cronjobs, jobs], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [create, get, update, watch]}
+  - {apiGroups: [policy], resources: [poddisruptionbudgets], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [postgres-operator.crunchydata.com], resources: [pgadmins, pgupgrades], verbs: [get, list, watch]}
+  - {apiGroups: [postgres-operator.crunchydata.com], resources: [pgadmins/finalizers, pgupgrades/finalizers, postgresclusters/finalizers], verbs: [update]}
+  - {apiGroups: [postgres-operator.crunchydata.com], resources: [pgadmins/status, pgupgrades/status, postgresclusters/status], verbs: [patch]}
+  - {apiGroups: [postgres-operator.crunchydata.com], resources: [postgresclusters], verbs: [get, list, patch, watch]}
+  - {apiGroups: [rbac.authorization.k8s.io], resources: [rolebindings, roles], verbs: [create, delete, get, list, patch, watch]}
+  - {apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshots], verbs: [create, delete, get, list, patch, watch]}
+- operator: everest
+  release: 1.18.0
+  source: the ClusterRole in a capture of 2026-12-23 (osev-healthy)
+  rules:
+  - {apiGroups: [""], resources: [namespaces, persistentvolumeclaims, services], verbs: [get, list, watch]}
+  - {apiGroups: [""], resources: [pods], verbs: [delete, get, list, watch]}
+  - {apiGroups: [""], resources: [secrets, serviceaccounts], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [apiextensions.k8s.io], resources: [customresourcedefinitions], verbs: [get, list, watch]}
+  - {apiGroups: [apps], resources: [deployments, statefulsets], verbs: [get, list, watch]}
+  - {apiGroups: [batch], resources: [jobs], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [enginefeatures.everest.percona.com], resources: [splithorizondnsconfigs], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [enginefeatures.everest.percona.com], resources: [splithorizondnsconfigs/finalizers], verbs: [update]}
+  - {apiGroups: [enginefeatures.everest.percona.com], resources: [splithorizondnsconfigs/status], verbs: [get, patch, update]}
+  - {apiGroups: [everest.percona.com], resources: [backupstorages, databaseclusterbackups, databaseclusterrestores, databaseclusters, databaseengines, dataimportjobs, loadbalancerconfigs, monitoringconfigs, podschedulingpolicies], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [everest.percona.com], resources: [backupstorages/finalizers, databaseclusterbackups/finalizers, databaseclusterrestores/finalizers, databaseclusters/finalizers, databaseengines/finalizers, dataimportjobs/finalizers, monitoringconfigs/finalizers], verbs: [update]}
+  - {apiGroups: [everest.percona.com], resources: [backupstorages/status, databaseclusterbackups/status, databaseclusterrestores/status, databaseclusters/status, databaseengines/status, dataimportjobs/status, loadbalancerconfigs/status, monitoringconfigs/status, podschedulingpolicies/status], verbs: [get, patch, update]}
+  - {apiGroups: [everest.percona.com], resources: [dataimporters], verbs: [get, list, watch]}
+  - {apiGroups: [operator.victoriametrics.com], resources: [vmagents], verbs: [create, delete, get, list, update, watch]}
+  - {apiGroups: [operators.coreos.com], resources: [clusterserviceversions, installplans], verbs: [get, list, update, watch]}
+  - {apiGroups: [operators.coreos.com], resources: [subscriptions], verbs: [get, list, watch]}
+  - {apiGroups: [pgv2.percona.com], resources: [perconapgbackups, perconapgclusters, perconapgrestores], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [psmdb.percona.com], resources: [perconaservermongodbbackups, perconaservermongodbrestores, perconaservermongodbs], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [pxc.percona.com], resources: [perconaxtradbclusterbackups, perconaxtradbclusterrestores, perconaxtradbclusters], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [rbac.authorization.k8s.io], resources: [clusterrolebindings, rolebindings], verbs: [create, delete, get, list, patch, update, watch]}
+  - {apiGroups: [rbac.authorization.k8s.io], resources: [clusterroles, roles], verbs: [create, delete, escalate, bind, get, list, patch, update, watch]}
+  - {apiGroups: [storage.k8s.io], resources: [storageclasses], verbs: [get, list, watch]}
+  - {apiGroups: [authentication.k8s.io], resources: [tokenreviews], verbs: [create]}
+  - {apiGroups: [authorization.k8s.io], resources: [subjectaccessreviews], verbs: [create]}
+  - {apiGroups: [""], resources: [configmaps], verbs: [get, list, watch, create, update, delete, patch]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, list, watch, create, update, delete, patch]}
+  - {apiGroups: [""], resources: [events], verbs: [create, patch]}
+
+# API groups that only some clusters need.
+optional:
+- {group: cert-manager.io, when: "only where cert-manager makes the certificates"}
+- {group: certmanager.k8s.io, when: "only with a cert-manager older than 0.11"}
+- {group: snapshot.storage.k8s.io, when: "only for backups by volume snapshot"}
+- {group: monitoring.coreos.com, when: "only where the Prometheus operator watches the pods"}
+- {group: net.gke.io, when: "only for a MongoDB cluster across several Kubernetes clusters"}
+- {group: multicluster.x-k8s.io, when: "only for a MongoDB cluster across several Kubernetes clusters"}
+
+# What stops working without a resource. The first that matches holds; * stands for a part of a name.
+breaks:
+- {resource: pods/exec, text: "It cannot run commands inside the database pods, which it does to set users up and to look at the database."}
+- {resource: pods/log, text: "It cannot read a pod's log."}
+- {resource: pods, text: "It cannot see or restart the database pods."}
+- {resource: secrets, text: "It cannot read or make the Secrets with passwords and certificates, so a cluster does not come up."}
+- {resource: configmaps, text: "It cannot write the database's configuration."}
+- {resource: services, text: "It cannot make the Services by which clients connect."}
+- {resource: endpoints, text: "Patroni's leader is kept in Endpoints: a primary cannot be chosen."}
+- {resource: endpoints/restricted, text: "It cannot write the Endpoints that lead to the primary on OpenShift."}
+- {resource: persistentvolumeclaims, text: "It cannot make or grow the volumes of the database."}
+- {resource: serviceaccounts, text: "It cannot make the accounts that the database pods run under."}
+- {resource: roles, text: "It cannot give the database pods the permissions they need."}
+- {resource: rolebindings, text: "It cannot give the database pods the permissions they need."}
+- {resource: statefulsets, text: "It cannot make or change the database's pods."}
+- {resource: replicasets, text: "It cannot follow its own rollouts."}
+- {resource: deployments, text: "It cannot make or change what runs beside the database: proxies and collectors."}
+- {resource: jobs, text: "Backups and restores cannot start."}
+- {resource: cronjobs, text: "Scheduled backups cannot be set up."}
+- {resource: poddisruptionbudgets, text: "The database is not guarded while nodes are drained."}
+- {resource: poddisruptionbudgets/finalizers, text: "The database is not guarded while nodes are drained."}
+- {resource: leases, text: "The operator cannot take the lease that makes it the active one, and does nothing."}
+- {resource: events, text: "It cannot write events, so what it does is seen in its log only."}
+- {resource: certificates, text: "It cannot ask cert-manager for certificates."}
+- {resource: certificates/status, text: "It cannot ask cert-manager to renew a certificate."}
+- {resource: certificaterequests, text: "It cannot follow what it asked cert-manager for."}
+- {resource: issuers, text: "It cannot set up who signs the certificates."}
+- {resource: volumesnapshots, text: "Backups by volume snapshot do not work."}
+- {resource: serviceexports, text: "Members in other Kubernetes clusters cannot reach this one."}
+- {resource: serviceimports, text: "Members in other Kubernetes clusters cannot be reached."}
+- {resource: "*backups*", text: "Backups asked for are not taken or not reported."}
+- {resource: "*restores*", text: "Restores asked for are not carried out or not reported."}
+- {resource: namespaces, text: "It cannot see which namespaces hold databases."}
+- {resource: customresourcedefinitions, text: "It cannot see which database operators are installed."}
+- {resource: splithorizondnsconfigs, text: "Split-horizon DNS for MongoDB cannot be set up."}
+- {resource: backupstorages, text: "Backup storages cannot be read, so backups cannot be taken."}
+- {resource: databaseclusters, text: "It cannot read the custom resource it works for, so changes to it do nothing."}
+- {resource: databaseengines, text: "It cannot see which database versions are on offer, or install an engine's upgrade."}
+- {resource: dataimportjobs, text: "Imports of data asked for are not carried out."}
+- {resource: dataimporters, text: "Imports of data asked for are not carried out."}
+- {resource: loadbalancerconfigs, text: "Settings of load balancers are not passed on to the databases."}
+- {resource: monitoringconfigs, text: "Monitoring cannot be set up for the databases."}
+- {resource: podschedulingpolicies, text: "Scheduling policies are not passed on to the databases."}
+- {resource: vmagents, text: "The cluster's own metrics are not collected."}
+- {resource: clusterserviceversions, text: "It cannot follow or upgrade the database operators that OLM installs."}
+- {resource: installplans, text: "It cannot follow or upgrade the database operators that OLM installs."}
+- {resource: subscriptions, group: operators.coreos.com, text: "It cannot follow or upgrade the database operators that OLM installs."}
+- {resource: clusterroles, text: "It cannot give the database pods the permissions they need."}
+- {resource: clusterrolebindings, text: "It cannot give the database pods the permissions they need."}
+- {resource: storageclasses, text: "It cannot see whether a volume can be made larger."}
+- {resource: "*imagecatalogs", text: "Clusters that take their image from a catalog cannot start or be upgraded."}
+- {resource: mutatingwebhookconfigurations, text: "It cannot put its certificate into its webhook, so changes to a cluster are refused by the API server."}
+- {resource: validatingwebhookconfigurations, text: "It cannot put its certificate into its webhook, so changes to a cluster are refused by the API server."}
+- {resource: nodes, text: "It cannot see that a node is being drained, so the primary is not moved away first."}
+- {resource: pods/resize, text: "It cannot change a running pod's resources; the pod is recreated instead."}
+- {resource: endpointslices, text: "It cannot see which pods a Service leads to."}
+- {resource: podmonitors, text: "It cannot set up the scraping of metrics."}
+- {resource: tokenreviews, text: "It cannot check who asks for its metrics."}
+- {resource: subjectaccessreviews, text: "It cannot check who may read its metrics."}
+- {resource: databaseroles, text: "Roles declared as resources are not made in the database."}
+- {resource: databases, text: "Databases declared as resources are not made."}
+- {resource: poolers, text: "PgBouncer cannot be set up or changed."}
+- {resource: publications, text: "Logical replication declared as resources is not set up."}
+- {resource: subscriptions, text: "Logical replication declared as resources is not set up."}
+- {resource: failoverquorums, text: "It cannot tell whether a failover would lose data, so it does not fail over by quorum."}
+- {resource: clusters, text: "It cannot read the custom resource it works for, so changes to it do nothing."}
+- {resource: "*/status", text: "It cannot write back how the resource stands."}
+- {resource: "*/finalizers", text: "It cannot clean up when the resource is deleted."}
+- {resource: "*upgrades*", text: "Major upgrades asked for are not carried out."}
+- {resource: "*clustersyncs*", text: "Syncing with another cluster does not work."}
+- {resource: "*clustersets*", text: "Replication between clusters does not work."}
+- {resource: pgadmins, text: "pgAdmin cannot be set up."}
+- {resource: crunchybridgeclusters, text: "Crunchy Bridge clusters cannot be followed."}
+- {resource: "percona*", text: "It cannot read the custom resource it works for, so changes to it do nothing."}
+- {resource: postgresclusters, text: "It cannot keep the PostgreSQL cluster below the custom resource, so nothing is made."}

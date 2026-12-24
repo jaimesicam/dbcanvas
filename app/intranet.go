@@ -928,6 +928,12 @@ type designFrame struct {
 	// K3DStorageGB is the database volume size each pod gets (PXC/PS/PSMDB/PG), in GiB;
 	// 0 keeps the operator's cr.yaml default.
 	K3DStorageGB int `json:"k3dStorageGb"`
+	// K3DCRSpec is the custom resource's whole spec, in place of the one the operator's cr.yaml
+	// ships; on OpenEverest, the DatabaseCluster to create. See k3dcrspec.go.
+	K3DCRSpec json.RawMessage `json:"k3dCrSpec,omitempty"`
+	// K3DCopyOf says which cluster of which capture this one was built as a copy of (opscopy.go).
+	// It is recorded on the deployed cluster, and only such a cluster takes "Make it happen".
+	K3DCopyOf string `json:"k3dCopyOf,omitempty"`
 
 	// Kubeadm cluster frame config (Type=="kubeadm"): Kubernetes built with kubeadm on Ubuntu
 	// 24.04 nodes DBCanvas creates itself. The first member by label is the control plane and

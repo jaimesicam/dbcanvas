@@ -159,6 +159,7 @@ func runServer(o serveOpts) error {
 	app.startPagerPanicSync()
 	app.startClusterCadetSync()
 	go app.k8sAlarmsLoop(context.Background()) // clusters somebody waits on are watched again
+	go app.opsArchiveLoop(nil)                 // kept captures: the trash, the retention setting, series
 	// Turns deep performance_schema instrumentation off when its time is up (activitydeep.go).
 	app.startDeepReverter()
 	// Flushes buffered token last-used stamps and reaps long-dead tokens.

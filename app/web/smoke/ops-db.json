@@ -1,0 +1,1593 @@
+{
+ "down": {
+  "cluster": "default/PerconaXtraDBCluster/k3d-00",
+  "engine": "pxc",
+  "title": "Percona XtraDB Cluster k3d-00",
+  "lead": "Every member has stopped, and each of them waits to be told which one starts the cluster.",
+  "members": [
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "k3d-00-pxc-0",
+     "uid": "9d8818e7-2f11-4a95-a1b8-49c938787a06"
+    },
+    "name": "k3d-00-pxc-0",
+    "role": "member",
+    "state": "Waiting to be started",
+    "tone": "bad",
+    "pod": "Running, not ready",
+    "pos": "118",
+    "cells": [
+     {
+      "label": "seqno on disk",
+      "value": "-1",
+      "hint": "It did not stop cleanly. The position is recovered from the data when it starts."
+     },
+     {
+      "label": "Safe to bootstrap",
+      "value": "no",
+      "hint": "Galera will not let it start the cluster unless it is told to.",
+      "cite": {
+       "claim": "k3d-00-pxc-0 is not marked as the last member to stop",
+       "file": "default/k3d-00-pxc-0/var/lib/mysql/grastate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Saved view",
+      "value": "4 members",
+      "hint": "gvwstate.dat stays only when the server did not stop cleanly.",
+      "cite": {
+       "claim": "k3d-00-pxc-0 saved a view of 4 members",
+       "file": "default/k3d-00-pxc-0/var/lib/mysql/gvwstate.dat",
+       "line": 5
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "k3d-00-pxc-0 waits: no member of the cluster is primary, and it stopped at seqno 118",
+      "file": "default/k3d-00-pxc-0/logs.txt",
+      "line": 1929,
+      "excerpt": [
+       {
+        "n": 1929,
+        "t": "#####################################################LAST_LINE:k3d-00-pxc-0:b74dedfb-b612-11f1-a114-de62378b55ce:118:#####################################################",
+        "mark": "LAST_LINE"
+       }
+      ],
+      "at": 1790038805000
+     },
+     {
+      "claim": "k3d-00-pxc-0 waits: no member of the cluster is primary, and it stopped at seqno 118",
+      "file": "default/k3d-00-pxc-0/logs.txt",
+      "line": 1929,
+      "excerpt": [
+       {
+        "n": 1929,
+        "t": "#####################################################LAST_LINE:k3d-00-pxc-0:b74dedfb-b612-11f1-a114-de62378b55ce:118:#####################################################",
+        "mark": "LAST_LINE"
+       }
+      ],
+      "at": 1790038805000
+     }
+    ],
+    "at": 1790038805000
+   },
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "k3d-00-pxc-1",
+     "uid": "a0dc7639-e2bc-428a-ae6e-f72529b5dab3"
+    },
+    "name": "k3d-00-pxc-1",
+    "role": "member",
+    "state": "Waiting to be started",
+    "tone": "bad",
+    "pod": "Running, not ready",
+    "pos": "131",
+    "cells": [
+     {
+      "label": "seqno on disk",
+      "value": "-1",
+      "hint": "It did not stop cleanly. The position is recovered from the data when it starts."
+     },
+     {
+      "label": "Safe to bootstrap",
+      "value": "no",
+      "hint": "Galera will not let it start the cluster unless it is told to.",
+      "cite": {
+       "claim": "k3d-00-pxc-1 is not marked as the last member to stop",
+       "file": "default/k3d-00-pxc-1/var/lib/mysql/grastate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Saved view",
+      "value": "4 members",
+      "hint": "gvwstate.dat stays only when the server did not stop cleanly.",
+      "cite": {
+       "claim": "k3d-00-pxc-1 saved a view of 4 members",
+       "file": "default/k3d-00-pxc-1/var/lib/mysql/gvwstate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Last state transfer",
+      "value": "whole copy (SST) from k3d-00-pxc-0, complete",
+      "cite": {
+       "claim": "the state transfer from k3d-00-pxc-0 to k3d-00-pxc-1: complete",
+       "file": "default/k3d-00-pxc-1/var/lib/mysql/mysqld-error.log",
+       "line": 188,
+       "at": 1790032801307
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "k3d-00-pxc-1 waits: no member of the cluster is primary, and it stopped at seqno 131",
+      "file": "default/k3d-00-pxc-1/logs.txt",
+      "line": 2030,
+      "excerpt": [
+       {
+        "n": 2030,
+        "t": "#####################################################LAST_LINE:k3d-00-pxc-1:b74dedfb-b612-11f1-a114-de62378b55ce:131:#####################################################",
+        "mark": "LAST_LINE"
+       }
+      ],
+      "at": 1790038805000
+     },
+     {
+      "claim": "k3d-00-pxc-1 waits: no member of the cluster is primary, and it stopped at seqno 131",
+      "file": "default/k3d-00-pxc-1/logs.txt",
+      "line": 2030,
+      "excerpt": [
+       {
+        "n": 2030,
+        "t": "#####################################################LAST_LINE:k3d-00-pxc-1:b74dedfb-b612-11f1-a114-de62378b55ce:131:#####################################################",
+        "mark": "LAST_LINE"
+       }
+      ],
+      "at": 1790038805000
+     }
+    ],
+    "at": 1790038805000
+   },
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "k3d-00-pxc-2",
+     "uid": "a1c133b5-8e6e-4118-8676-b7f4a14f2d29"
+    },
+    "name": "k3d-00-pxc-2",
+    "role": "member",
+    "state": "Waiting to be started",
+    "tone": "bad",
+    "pod": "Running, not ready",
+    "pos": "125",
+    "cells": [
+     {
+      "label": "seqno on disk",
+      "value": "-1",
+      "hint": "It did not stop cleanly. The position is recovered from the data when it starts."
+     },
+     {
+      "label": "Safe to bootstrap",
+      "value": "no",
+      "hint": "Galera will not let it start the cluster unless it is told to.",
+      "cite": {
+       "claim": "k3d-00-pxc-2 is not marked as the last member to stop",
+       "file": "default/k3d-00-pxc-2/var/lib/mysql/grastate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Saved view",
+      "value": "4 members",
+      "hint": "gvwstate.dat stays only when the server did not stop cleanly.",
+      "cite": {
+       "claim": "k3d-00-pxc-2 saved a view of 4 members",
+       "file": "default/k3d-00-pxc-2/var/lib/mysql/gvwstate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Last state transfer",
+      "value": "whole copy (SST) from k3d-00-pxc-1, complete",
+      "cite": {
+       "claim": "the state transfer from k3d-00-pxc-1 to k3d-00-pxc-2: complete",
+       "file": "default/k3d-00-pxc-2/var/lib/mysql/mysqld-error.log",
+       "line": 200,
+       "at": 1790032878445
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "k3d-00-pxc-2 waits: no member of the cluster is primary, and it stopped at seqno 125",
+      "file": "default/k3d-00-pxc-2/logs.txt",
+      "line": 2873,
+      "excerpt": [
+       {
+        "n": 2873,
+        "t": "#####################################################LAST_LINE:k3d-00-pxc-2:b74dedfb-b612-11f1-a114-de62378b55ce:125:#####################################################",
+        "mark": "LAST_LINE"
+       }
+      ],
+      "at": 1790038805000
+     },
+     {
+      "claim": "k3d-00-pxc-2 waits: no member of the cluster is primary, and it stopped at seqno 125",
+      "file": "default/k3d-00-pxc-2/logs.txt",
+      "line": 2873,
+      "excerpt": [
+       {
+        "n": 2873,
+        "t": "#####################################################LAST_LINE:k3d-00-pxc-2:b74dedfb-b612-11f1-a114-de62378b55ce:125:#####################################################",
+        "mark": "LAST_LINE"
+       }
+      ],
+      "at": 1790038805000
+     }
+    ],
+    "at": 1790038805000
+   }
+  ],
+  "facts": [
+   {
+    "label": "Last saved view",
+    "value": "4 members",
+    "hint": "from gvwstate.dat; an arbitrator counts as a member",
+    "cite": {
+     "claim": "k3d-00-pxc-0 saved a view of 4 members",
+     "file": "default/k3d-00-pxc-0/var/lib/mysql/gvwstate.dat",
+     "line": 5
+    }
+   },
+   {
+    "label": "Cluster's id",
+    "value": "b74dedfb-b612-11f1-a114-de62378b55ce",
+    "hint": "the same on every member that has one"
+   },
+   {
+    "label": "Last state transfer to k3d-00-pxc-1",
+    "value": "whole copy (SST) from k3d-00-pxc-0, complete",
+    "cite": {
+     "claim": "the state transfer from k3d-00-pxc-0 to k3d-00-pxc-1: complete",
+     "file": "default/k3d-00-pxc-1/var/lib/mysql/mysqld-error.log",
+     "line": 188,
+     "at": 1790032801307
+    }
+   },
+   {
+    "label": "Last state transfer to k3d-00-pxc-2",
+    "value": "whole copy (SST) from k3d-00-pxc-1, complete",
+    "cite": {
+     "claim": "the state transfer from k3d-00-pxc-1 to k3d-00-pxc-2: complete",
+     "file": "default/k3d-00-pxc-2/var/lib/mysql/mysqld-error.log",
+     "line": 200,
+     "at": 1790032878445
+    }
+   }
+  ],
+  "checks": [
+   {
+    "label": "Memory limit against the database's cache",
+    "value": "no memory limit is set (3 pods)",
+    "tone": "none",
+    "hint": "Without a limit the container can take what the node has: no setting can be larger than it."
+   },
+   {
+    "label": "Pods that are not ready are really down",
+    "value": "fine on 3 pods",
+    "tone": "good"
+   },
+   {
+    "label": "Room on the claims",
+    "value": "how full the volume is, is not in the capture (3 pods)",
+    "tone": "none",
+    "hint": "Ask a pod: kubectl -n default exec k3d-00-pxc-0 -c pxc -- df -h /var/lib/mysql"
+   },
+   {
+    "label": "Image against the running version",
+    "value": "the running version is not in the capture (3 pods)",
+    "tone": "none"
+   },
+   {
+    "label": "CPU limit against the threads",
+    "value": "no CPU limit is set (3 pods)",
+    "tone": "none"
+   }
+  ],
+  "recover": {
+   "needed": true,
+   "from": "k3d-00-pxc-1",
+   "why": "k3d-00-pxc-1 has the highest seqno, 131; k3d-00-pxc-0 stands at 118 and k3d-00-pxc-2 stands at 125. The highest number has the newest data.",
+   "steps": [
+    {
+     "title": "Let the operator do it",
+     "text": "spec.pxc.autoRecovery is on and every member waits, so the operator signals the member with the highest seqno by itself, within a pass or two. Go on by hand only if nothing has moved after a few minutes.",
+     "cmd": "kubectl -n default get events --field-selector involvedObject.name=k3d-00 --sort-by=.lastTimestamp",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "Read every member's position",
+     "text": "Each waiting member prints its seqno. The highest one has the newest data.",
+     "cmd": "for p in k3d-00-pxc-0 k3d-00-pxc-1 k3d-00-pxc-2; do echo \"== $p\"; kubectl -n default logs $p -c pxc | grep '(seqno):'; done",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "Start from k3d-00-pxc-1",
+     "text": "This tells the waiting member to start the cluster as its first member. Send it to one member only.",
+     "cmd": "kubectl -n default exec k3d-00-pxc-1 -c pxc -- sh -c 'kill -s USR1 1'",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "Watch the others join",
+     "text": "They join one after the other and copy what they miss. The resource says ready when all of them serve.",
+     "cmd": "kubectl -n default get pxc k3d-00 -w",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "By hand, 1: stop the operator from restarting pods",
+     "text": "Only when a member does not come as far as waiting. Take a copy of the volumes before you go on.",
+     "cmd": "kubectl -n default patch pxc k3d-00 --type=merge -p '{\"spec\":{\"updateStrategy\":\"OnDelete\"}}'",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "By hand, 2: use the debug image",
+     "text": "It is the same version, and it does not exit when the server cannot start. Check that this tag exists for your version.",
+     "cmd": "kubectl -n default patch pxc k3d-00 --type=merge -p '{\"spec\":{\"pxc\":{\"image\":\"percona/percona-xtradb-cluster:8.4.8-8.1-debug\"}}}'\nkubectl -n default delete pod k3d-00-pxc-0 k3d-00-pxc-1 k3d-00-pxc-2 --force --grace-period=0",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "By hand, 3: keep the pods alive",
+     "text": "When they run, this file makes the liveness check pass, and a server left over is ended.",
+     "cmd": "for p in k3d-00-pxc-0 k3d-00-pxc-1 k3d-00-pxc-2; do kubectl -n default exec $p -c pxc -- touch /var/lib/mysql/sst_in_progress; done\nfor p in k3d-00-pxc-0 k3d-00-pxc-1 k3d-00-pxc-2; do kubectl -n default exec $p -c pxc -- sh -c 'kill -9 $(ps -C mysqld-ps -o pid=) 2\u003e/dev/null'; done",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "By hand, 4: read the saved state",
+     "text": "The highest seqno is the member to start from. For a member with -1, wsrep_recover finds it.",
+     "cmd": "for p in k3d-00-pxc-0 k3d-00-pxc-1 k3d-00-pxc-2; do echo \"== $p\"; kubectl -n default exec $p -c pxc -- cat /var/lib/mysql/grastate.dat; done",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "By hand, 5: start from k3d-00-pxc-1",
+     "text": "The last command keeps running: use a terminal of its own.",
+     "cmd": "kubectl -n default exec k3d-00-pxc-1 -c pxc -- mysqld --wsrep_recover\nkubectl -n default exec k3d-00-pxc-1 -c pxc -- sed -i 's/safe_to_bootstrap: 0/safe_to_bootstrap: 1/g' /var/lib/mysql/grastate.dat\nkubectl -n default exec k3d-00-pxc-1 -c pxc -- sed -i 's/wsrep_cluster_address=.*/wsrep_cluster_address=gcomm:\\/\\//g' /etc/mysql/node.cnf\nkubectl -n default exec k3d-00-pxc-1 -c pxc -- mysqld",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "By hand, 6: go back to the normal image",
+     "text": "First the other members, then the one you started from, once the others serve.",
+     "cmd": "kubectl -n default patch pxc k3d-00 --type=merge -p '{\"spec\":{\"pxc\":{\"image\":\"percona/percona-xtradb-cluster:8.4.8-8.1\"}}}'\nfor p in k3d-00-pxc-0 k3d-00-pxc-1 k3d-00-pxc-2; do kubectl -n default exec $p -c pxc -- rm -f /var/lib/mysql/sst_in_progress; done\nkubectl -n default delete pod k3d-00-pxc-0 k3d-00-pxc-2 --force --grace-period=0",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "By hand, 7: let k3d-00-pxc-1 join again",
+     "text": "When the others are ready, delete the pod you started from: it comes back as an ordinary member.",
+     "cmd": "kubectl -n default delete pod k3d-00-pxc-1 --force --grace-period=0",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "By hand, 8: give the operator its strategy back",
+     "cmd": "kubectl -n default patch pxc k3d-00 --type=merge -p '{\"spec\":{\"updateStrategy\":\"SmartUpdate\"}}'",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    }
+   ]
+  },
+  "tone": "bad",
+  "links": [
+   {
+    "label": "Crash recovery, in the operator's documentation",
+    "value": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+   }
+  ]
+ },
+ "group": {
+  "cluster": "default/PerconaServerMySQL/k3d-ps",
+  "engine": "ps",
+  "title": "Percona Server for MySQL k3d-ps",
+  "lead": "All 3 members are online in the group; k3d-ps-mysql-1 is the primary.",
+  "members": [
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "k3d-ps-mysql-0",
+     "uid": "pod/default/k3d-ps-mysql-0"
+    },
+    "name": "k3d-ps-mysql-0",
+    "role": "replica",
+    "state": "ONLINE",
+    "tone": "good",
+    "pod": "Running, ready",
+    "version": "8.4.10-10",
+    "cells": [
+     {
+      "label": "Sees",
+      "value": "a group of 3 members",
+      "cite": {
+       "claim": "k3d-ps-mysql-0 sees a group of 3 members",
+       "file": "default/k3d-ps-mysql-0/mysql.log",
+       "line": 302,
+       "at": 1790015557841
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "k3d-ps-mysql-0 was declared online in the group",
+      "file": "default/k3d-ps-mysql-0/mysql.log",
+      "line": 309,
+      "excerpt": [
+       {
+        "n": 309,
+        "t": "2026-09-21T18:32:37.978597Z 0 [System] [MY-011490] [Repl] Plugin group_replication reported: 'This server was declared online within the replication group.'",
+        "mark": "MY-011490"
+       }
+      ],
+      "at": 1790015557978
+     }
+    ],
+    "at": 1790015557978
+   },
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "k3d-ps-mysql-1",
+     "uid": "pod/default/k3d-ps-mysql-1"
+    },
+    "name": "k3d-ps-mysql-1",
+    "role": "primary",
+    "state": "ONLINE",
+    "tone": "good",
+    "pod": "Running, ready",
+    "version": "8.4.10-10",
+    "cells": [
+     {
+      "label": "Sees",
+      "value": "a group of 3 members",
+      "cite": {
+       "claim": "k3d-ps-mysql-1 sees a group of 3 members",
+       "file": "default/k3d-ps-mysql-1/mysql.log",
+       "line": 847,
+       "at": 1790015557829
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "k3d-ps-mysql-1 is the group's primary",
+      "file": "default/k3d-ps-mysql-1/mysql.log",
+      "line": 820,
+      "excerpt": [
+       {
+        "n": 820,
+        "t": "2026-09-21T18:32:26.282150Z 1207 [System] [MY-011510] [Repl] Plugin group_replication reported: 'This server is working as primary member.'",
+        "mark": "MY-011510"
+       }
+      ],
+      "at": 1790015546282
+     }
+    ],
+    "at": 1790015546282
+   },
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "k3d-ps-mysql-2",
+     "uid": "pod/default/k3d-ps-mysql-2"
+    },
+    "name": "k3d-ps-mysql-2",
+    "role": "replica",
+    "state": "ONLINE",
+    "tone": "good",
+    "pod": "Running, ready",
+    "version": "8.4.10-10",
+    "cells": [
+     {
+      "label": "Sees",
+      "value": "a group of 3 members",
+      "cite": {
+       "claim": "k3d-ps-mysql-2 sees a group of 3 members",
+       "file": "default/k3d-ps-mysql-2/mysql.log",
+       "line": 830,
+       "at": 1790015557849
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "k3d-ps-mysql-2 was declared online in the group",
+      "file": "default/k3d-ps-mysql-2/mysql.log",
+      "line": 791,
+      "excerpt": [
+       {
+        "n": 791,
+        "t": "2026-09-21T18:26:22.757229Z 0 [System] [MY-011490] [Repl] Plugin group_replication reported: 'This server was declared online within the replication group.'",
+        "mark": "MY-011490"
+       }
+      ],
+      "at": 1790015182757
+     }
+    ],
+    "at": 1790015182757
+   }
+  ],
+  "groups": [
+   {
+    "name": "Group",
+    "kind": "group",
+    "tone": "good",
+    "text": "3 members: k3d-ps-mysql-0, k3d-ps-mysql-1 and k3d-ps-mysql-2."
+   }
+  ],
+  "facts": [
+   {
+    "label": "Topology",
+    "value": "Group Replication",
+    "hint": "Members agree on every commit and choose the primary themselves.",
+    "cite": {
+     "claim": "the cluster's type is group-replication",
+     "file": "default/perconaservermysqls.yaml",
+     "line": 11,
+     "obj": {
+      "kind": "PerconaServerMySQL",
+      "ns": "default",
+      "name": "k3d-ps",
+      "uid": "perconaservermysql/default/k3d-ps"
+     },
+     "path": "spec.mysql.clusterType"
+    }
+   },
+   {
+    "label": "Group's view",
+    "value": "3 members",
+    "tone": "good",
+    "hint": "view 17900151074383429:5, as k3d-ps-mysql-2 logged it",
+    "cite": {
+     "claim": "k3d-ps-mysql-2 sees a group of 3 members",
+     "file": "default/k3d-ps-mysql-2/mysql.log",
+     "line": 830,
+     "at": 1790015557849
+    }
+   },
+   {
+    "label": "Primary",
+    "value": "k3d-ps-mysql-1",
+    "tone": "warn",
+    "hint": "The group says k3d-ps-mysql-1, the operator's label is still on k3d-ps-mysql-0: writes through the operator's Service go to k3d-ps-mysql-0 until the label moves.",
+    "cite": {
+     "claim": "k3d-ps-mysql-0 names k3d-ps-mysql-1 as the primary",
+     "file": "default/k3d-ps-mysql-0/mysql.log",
+     "line": 299,
+     "at": 1790015557840
+    }
+   },
+   {
+    "label": "Replicas' lag",
+    "value": "not in the capture",
+    "tone": "none",
+    "hint": "Ask a replica: kubectl -n default exec -it k3d-ps-mysql-0 -c mysql -- mysql -uroot -p -e 'SELECT * FROM performance_schema.replication_group_member_stats'"
+   }
+  ],
+  "checks": [
+   {
+    "label": "Memory limit against the database's cache",
+    "value": "no memory limit is set (3 pods)",
+    "tone": "none",
+    "hint": "Without a limit the container can take what the node has: no setting can be larger than it."
+   },
+   {
+    "label": "Ready pods serve",
+    "value": "fine on 3 pods",
+    "tone": "good"
+   },
+   {
+    "label": "Room on the claims",
+    "value": "no claim holds its data (3 pods)",
+    "tone": "none",
+    "hint": "Ask a pod: kubectl -n default exec k3d-ps-mysql-0 -c mysql -- df -h /var/lib/mysql"
+   },
+   {
+    "label": "Image against the running version",
+    "value": "fine on 3 pods",
+    "tone": "good"
+   },
+   {
+    "label": "CPU limit against the threads",
+    "value": "no CPU limit is set (3 pods)",
+    "tone": "none"
+   }
+  ],
+  "recover": {
+   "needed": false,
+   "why": "Nothing has to be started by hand: 3 members serve. If all of them stop at once, start from the one with the most transactions at that time. It will not happen by itself: spec.mysql.autoRecovery is not true.",
+   "steps": [
+    {
+     "title": "Compare the members' transactions",
+     "text": "After a full crash each member keeps its GTID set in this file. The one with the most has the newest data.",
+     "cmd": "for p in k3d-ps-mysql-0 k3d-ps-mysql-1 k3d-ps-mysql-2; do echo \"== $p\"; kubectl -n default exec $p -c mysql -- cat /var/lib/mysql/full-cluster-crash; done",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/1.3.0/crash-recovery.html"
+    },
+    {
+     "title": "Open MySQL Shell on k3d-ps-mysql-0",
+     "text": "It asks for root's password, which is the key root of the Secret k3d-ps-secrets.",
+     "cmd": "kubectl -n default exec -it k3d-ps-mysql-0 -c mysql -- mysqlsh --js -u root -p",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/1.3.0/crash-recovery.html"
+    },
+    {
+     "title": "Start the group again",
+     "text": "In MySQL Shell. If it refuses, leave it and try from another member.",
+     "cmd": "dba.rebootClusterFromCompleteOutage()",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/1.3.0/crash-recovery.html"
+    },
+    {
+     "title": "Check the members",
+     "text": "Still in MySQL Shell: every member should be ONLINE.",
+     "cmd": "dba.getCluster().status()",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/1.3.0/crash-recovery.html"
+    },
+    {
+     "title": "Remove the crash marker from every pod",
+     "text": "Only after the group runs. While the file is there a member starts read-only and waits.",
+     "cmd": "for p in k3d-ps-mysql-0 k3d-ps-mysql-1 k3d-ps-mysql-2; do kubectl -n default exec $p -c mysql -- rm -f /var/lib/mysql/full-cluster-crash; done",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/1.3.0/crash-recovery.html"
+    },
+    {
+     "title": "Wait until the resource says ready",
+     "cmd": "kubectl -n default get ps k3d-ps -w",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/1.3.0/crash-recovery.html"
+    }
+   ]
+  },
+  "tone": "good",
+  "links": [
+   {
+    "label": "Crash recovery, in the operator's documentation",
+    "value": "https://docs.percona.com/percona-operator-for-mysql/1.3.0/crash-recovery.html"
+   }
+  ]
+ },
+ "healthy": {
+  "cluster": "default/PerconaXtraDBCluster/k3d-00",
+  "engine": "pxc",
+  "title": "Percona XtraDB Cluster k3d-00",
+  "lead": "All 3 members are in the primary component; 1 of them gives a state transfer or a backup right now. HAProxy sends the writes to k3d-00-pxc-0.",
+  "members": [
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "k3d-00-pxc-0",
+     "uid": "9d8818e7-2f11-4a95-a1b8-49c938787a06"
+    },
+    "name": "k3d-00-pxc-0",
+    "role": "member, takes the writes",
+    "state": "Synced",
+    "tone": "good",
+    "pod": "Running, ready",
+    "version": "8.4.8-8.1",
+    "pos": "77 or later",
+    "cells": [
+     {
+      "label": "seqno on disk",
+      "value": "-1",
+      "hint": "Normal while it runs: Galera writes the number when the server stops."
+     },
+     {
+      "label": "Safe to bootstrap",
+      "value": "no",
+      "hint": "Normal while the cluster runs.",
+      "cite": {
+       "claim": "k3d-00-pxc-0 is not marked as the last member to stop",
+       "file": "default/k3d-00-pxc-0/var/lib/mysql/grastate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Component",
+      "value": "4 members",
+      "cite": {
+       "claim": "k3d-00-pxc-0 is in the primary component, with 4 members",
+       "file": "default/k3d-00-pxc-0/var/lib/mysql/mysqld-error.log",
+       "line": 1006,
+       "at": 1790033989041
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "k3d-00-pxc-0 became Synced",
+      "file": "default/k3d-00-pxc-0/var/lib/mysql/mysqld-error.log",
+      "line": 446,
+      "excerpt": [
+       {
+        "n": 446,
+        "t": "2026-09-21T23:19:53.937765Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -\u003e SYNCED (TO: 41)",
+        "mark": "Shifting JOINED -\u003e SYNCED (TO: 41)"
+       }
+      ],
+      "at": 1790032793937
+     },
+     {
+      "claim": "k3d-00-pxc-0 was at position 77 when its log last named one",
+      "file": "default/k3d-00-pxc-0/var/lib/mysql/mysqld-error.log",
+      "line": 1025,
+      "excerpt": [
+       {
+        "n": 1025,
+        "t": "2026-09-21T23:39:49.540429Z 13 [Note] [MY-000000] [Galera] ####### processing CC 77, local, ordered",
+        "mark": "2026-09-21T23:39:49.540429Z 13 [Note] [MY-000000] [Galera] ####### processing CC 77, local, ordered"
+       }
+      ],
+      "at": 1790033989540
+     }
+    ],
+    "at": 1790032793937
+   },
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "k3d-00-pxc-1",
+     "uid": "a0dc7639-e2bc-428a-ae6e-f72529b5dab3"
+    },
+    "name": "k3d-00-pxc-1",
+    "role": "member",
+    "state": "Synced",
+    "tone": "good",
+    "pod": "Running, ready",
+    "version": "8.4.8-8.1",
+    "pos": "77 or later",
+    "cells": [
+     {
+      "label": "seqno on disk",
+      "value": "-1",
+      "hint": "Normal while it runs: Galera writes the number when the server stops."
+     },
+     {
+      "label": "Safe to bootstrap",
+      "value": "no",
+      "hint": "Normal while the cluster runs.",
+      "cite": {
+       "claim": "k3d-00-pxc-1 is not marked as the last member to stop",
+       "file": "default/k3d-00-pxc-1/var/lib/mysql/grastate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Component",
+      "value": "4 members",
+      "cite": {
+       "claim": "k3d-00-pxc-1 is in the primary component, with 4 members",
+       "file": "default/k3d-00-pxc-1/var/lib/mysql/mysqld-error.log",
+       "line": 796,
+       "at": 1790033989041
+      }
+     },
+     {
+      "label": "Last state transfer",
+      "value": "whole copy (SST) from k3d-00-pxc-0, complete",
+      "cite": {
+       "claim": "the state transfer from k3d-00-pxc-0 to k3d-00-pxc-1: complete",
+       "file": "default/k3d-00-pxc-1/var/lib/mysql/mysqld-error.log",
+       "line": 188,
+       "at": 1790032801307
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "k3d-00-pxc-1 became Synced",
+      "file": "default/k3d-00-pxc-1/var/lib/mysql/mysqld-error.log",
+      "line": 283,
+      "excerpt": [
+       {
+        "n": 283,
+        "t": "2026-09-21T23:21:09.660181Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -\u003e SYNCED (TO: 42)",
+        "mark": "Shifting JOINED -\u003e SYNCED (TO: 42)"
+       }
+      ],
+      "at": 1790032869660
+     },
+     {
+      "claim": "k3d-00-pxc-1 was at position 77 when its log last named one",
+      "file": "default/k3d-00-pxc-1/var/lib/mysql/mysqld-error.log",
+      "line": 815,
+      "excerpt": [
+       {
+        "n": 815,
+        "t": "2026-09-21T23:39:49.558626Z 2 [Note] [MY-000000] [Galera] ####### processing CC 77, local, ordered",
+        "mark": "2026-09-21T23:39:49.558626Z 2 [Note] [MY-000000] [Galera] ####### processing CC 77, local, ordered"
+       }
+      ],
+      "at": 1790033989558
+     }
+    ],
+    "at": 1790032869660
+   },
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "k3d-00-pxc-2",
+     "uid": "a1c133b5-8e6e-4118-8676-b7f4a14f2d29"
+    },
+    "name": "k3d-00-pxc-2",
+    "role": "member",
+    "state": "Donor/Desynced",
+    "tone": "good",
+    "pod": "Running, ready",
+    "version": "8.4.8-8.1",
+    "pos": "77 or later",
+    "cells": [
+     {
+      "label": "seqno on disk",
+      "value": "-1",
+      "hint": "Normal while it runs: Galera writes the number when the server stops."
+     },
+     {
+      "label": "Safe to bootstrap",
+      "value": "no",
+      "hint": "Normal while the cluster runs.",
+      "cite": {
+       "claim": "k3d-00-pxc-2 is not marked as the last member to stop",
+       "file": "default/k3d-00-pxc-2/var/lib/mysql/grastate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Component",
+      "value": "4 members",
+      "cite": {
+       "claim": "k3d-00-pxc-2 is in the primary component, with 4 members",
+       "file": "default/k3d-00-pxc-2/var/lib/mysql/mysqld-error.log",
+       "line": 771,
+       "at": 1790033989046
+      }
+     },
+     {
+      "label": "Last state transfer",
+      "value": "whole copy (SST) from k3d-00-pxc-1, complete",
+      "cite": {
+       "claim": "the state transfer from k3d-00-pxc-1 to k3d-00-pxc-2: complete",
+       "file": "default/k3d-00-pxc-2/var/lib/mysql/mysqld-error.log",
+       "line": 200,
+       "at": 1790032878445
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "k3d-00-pxc-2 became Donor/Desynced",
+      "file": "default/k3d-00-pxc-2/var/lib/mysql/mysqld-error.log",
+      "line": 790,
+      "excerpt": [
+       {
+        "n": 790,
+        "t": "2026-09-21T23:39:49.534020Z 0 [Note] [MY-000000] [Galera] Shifting SYNCED -\u003e DONOR/DESYNCED (TO: 77)",
+        "mark": "Shifting SYNCED -\u003e DONOR/DESYNCED (TO: 77)"
+       }
+      ],
+      "at": 1790033989534
+     },
+     {
+      "claim": "k3d-00-pxc-2 was at position 77 when its log last named one",
+      "file": "default/k3d-00-pxc-2/var/lib/mysql/mysqld-error.log",
+      "line": 791,
+      "excerpt": [
+       {
+        "n": 791,
+        "t": "2026-09-21T23:39:49.560262Z 1 [Note] [MY-000000] [Galera] ####### processing CC 77, local, ordered",
+        "mark": "2026-09-21T23:39:49.560262Z 1 [Note] [MY-000000] [Galera] ####### processing CC 77, local, ordered"
+       }
+      ],
+      "at": 1790033989560
+     }
+    ],
+    "at": 1790033989534
+   }
+  ],
+  "groups": [
+   {
+    "name": "Primary component",
+    "kind": "component",
+    "tone": "good",
+    "text": "4 members: k3d-00-pxc-2, garb, k3d-00-pxc-0 and k3d-00-pxc-1. garb is an arbitrator without data: the operator runs one while it takes a backup."
+   }
+  ],
+  "facts": [
+   {
+    "label": "Primary component",
+    "value": "4 members",
+    "tone": "good",
+    "hint": "as k3d-00-pxc-2 last logged it",
+    "cite": {
+     "claim": "k3d-00-pxc-2 is in the primary component, with 4 members",
+     "file": "default/k3d-00-pxc-2/var/lib/mysql/mysqld-error.log",
+     "line": 771,
+     "at": 1790033989046
+    }
+   },
+   {
+    "label": "Cluster's id",
+    "value": "b74dedfb-b612-11f1-a114-de62378b55ce",
+    "hint": "the same on every member that has one"
+   },
+   {
+    "label": "Flow control",
+    "value": "no pause counted on 3 members",
+    "tone": "good",
+    "hint": "Flow control makes the whole cluster wait for its slowest member."
+   },
+   {
+    "label": "Flow control starts at",
+    "value": "173 queued write sets",
+    "hint": "gcs.fc_limit, scaled by the number of members",
+    "cite": {
+     "claim": "k3d-00-pxc-0 asks the others to wait when 173 write sets are queued",
+     "file": "default/k3d-00-pxc-0/var/lib/mysql/mysqld-error.log",
+     "line": 1023,
+     "at": 1790033989539
+    }
+   },
+   {
+    "label": "Last state transfer to k3d-00-pxc-1",
+    "value": "whole copy (SST) from k3d-00-pxc-0, complete",
+    "cite": {
+     "claim": "the state transfer from k3d-00-pxc-0 to k3d-00-pxc-1: complete",
+     "file": "default/k3d-00-pxc-1/var/lib/mysql/mysqld-error.log",
+     "line": 188,
+     "at": 1790032801307
+    }
+   },
+   {
+    "label": "Last state transfer to k3d-00-pxc-2",
+    "value": "whole copy (SST) from k3d-00-pxc-1, complete",
+    "cite": {
+     "claim": "the state transfer from k3d-00-pxc-1 to k3d-00-pxc-2: complete",
+     "file": "default/k3d-00-pxc-2/var/lib/mysql/mysqld-error.log",
+     "line": 200,
+     "at": 1790032878445
+    }
+   }
+  ],
+  "checks": [
+   {
+    "label": "Memory limit against the database's cache",
+    "value": "no memory limit is set (3 pods)",
+    "tone": "none",
+    "hint": "Without a limit the container can take what the node has: no setting can be larger than it."
+   },
+   {
+    "label": "Ready pods serve",
+    "value": "fine on 3 pods",
+    "tone": "good"
+   },
+   {
+    "label": "Room on the claims",
+    "value": "how full the volume is, is not in the capture (3 pods)",
+    "tone": "none",
+    "hint": "Ask a pod: kubectl -n default exec k3d-00-pxc-0 -c pxc -- df -h /var/lib/mysql"
+   },
+   {
+    "label": "Image against the running version",
+    "value": "fine on 3 pods",
+    "tone": "good"
+   },
+   {
+    "label": "CPU limit against the threads",
+    "value": "no CPU limit is set (3 pods)",
+    "tone": "none"
+   }
+  ],
+  "recover": {
+   "needed": false,
+   "why": "Nothing has to be started by hand: k3d-00-pxc-0, k3d-00-pxc-1 and k3d-00-pxc-2 serve. If all of them stop at once, start from the one with the highest seqno at that time. It cannot be told in advance. The operator does this by itself once every pod runs again (spec.pxc.autoRecovery).",
+   "steps": [
+    {
+     "title": "Read every member's position",
+     "text": "Each waiting member prints its seqno. The highest one has the newest data.",
+     "cmd": "for p in k3d-00-pxc-0 k3d-00-pxc-1 k3d-00-pxc-2; do echo \"== $p\"; kubectl -n default logs $p -c pxc | grep '(seqno):'; done",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "Start from the highest",
+     "text": "Put the name of that pod in the place of POD.",
+     "cmd": "kubectl -n default exec POD -c pxc -- sh -c 'kill -s USR1 1'",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "Watch the others join",
+     "text": "They join one after the other and copy what they miss. The resource says ready when all of them serve.",
+     "cmd": "kubectl -n default get pxc k3d-00 -w",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    }
+   ]
+  },
+  "tone": "good",
+  "links": [
+   {
+    "label": "Crash recovery, in the operator's documentation",
+    "value": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+   }
+  ]
+ },
+ "killed": {
+  "cluster": "default/PerconaXtraDBCluster/ospxc",
+  "engine": "pxc",
+  "title": "Percona XtraDB Cluster ospxc",
+  "lead": "2 of 3 members serve. ospxc-pxc-2 is down. If one of the two stops without a clean shutdown, the other loses its majority and stops serving too. HAProxy sends the writes to ospxc-pxc-0.",
+  "members": [
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "ospxc-pxc-0",
+     "uid": "pod/default/ospxc-pxc-0"
+    },
+    "name": "ospxc-pxc-0",
+    "role": "member, takes the writes",
+    "state": "Synced",
+    "tone": "good",
+    "pod": "Running, ready",
+    "version": "8.4.8-8.1",
+    "pos": "47 or later",
+    "cells": [
+     {
+      "label": "seqno on disk",
+      "value": "-1",
+      "hint": "Normal while it runs: Galera writes the number when the server stops."
+     },
+     {
+      "label": "Safe to bootstrap",
+      "value": "no",
+      "hint": "Normal while the cluster runs.",
+      "cite": {
+       "claim": "ospxc-pxc-0 is not marked as the last member to stop",
+       "file": "default/ospxc-pxc-0/var/lib/mysql/grastate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Component",
+      "value": "2 members",
+      "cite": {
+       "claim": "ospxc-pxc-0 is in the primary component, with 2 members",
+       "file": "default/ospxc-pxc-0/var/lib/mysql/mysqld-error.log",
+       "line": 667,
+       "at": 1798036877779
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "ospxc-pxc-0 became Synced",
+      "file": "default/ospxc-pxc-0/var/lib/mysql/mysqld-error.log",
+      "line": 446,
+      "excerpt": [
+       {
+        "n": 446,
+        "t": "2026-12-23T14:31:54.762071Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -\u003e SYNCED (TO: 41)",
+        "mark": "Shifting JOINED -\u003e SYNCED (TO: 41)"
+       }
+      ],
+      "at": 1798036314762
+     },
+     {
+      "claim": "ospxc-pxc-0 was at position 47 when its log last named one",
+      "file": "default/ospxc-pxc-0/var/lib/mysql/mysqld-error.log",
+      "line": 684,
+      "excerpt": [
+       {
+        "n": 684,
+        "t": "2026-12-23T14:41:17.786826Z 13 [Note] [MY-000000] [Galera] ####### processing CC 47, local, ordered",
+        "mark": "2026-12-23T14:41:17.786826Z 13 [Note] [MY-000000] [Galera] ####### processing CC 47, local, ordered"
+       }
+      ],
+      "at": 1798036877786
+     }
+    ],
+    "at": 1798036314762
+   },
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "ospxc-pxc-1",
+     "uid": "pod/default/ospxc-pxc-1"
+    },
+    "name": "ospxc-pxc-1",
+    "role": "member",
+    "state": "Synced",
+    "tone": "good",
+    "pod": "Running, ready",
+    "version": "8.4.8-8.1",
+    "pos": "47 or later",
+    "cells": [
+     {
+      "label": "seqno on disk",
+      "value": "-1",
+      "hint": "Normal while it runs: Galera writes the number when the server stops."
+     },
+     {
+      "label": "Safe to bootstrap",
+      "value": "no",
+      "hint": "Normal while the cluster runs.",
+      "cite": {
+       "claim": "ospxc-pxc-1 is not marked as the last member to stop",
+       "file": "default/ospxc-pxc-1/var/lib/mysql/grastate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Component",
+      "value": "2 members",
+      "cite": {
+       "claim": "ospxc-pxc-1 is in the primary component, with 2 members",
+       "file": "default/ospxc-pxc-1/var/lib/mysql/mysqld-error.log",
+       "line": 460,
+       "at": 1798036877785
+      }
+     },
+     {
+      "label": "Last state transfer",
+      "value": "whole copy (SST) from ospxc-pxc-0, complete",
+      "cite": {
+       "claim": "the state transfer from ospxc-pxc-0 to ospxc-pxc-1: complete",
+       "file": "default/ospxc-pxc-1/var/lib/mysql/mysqld-error.log",
+       "line": 188,
+       "at": 1798036320953
+      }
+     }
+    ],
+    "how": "its log",
+    "cites": [
+     {
+      "claim": "ospxc-pxc-1 became Synced",
+      "file": "default/ospxc-pxc-1/var/lib/mysql/mysqld-error.log",
+      "line": 487,
+      "excerpt": [
+       {
+        "n": 487,
+        "t": "2026-12-23T14:41:17.786860Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -\u003e SYNCED (TO: 47)",
+        "mark": "Shifting JOINED -\u003e SYNCED (TO: 47)"
+       }
+      ],
+      "at": 1798036877786
+     },
+     {
+      "claim": "ospxc-pxc-1 was at position 47 when its log last named one",
+      "file": "default/ospxc-pxc-1/var/lib/mysql/mysqld-error.log",
+      "line": 487,
+      "excerpt": [
+       {
+        "n": 487,
+        "t": "2026-12-23T14:41:17.786860Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -\u003e SYNCED (TO: 47)",
+        "mark": "2026-12-23T14:41:17.786860Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -\u003e SYNCED (TO: 47)"
+       }
+      ],
+      "at": 1798036877786
+     }
+    ],
+    "at": 1798036877786
+   },
+   {
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "ospxc-pxc-2",
+     "uid": "pod/default/ospxc-pxc-2"
+    },
+    "name": "ospxc-pxc-2",
+    "role": "member",
+    "state": "Down",
+    "tone": "bad",
+    "pod": "Running, not ready: CrashLoopBackOff",
+    "version": "8.4.8-8.1",
+    "pos": "44",
+    "cells": [
+     {
+      "label": "seqno on disk",
+      "value": "-1",
+      "hint": "It did not stop cleanly. The position is recovered from the data when it starts."
+     },
+     {
+      "label": "Safe to bootstrap",
+      "value": "no",
+      "hint": "Galera will not let it start the cluster unless it is told to.",
+      "cite": {
+       "claim": "ospxc-pxc-2 is not marked as the last member to stop",
+       "file": "default/ospxc-pxc-2/var/lib/mysql/grastate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Saved view",
+      "value": "3 members",
+      "hint": "gvwstate.dat stays only when the server did not stop cleanly.",
+      "cite": {
+       "claim": "ospxc-pxc-2 saved a view of 3 members",
+       "file": "default/ospxc-pxc-2/var/lib/mysql/gvwstate.dat",
+       "line": 5
+      }
+     },
+     {
+      "label": "Last state transfer",
+      "value": "from ospxc-pxc-1, started; its end is not in the log",
+      "cite": {
+       "claim": "ospxc-pxc-2 asked for a state transfer and ospxc-pxc-1 was chosen to give it",
+       "file": "default/ospxc-pxc-2/var/lib/mysql/mysqld-error.log",
+       "line": 425,
+       "at": 1798036872741
+      }
+     }
+    ],
+    "how": "Kubernetes: the pxc container does not run",
+    "cites": [
+     {
+      "claim": "ospxc-pxc-2's database container does not run: CrashLoopBackOff",
+      "file": "default/pods.yaml",
+      "line": 2749,
+      "excerpt": [
+       {
+        "n": 2749,
+        "t": "reason: CrashLoopBackOff",
+        "mark": "reason: CrashLoopBackOff"
+       }
+      ],
+      "obj": {
+       "kind": "Pod",
+       "ns": "default",
+       "name": "ospxc-pxc-2",
+       "uid": "pod/default/ospxc-pxc-2"
+      },
+      "path": "status.containerStatuses[name=pxc].state.waiting.reason"
+     },
+     {
+      "claim": "ospxc-pxc-2 became Joiner",
+      "file": "default/ospxc-pxc-2/var/lib/mysql/mysqld-error.log",
+      "line": 426,
+      "excerpt": [
+       {
+        "n": 426,
+        "t": "2026-12-23T14:41:12.741398Z 0 [Note] [MY-000000] [Galera] Shifting PRIMARY -\u003e JOINER (TO: 46)",
+        "mark": "Shifting PRIMARY -\u003e JOINER (TO: 46)"
+       }
+      ],
+      "at": 1798036872741
+     },
+     {
+      "claim": "ospxc-pxc-2 recovered to seqno 44",
+      "file": "default/ospxc-pxc-2/var/lib/mysql/mysqld-error.log",
+      "line": 433,
+      "excerpt": [
+       {
+        "n": 433,
+        "t": "2026-12-23T14:41:13.537222Z 0 [Note] [MY-000000] [WSREP-SST] Galera co-ords from recovery: 71bbfb26-fedd-11f1-840c-d66b6a950cba:44",
+        "mark": "co-ords from recovery: 71bbfb26-fedd-11f1-840c-d66b6a950cba:44"
+       }
+      ],
+      "at": 1798036873537
+     }
+    ]
+   }
+  ],
+  "groups": [
+   {
+    "name": "Primary component",
+    "kind": "component",
+    "tone": "warn",
+    "text": "2 members: ospxc-pxc-0 and ospxc-pxc-1. The cluster should have 3."
+   }
+  ],
+  "facts": [
+   {
+    "label": "Primary component",
+    "value": "2 members",
+    "tone": "warn",
+    "hint": "as ospxc-pxc-1 last logged it",
+    "cite": {
+     "claim": "ospxc-pxc-1 is in the primary component, with 2 members",
+     "file": "default/ospxc-pxc-1/var/lib/mysql/mysqld-error.log",
+     "line": 460,
+     "at": 1798036877785
+    }
+   },
+   {
+    "label": "Cluster's id",
+    "value": "71bbfb26-fedd-11f1-840c-d66b6a950cba",
+    "hint": "the same on every member that has one"
+   },
+   {
+    "label": "Flow control starts at",
+    "value": "141 queued write sets",
+    "hint": "gcs.fc_limit, scaled by the number of members. The log does not record the pauses themselves",
+    "cite": {
+     "claim": "ospxc-pxc-0 asks the others to wait when 141 write sets are queued",
+     "file": "default/ospxc-pxc-0/var/lib/mysql/mysqld-error.log",
+     "line": 683,
+     "at": 1798036877786
+    }
+   },
+   {
+    "label": "Last state transfer to ospxc-pxc-1",
+    "value": "whole copy (SST) from ospxc-pxc-0, complete",
+    "cite": {
+     "claim": "the state transfer from ospxc-pxc-0 to ospxc-pxc-1: complete",
+     "file": "default/ospxc-pxc-1/var/lib/mysql/mysqld-error.log",
+     "line": 188,
+     "at": 1798036320953
+    }
+   },
+   {
+    "label": "Last state transfer to ospxc-pxc-2",
+    "value": "from ospxc-pxc-1, started; its end is not in the log",
+    "tone": "warn",
+    "cite": {
+     "claim": "ospxc-pxc-2 asked for a state transfer and ospxc-pxc-1 was chosen to give it",
+     "file": "default/ospxc-pxc-2/var/lib/mysql/mysqld-error.log",
+     "line": 425,
+     "at": 1798036872741
+    }
+   }
+  ],
+  "joins": [
+   {
+    "rule": "memory-over-limit",
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "ospxc-pxc-2",
+     "uid": "pod/default/ospxc-pxc-2"
+    },
+    "k8s": "memory limit 420M (401 Mi); killed for memory",
+    "db": "InnoDB buffer pool 3 Gi, 767 % of the limit",
+    "reading": "The limit is too small for this setting, and the container was killed for memory: this is the cause. Raise the limit or lower the InnoDB buffer pool.",
+    "tone": "bad",
+    "cites": [
+     {
+      "claim": "ospxc-pxc-2 may use 401 Mi",
+      "file": "default/pods.yaml",
+      "line": 2497,
+      "excerpt": [
+       {
+        "n": 2497,
+        "t": "memory: 420M",
+        "mark": "memory: 420M"
+       }
+      ],
+      "obj": {
+       "kind": "Pod",
+       "ns": "default",
+       "name": "ospxc-pxc-2",
+       "uid": "pod/default/ospxc-pxc-2"
+      },
+      "path": "spec.containers[name=pxc].resources.limits.memory"
+     },
+     {
+      "claim": "ospxc-pxc-2 began with a buffer pool of 3 Gi",
+      "file": "default/ospxc-pxc-2/pxc.log",
+      "line": 249,
+      "excerpt": [
+       {
+        "n": 249,
+        "t": "2026-12-23T14:41:54.352729Z 1 [Note] [MY-012955] [InnoDB] Initializing buffer pool, total size = 3.000000G, instances = 2, chunk size =128.000000M",
+        "mark": "Initializing buffer pool, total size = 3.000000G"
+       }
+      ],
+      "at": 1798036914352
+     },
+     {
+      "claim": "ospxc-pxc-2 restarted 4 times; the last run ended OOMKilled",
+      "file": "default/pods.yaml",
+      "line": 2734,
+      "excerpt": [
+       {
+        "n": 2734,
+        "t": "reason: OOMKilled",
+        "mark": "reason: OOMKilled"
+       }
+      ],
+      "obj": {
+       "kind": "Pod",
+       "ns": "default",
+       "name": "ospxc-pxc-2",
+       "uid": "pod/default/ospxc-pxc-2"
+      },
+      "path": "status.containerStatuses[name=pxc].lastState.terminated.reason",
+      "at": 1798036962000
+     }
+    ]
+   },
+   {
+    "rule": "memory-over-limit",
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "ospxc-pxc-0",
+     "uid": "pod/default/ospxc-pxc-0"
+    },
+    "k8s": "memory limit 420M (401 Mi), from the next restart on",
+    "db": "InnoDB buffer pool 3 Gi, 767 % of the limit",
+    "reading": "It still runs with what it had before. At its next restart it gets this buffer pool, which does not fit into the limit: it will be killed for memory.",
+    "tone": "warn",
+    "cites": [
+     {
+      "claim": "ospxc gives its members 401 Mi from their next restart on",
+      "file": "default/perconaxtradbclusters.yaml",
+      "line": 114,
+      "excerpt": [
+       {
+        "n": 114,
+        "t": "memory: 420M",
+        "mark": "memory: 420M"
+       }
+      ],
+      "obj": {
+       "kind": "PerconaXtraDBCluster",
+       "ns": "default",
+       "name": "ospxc",
+       "uid": "perconaxtradbcluster/default/ospxc"
+      },
+      "path": "spec.pxc.resources.limits.memory"
+     },
+     {
+      "claim": "spec.pxc.configuration sets the buffer pool to 3 Gi",
+      "file": "default/perconaxtradbclusters.yaml",
+      "line": 103,
+      "excerpt": [
+       {
+        "n": 103,
+        "t": "innodb_buffer_pool_size=3G",
+        "mark": "innodb_buffer_pool_size=3G"
+       }
+      ],
+      "obj": {
+       "kind": "PerconaXtraDBCluster",
+       "ns": "default",
+       "name": "ospxc",
+       "uid": "perconaxtradbcluster/default/ospxc"
+      },
+      "path": "spec.pxc.configuration"
+     }
+    ]
+   },
+   {
+    "rule": "memory-over-limit",
+    "obj": {
+     "kind": "Pod",
+     "ns": "default",
+     "name": "ospxc-pxc-1",
+     "uid": "pod/default/ospxc-pxc-1"
+    },
+    "k8s": "memory limit 420M (401 Mi), from the next restart on",
+    "db": "InnoDB buffer pool 3 Gi, 767 % of the limit",
+    "reading": "It still runs with what it had before. At its next restart it gets this buffer pool, which does not fit into the limit: it will be killed for memory.",
+    "tone": "warn",
+    "cites": [
+     {
+      "claim": "ospxc gives its members 401 Mi from their next restart on",
+      "file": "default/perconaxtradbclusters.yaml",
+      "line": 114,
+      "excerpt": [
+       {
+        "n": 114,
+        "t": "memory: 420M",
+        "mark": "memory: 420M"
+       }
+      ],
+      "obj": {
+       "kind": "PerconaXtraDBCluster",
+       "ns": "default",
+       "name": "ospxc",
+       "uid": "perconaxtradbcluster/default/ospxc"
+      },
+      "path": "spec.pxc.resources.limits.memory"
+     },
+     {
+      "claim": "spec.pxc.configuration sets the buffer pool to 3 Gi",
+      "file": "default/perconaxtradbclusters.yaml",
+      "line": 103,
+      "excerpt": [
+       {
+        "n": 103,
+        "t": "innodb_buffer_pool_size=3G",
+        "mark": "innodb_buffer_pool_size=3G"
+       }
+      ],
+      "obj": {
+       "kind": "PerconaXtraDBCluster",
+       "ns": "default",
+       "name": "ospxc",
+       "uid": "perconaxtradbcluster/default/ospxc"
+      },
+      "path": "spec.pxc.configuration"
+     }
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "label": "Memory limit against the database's cache",
+    "value": "3 pods to look at",
+    "tone": "warn"
+   },
+   {
+    "label": "Ready pods serve",
+    "value": "fine on 2 pods",
+    "tone": "good"
+   },
+   {
+    "label": "Pods that are not ready are really down",
+    "value": "fine on 1 pod",
+    "tone": "good"
+   },
+   {
+    "label": "Room on the claims",
+    "value": "how full the volume is, is not in the capture (3 pods)",
+    "tone": "none",
+    "hint": "Ask a pod: kubectl -n default exec ospxc-pxc-0 -c pxc -- df -h /var/lib/mysql"
+   },
+   {
+    "label": "Image against the running version",
+    "value": "fine on 2 pods",
+    "tone": "good"
+   },
+   {
+    "label": "CPU limit against the threads",
+    "value": "no CPU limit is set (3 pods)",
+    "tone": "none"
+   }
+  ],
+  "recover": {
+   "needed": false,
+   "why": "Nothing has to be started by hand: ospxc-pxc-0 and ospxc-pxc-1 serve. If all of them stop at once, start from the one with the highest seqno at that time. It cannot be told in advance. The operator does this by itself once every pod runs again (spec.pxc.autoRecovery).",
+   "steps": [
+    {
+     "title": "Read every member's position",
+     "text": "Each waiting member prints its seqno. The highest one has the newest data.",
+     "cmd": "for p in ospxc-pxc-0 ospxc-pxc-1 ospxc-pxc-2; do echo \"== $p\"; kubectl -n default logs $p -c pxc | grep '(seqno):'; done",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "Start from the highest",
+     "text": "Put the name of that pod in the place of POD.",
+     "cmd": "kubectl -n default exec POD -c pxc -- sh -c 'kill -s USR1 1'",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    },
+    {
+     "title": "Watch the others join",
+     "text": "They join one after the other and copy what they miss. The resource says ready when all of them serve.",
+     "cmd": "kubectl -n default get pxc ospxc -w",
+     "doc": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+    }
+   ]
+  },
+  "tone": "warn",
+  "links": [
+   {
+    "label": "Crash recovery, in the operator's documentation",
+    "value": "https://docs.percona.com/percona-operator-for-mysql/pxc/recovery.html"
+   }
+  ]
+ }
+}

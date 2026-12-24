@@ -40,7 +40,7 @@ configure it, [Configuration](CONFIGURATION.md); for what it exposes and who can
 | [Stalk Summary](STALK_SUMMARY.md) | Charts and recommendations from a pt-stalk capture. |
 | [FTDC Summary](FTDC_SUMMARY.md) | MongoDB's diagnostic data. |
 | [Kubernetes States](KUBERNETES_STATES.md) | A board of every object in a Kubernetes cluster: why something is broken, every change, replay, logs. |
-| [Operator Summary](OPERATOR_SUMMARY.md) | Read a pt-k8s-debug-collector dump. |
+| [Operator Summary](OPERATOR_SUMMARY.md) | What is wrong in a pt-k8s-debug-collector cluster-dump: the cause and what followed, with the lines that say so, what to do and what to ask for; compare two, or build a copy. |
 | [Operator Debugger](OPERATOR_DEBUGGER.md) | Watch, trace and step through a Kubernetes operator: why it did something, or why it does nothing. |
 | [Core dump](CORE_DUMP.md) | Take a core of a MySQL, PXC, PostgreSQL, MongoDB or Valkey server and read it: threads, waits, sessions, locks, a verdict. |
 

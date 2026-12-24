@@ -364,10 +364,15 @@ func k8sParseEvent(raw []byte) (k8sEvent, bool) {
 		Type, Reason, Message, Note              string
 		Count                                    int
 		FirstTimestamp, LastTimestamp, EventTime string
-		InvolvedObject, Regarding                ref
-		Source                                   struct{ Component, Host string }
-		ReportingComponent                       string
-		Series                                   struct {
+		// events.k8s.io/v1 keeps the older fields under these names.
+		DeprecatedFirstTimestamp, DeprecatedLastTimestamp string
+		DeprecatedCount                                   int
+		DeprecatedSource                                  struct{ Component, Host string }
+
+		InvolvedObject, Regarding ref
+		Source                    struct{ Component, Host string }
+		ReportingComponent        string
+		Series                    struct {
 			Count            int
 			LastObservedTime string
 		}
@@ -378,6 +383,11 @@ func k8sParseEvent(raw []byte) (k8sEvent, bool) {
 	obj := e.InvolvedObject
 	if obj.Kind == "" {
 		obj = e.Regarding
+	}
+	e.FirstTimestamp, e.LastTimestamp = orDefault(e.FirstTimestamp, e.DeprecatedFirstTimestamp), orDefault(e.LastTimestamp, e.DeprecatedLastTimestamp)
+	e.Count = max(e.Count, e.DeprecatedCount)
+	if e.Source.Component == "" {
+		e.Source.Component, e.Source.Host = e.DeprecatedSource.Component, orDefault(e.Source.Host, e.DeprecatedSource.Host)
 	}
 	out := k8sEvent{UID: e.Metadata.UID, Type: e.Type, Reason: e.Reason, Message: orDefault(e.Message, e.Note),
 		Count: max(1, max(e.Count, e.Series.Count)), ObjUID: obj.UID, Kind: obj.Kind, Name: obj.Name, Namespace: obj.Namespace,
