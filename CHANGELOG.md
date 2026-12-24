@@ -97,6 +97,16 @@ Two new templates beside Kubernetes (kubeadm) + Cluster Cadet: one whose three k
 A ready Kubeadm cluster can now get Cilium as its pod network, beside Calico and Flannel: Cilium 1.19.4 installed with its CLI, VXLAN between nodes and kube-proxy kept, so NetworkPolicy and CiliumNetworkPolicy are enforced on container and VM members alike. Pick it under Pod network in the frame, `kubeadmCni: cilium` in a stack file.
 </details>
 
+<details>
+<summary><b>Clearer waits, results and names across the app</b></summary>
+
+**Compose** builds a Kubeadm cluster (`kubeadm`) and a Linux Client (`linuxclient`), their settings as options: `dbcanvas up lab --node 'kubeadm:3,opt.kubeadmCni=cilium' --node 'linuxclient,opt.lcKubectl=true'`. **Sample Client Code** hides the password in its files until you ask for it; Copy, Download and Run use the whole program. The **Data Generator** scrolls a preview, a test's result, a job or an error into view. Kubernetes States shows when a deletion was asked for and by when the object **has to stop**.
+
+A download in Pager Panic's systems check goes on for as long as data arrives and shows how far each node is. A Kubeadm cluster that is not ready in time says what it waited for, what its nodes and pods showed, and what to try.
+
+Fixed: on newly deployed Valkey nodes, a role changed by Sentinel is written to the configuration file, so it outlasts a restart. The members of Valkey with Sentinel are no longer called shards of a cluster. The Query Runner opens on the second of the first error, and reads a lock wait timeout against the limit the sessions had. The lifetime menu opens over the Infrastructure Library, a long path in Recent activity stays inside its card, and Cluster Cadet's terminal tabs keep the nodes' names beside a lesson.
+</details>
+
 ## 0.1.4
 
 <details open>
