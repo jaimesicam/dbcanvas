@@ -52,6 +52,12 @@ function KV({ k, v, mono, help }) {
   )
 }
 
+// The primary's pod is asked for by its labels: its name has four characters the operator makes up.
+// Patroni 4 calls the role primary, the versions before it master.
+export const pgPrimaryExec = (ns, cr) => `kubectl -n ${ns} exec -it -c database \\
+  $(kubectl -n ${ns} get pod -o name -l 'postgres-operator.crunchydata.com/cluster=${cr},postgres-operator.crunchydata.com/role in (primary,master)') \\
+  -- psql -U postgres`
+
 function Code({ label, text }) {
   return (
     <div>
@@ -775,7 +781,7 @@ kubectl get svc -n ${ns}          # EXTERNAL-IP comes from the MetalLB pool`} />
 # through the pgBouncer pool, from any node on the stack network:
 psql "postgres://${cfg.pgoAppUser || cr}:<password>@${cfg.pgoEndpoint || '<EXTERNAL-IP>:5432'}/${cfg.pgoAppDb || cr}?sslmode=require"
 # ...or straight from the primary pod:
-kubectl -n ${ns} exec -it statefulset/${cr}-instance1 -c database -- psql -U postgres`} />
+${pgPrimaryExec(ns, cr)}`} />
           <Code label="What was applied, in order" text={`ls ${cfg.manifestDir || '/root/pgo'}
 cat ${cfg.manifestDir || '/root/pgo'}/README.md
 # the user Secrets go on BEFORE the PostgresCluster: PGO adopts an existing
@@ -853,19 +859,19 @@ kubectl -n kube-system logs -f job/helm-install-everest-core`} />
 kubectl get pods -n ${ns}
 kubectl get svc -n ${ns}          # EXTERNAL-IP comes from the MetalLB pool`} />
           {isPG ? (
-            <Code label="Connect to it (the postgres password)" text={`kubectl -n ${ns} get secret ${cr}-pguser-postgres \\
+            <Code label={`Connect to it as ${cr}`} text={`kubectl -n ${ns} get secret ${cr}-pguser-${cr} \\
   -o jsonpath='{.data.password}' | base64 -d; echo
-# through the pgBouncer pool, from any node on the stack network:
-psql "postgres://postgres:<password>@<EXTERNAL-IP>:5432/postgres"
-# ...or straight from the primary pod:
-kubectl -n ${ns} exec -it ${cr}-instance1-0 -c database -- psql -U postgres`} />
+# through the pgBouncer pool, which has no superusers, from any node on the stack network:
+psql "postgres://${cr}:<password>@<EXTERNAL-IP>:5432/${cr}?sslmode=require"
+# ...or as postgres, straight from the primary pod:
+${pgPrimaryExec(ns, cr)}`} />
           ) : isMongo ? (
             <Code label="Connect to it (the userAdmin password)" text={`kubectl -n ${ns} get secret ${cr}-secrets \\
   -o jsonpath='{.data.MONGODB_USER_ADMIN_PASSWORD}' | base64 -d; echo
 # from any node on the stack network (a LoadBalancer address, or from inside the cluster):
 mongosh "mongodb://userAdmin:<password>@<EXTERNAL-IP>:27017/admin"
-# ...or straight from a pod, which needs no exposed Service at all:
-kubectl -n ${ns} exec -it ${cr}-rs0-0 -c mongod -- mongosh -u userAdmin -p <password>`} />
+# ...or straight from a pod, which needs no exposed Service at all (it asks for the password):
+kubectl -n ${ns} exec -it ${cr}-rs0-0 -c mongod -- mongosh -u userAdmin`} />
           ) : (
             <Code label="Connect to it (root password)" text={`kubectl -n ${ns} get secret ${cr}-secrets -o jsonpath='{.data.root}' | base64 -d; echo
 # then, from any node on the stack network:

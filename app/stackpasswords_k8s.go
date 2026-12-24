@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"regexp"
 	"slices"
 	"strings"
@@ -386,6 +387,20 @@ func (o stackPwObjects) secret(name string) (stackPwSecret, bool) {
 	return o.Secrets[i], true
 }
 
+// value is one value of a Secret, or why there is none.
+func (o stackPwObjects) value(ns, name, key string) (val, why string) {
+	s, ok := o.secret(name)
+	switch {
+	case !ok:
+		return "", "no Secret " + ns + "/" + name
+	case slices.Contains(s.Bad, key):
+		return "", key + " in the Secret " + ns + "/" + name + " is not valid base64"
+	case s.Vals[key] == "":
+		return "", "no " + key + " in the Secret " + ns + "/" + name
+	}
+	return s.Vals[key], ""
+}
+
 func (o stackPwObjects) cr(ns, name string) map[string]any {
 	for _, cr := range o.CRs {
 		if opdDoStr(cr, "metadata", "name") == name && opdDoStr(cr, "metadata", "namespace") == ns {
@@ -430,7 +445,108 @@ func (d stackPwDatabase) accounts(objs stackPwObjects) ([]stackPwAccount, string
 	} else {
 		out = d.mysqlAccounts(sec, objs)
 	}
-	return stackPwAnswer(out, d.NS, sec)
+	declared, left := d.declaredAccounts(objs, out)
+	out, note := stackPwAnswer(append(out, declared...), d.NS, sec)
+	return out, stackPwLeftOut(note, left)
+}
+
+// declaredAccounts are the users in the custom resource's spec.users, which the Percona operators
+// for MySQL and MongoDB create in the database, and why some of them are left out. have are the
+// system accounts: the operators refuse a user with such a name. OpenEverest writes the spec of its
+// clusters itself and has no such list, so there is nothing to look for there.
+func (d stackPwDatabase) declaredAccounts(objs stackPwObjects, have []stackPwAccount) (out []stackPwAccount, left []string) {
+	users, _ := opdAt(d.CR, "spec", "users").([]any)
+	done := map[string]bool{}
+	for _, a := range have {
+		done[a.User] = true
+	}
+	for _, u := range users {
+		user := opdDoStr(u, "name")
+		if user == "" || done[user] {
+			continue
+		}
+		auth := ""
+		if d.Engine == "psmdb" {
+			if auth = orDefault(opdDoStr(u, "db"), "admin"); auth == "$external" {
+				continue // LDAP, Kerberos or a certificate says who this is
+			}
+		}
+		done[user] = true
+		name, key := opdDoStr(u, "passwordSecretRef", "name"), orDefault(opdDoStr(u, "passwordSecretRef", "key"), "password")
+		if name == "" { // the operator then makes the password
+			if d.Engine == "ps" {
+				name = stackPwPSUserSecret(d.Name, user)
+			} else {
+				name, key = d.Name+"-custom-user-secret", user
+			}
+		}
+		pass, why := objs.value(d.NS, name, key)
+		if why != "" {
+			left = append(left, user+" ("+why+")")
+			continue
+		}
+		acc := stackPwAccount{User: user, Password: pass, From: d.NS + "/" + name}
+		if d.Engine == "psmdb" {
+			roles, _ := opdAt(u, "roles").([]any)
+			var dbs []string
+			for _, r := range roles {
+				dbs = append(dbs, opdDoStr(r, "db"))
+			}
+			acc.Use = stackPwOnDBs(dbs)
+			if auth != "admin" {
+				acc.Use += "; signs in on database " + auth
+			}
+			acc.Command = d.mongosh(objs, user, auth)
+		} else {
+			dbs, _ := opdAt(u, "dbs").([]any)
+			names := make([]string, len(dbs))
+			for i := range dbs {
+				names[i], _ = dbs[i].(string)
+			}
+			acc.Use = stackPwOnDBs(names)
+			// The command connects from inside the pod, which a user of other hosts cannot do.
+			if hosts, _ := opdAt(u, "hosts").([]any); len(hosts) == 0 || slices.Contains(hosts, any("%")) || slices.Contains(hosts, any("localhost")) {
+				acc.Command = d.mysql(objs, user)
+			}
+		}
+		out = append(out, acc)
+	}
+	return out, left
+}
+
+// stackPwPSUserSecret is the Secret the operator for MySQL (PS) makes for a user without one: its
+// DefaultCustomUserSecretName. A name Kubernetes would refuse is reduced and told apart by a hash.
+func stackPwPSUserSecret(cluster, user string) string {
+	if name := cluster + "-user-" + user; len(name) <= 253 && k3dDNSSubdomain.MatchString(name) {
+		return name
+	}
+	h := fnv.New32()
+	h.Write([]byte(user))
+	return fmt.Sprintf("%s-user-%s-%d", cluster, strings.Trim(stackPwNotInName.ReplaceAllString(strings.ToLower(user), "-"), "-"), h.Sum32())
+}
+
+var stackPwNotInName = regexp.MustCompile(`[^a-z0-9-]+`)
+
+// stackPwOnDBs says which databases an application's user is for, when that is short.
+func stackPwOnDBs(dbs []string) string {
+	var names []string
+	for _, db := range dbs {
+		if db != "" && !slices.Contains(names, db) {
+			names = append(names, db)
+		}
+	}
+	if len(names) == 0 || len(names) > 3 {
+		return "applications"
+	}
+	return "applications, on " + strings.Join(names, ", ")
+}
+
+// stackPwLeftOut adds the declared users that are not listed to a note.
+func stackPwLeftOut(note string, left []string) string {
+	if len(left) == 0 {
+		return note
+	}
+	return strings.TrimSpace(note + " Left out: " + strings.Join(left, ", ") + ".")
 }
 
 // stackPwAnswer adds the note to the accounts that were read from secs.
@@ -448,10 +564,9 @@ func stackPwAnswer(out []stackPwAccount, ns string, secs ...stackPwSecret) ([]st
 
 func (d stackPwDatabase) mysqlAccounts(sec stackPwSecret, objs stackPwObjects) []stackPwAccount {
 	var out []stackPwAccount
-	pod, container := d.pod(objs.Pods, d.Engine == "ps", "pxc", "mysql")
 	add := func(user, use string) {
 		out = append(out, stackPwAccount{User: user, Password: sec.Vals[user], Use: use, Internal: user != "root", From: d.NS + "/" + sec.Name,
-			Command: d.command(pod, container, []string{user}, "mysql", "-u", user, "-p")})
+			Command: d.mysql(objs, user)})
 	}
 	known := k8sSecretAccounts(d.Engine, sec.Vals)
 	for _, c := range known {
@@ -474,18 +589,10 @@ func (d stackPwDatabase) mysqlAccounts(sec stackPwSecret, objs stackPwObjects) [
 
 func (d stackPwDatabase) mongoAccounts(sec stackPwSecret, objs stackPwObjects) []stackPwAccount {
 	var out []stackPwAccount
-	pod, container := d.pod(objs.Pods, false, "mongos")
-	if pod == "" {
-		pod, container = d.pod(objs.Pods, false, "mongod")
-	}
-	if strings.EqualFold(opdDoStr(d.CR, "spec", "tls", "mode"), "requireTLS") {
-		pod = "" // the server then asks for a client certificate, which no pod has as one file
-	}
 	add := func(key, user, pass, use string) {
 		out = append(out, stackPwAccount{User: user, Password: pass, Use: use, From: d.NS + "/" + sec.Name,
 			Internal: key != "MONGODB_DATABASE_ADMIN" && key != "MONGODB_USER_ADMIN",
-			// mongosh asks for the password when it is given a user and none.
-			Command: d.command(pod, container, []string{user}, "mongosh", "-u", user, "--authenticationDatabase", "admin")})
+			Command:  d.mongosh(objs, user, "admin")})
 	}
 	done := map[string]bool{}
 	for _, u := range k8sSystemUsers["mongodb"] {
@@ -537,8 +644,8 @@ func (d stackPwDatabase) pgAccounts(objs stackPwObjects) ([]stackPwAccount, stri
 	return stackPwAnswer(out, d.NS, read...)
 }
 
-// cnpgAccounts: the application's Secret, and the superuser's, which is there only while the
-// Cluster has enableSuperuserAccess.
+// cnpgAccounts: the application's Secret, the superuser's, which is there only while the Cluster
+// has enableSuperuserAccess, and those of the roles in spec.managed.roles.
 func (d stackPwDatabase) cnpgAccounts(objs stackPwObjects) ([]stackPwAccount, string) {
 	pod, container := d.pod(objs.Pods, true, "postgres")
 	var out []stackPwAccount
@@ -559,7 +666,33 @@ func (d stackPwDatabase) cnpgAccounts(objs stackPwObjects) ([]stackPwAccount, st
 		out = append(out, stackPwAccount{User: user, Password: s.Vals["password"], Use: stackPwPGUse(user), From: d.NS + "/" + s.Name,
 			Command: d.psql(pod, container, user, s.Vals["dbname"])})
 	}
-	return stackPwAnswer(out, d.NS, read...)
+	roles, _ := opdAt(d.CR, "spec", "managed", "roles").([]any)
+	var left []string
+	for _, r := range roles {
+		user, name := opdDoStr(r, "name"), opdDoStr(r, "passwordSecret", "name")
+		if user == "" || name == "" || opdDoStr(r, "ensure") == "absent" || opdDoStr(r, "disablePassword") == "true" ||
+			slices.ContainsFunc(out, func(a stackPwAccount) bool { return a.User == user }) {
+			continue
+		}
+		pass, why := objs.value(d.NS, name, "password")
+		if s, _ := objs.secret(name); why == "" && strings.TrimSpace(s.Vals["username"]) != user {
+			why = "username in the Secret " + d.NS + "/" + name + " is not " + user // CloudNativePG refuses it too
+		}
+		if why != "" {
+			left = append(left, user+" ("+why+")")
+			continue
+		}
+		// CloudNativePG drops the white space around it as well.
+		acc := stackPwAccount{User: user, Password: strings.TrimSpace(pass), Use: stackPwPGUse(user), From: d.NS + "/" + name}
+		if opdDoStr(r, "login") == "true" {
+			acc.Command = d.psql(pod, container, user, "")
+		} else {
+			acc.Use += "; login is off for this role"
+		}
+		out = append(out, acc)
+	}
+	out, note := stackPwAnswer(out, d.NS, read...)
+	return out, stackPwLeftOut(note, left)
 }
 
 func stackPwPGUse(user string) string {
@@ -623,6 +756,23 @@ func (d stackPwDatabase) pod(pods []k8sTargetPod, primary bool, containers ...st
 		}
 	}
 	return pod, container
+}
+
+func (d stackPwDatabase) mysql(objs stackPwObjects, user string) string {
+	pod, container := d.pod(objs.Pods, d.Engine == "ps", "pxc", "mysql")
+	return d.command(pod, container, []string{user}, "mysql", "-u", user, "-p")
+}
+
+// mongosh asks for the password when it is given a user and none.
+func (d stackPwDatabase) mongosh(objs stackPwObjects, user, auth string) string {
+	if strings.EqualFold(opdDoStr(d.CR, "spec", "tls", "mode"), "requireTLS") {
+		return "" // the server then asks for a client certificate, which no pod has as one file
+	}
+	pod, container := d.pod(objs.Pods, false, "mongos")
+	if pod == "" {
+		pod, container = d.pod(objs.Pods, false, "mongod")
+	}
+	return d.command(pod, container, []string{user, auth}, "mongosh", "-u", user, "--authenticationDatabase", auth)
 }
 
 // psql goes over TCP: on the socket PostgreSQL takes the operating system's user, not a password.

@@ -142,6 +142,7 @@ func TestStackClusterPasswordsPerOperator(t *testing.T) {
 		rows     string
 		note     string            // a part of it
 		commands map[string]string // user -> command
+		uses     map[string]string // user -> use
 	}{
 		{name: "pxc behind ProxySQL", op: "pxc", cfg: k3dConfig{Proxy: "proxysql"}, state: stackPwReady,
 			items: []map[string]any{pwCR("db", "c1", nil), pwSecret("c1-secrets", nil, mysql), pwSecret("internal-c1", nil, map[string]string{"root": "sample-old-1"}),
@@ -190,6 +191,57 @@ func TestStackClusterPasswordsPerOperator(t *testing.T) {
 				pwPod("c1-2", "Running", map[string]string{"cnpg.io/cluster": "c1", "cnpg.io/instanceRole": "primary"}, "postgres")},
 			rows:     "postgres=sample-su-42\napp=sample-app-41\nadmin=sample-grafana-9 0",
 			commands: map[string]string{"app": run + "c1-2 -c postgres -- psql -h 127.0.0.1 -U app -d app -W", "postgres": run + "c1-2 -c postgres -- psql -h 127.0.0.1 -U postgres -d postgres -W"}},
+		{name: "pxc with users of its own", op: "pxc", state: stackPwReady,
+			items: []map[string]any{pwCR("db", "c1", map[string]any{"users": []any{
+				map[string]any{"name": "shop", "dbs": []any{"db1"}, "passwordSecretRef": map[string]any{"name": "shop-pw", "key": "pw"}},
+				map[string]any{"name": "plain", "passwordSecretRef": map[string]any{"name": "plain-pw"}},
+				map[string]any{"name": "made", "hosts": []any{"10.0.%"}},
+				map[string]any{"name": "gone", "passwordSecretRef": map[string]any{"name": "gone-pw"}},
+				map[string]any{"name": "nokey", "passwordSecretRef": map[string]any{"name": "shop-pw", "key": "other"}},
+				map[string]any{"name": "broken", "passwordSecretRef": map[string]any{"name": "broken-pw"}},
+				map[string]any{"name": "root", "passwordSecretRef": map[string]any{"name": "shop-pw", "key": "pw"}}, map[string]any{}, "odd"}}),
+				pwSecret("c1-secrets", nil, map[string]string{"root": "sample-root-41"}), pwSecret("shop-pw", nil, map[string]string{"pw": "sample-shop-42"}),
+				pwSecret("plain-pw", nil, map[string]string{"password": "sample-plain-43"}), pwSecret("c1-custom-user-secret", nil, map[string]string{"made": "sample-made-44"}),
+				pwSecret("broken-pw", nil, map[string]string{"password": "raw:%%%"}), pwPod("c1-pxc-0", "Running", inst("c1"), "pxc")},
+			rows:     "root=sample-root-41\nshop=sample-shop-42\nplain=sample-plain-43\nmade=sample-made-44",
+			note:     "Left out: gone (no Secret db/gone-pw), nokey (no other in the Secret db/shop-pw), broken (password in the Secret db/broken-pw is not valid base64).",
+			uses:     map[string]string{"shop": "applications, on db1", "plain": "applications"},
+			commands: map[string]string{"shop": run + "c1-pxc-0 -c pxc -- mysql -u shop -p", "made": ""}},
+		{name: "ps with users of its own", op: "ps", state: stackPwReady,
+			items: []map[string]any{pwCR("db", "c1", map[string]any{"users": []any{map[string]any{"name": "shop", "dbs": []any{"a", "b", "c", "d"}}, map[string]any{"name": "My_App"}}}),
+				pwSecret("c1-secrets", nil, map[string]string{"root": "sample-root-41"}), pwSecret("c1-user-shop", nil, map[string]string{"password": "sample-shop-42"}),
+				pwSecret("c1-user-my-app-2666085087", nil, map[string]string{"password": "sample-app-43"})},
+			rows: "root=sample-root-41\nshop=sample-shop-42\nMy_App=sample-app-43", uses: map[string]string{"shop": "applications"}},
+		{name: "psmdb with users of its own", op: "psmdb", state: stackPwReady,
+			items: []map[string]any{pwCR("db", "c1", map[string]any{"users": []any{
+				map[string]any{"name": "shop", "db": "auth1", "passwordSecretRef": map[string]any{"name": "shop-pw", "key": "pw"},
+					"roles": []any{map[string]any{"name": "readWrite", "db": "db1"}, map[string]any{"name": "dbAdmin", "db": "db1"}, map[string]any{"name": "read", "db": "db2"}}},
+				map[string]any{"name": "made", "roles": []any{map[string]any{"name": "read", "db": "db1"}}},
+				map[string]any{"name": "cn=ops", "db": "$external"}, map[string]any{"name": "gone", "passwordSecretRef": map[string]any{"name": "gone-pw"}}}}),
+				pwSecret("c1-secrets", nil, map[string]string{"MONGODB_DATABASE_ADMIN_USER": "databaseAdmin", "MONGODB_DATABASE_ADMIN_PASSWORD": "sample-dba-41"}),
+				pwSecret("shop-pw", nil, map[string]string{"pw": "sample-shop-42"}), pwSecret("c1-custom-user-secret", nil, map[string]string{"made": "sample-made-43"}),
+				pwPod("c1-rs0-0", "Running", inst("c1"), "mongod")},
+			rows: "databaseAdmin=sample-dba-41\nshop=sample-shop-42\nmade=sample-made-43", note: "Left out: gone (no Secret db/gone-pw).",
+			uses: map[string]string{"shop": "applications, on db1, db2; signs in on database auth1", "made": "applications, on db1"},
+			commands: map[string]string{"shop": run + "c1-rs0-0 -c mongod -- mongosh -u shop --authenticationDatabase auth1",
+				"made": run + "c1-rs0-0 -c mongod -- mongosh -u made --authenticationDatabase admin"}},
+		{name: "cnpg with managed roles", op: "cnpg", cfg: k3dConfig{GrafanaUser: "admin", GrafanaURL: "pending"}, state: stackPwReady,
+			items: []map[string]any{pwCR("db", "c1", map[string]any{"managed": map[string]any{"roles": []any{
+				map[string]any{"name": "shop", "login": true, "passwordSecret": map[string]any{"name": "shop-pw"}},
+				map[string]any{"name": "group", "passwordSecret": map[string]any{"name": "group-pw"}},
+				map[string]any{"name": "nopass", "login": true},
+				map[string]any{"name": "old", "ensure": "absent", "passwordSecret": map[string]any{"name": "shop-pw"}},
+				map[string]any{"name": "off", "disablePassword": true, "passwordSecret": map[string]any{"name": "shop-pw"}},
+				map[string]any{"name": "other", "login": true, "passwordSecret": map[string]any{"name": "shop-pw"}},
+				map[string]any{"name": "gone", "login": true, "passwordSecret": map[string]any{"name": "gone-pw"}}}}}),
+				pwSecret("c1-app", nil, map[string]string{"username": "app", "password": "sample-app-41", "dbname": "app"}),
+				pwSecret("shop-pw", nil, map[string]string{"username": "shop", "password": "sample-shop-42\n"}),
+				pwSecret("group-pw", nil, map[string]string{"username": "group", "password": "sample-group-43"}),
+				pwPod("c1-2", "Running", map[string]string{"cnpg.io/cluster": "c1", "cnpg.io/instanceRole": "primary"}, "postgres")},
+			rows:     "app=sample-app-41\nshop=sample-shop-42\ngroup=sample-group-43\nadmin=sample-grafana-9 0",
+			note:     "Left out: other (username in the Secret db/shop-pw is not other), gone (no Secret db/gone-pw).",
+			uses:     map[string]string{"shop": "applications", "group": "applications; login is off for this role"},
+			commands: map[string]string{"shop": run + "c1-2 -c postgres -- psql -h 127.0.0.1 -U shop -d postgres -W", "group": ""}},
 		{name: "the Secret is missing", op: "psmdb", state: stackPwError, note: "db/c1-secrets is not in the cluster"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -209,6 +261,11 @@ func TestStackClusterPasswordsPerOperator(t *testing.T) {
 			}
 			if got := pwRows(g); got != tc.rows {
 				t.Errorf("accounts:\n%s\nwant:\n%s", got, tc.rows)
+			}
+			for _, a := range g.Accounts {
+				if want, ok := tc.uses[a.User]; ok && a.Use != want {
+					t.Errorf("use of %s: %q, want %q", a.User, a.Use, want)
+				}
 			}
 			for user, want := range tc.commands {
 				if got := pwCommand(g, user); got != want {
