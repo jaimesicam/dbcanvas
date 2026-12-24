@@ -124,9 +124,9 @@ export function AttentionCard({ items, loading, onOpen }) {
           <li key={it.key} className="border-t pt-2.5 first:border-t-0 [&:not(:first-child)]:mt-2.5">
             <div className="flex items-start gap-1.5 text-[13px] font-medium">
               {it.tone === 'danger' ? <Icon.StatusCrit size={14} className="mt-0.5 shrink-0 text-danger" /> : <Icon.StatusWarn size={14} className="mt-0.5 shrink-0 text-warning" />}
-              <span className="min-w-0">{it.title}</span>
+              <span className="min-w-0 break-words">{it.title}</span>
             </div>
-            <div className="mt-0.5 text-xs text-muted">{it.meta}</div>
+            <div className="mt-0.5 break-words text-xs text-muted">{it.meta}</div>
             <div className="mt-2 flex gap-2">
               <button type="button" onClick={() => onOpen(it.stackId)}
                 className="ui-btn bg-primary inline-flex h-7 items-center rounded-lg px-2.5 text-xs font-medium text-primary-fg">Investigate</button>
@@ -164,7 +164,7 @@ export function ActivityCard({ items, onOpen }) {
                   <span aria-hidden="true" className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg ${bg} ${fg}`}><Ico size={13} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12.5px]">{n.title}</span>
-                    <span className="block text-[11px] leading-snug text-muted">{n.body ? `${n.body} · ` : ''}<Time at={n.createdAt} relative /></span>
+                    <span className="block break-words text-[11px] leading-snug text-muted">{n.body ? `${n.body} · ` : ''}<Time at={n.createdAt} relative /></span>
                   </span>
                 </Row>
               </li>
