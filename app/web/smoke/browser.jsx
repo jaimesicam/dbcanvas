@@ -56,6 +56,7 @@ import { hideNoVNCBar } from '../src/browser/BrowserProvider.jsx'
 import { DockProvider, DockArea, DockPanel, DockMenu, useDock } from '../src/dock/Dock.jsx'
 import { NAV, AccountMenu } from '../src/App.jsx'
 import { driveStackPasswords } from './stack-passwords.jsx'
+import { drivePages } from './page-drives.jsx'
 
 const failures = []
 const record = (what, err) => failures.push(`${what}: ${err?.message || err}\n${(err?.stack || '').split('\n').slice(1, 4).join('\n')}`)
@@ -1719,11 +1720,19 @@ let passwordsDone = false
   passwordsDone = true
 })().catch((e) => record('passwords panel', e))
 
+// Single pages (page-drives.jsx), each laid over the page for a moment: after everything else.
+let pagesDone = false
+;(async () => {
+  for (let i = 0; i < 480 && !passwordsDone; i++) await new Promise((r) => setTimeout(r, 25))
+  await drivePages()
+  pagesDone = true
+})().catch((e) => record('page drives', e))
+
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
 // driven check has finished, or at 17 s (inside browser.mjs's 20 s virtual-time budget). A
 // fixed 2.5 s report cut short a check whose timers ran late on a busy machine, and 8 s became
 // too tight once the drives grew (the dock drive alone is a long chain of waits).
-const allDone = () => inboundDone && fitDone && menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone && pktDone && opdDone && passwordsDone
+const allDone = () => inboundDone && fitDone && menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone && pktDone && opdDone && passwordsDone && pagesDone
 const reportAt = (t) => setTimeout(() => (allDone() || t >= 17000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
 // unnamed lists the buttons and links on the mounted pages that a screen reader would announce
@@ -1809,6 +1818,9 @@ function report() {
   }
   if (!passwordsDone && !failures.some((f) => f.startsWith('passwords panel'))) {
     record('passwords panel', new Error('never finished'))
+  }
+  if (!pagesDone && !failures.some((f) => f.startsWith('page drives'))) {
+    record('page drives', new Error('never finished'))
   }
   if (!finderDone && !failures.some((f) => f.startsWith('rail menu'))) {
     record('rail menu', new Error('never finished'))
