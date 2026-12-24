@@ -213,8 +213,9 @@ svg.edges path.hot { stroke: var(--brand); stroke-width: 2.2; }
 /* terminal dock */
 #dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: #141228; border-top: 1px solid #2b2848; box-shadow: 0 -6px 24px #0002; }
 #dock.min .dock-panes { display: none; }
-.dock-bar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: #1d1a36; }
-.dock-tabs { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
+.dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 10px; background: #1d1a36; }
+/* Beside the lesson the buttons take a second row before the tabs lose the nodes' names. */
+.dock-tabs { display: flex; gap: 4px; flex: 1 1 14rem; min-width: 0; overflow-x: auto; }
 .dock-tab { display: inline-flex; align-items: center; gap: 4px; color: #cfcbe6; font: 12px var(--mono); padding: 4px 6px 4px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
 .dock-tab.on { background: #2e2a52; color: #fff; }
 .dock-tab .x { border: 0; background: transparent; color: inherit; padding: 0 4px; font-size: 14px; line-height: 1; }
