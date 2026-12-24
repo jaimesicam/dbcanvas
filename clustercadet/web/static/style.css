@@ -308,10 +308,10 @@ body.dr h2 { font-size: 18px; font-weight: 500; }
 body.dr h3 { font-size: 16px; font-weight: 500; }
 .k { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; color: var(--muted); text-transform: none; }
 .dr .big { font-family: var(--mono); font-size: 30px; font-weight: 600; }
-.dr .chooser { max-width: 980px; margin: 40px auto; }
-.dr .chooser h1 { font-size: 28px; }
-.dr .choice h2 { margin: 6px 0 8px; }
-.dr .choice.story { border-color: var(--brand); }
+.chooser { max-width: 980px; margin: 40px auto; }
+.chooser h1 { font-size: 28px; }
+.choice h2 { margin: 6px 0 8px; }
+.choice.story { border-color: var(--brand); }
 .dr .book.cur { border-color: var(--brand); }
 .dr .q { border-color: var(--line); }
 .dr .q h3 { margin: 4px 0; }

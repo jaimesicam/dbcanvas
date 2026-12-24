@@ -254,7 +254,7 @@ function renderHeader (v) {
   else if (c.error) cl = `<span title="${h(c.error)}"><span class="dot warn"></span>${h(v.stack?.frame || 'cluster')}: ${h(c.error).slice(0, 60)}</span>`;
   else if (c.controlPlane) cl = `<span><span class="dot ok"></span>${h(v.stack?.frame || 'cluster')} · ${nodes} node${nodes > 1 ? 's' : ''} · ${h(c.version || '')}</span>`;
   const streak = v.today?.streak ? `<span>${v.today.streak}-day streak</span>` : '';
-  const story = (S.catalog?.stories || []).length ? '<button class="ghost tiny" data-s="mode" data-mode="story" title="Switch to the story: the same labs, as a story">story</button>' : '';
+  const story = v.mode === 'course' && (S.catalog?.stories || []).length ? '<button class="ghost tiny" data-s="mode" data-mode="story" title="Switch to the story: the same labs, as a story">story</button>' : '';
   $('#status').innerHTML = streak + cl + story;
 }
 

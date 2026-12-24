@@ -189,9 +189,11 @@ const Story = (() => {
   }
 
   function header (v) {
-    document.body.classList.toggle('dr', v?.mode === 'story' || (v?.ready && !v.mode));
+    document.body.classList.toggle('dr', v?.mode === 'story');
     Sound.ambience();
     const nav = $('.nav');
+    // Until course or story is chosen the page is the chooser: neither one's menu belongs on it.
+    nav.hidden = $('#track-pill').hidden = !!v?.ready && !v.mode;
     if (!nav.dataset.course) nav.dataset.course = nav.innerHTML;
     if (v?.mode !== 'story') {
       if (nav.dataset.mode !== 'course') { nav.innerHTML = nav.dataset.course; nav.dataset.mode = 'course'; nav.dataset.html = ''; $('.brand-name').textContent = 'Cluster Cadet'; }
@@ -209,6 +211,7 @@ const Story = (() => {
     const open = (st.open || []).length;
     const pill = $('#track-pill');
     pill.textContent = '';
+    pill.dataset.key = ''; // so the course draws its track list again
     const day = st.day || 0;
     $('#status').innerHTML = `<span class="k">open questions <b>${open}</b></span><span class="k">findings <b>${(st.findings || []).length}</b></span>` +
       `<span class="k day ${day >= 28 ? 'late' : ''}">day ${day > 30 ? 31 : day} / 30</span>` +
