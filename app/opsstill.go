@@ -16,7 +16,7 @@ import (
 //
 // A kind of test says what it looks at (asks: objects and their fields, a log, a certificate's date) and
 // what the answer means (judge). The same asks are answered from the capture ("then"), from a running
-// cluster, and from what a customer pastes back after running the script made of them (opsstillrun.go,
+// cluster, and from what is pasted back after running the script made of them (opsstillrun.go,
 // opsstillscript.go). So the three cannot disagree about what a value means.
 //
 // Everything here only reads. No Secret's value is asked for: its name, the names of its keys, and the

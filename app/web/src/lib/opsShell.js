@@ -104,7 +104,7 @@ export const bytes = (n) => {
 // commandsOf is every command of a problem's next steps, to paste as one.
 export const commandsOf = (p) => (p?.next || []).filter((n) => n.cmd).map((n) => `# ${n.title}\n${n.cmd}`).join('\n\n')
 
-// asksText is the request for the customer where the server has not written one.
+// asksText is the request for whoever runs the cluster where the server has not written one.
 export function asksText(asks) {
   const l = (asks || []).filter((a) => a.cmd)
   if (!l.length) return ''

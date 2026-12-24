@@ -176,12 +176,12 @@ export default function StalkSummary() {
             </div>
             {capture && capture.key === sel ? (
               <p className="text-[11px] text-muted" role="status">
-                {capture.status === 'running' && <>pt-stalk is running on this node (about a minute). <CaptureClock since={capture.started} /> It keeps running if you leave this page, and a notification says when it is done.</>}
+                {capture.status === 'running' && <>pt-stalk is running on this node (about two minutes). <CaptureClock since={capture.started} /> It keeps running if you leave this page, and a notification says when it is done.</>}
                 {capture.status === 'done' && 'Capture finished: it is kept below and opened here.'}
                 {capture.status === 'error' && <span className="text-danger">The capture failed: {capture.message || 'no message'}</span>}
               </p>
             ) : (
-              <p className="text-[11px] text-muted">Capture now runs pt-stalk on the node (about a minute) and opens the result. Analyze reads the node's last capture.</p>
+              <p className="text-[11px] text-muted">Capture now runs pt-stalk on the node (about two minutes) and opens the result. Analyze reads the node's last capture.</p>
             )}
           </div>
         </div>

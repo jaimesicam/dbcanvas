@@ -7,7 +7,7 @@ import { hasSource, operatorName } from '../../lib/opdShell.js'
 import { useSourceApi, Failed, Overlay, CloseButton, PlaceButtons } from './findBits.jsx'
 
 // FromLog: from a line of an operator's log to the statement that wrote it. The line may come from the
-// live log or from a customer's; one with a reconcileID also leads to its pass.
+// live log or from another cluster's; one with a reconcileID also leads to its pass.
 //
 //   ctx, line (looked up at once), onClose: given, it is a dialog; without, a panel
 
@@ -67,7 +67,7 @@ export function FromLogView({ ctx, line = '', onDone, first = null }) {
         <textarea data-first aria-label="A line from an operator log" rows={3} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)}
           onPaste={(e) => { if (text.trim()) return; const t = e.clipboardData?.getData('text') || ''; if (t.trim()) { e.preventDefault(); setText(t); find(t) } }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) { e.preventDefault(); find(text) } }}
-          placeholder="Paste a line from an operator log, yours or a customer's" className={`${inputCls} resize-y font-mono !text-[11px]`} />
+          placeholder="Paste a line from an operator log, of this cluster or another" className={`${inputCls} resize-y font-mono !text-[11px]`} />
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={!text.trim() || r.busy || !api} onClick={() => find(text)}><Icon.Search size={13} /> {r.busy ? 'Looking…' : 'Find the code'}</Button>
           <span className="text-[11px] text-muted">The code of {ctx.target?.operatorVer ? `release ${ctx.target.operatorVer}` : 'this operator'} is searched. The line itself is not kept.</span>

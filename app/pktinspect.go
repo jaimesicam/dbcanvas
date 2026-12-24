@@ -463,7 +463,8 @@ func (a *App) pktTargetRoles(stackID int64, target string, port int, engine stri
 		}
 		return roles, m.Kind
 	}
-	for _, n := range buildDoc(st).Nodes {
+	doc := buildDoc(st)
+	for _, n := range doc.Nodes {
 		if n.ID != nodeID {
 			continue
 		}
@@ -478,6 +479,9 @@ func (a *App) pktTargetRoles(stackID int64, target string, port int, engine stri
 			// PostgreSQL connections like any other, and both are on 5432.
 			return roles, n.Type
 		case "valkeycluster":
+			if frameByID(doc, n.FrameID).ValkeyMode == "sentinel" {
+				return pktSentinelPortRoles(port), n.Type
+			}
 			// A clustered Valkey node has a second protocol on the client port + 10000:
 			// the binary gossip bus, where failure detection and failover votes happen.
 			return pktValkeyPortRoles(port), n.Type

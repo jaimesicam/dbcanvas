@@ -231,7 +231,7 @@ The line numbers are those of the running program.
 
 ### From a log line to the code
 
-Paste a line of an operator log, from this cluster or from a customer, or press one in the live log. DBCanvas
+Paste a line of an operator log, from this cluster or another, or press one in the live log. DBCanvas
 finds the statement that wrote it. From there, set a trace or a stop.
 
 ## Snapshot: where is it stuck

@@ -123,7 +123,7 @@ export function PromoteCard({ id, bundle }) {
               <input value={nodes[n.id] || ''} onChange={(e) => setNodes({ ...nodes, [n.id]: e.target.value })} placeholder="node" className="w-28 rounded border bg-surface px-1 py-0.5" />
             </div>
           ))}
-          <label className="block space-y-0.5"><span className="text-muted">Also mask these words (comma-separated: customer, product, schema names)</span>
+          <label className="block space-y-0.5"><span className="text-muted">Also mask these words (comma-separated: company, product, schema names)</span>
             <input value={words} onChange={(e) => setWords(e.target.value)} className="w-full rounded border bg-bg px-2 py-1" /></label>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="subtle" disabled={!!busy} onClick={preview}>Redact and preview</Button>

@@ -104,7 +104,7 @@ const checks = [
     const s = html(<Overview ctx={ctxOf()} />)
     has(s, 'What this capture says · Percona Operator', '<b class="font-semibold">two of three members</b>', 'title="Open this problem"', '1 thing this capture cannot tell you', 'failing.', '12 days', 'Problems, most urgent first', 'All 3', 'Critical 2',
       'since 05:12 UTC, still happening at the capture', 'explains 2 findings →', 'Next:</b> Set memory in the custom resource.', 'cluster1-pxc-0 and cluster1-pxc-2 will follow', '1 finding not explained', 'Start-up, folded', 'Primary component of 2.', 'seqno', '1 place where Kubernetes and the database',
-      'This capture cannot tell you', 'kubectl get svc,endpointslices', 'Copy as a request for the customer', 'The collector itself failed to read one thing')
+      'This capture cannot tell you', 'kubectl get svc,endpointslices', 'Copy as a request<', 'The collector itself failed to read one thing')
     if (s.indexOf('No backup has succeeded') > s.indexOf('is killed for memory, again')) throw new Error('the order of the server is kept')
     not(s, 'Set aside', '14 Dec')
     const f = html(<Overview ctx={ctxOf(report, { filters: { severity: 'warning' } })} />); has(f, '2 other problems hidden', 'TLS expires in 12 days'); not(f, 'Create the Secret.')
@@ -136,7 +136,7 @@ const checks = [
     same(commandsOf(report.problems[1]).startsWith('# Set memory in the custom resource.\nkubectl'), true)
     return s
   })],
-  ['the request for the customer, when the server has not written one', () => {
+  ['the request for whoever runs the cluster, when the server has not written one', () => {
     has(asksText(report.missing), 'These commands only read:', '1. Services and endpoints. (whether traffic reaches the pods)', '    kubectl get svc'); same(asksText([]), '')
   }],
   ['the small parts: never a colour alone, an excerpt, a tab that loads or fails', () => {

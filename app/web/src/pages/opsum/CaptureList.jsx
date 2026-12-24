@@ -128,7 +128,7 @@ export function DropZone({ max, onKept, start = null }) {
       ) : (
         <>
           <p className="text-sm">Drop a <span className="font-mono">cluster-dump.tar.gz</span> here</p>
-          <p className="mt-0.5 text-xs text-muted">What <span className="font-mono">pt-k8s-debug-collector</span> wrote, from this installation or a customer's cluster{max > 0 && `, up to ${sizeText(max)}`}. It is kept on this server only.</p>
+          <p className="mt-0.5 text-xs text-muted">What <span className="font-mono">pt-k8s-debug-collector</span> wrote, from this installation or another cluster{max > 0 && `, up to ${sizeText(max)}`}. It is kept on this server only.</p>
           <input ref={file} type="file" multiple accept=".gz,.tgz" className="hidden" aria-label="Cluster-dump files" onChange={(e) => send(e.target.files)} />
           <Button size="sm" variant="outline" className="mt-2" onClick={() => file.current?.click()}><Icon.Upload size={14} />Choose a file</Button>
         </>
@@ -266,7 +266,7 @@ export function EditCapture({ d, onSave, onClose }) {
         <Field label="Name"><input autoFocus className={inputCls} maxLength={300} value={f.name} onChange={set('name')} placeholder="Before the failover" /></Field>
         <Field label="Case"><input className={inputCls} maxLength={100} value={f.caseRef} onChange={set('caseRef')} placeholder="CS0012345" /></Field>
       </div>
-      <Field label="Note"><textarea className={inputCls} rows={3} maxLength={4000} value={f.remark} onChange={set('remark')} placeholder="What the customer said, what was done just before" /></Field>
+      <Field label="Note"><textarea className={inputCls} rows={3} maxLength={4000} value={f.remark} onChange={set('remark')} placeholder="What was reported, what was done just before" /></Field>
       <div className="flex justify-end gap-2"><Button size="sm" type="button" variant="outline" onClick={onClose}>Cancel</Button><Button size="sm" type="submit" disabled={busy}>Save</Button></div>
     </form>
   )

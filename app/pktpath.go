@@ -520,6 +520,8 @@ func pktProposePath(stackID int64, doc designDoc, from, to string, include []str
 			why = "a Patroni member and an etcd member: the leader key and the REST health checks"
 		} else if s.Type == "pxc" || s.Type == "mariadbgalera" {
 			why = "a Galera member: the write-set, its certification and flow control"
+		} else if s.Type == "valkeycluster" && frameByID(doc, s.FrameID).ValkeyMode == "sentinel" {
+			why = "a member of the same Valkey with Sentinel: replication, and its Sentinel, which votes on a failover"
 		} else if s.Type == "valkeycluster" {
 			why = "a member of the Valkey cluster: the gossip bus and the nodes MOVED or ASK names"
 		}

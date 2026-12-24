@@ -18,7 +18,7 @@ import (
 
 // opscopy.go: a stack file that builds a copy of a captured cluster (spec section 12): a K3D frame
 // with the same operator and release, the nearest Kubernetes DBCanvas has, and the captured custom
-// resource, changed only where this machine or this stack cannot be what the customer's cluster was.
+// resource, changed only where this machine or this stack cannot be what the captured cluster was.
 // Every change is listed with its reason, in the answer and at the top of the file.
 //
 // Two things are never in a copy: a Secret's value (a capture has none, and a configuration line that

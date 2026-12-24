@@ -1,7 +1,7 @@
 // opdHelp.js: the "?" texts of the Operator debugger's head.
 export const OPD_HELP = {
   levels: 'Watch touches nothing: it reads the operator’s metrics, its log and the API server. Trace adds markers that pause the operator for a moment each, usually a few milliseconds, read values and let it run on. Step stops it where you say; while it is stopped the cluster is not managed. Start with Watch: most questions need no more.',
-  log: 'The session log is what was done here and by whom: attaching, markers, stops, edits, revealed secrets. The operator log is what the operator itself writes, the lines a customer sends.',
+  log: 'The session log is what was done here and by whom: attaching, markers, stops, edits, revealed secrets. The operator log is what the operator itself writes.',
   idle: 'An operator left stopped manages nothing and says nothing. When no command comes for this long it runs on by itself.',
   calls: 'Evaluating an expression that calls a function runs the operator’s own code, inside the operator. It can change things or hang. Off unless you need it.',
   panic: 'Stops when the operator’s code panics (crashes on a programming error), with the stack that did it, before the program goes on or ends.',

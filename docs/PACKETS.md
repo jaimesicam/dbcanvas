@@ -28,7 +28,7 @@ Open it from **Diagnose › Packets** on the rail, at `#diagnose/packets`, or wi
 | **MySQL** | Percona Server, PXC, MySQL Community, MariaDB (including Galera), All-in-One MySQL instances | Galera on 4567, 4568 and 4444 (PXC and MariaDB Galera) |
 | **PostgreSQL** | PostgreSQL, Patroni, repmgr, PostgreSQL Replication, Spock, All-in-One PostgreSQL instances | Patroni REST API on 8008 and etcd on 2379/2380 (Patroni) |
 | **MongoDB** | Percona Server for MongoDB: standalone, replica set and sharded cluster (mongod, mongos and config servers), All-in-One MongoDB instances | everything is on 27017 |
-| **Valkey** | Valkey standalone or clustered, All-in-One Valkey instances | cluster bus on the client port + 10000 (16379) and Sentinel on 26379 (clustered nodes) |
+| **Valkey** | Valkey standalone or clustered, All-in-One Valkey instances | a Valkey Cluster: the cluster bus on the client port + 10000 (16379); Valkey with Sentinel: Sentinel on 26379 |
 
 Where each engine puts its traffic:
 
@@ -37,7 +37,7 @@ Where each engine puts its traffic:
 | MySQL/PXC | 3306 | binlog stream on 3306 | Galera on 4567, 4568, 4444 |
 | PostgreSQL/Patroni | 5432 | WAL streaming on 5432 | Patroni REST 8008, etcd 2379/2380 |
 | MongoDB | 27017 | oplog tailing on 27017 | heartbeats, elections, routing on 27017 |
-| Valkey | 6379 | PSYNC on 6379 | cluster bus on 16379 |
+| Valkey | 6379 | PSYNC on 6379 | cluster bus on 16379, or Sentinel on 26379 |
 
 All-in-One instances use their own slot's ports instead of the defaults. The **Capture**
 card lists every port a capture covered.
@@ -111,13 +111,15 @@ as a Patroni capture that is all HTTP, the ports decide: 8008/2379/2380 mean Pos
 4567/4568/4444 mean MySQL, 27017 means MongoDB and 6379/16379/26379 mean Valkey. The
 capture's badge shows which protocol it was decoded as.
 
-To capture by hand in the same way:
+To capture by hand in the same way (`-i any` also gets connections made on the server itself, over
+loopback; DBCanvas uses it where its own tools connect from inside the node, as on macOS):
 
 ```
 tcpdump -i eth0 -s 65535 -n -q -c 50000 port 3306 -w /tmp/mysql.cap
 tcpdump -i eth0 -s 65535 -n -q -c 50000 '(port 5432 or port 8008 or port 2379)' -w /tmp/pg.cap
 tcpdump -i eth0 -s 65535 -n -q -c 50000 port 27017 -w /tmp/mongo.cap
 tcpdump -i eth0 -s 65535 -n -q -c 50000 '(port 6379 or port 16379)' -w /tmp/valkey.cap
+tcpdump -i eth0 -s 65535 -n -q -c 50000 '(port 6379 or port 26379)' -w /tmp/sentinel.cap
 ```
 
 ## Follow a path across several nodes

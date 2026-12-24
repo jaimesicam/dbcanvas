@@ -412,7 +412,7 @@ func (s opsRetention) words() string {
 	return "every capture is kept"
 }
 
-// since is when a capture came to be here: a customer's from last month that was uploaded today is new.
+// since is when a capture came to be here: one from last month that was uploaded today is new.
 func (d *k8sDump) since() time.Time {
 	t, _ := time.Parse(time.RFC3339, firstNonEmpty(d.UploadedAt, d.CapturedAt))
 	return t

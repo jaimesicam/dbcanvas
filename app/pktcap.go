@@ -3,7 +3,8 @@ package main
 // pktcap.go — running tcpdump on a deployed node and getting the bytes back.
 //
 // The Packet Inspector captures where the traffic is: inside the database node's
-// own container, on the interface that carries its stack address. That is the only
+// own container, on the interface that carries its stack address, or on all of them
+// where DBCanvas's own tools reach the node from inside it (pktToolIface). That is the only
 // vantage point that sees what the server actually received — a capture taken from
 // the app would miss everything, since the app is not on the path between a client
 // node and the server.

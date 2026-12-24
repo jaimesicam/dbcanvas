@@ -280,8 +280,8 @@ func opFoldCreation(m *opModel, b *lsBundle) {
 // This is what makes the integration hold for an *uploaded* archive. Classification
 // never depended on where the archive came from — parseOpDump runs the same
 // classifiers either way — but without a registered bundle there was nothing for
-// the Log Summary page to open, so a support engineer's cluster-dump from a
-// customer's cluster got the digest and nothing more. Now it gets the timeline,
+// the Log Summary page to open, so a cluster-dump from
+// another cluster got the digest and nothing more. Now it gets the timeline,
 // the per-source ranges and the event browser, exactly like a capture taken here.
 func (a *App) opAnalyse(data []byte, source, origin string, stackID int64, stack string) (*opModel, error) {
 	files, err := readOpArchive(data)

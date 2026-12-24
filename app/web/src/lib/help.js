@@ -17,7 +17,7 @@
 const major = (p) => `The ${p} release line, which fixes the package repository the node installs from. ` +
   `Locked once deployed — an in-place major upgrade is not something DBCanvas does, so build a new node instead.`
 const minor = (p) => `Which ${p} build to install. Leave it on "latest" and the node takes the newest version this ` +
-  `installation knows about; pin one to reproduce a customer's exact build, or to stand two nodes side by side on ` +
+  `installation knows about; pin one to reproduce an exact build, or to stand two nodes side by side on ` +
   `different patch levels. The list comes from the version catalogue (\`dbcanvas versions update\` refreshes it), so it reflects what was actually published when ` +
   `this host last probed the repositories.`
 
@@ -314,7 +314,7 @@ export const HELP = {
     'the primary and a subscription on each replica — rather than by the physical streaming that Patroni manages ' +
     'between the instances. They are not HA: a logical replica is never promoted and never joins the failover ' +
     'group, so this is for reading, for an analytics consumer, or for watching what logical replication does when ' +
-    'you break it. Each one is a pod with its own volume, on top of the instances, the pgBackRest repo host and ' +
+    'it fails. Each one is a pod with its own volume, on top of the instances, the pgBackRest repo host and ' +
     'pgBouncer — which is why the count is capped at 3 on a k3d budget. Operator 3.1.0 and newer.',
   k8sLogicalDatabases:
     'Which databases each logical replica subscribes to. Leave it blank \u2014 the default \u2014 and the custom ' +
@@ -376,8 +376,8 @@ export const HELP = {
     'Drops this percentage of outgoing packets. A percent or two is enough to expose a cluster that reacts badly ' +
     'to retransmits; higher values will start evicting the node from its cluster, which may be the point.',
   netBandwidth:
-    'Caps outgoing bandwidth. Use it to squeeze state transfers, backups and replication catch-up into a link that ' +
-    'looks like the customer\'s.',
+    'Caps outgoing bandwidth. Use it to squeeze state transfers, backups and replication catch-up into a link as ' +
+    'narrow as the one you want to test.',
 
   // --- benchmark / load generator -----------------------------------------
   benchTarget:

@@ -14,7 +14,7 @@ import (
 
 // opsmissing.go: what the capture cannot tell, what that costs the reading, and the command that
 // would tell it; the collector's own errors, each with what it cost; the coverage line; and the
-// request for the customer.
+// request for whoever runs the cluster.
 //
 // Every row is decided from what this capture lacks. A newer collector writes Services, a supplement
 // taken by DBCanvas (dbcanvas-extra/) holds previous logs and field managers: their rows are then gone.
@@ -1078,7 +1078,7 @@ func opsCoverageOf(c *opsCase) opsCoverage {
 	})
 }
 
-// ---------------------------------------------------------------- the request for the customer
+// ---------------------------------------------------------------- the request for whoever runs the cluster
 
 // opsAsksFor is everything worth asking for: what the problems need first, then what the capture lacks,
 // then what the collector failed at. The same command is asked for once.
@@ -1194,5 +1194,5 @@ func (a *App) handleOpsAsk(w http.ResponseWriter, r *http.Request) {
 
 func init() {
 	opsRoutes = append(opsRoutes, apiRoute{Method: "GET", Path: "/api/opsummary/ask", Group: gOpSum, Handler: m((*App).handleOpsAsk),
-		Summary: "What to ask the customer for, as a list and as one message with the commands filled in: ?src=, ?cluster=, or ?problem= for what one problem needs."})
+		Summary: "What to ask whoever runs the cluster for, as a list and as one message with the commands filled in: ?src=, ?cluster=, or ?problem= for what one problem needs."})
 }

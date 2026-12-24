@@ -17,8 +17,8 @@ Open it from **Diagnose › Stalk Summary** on the rail, at
   **Stalk Summary** to open it on this page, or **Download (.tar.gz)** to keep the file.
   Nodes that run as VMs work the same way.
 - **From a node, on this page.** Choose the node under **…or use a node's collected
-  capture**, then **Capture now** runs `pt-stalk` on it (two samples, 30 seconds apart, about a
-  minute) and opens the result, and **Analyze the last capture** reads the node's most recent one.
+  capture**, then **Capture now** runs `pt-stalk` on it (two samples of 30 seconds, 30 seconds
+  apart, about two minutes in all) and opens the result, and **Analyze the last capture** reads the node's most recent one.
 - **Upload.** Drop a pt-stalk `.tar.gz` on the page, or click to choose one (up to 128 MB).
   Archives from any server work, and missing files are skipped instead of failing the
   read. Each file inside the archive is read up to 64 MB, except the per-second status

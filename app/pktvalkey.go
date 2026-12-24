@@ -58,6 +58,12 @@ func pktValkeyPortRoles(clientPort int) map[int]string {
 	}
 }
 
+// pktSentinelPortRoles is the role map for a member of Valkey with Sentinel: not a cluster, so there
+// is no bus, and the Sentinels speak RESP to each other on their own port.
+func pktSentinelPortRoles(clientPort int) map[int]string {
+	return map[int]string{clientPort: pktRoleValkey, valkeySentinelPort: pktRoleSentinel}
+}
+
 // pktValkeyRoleLabel is how these roles appear in the protocol column.
 func pktValkeyRoleLabel(role string) string {
 	switch role {

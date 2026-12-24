@@ -157,7 +157,7 @@ Secrets are generated anew, and addresses outside the stack (S3, PMM) are pointe
 removed. You see the file, and every change with its reason, before anything is made. For some problems the
 copy can then **make it happen**.
 
-A copy is not the customer's cluster: its nodes, storage and data differ.
+A copy is not the captured cluster: its nodes, storage and data differ.
 
 ## Take it away
 
@@ -168,7 +168,7 @@ users are in it.
 | | |
 | --- | --- |
 | **Copy as a case note** | Markdown: the account, the problems from cause to consequence with the places they were read from, what to do and what to ask for. On an open problem, that problem alone |
-| **Copy the request for the customer** | One message with the commands that get what the capture lacks, and why each is asked for |
+| **Copy the request for what is missing** | One message with the commands that get what the capture lacks, and why each is asked for |
 | **Report**, Markdown or PDF | The note with the lines of evidence, the checks, the database, backups, certificates, settings, the operator's messages and the timeline as a table. While two captures are compared, the comparison |
 | **Report**, JSON | The same for a program: [the problem model](#the-json) |
 | **Add to an investigation** | The capture, one problem, or a moment of the timeline as evidence in an investigation, on one clock with logs and packets from elsewhere. The capture is then kept for good, so the link back goes on working |

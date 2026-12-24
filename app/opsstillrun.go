@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-// opsstillrun.go: asking. Of the capture, of a cluster DBCanvas can reach, and of the text a customer sent
+// opsstillrun.go: asking. Of the capture, of a cluster DBCanvas can reach, and of the text pasted
 // back; which running cluster a capture is of; and the endpoints.
 
 // ---------------------------------------------------------------- fields and kubectl's arguments

@@ -16,7 +16,7 @@ export default function checks(check) {
   check('ops away: the button and the menu of a capture', () => {
     has(html(<TakeAway ctx={ctxOf()} problem={null} />), 'Report', 'aria-haspopup="menu"')
     const s = html(<TakeRows ctx={ctxOf()} problem={null} />)
-    has(s, 'The whole capture', 'Copy as a case note', 'Copy the request for the customer', 'Report, Markdown', 'Report, PDF', 'Report, JSON', 'Add to an investigation', '3 cards on the Scratchboard, one per problem',
+    has(s, 'The whole capture', 'Copy as a case note', 'Copy the request for what is missing', 'Report, Markdown', 'Report, PDF', 'Report, JSON', 'Add to an investigation', '3 cards on the Scratchboard, one per problem',
       '/api/opsummary/report?src=dump%3A12&cluster=pxc%2FPerconaXtraDBCluster%2Fcluster1&format=pdf', 'download')
     not(s, 'This problem', 'This comparison', 'The moment on the timeline')
     return s

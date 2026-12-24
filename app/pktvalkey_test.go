@@ -23,6 +23,7 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -710,5 +711,24 @@ func TestRESPParse(t *testing.T) {
 	reply, _, _, _ := respParse([]byte("*2\r\n:1\r\n:2\r\n"), 0)
 	if respIsCommand(reply) {
 		t.Error("an array of integers was mistaken for a command")
+	}
+}
+
+// Valkey with Sentinel is the same node type as a Valkey Cluster, and has no cluster bus.
+func TestPktSentinelHasNoBus(t *testing.T) {
+	a := newTestApp(t)
+	for mode, bus := range map[string]bool{"": true, "sentinel": false} {
+		design, _ := json.Marshal(map[string]any{
+			"frames": []map[string]any{{"id": "f1", "type": "valkeycluster", "valkeyMode": mode}},
+			"nodes":  []map[string]any{{"id": "v1", "type": "valkeycluster", "frameId": "f1", "label": "valkey-1"}},
+		})
+		st, err := a.store.CreateStack("vk"+mode, "2h", nil, design)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roles, typ := a.pktTargetRoles(st.ID, "v1", 6379, pktEngineValkey)
+		if typ != "valkeycluster" || (roles[16379] == pktRoleValkeyBus) != bus || roles[26379] != pktRoleSentinel {
+			t.Errorf("mode %q: %v", mode, roles)
+		}
 	}
 }

@@ -480,8 +480,8 @@ export default function PacketInspector() {
       <Card
         title="Capture"
         subtitle={mode === 'path'
-          ? 'tcpdump runs on every tapped node at once, each on the interface carrying its stack address, and the files are read as one capture on one clock.'
-          : 'tcpdump runs inside the database node, on the interface carrying its stack address — the only place that sees what the server actually received.'}
+          ? 'tcpdump runs on every tapped node at once, each on the interface carrying its stack address (on every interface, -i any, where DBCanvas\'s own tools connect from inside the node, as on macOS), and the files are read as one capture on one clock.'
+          : 'tcpdump runs inside the database node, the only place that sees what the server actually received: on the interface carrying its stack address, or on every interface (-i any) where DBCanvas\'s own tools connect from inside the node, as on macOS.'}
         action={
           <Button variant="subtle" size="sm" onClick={() => setUploadOpen((v) => !v)} disabled={busy}>
             <Icon.Upload size={14} /> Upload a capture
@@ -713,6 +713,8 @@ export default function PacketInspector() {
                 ? 'A Galera cluster member speaks four protocols on four ports — all four are captured:'
                 : cap.nodeType === 'patroni'
                   ? 'A Patroni member speaks PostgreSQL, its own REST API and etcd — all of them are captured, because a failover is decided in etcd rather than in PostgreSQL:'
+                  : cap.nodeType === 'valkeycluster' && !Object.values(cap.ports).includes('valkey-bus')
+                    ? 'Valkey with Sentinel is not a cluster and has no gossip bus: the servers speak RESP on their port, and the Sentinels ask each other and vote on a failover on theirs:'
                   : cap.nodeType === 'valkeycluster'
                     ? 'A clustered Valkey node speaks RESP on its client port and a binary gossip bus on that port + 10000, where failure detection and failover votes happen:'
                     : 'Ports covered by this capture:'}

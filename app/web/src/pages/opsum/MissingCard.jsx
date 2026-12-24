@@ -27,7 +27,7 @@ export function AskButton({ ctx, variant = 'outline' }) {
     await ctx.copy(text || asksText(ctx.report.missing), 'The request is copied: the commands, and why each is asked for.')
     setBusy(false)
   }
-  return <Button size="sm" variant={variant} disabled={busy} onClick={run}><Icon.Copy size={13} /> Copy as a request for the customer</Button>
+  return <Button size="sm" variant={variant} disabled={busy} onClick={run}><Icon.Copy size={13} /> Copy as a request</Button>
 }
 
 // MissingCard: what the capture cannot tell, what that costs the reading, and how to get it.

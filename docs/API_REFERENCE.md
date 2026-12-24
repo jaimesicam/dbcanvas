@@ -1538,7 +1538,7 @@ answers is described under [The JSON](OPERATOR_SUMMARY.md#the-json).
 | The logs as a bundle of Log Summary: its `id` there | `GET /api/opsummary/logs?src=` |
 | How far the reading of a large capture is, while another request waits for it: `reading`, `percent` | `GET /api/opsummary/opening?src=` |
 | Mark a problem as expected, or take that back | `POST /api/opsummary/mark` `{"src", "sig", "on", "reason"}` |
-| What to ask the customer for: `asks` and one message as `text` (`dbcanvas opsummary ask`) | `GET /api/opsummary/ask?src=[&cluster=\|&problem=]` |
+| What to ask whoever runs the cluster for: `asks` and one message as `text` (`dbcanvas opsummary ask`) | `GET /api/opsummary/ask?src=[&cluster=\|&problem=]` |
 | Known upstream issues it matches | `GET /api/opsummary/known?src=[&cluster=]` |
 
 **The tabs**

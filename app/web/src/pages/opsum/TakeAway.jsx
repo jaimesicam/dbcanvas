@@ -51,7 +51,7 @@ export function TakeRows({ ctx, problem, vs = '', onDone }) {
       )}
       <Head>The whole capture</Head>
       <Item icon="Copy" title="The account, the problems, what to do and what to ask for, as Markdown." onClick={did(() => ctx.copyNote())}>Copy as a case note</Item>
-      <Item icon="Copy" title="One message with the commands that get what the capture lacks." onClick={did(request)}>Copy the request for the customer</Item>
+      <Item icon="Copy" title="One message with the commands that get what the capture lacks." onClick={did(request)}>Copy the request for what is missing</Item>
       {!vs && files({})}
       <Item icon="Plus" title="As evidence, on the same clock as logs and packets. The capture is then kept for good." onClick={() => setAsk({})}>Add to an investigation…</Item>
       {live.length > 0 && <Item icon="Check" title="One checklist per problem, with its next steps." onClick={did(() => problemCards(ctx.report, live).forEach(sendToScratchboard))}>{live.length === 1 ? 'A card on the Scratchboard' : `${live.length} cards on the Scratchboard, one per problem`}</Item>}
