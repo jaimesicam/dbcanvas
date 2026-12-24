@@ -6749,7 +6749,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         {/* toolbar — a container: narrow (a small window, or the browser zoomed in), the secondary
             buttons drop their labels so Validate and Deploy stay on the first rows instead of
             being wrapped out of sight. */}
-        <div ref={barRef} data-tip-avoid className="ui-card @container absolute left-3 right-3 top-3 z-30 flex flex-col gap-1.5 rounded-2xl border bg-surface px-3 py-2">
+        <div ref={barRef} data-tip-avoid className="ui-card @container absolute left-3 right-3 top-3 z-[35] flex flex-col gap-1.5 rounded-2xl border bg-surface px-3 py-2">
           {/* Row 1: what the stack is and the actions that change it. No back link and no Share:
               the top bar's breadcrumb goes back to the list, and its Share starts a session on this
               stack (useCrumbs). */}
