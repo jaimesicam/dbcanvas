@@ -837,6 +837,31 @@ func (w *opdWatcher) lastWhy() (out []string) {
 
 // A pass that logged an error and went on is among the errors when it was traced, as when it was not;
 // and a run of the metrics that began a while before its first marker was reached is the same pass.
+// An operator that goes on after an error writes it at the info level: the pass and the numbers above
+// the list say the same about it.
+func TestOpdWatchErrorAtInfo(t *testing.T) {
+	b := newOpdwBook()
+	b.objects = func(string) []string { return nil }
+	b.item = func(string) *k3dRawItem { return nil }
+	at := int64(1_798_008_888_349)
+	line := func(id, msg, err string, after int64) {
+		b.line(&opdwLine{opdLogLine: opdLogLine{At: at + after, Level: k8sLevelInfo, Msg: msg, Err: err, Controller: "pxc-controller", Object: "default/cluster1", ReconcileID: id}})
+	}
+	line("a1", "reconcile replication error", "get primary pxc pod: failed to get proxy connection", 0)
+	line("b2", "Created a new mysql key", "", 5000)
+	b.finish(at + 30000)
+	classes := map[string]string{}
+	for _, p := range b.passes {
+		classes[p.ReconcileID] = p.Class + " " + p.Tone
+	}
+	if classes["a1"] != "errors warn" && classes["a1"] != "errors danger" || classes["b2"] != "changes ok" {
+		t.Errorf("classes %v", classes)
+	}
+	if tiles := b.tiles(at + 30000); tiles.Errors10m != 1 || !strings.Contains(tiles.Commonest, "reconcile replication error") {
+		t.Errorf("tiles: %d errors, %q", tiles.Errors10m, tiles.Commonest)
+	}
+}
+
 func TestOpdWatchTracedLate(t *testing.T) {
 	b := newOpdwBook()
 	b.objects = func(string) []string { return nil }

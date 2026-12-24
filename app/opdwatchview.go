@@ -316,7 +316,7 @@ func (b *opdwBook) errors(since int64) []*opdwErrorGroup {
 			for _, l := range p.group.lines {
 				if l == p.group.failed {
 					src = append([]*opdwLine{l}, src...)
-				} else if l.Level == k8sLevelError {
+				} else if l.failed() {
 					src = append(src, l)
 				}
 			}
@@ -330,7 +330,7 @@ func (b *opdwBook) errors(since int64) []*opdwErrorGroup {
 	i := sort.Search(len(b.lines), func(i int) bool { return b.lines[i].At >= since })
 	for ; i < len(b.lines); i++ {
 		// What fails outside a pass: a job the operator runs on a clock, its start.
-		if l := b.lines[i]; l.Level == k8sLevelError && b.groups[l.ReconcileID] == nil && l.Msg != "Reconciler error" {
+		if l := b.lines[i]; l.failed() && b.groups[l.ReconcileID] == nil && l.Msg != "Reconciler error" {
 			take(l.At, l.Controller, l.Object, strings.TrimSuffix(l.Msg+": "+l.Err, ": "), "", l)
 		}
 	}

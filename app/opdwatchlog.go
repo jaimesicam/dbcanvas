@@ -31,6 +31,13 @@ type opdwLine struct {
 	same   string // key's, worked out once
 }
 
+// failed says whether the line is about something that went wrong. An operator that goes on after an
+// error writes it at the info level as often as not, with the error beside it:
+// "reconcile replication error", {"err": "…"}.
+func (l *opdwLine) failed() bool {
+	return l.Level == k8sLevelError || l.Level != k8sLevelDebug && l.Err != ""
+}
+
 // key is the message without what differs from pass to pass.
 func (l *opdwLine) key() string {
 	if l.same == "" {

@@ -766,7 +766,7 @@ func (b *opdwBook) loggedError(p *opdwPass) string {
 		return ""
 	}
 	for _, l := range p.group.lines {
-		if l.Level == k8sLevelError && l != p.group.failed {
+		if l.failed() && l != p.group.failed {
 			return opdwCut(strings.TrimSuffix(l.Msg+": "+l.Err, ": "), 1500)
 		}
 	}
@@ -828,7 +828,7 @@ func (b *opdwBook) describe(p *opdwPass) {
 			switch {
 			case l == g.failed:
 				errText = orDefault(l.Err, l.Msg)
-			case l.Level == k8sLevelError && errText == "":
+			case l.failed() && errText == "":
 				errText = strings.TrimSuffix(l.Msg+": "+l.Err, ": ")
 			case b.tells(p, l):
 				says = append(says, opdwSays(&l.opdLogLine))
