@@ -10,14 +10,15 @@ import (
 	"time"
 )
 
-// drills.go — failure drills: break a cluster on purpose, the way it breaks in production, and
+// drills.go — failure drills: test a failure of a cluster, the way it fails in production, and
 // follow a checklist of what should happen and what the DBA must do, each step ticked off by what
 // the watcher (livewatch.go) actually saw. The point of a drill is that it is not simulated: the
-// primary's container is really killed, replication really stops, and the alerts, the failover
-// and the recovery are the real ones.
+// primary's node is really killed, replication really stops, and the alerts, the failover and the
+// recovery are the real ones.
 //
-//   - kill-primary: the primary's container is stopped behind DBCanvas's back (its deployment
-//     still says running, so nothing suppresses the alerts). Offered where the cluster fails over
+//   - kill-primary: the primary's container (or VM) is killed behind DBCanvas's back: no service
+//     in it is asked to stop, so nothing hands the primary role over, and its deployment still
+//     says running, so nothing suppresses the alerts. Offered where the cluster fails over
 //     and takes the old primary back by itself (Patroni, MongoDB, Group Replication) or has no
 //     primary at all (Galera: any member).
 //   - stop-replication: replication is stopped on a MySQL/MariaDB replica, which then drifts
@@ -57,10 +58,10 @@ func drillKinds(topo string) []map[string]string {
 		// Not repmgr: its old primary comes back as a second primary and needs `repmgr node
 		// rejoin`, which is a drill of its own.
 		out = append(out, map[string]string{"kind": "kill-primary", "title": "Kill the primary",
-			"about": "The primary's container is stopped behind DBCanvas's back, as a crash would take it. The cluster should elect a new primary by itself; then you bring the old one back as a replica."})
+			"about": "The primary's node is killed at once, as a crash or a power cut takes it: nothing in it gets to stop or to hand over. The other members notice only when they stop hearing from it, then the cluster should elect a new primary by itself. You bring the old one back as a replica."})
 	case "galera":
 		out = append(out, map[string]string{"kind": "kill-primary", "title": "Kill a member",
-			"about": "This member's container is stopped behind DBCanvas's back. The others should stay Synced and keep taking writes; then you bring it back and it rejoins."})
+			"about": "This member's node is killed at once, as a crash or a power cut takes it. The others should stay Synced and keep taking writes; then you bring it back and it rejoins."})
 	}
 	if topo == "mysql" || topo == "mariadb" {
 		out = append(out, map[string]string{"kind": "stop-replication", "title": "Stop replication on this replica",
@@ -148,12 +149,12 @@ func (a *App) handleDrillStart(w http.ResponseWriter, r *http.Request) {
 				Hint: "Watch the canvas with Live view on: the primary chip moves. Proxies (HAProxy, PgBouncer, MySQL Router) follow it."})
 		}
 		d.Steps = append(d.Steps,
-			drillStep{Text: "You bring " + d.Label + " back", Hint: "Right-click it → Start. It must rejoin as a replica, not as a second primary."},
+			drillStep{Text: "You bring " + d.Label + " back", Hint: "Once its alert is there: right-click it → Restart. " + map[bool]string{true: "It rejoins the others and gets what it missed from one of them.", false: "It must rejoin as a replica, not as a second primary."}[t.Kind == "galera"]},
 			drillStep{Text: d.Label + " rejoins and catches up"},
 			drillStep{Text: "Every alert of the drill is resolved"},
 		)
 		c := withEngine(ctx, a.depEngine(st, target.Node.ID))
-		if err := a.engCtx(c).ContainerStop(c, target.Dep.ContainerID); err != nil {
+		if err := a.engCtx(c).ContainerKill(c, target.Dep.ContainerID); err != nil {
 			writeErr(w, http.StatusBadGateway, "kill "+target.Node.Label+": "+err.Error())
 			return
 		}
@@ -206,6 +207,12 @@ func (a *App) handleDrillEnd(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ended"})
 }
 
+// drillBroughtBack says whether a node's action (handleNodeAction) brought it back. A killed node
+// still counts as running, so what its menu offers is Restart; Start is there after a Stop.
+func drillBroughtBack(title string) bool {
+	return strings.HasSuffix(title, " restarted") || strings.HasSuffix(title, " started")
+}
+
 // evalDrill ticks the steps off from the timeline and the cluster as it is now. A step once done
 // stays done.
 func (a *App) evalDrill(ctx context.Context, st Stack, d *drill) {
@@ -217,6 +224,16 @@ func (a *App) evalDrill(ctx context.Context, st Stack, d *drill) {
 			inFrame[n.ID] = true
 		}
 	}
+	t, _ := a.groupTopology(st, d.NodeID, rebuildKinds, rebuildRefuse, false)
+	pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	states, _ := a.probeTopo(pctx, st, t)
+	d.eval(events, alerts, inFrame, states, time.Now().Unix())
+}
+
+// eval is evalDrill without asking anybody: from the events since the drill started, the open
+// alerts, the nodes of its cluster and each member as it is now.
+func (d *drill) eval(events []liveEvent, alerts []liveAlert, inFrame map[string]bool, states []swState, now int64) {
 	firstEvent := func(match func(liveEvent) bool) int64 {
 		var at int64
 		for _, e := range events { // newest first
@@ -226,10 +243,6 @@ func (a *App) evalDrill(ctx context.Context, st Stack, d *drill) {
 		}
 		return at
 	}
-	t, _ := a.groupTopology(st, d.NodeID, rebuildKinds, rebuildRefuse, false)
-	pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	states, _ := a.probeTopo(pctx, st, t)
 	var me swState
 	for _, s := range states {
 		if s.NodeID == d.NodeID {
@@ -239,7 +252,7 @@ func (a *App) evalDrill(ctx context.Context, st Stack, d *drill) {
 	healthy := memberHealthy(d.TopoKind, &liveRole{Role: me.Role, State: me.State, LagSec: me.LagSec, Problems: me.Problems, Down: me.Down, Err: me.Err})
 	openInFrame := 0
 	for _, al := range alerts {
-		if inFrame[al.NodeID] {
+		if inFrame[al.NodeID] && al.OpenedAt >= d.StartedAt { // one from before is not the drill's
 			openInFrame++
 		}
 	}
@@ -248,7 +261,6 @@ func (a *App) evalDrill(ctx context.Context, st Stack, d *drill) {
 			d.Steps[i].Done, d.Steps[i].At = true, at
 		}
 	}
-	now := time.Now().Unix()
 	switch d.Kind {
 	case "kill-primary":
 		tick(0, firstEvent(func(e liveEvent) bool { return e.Kind == "alert" && e.NodeID == d.NodeID }))
@@ -276,8 +288,11 @@ func (a *App) evalDrill(ctx context.Context, st Stack, d *drill) {
 			tick(1, at)
 		}
 		tick(2, firstEvent(func(e liveEvent) bool {
-			return e.Kind == "action" && e.NodeID == d.NodeID && strings.HasSuffix(e.Title, " started")
+			return e.Kind == "action" && e.NodeID == d.NodeID && drillBroughtBack(e.Title)
 		}))
+		if healthy {
+			tick(2, now) // brought back another way: docker start, a stack started again
+		}
 		if d.Steps[2].Done && healthy && (d.TopoKind == "galera" || me.Role != "primary" || d.Steps[1].Done) {
 			tick(3, now)
 		}

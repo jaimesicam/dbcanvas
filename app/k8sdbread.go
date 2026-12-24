@@ -44,7 +44,7 @@ var k8sDBScripts = map[string]struct {
 q 'SHOW REPLICA STATUS\G' | grep Seconds_Behind | tr -d ' '; true`, k8sReadMySQL},
 	"mongo":  {[]string{"mongod"}, k8sMongoHello, k8sReadMongo},
 	"config": {[]string{"mongod"}, k8sMongoHello, k8sReadMongo},
-	"pg": {[]string{"database", "postgres"}, `q="SELECT pg_is_in_recovery(), CASE WHEN NOT pg_is_in_recovery() THEN 0 WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0 ELSE coalesce(round(extract(epoch FROM now() - pg_last_xact_replay_timestamp())), 0) END, (SELECT count(*) FROM pg_stat_replication)"
+	"pg": {[]string{"database", "postgres"}, `q="SELECT pg_is_in_recovery(), CASE WHEN NOT pg_is_in_recovery() THEN 0 WHEN pg_last_wal_receive_lsn() <= pg_last_wal_replay_lsn() THEN 0 ELSE coalesce(round(extract(epoch FROM now() - pg_last_xact_replay_timestamp())), 0) END, (SELECT count(*) FROM pg_stat_replication)"
 psql -w -U postgres -d postgres -AtXc "$q" </dev/null 2>/dev/null || psql -w -h 127.0.0.1 -U postgres -d postgres -AtXc "$q" </dev/null`, k8sReadPG},
 	"haproxy": {[]string{"haproxy"}, `for s in /etc/haproxy/pxc/haproxy.sock /etc/haproxy/mysql/haproxy.sock; do [ -S $s ] && { echo "show stat" | socat stdio $s; exit; }; done; echo "no HAProxy socket in this container" >&2; exit 1`, k8sReadHAProxy},
 	"proxysql": {[]string{"proxysql"}, `MYSQL_PWD=$PROXY_ADMIN_PASSWORD; [ -r /etc/mysql/mysql-users-secret/proxyadmin ] && MYSQL_PWD=$(cat /etc/mysql/mysql-users-secret/proxyadmin); export MYSQL_PWD

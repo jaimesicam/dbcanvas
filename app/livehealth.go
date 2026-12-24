@@ -310,13 +310,15 @@ func parseMySQLLive(out string, expectMembers int) *liveRole {
 
 // liveProbePG is the PostgreSQL question. receiver is the WAL receiver's status on a replica (null
 // when it has none — not streaming); idle_slots are replication slots no client is reading, which
-// on a primary means a replica that has gone away while WAL is still kept for it.
+// on a primary means a replica that has gone away while WAL is still kept for it. A replica that has
+// just reconnected and got nothing new yet reports the start of the WAL segment as received, before
+// what it has replayed: that is no lag either, and on an idle cluster it stays so.
 const liveProbePG = `SELECT json_build_object(
   'rec', pg_is_in_recovery(),
   'ro', current_setting('default_transaction_read_only'),
   'senders', (SELECT count(*) FROM pg_stat_replication),
   'lag', CASE WHEN NOT pg_is_in_recovery() THEN NULL
-              WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0
+              WHEN pg_last_wal_receive_lsn() <= pg_last_wal_replay_lsn() THEN 0
               ELSE EXTRACT(EPOCH FROM now() - pg_last_xact_replay_timestamp()) END,
   'receiver', (SELECT status FROM pg_stat_wal_receiver LIMIT 1),
   'sender', (SELECT sender_host FROM pg_stat_wal_receiver LIMIT 1),

@@ -997,6 +997,10 @@ func (d *Docker) ContainerStop(ctx context.Context, id string) error {
 	return d.simple(ctx, "POST", "/containers/"+id+"/stop", "stop", 204, 304)
 }
 
+func (d *Docker) ContainerKill(ctx context.Context, id string) error {
+	return d.simple(ctx, "POST", "/containers/"+id+"/kill", "kill", 204)
+}
+
 func (d *Docker) ContainerRestart(ctx context.Context, id string) error {
 	return d.simple(ctx, "POST", "/containers/"+id+"/restart", "restart", 204)
 }

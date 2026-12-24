@@ -45,6 +45,8 @@ type Engine interface {
 	ContainerStart(ctx context.Context, id string) error
 	ContainerStop(ctx context.Context, id string) error
 	ContainerRestart(ctx context.Context, id string) error
+	// ContainerKill ends it at once, as a crash or a power cut does: nothing inside is asked to stop.
+	ContainerKill(ctx context.Context, id string) error
 	ContainerRemove(ctx context.Context, id string)
 	ContainerUpdate(ctx context.Context, id string, nanoCPUs, memBytes int64) error
 

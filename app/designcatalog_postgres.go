@@ -221,7 +221,7 @@ var catalogPostgresFamily = []catalogEntry{
 		Options:    pgcatOpts(pgcatSizing, pgcatExport),
 		Actions: pgcatActs(pgcatNodeActions, pgcatReplicatedMemberActions, []catalogAction{
 			{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/drill", Desc: "The failure drills the cluster offers, and the stack's running drill."},
-			{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/drill", Desc: "Start a failure drill: the primary's container is stopped and Patroni should elect a new leader.", Body: "kind (\"kill-primary\")"},
+			{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/drill", Desc: "Start a failure drill: the primary's node is killed and Patroni should elect a new leader.", Body: "kind (\"kill-primary\")"},
 			{Method: "DELETE", Path: "/api/stacks/{id}/drill", Desc: "End the stack's running drill."},
 		}),
 	},

@@ -591,9 +591,10 @@ when monitored.
   whether passwords match. Create (read, read and write, or admin; one database or
   all), rotate or drop an account on the primary. `GET`/`POST …/nodes/{nid}/db-users`
   `{action, name, host, password, privilege, database}`.
-- **Failure drill…** breaks the cluster for real and checks off what happened: *kill
-  the primary* (Patroni, MongoDB, Group Replication, any Galera member) or *stop
-  replication* on a MySQL/MariaDB replica. `GET`/`POST …/nodes/{nid}/drill`,
+- **Failure drill…** tests a real failure and checks off what happened: *kill
+  the primary* (Patroni, MongoDB, Group Replication, any Galera member) kills its
+  container or VM at once, as a crash does, and you bring it back with **Restart**; or
+  *stop replication* on a MySQL/MariaDB replica. `GET`/`POST …/nodes/{nid}/drill`,
   `DELETE /api/stacks/{id}/drill`.
 
 A cluster deployed with backups shows the age of its newest backup on its header (red

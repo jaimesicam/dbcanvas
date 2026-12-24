@@ -126,6 +126,14 @@ Fixed: **Wait for the next crash** also catches a core whose crashed thread has 
 </details>
 
 <details>
+<summary><b>Failure drill: the primary is really killed, and Restart brings it back</b></summary>
+
+**Kill the primary** (or a Galera member) now kills the node at once, container or VM, as a crash or a power cut does. Before, it was stopped in an orderly way, and a Patroni primary handed its role over before it was gone. Fixed: the drill's step **You bring it back** is ticked after **Restart**, which is what the node's menu offers, so the drill can be finished.
+
+Fixed: a PostgreSQL replica that reconnects while nothing is written, as after the drill, is shown as caught up. Its lag grew on the canvas and in Kubernetes States until the next write.
+</details>
+
+<details>
 <summary><b>VM nodes: the console's folder, and the Lima folder's length</b></summary>
 
 Fixed: a data folder whose Lima folder is a little too long for Lima (61 to 70 characters on macOS) passed DBCanvas's check, and then no VM node could be created. DBCanvas now uses its short folder there, `~/.dbcanvas-lima`, or says that `DBCANVAS_LIMA_HOME` needs a shorter path.

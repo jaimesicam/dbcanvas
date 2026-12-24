@@ -462,6 +462,13 @@ func (r *engineRouter) ContainerStop(ctx context.Context, id string) error {
 	return r.byID(id).ContainerStop(ctx, id)
 }
 
+func (r *engineRouter) ContainerKill(ctx context.Context, id string) error {
+	if isLimaID(id) && r.app != nil {
+		r.app.stopVMLink(id)
+	}
+	return r.byID(id).ContainerKill(ctx, id)
+}
+
 func (r *engineRouter) ContainerRestart(ctx context.Context, id string) error {
 	if !isLimaID(id) {
 		return r.docker.ContainerRestart(ctx, id)

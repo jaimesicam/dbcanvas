@@ -54,7 +54,7 @@ var mongoClusterMemberActions = []catalogAction{
 	{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/db-users", Desc: "The replica set's database accounts, with the members that have each one and any whose credential differs from the primary's."},
 	{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/db-users", Desc: "Create, rotate the password of, or drop an account on the primary, and confirm it reached every member.", Body: "action, name, password, privilege (readonly|readwrite|admin), database"},
 	{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/drill", Desc: "The failure drills the replica set offers, and the stack's running drill."},
-	{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/drill", Desc: "Start a failure drill: the primary's container is stopped and the set should elect a new one.", Body: "kind (\"kill-primary\")"},
+	{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/drill", Desc: "Start a failure drill: the primary's node is killed and the set should elect a new one.", Body: "kind (\"kill-primary\")"},
 }
 
 // mongoNodeActions apply to any deployed MongoDB node: standalone, member or router.

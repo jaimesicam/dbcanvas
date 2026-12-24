@@ -15,13 +15,13 @@ import (
 // This is the fourth resource a node can be constrained on. CPU and memory are
 // container limits set at create time (ContainerSpec.CPUs/MemoryMB) and disk is
 // blk-throttle (blkio.go); the network had nothing at all, which left the two
-// pathologies that break a synchronous cluster — latency and loss between
+// pathologies that take down a synchronous cluster — latency and loss between
 // members — impossible to produce.
 //
 // # Why latency and loss rather than bandwidth
 //
 // Bandwidth is the least interesting of the four for a replicated database. A
-// bandwidth cap mostly slows a state transfer down. What breaks Galera is delay
+// bandwidth cap mostly slows a state transfer down. What Galera cannot take is delay
 // and loss, and measuring it on a real three-node cluster showed the mechanism
 // is not quite the one usually described:
 //
@@ -445,7 +445,7 @@ func netemSupported(nodeType string) bool { return len(netemPortsFor(nodeType)) 
 // applied *during* provisioning would be in force while Galera runs its state
 // transfer, and a 200ms/10%-loss link fails SST — so the cluster would never
 // form and the result would be a broken stack rather than a degraded one. Form
-// the cluster first, then break the network under it. That is also the sequence
+// the cluster first, then impair the network under it. That is also the sequence
 // of the real incident being modelled.
 //
 // Every supported node is visited, not only the ones asking for impairment,

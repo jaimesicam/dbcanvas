@@ -828,6 +828,15 @@ func (l *Lima) ContainerStop(ctx context.Context, id string) error {
 	return nil
 }
 
+func (l *Lima) ContainerKill(ctx context.Context, id string) error {
+	_, errb, err := l.run(ctx, "stop", "--force", id)
+	l.dropSSH(id)
+	if err != nil {
+		return fmt.Errorf("limactl stop --force %s: %v: %s", id, err, limaTail(errb, 400))
+	}
+	return nil
+}
+
 func (l *Lima) ContainerRestart(ctx context.Context, id string) error {
 	if err := l.ContainerStop(ctx, id); err != nil {
 		return err
