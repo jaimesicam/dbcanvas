@@ -9619,15 +9619,16 @@ try {
   console.log(`  FAIL  bell: one stream for the tabs of a browser\n        ${err.message}`)
 }
 
-// The Database Explorer's own checks, a file per part: `checks` is [name, fn], fn throws.
-for (const [file, mod] of Object.entries(import.meta.glob('./dbx-*.jsx', { eager: true }))) {
+// The Database Explorer's own checks and those of single pages, a file per part: `checks` is
+// [name, fn], fn throws.
+for (const [file, mod] of Object.entries(import.meta.glob(['./dbx-*.jsx', './page-*.jsx'], { eager: true }))) {
   for (const [name, fn] of mod.checks) {
     try {
       await fn()
-      console.log(`  ok    ${file.slice(6, -4)}: ${name}`)
+      console.log(`  ok    ${file.replace(/^\.\/[a-z]+-|\.jsx$/g, '')}: ${name}`)
     } catch (err) {
       failures++
-      console.log(`  FAIL  ${file.slice(6, -4)}: ${name}\n        ${err.message}`)
+      console.log(`  FAIL  ${file.replace(/^\.\/[a-z]+-|\.jsx$/g, '')}: ${name}\n        ${err.message}`)
     }
   }
 }

@@ -1196,23 +1196,37 @@ func (s *qrEvServer) runReadings() {
 	errLines := s.seen["error_log"] + s.seen["file"]
 	s.dmu.Unlock()
 	var clientDeadlocks int64
+	var limits []string // innodb_lock_wait_timeout of the cards that ran into it
 	for _, c := range s.run.cards {
 		if c.server != nil && c.server.key == s.key && c.rec != nil {
 			for _, e := range c.rec.errorClasses() {
-				if e.Class == qrClassDeadlock {
+				switch e.Class {
+				case qrClassDeadlock:
 					clientDeadlocks += e.Count
+				case qrClassLockTimeout:
+					limits = append(limits, qrEvCardLockWait(c.label, c.lockWaitS, c.spec.SQL))
 				}
 			}
 		}
 	}
-	r := qrEvRunReadings(s.engine, lane, settings, latestDeadlock, errLines, clientDeadlocks)
+	r := qrEvRunReadings(s.engine, lane, settings, latestDeadlock, errLines, clientDeadlocks, limits)
 	s.dmu.Lock()
 	s.readings = r
 	s.dmu.Unlock()
 }
 
-// qrEvRunReadings is the run-level reading of one server's lane and settings.
-func qrEvRunReadings(engine string, lane []qrLaneSecond, settings map[string]string, latestDeadlock bool, errLines int, clientDeadlocks int64) []string {
+// qrEvCardLockWait is the innodb_lock_wait_timeout of a card's sessions: as it was after their
+// Setup, unless the body sets it itself.
+func qrEvCardLockWait(label, afterSetup, body string) string {
+	if afterSetup == "" || strings.Contains(strings.ToLower(body), "innodb_lock_wait_timeout") {
+		return "set by " + label
+	}
+	return afterSetup + " s in " + label
+}
+
+// qrEvRunReadings is the run-level reading of one server's lane and settings. limits are the
+// innodb_lock_wait_timeout of the cards whose statements timed out (qrEvCardLockWait).
+func qrEvRunReadings(engine string, lane []qrLaneSecond, settings map[string]string, latestDeadlock bool, errLines int, clientDeadlocks int64, limits []string) []string {
 	var out []string
 	sum := func(k string) float64 {
 		var t float64
@@ -1236,7 +1250,11 @@ func qrEvRunReadings(engine string, lane []qrLaneSecond, settings map[string]str
 			}
 		}
 		if lt := sum("lock_timeouts"); lt > 0 {
-			out = append(out, fmt.Sprintf("%.0f lock wait timeout(s) (lock_timeouts); Innodb_row_lock_time_max reaching innodb_lock_wait_timeout (%s s) is their trace in a status capture.", lt, settings["innodb_lock_wait_timeout"]))
+			limit := settings["innodb_lock_wait_timeout"] + " s"
+			if len(limits) > 0 {
+				limit = strings.Join(limits, ", ") + "; the server's own is " + limit
+			}
+			out = append(out, fmt.Sprintf("%.0f lock wait timeout(s) (lock_timeouts); Innodb_row_lock_time_max reaching innodb_lock_wait_timeout (%s) is their trace in a status capture.", lt, limit))
 		}
 	} else {
 		dl := sum("deadlocks")

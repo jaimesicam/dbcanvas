@@ -16,7 +16,7 @@ import { fmtTime } from '../lib/time.js'
 import {
   newCard, newCardId, emptyScenario, normalizeScenario, normalizeCard, scenarioToRequest, scenarioToFile,
   exportYAML, importYAML, validate, blocking, plan, colorOf, fmtS, fmtN, fmtMs, fmtClock, clip,
-  startSentence, mergeSeconds, mergeSegments, sumSeconds, OUTCOME_TONE, outcomeLabel, STATE_WORD, FAULT_KINDS,
+  startSentence, mergeSeconds, mergeSegments, sumSeconds, OUTCOME_TONE, outcomeLabel, STATE_WORD, FAULT_KINDS, firstErrorSecond,
 } from '../components/queryrun/model.js'
 import { Axis, LiveLane, PlanLane, SessionStrips, Charts, Patterns, useWidth, LANE_H, LEFT_W } from '../components/queryrun/Timeline.jsx'
 import { CardEditor } from '../components/queryrun/CardEditor.jsx'
@@ -274,8 +274,7 @@ export default function QueryRunner() {
     const cards = run.cards || []
     const withErr = cards.find((c) => c.errors?.length)
     if (withErr) {
-      const first = (withErr.seconds || []).find((s) => s.failed > 0)
-      setSel({ kind: 'error', card: withErr.id, t: first ? first.t : 0 })
+      setSel({ kind: 'error', card: withErr.id, t: firstErrorSecond(withErr) })
       return
     }
     let best = null

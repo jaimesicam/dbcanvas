@@ -589,6 +589,10 @@ export function sumSeconds(secs, from = 0, to = Infinity) {
   return t
 }
 
+// The second of the run in which a card's first error came. The card's own seconds are no use
+// for it: while a run is polled, each answer brings only the newest ones.
+export const firstErrorSecond = (card) => Math.floor(Math.min(...card.errors.map((e) => e.firstMs)) / 1000)
+
 // mergeSeconds folds a poll's seconds into what is held: a second sent again replaces
 // the copy held (the last one is still filling when it is first sent).
 export function mergeSeconds(held, incoming) {

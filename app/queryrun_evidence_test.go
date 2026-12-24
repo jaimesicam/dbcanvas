@@ -106,16 +106,35 @@ func TestQREvRowLockReading(t *testing.T) {
 
 func TestQREvRunReadings(t *testing.T) {
 	lane := []qrLaneSecond{{Values: map[string]float64{"lock_deadlocks": 900}}, {Values: map[string]float64{"lock_deadlocks": 600}}}
-	r := qrEvRunReadings("mysql", lane, map[string]string{"log_error_verbosity": "2", "innodb_print_all_deadlocks": "1"}, true, 0, 1500)
+	r := qrEvRunReadings("mysql", lane, map[string]string{"log_error_verbosity": "2", "innodb_print_all_deadlocks": "1"}, true, 0, 1500, nil)
 	all := strings.Join(r, "\n")
 	for _, want := range []string{"1500 deadlocks", "only the latest one", "log_error_verbosity is 2", "Error log: no lines"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing %q in %q", want, all)
 		}
 	}
-	r = qrEvRunReadings("postgres", []qrLaneSecond{{Values: map[string]float64{"deadlocks": 3}}}, map[string]string{"log_lock_waits": "off"}, false, 0, 3)
+	r = qrEvRunReadings("postgres", []qrLaneSecond{{Values: map[string]float64{"deadlocks": 3}}}, map[string]string{"log_lock_waits": "off"}, false, 0, 3, nil)
 	if !strings.Contains(strings.Join(r, " "), "rose by 3, matching the clients' 3") {
 		t.Fatalf("pg reading = %q", r)
+	}
+}
+
+// A lock wait timeout is read against the limit of the sessions that ran into it, which their
+// Setup can have set, not only against the server's.
+func TestQREvLockWaitTimeoutReading(t *testing.T) {
+	lane := []qrLaneSecond{{Values: map[string]float64{"lock_timeouts": 6}}}
+	settings := map[string]string{"innodb_lock_wait_timeout": "50"}
+	read := func(limits ...string) string {
+		return qrEvRunReadings("mysql", lane, settings, false, 1, 0, limits)[0]
+	}
+	if r := read(qrEvCardLockWait("waiters", "3", "UPDATE t SET v = 1")); !strings.Contains(r, "(3 s in waiters; the server's own is 50 s)") {
+		t.Errorf("reading = %q", r)
+	}
+	if r := read(qrEvCardLockWait("waiters", "50", "SET innodb_lock_wait_timeout = {{rand 1 5}}; UPDATE t SET v = 1")); !strings.Contains(r, "(set by waiters; the server's own is 50 s)") {
+		t.Errorf("reading = %q", r)
+	}
+	if r := read(); !strings.Contains(r, "(50 s)") {
+		t.Errorf("reading = %q", r)
 	}
 }
 

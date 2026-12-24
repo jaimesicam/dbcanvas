@@ -143,6 +143,7 @@ type qrCard struct {
 	runStopped  atomic.Bool
 	lostConn    atomic.Bool
 	setupFailed string
+	lockWaitS   string // innodb_lock_wait_timeout of its sessions after Setup
 
 	mu         sync.Mutex
 	status     string
@@ -425,6 +426,10 @@ func (run *qrRun) prepare() error {
 					}
 				}
 			}
+		}
+		if c.target.engine == "mysql" && len(c.sessions) > 0 {
+			// The sessions' own value, which Setup may have changed: evidence reads the global one.
+			_ = c.sessions[0].conn.QueryRowContext(ctx, "/* "+c.token+" */ SELECT @@SESSION.innodb_lock_wait_timeout").Scan(&c.lockWaitS)
 		}
 	}
 	return nil
