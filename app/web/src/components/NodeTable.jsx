@@ -114,7 +114,7 @@ export default function NodeTable({
       if (only === 'attention' && !['down', 'warn'].includes(verdict(dep, data))) return false
       if (!needle) return true
       const frame = n.frameId ? byId.get(n.frameId) : ''
-      return [n.label, n.type, typeLabel(n.type), data?.ip, frame].some((s) => (s || '').toLowerCase().includes(needle))
+      return [n.label, n.type, typeLabel(n), data?.ip, frame].some((s) => (s || '').toLowerCase().includes(needle))
     }
     const sortMembers = (list) => [...list].sort((a, b) =>
       (ROLE_ORDER[live?.[a.id]?.role?.role] ?? 9) - (ROLE_ORDER[live?.[b.id]?.role?.role] ?? 9) || (a.x ?? 0) - (b.x ?? 0))
@@ -180,13 +180,13 @@ export default function NodeTable({
         </td>
         <td className="px-3 py-2">
           <div className="flex items-center gap-2">
-            <span data-engine-tile={tileGradient(n.type) ? '' : undefined} role="img" aria-label={typeLabel(n.type)}
+            <span data-engine-tile={tileGradient(n.type) ? '' : undefined} role="img" aria-label={typeLabel(n)}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border" style={tileStyle(n.type)}>
-              <NodeCode type={n.type} label={typeLabel(n.type)} size={28} />
+              <NodeCode type={n.type} label={typeLabel(n)} size={28} />
             </span>
             <span className="flex flex-col leading-tight">
-              <span className="text-fg/90">{typeLabel(n.type)}</span>
-              {versionOf(n) && versionOf(n) !== typeLabel(n.type) && <span className="text-[11px] text-muted">{versionOf(n)}</span>}
+              <span className="text-fg/90">{typeLabel(n)}</span>
+              {versionOf(n) && versionOf(n) !== typeLabel(n) && <span className="text-[11px] text-muted">{versionOf(n)}</span>}
             </span>
           </div>
         </td>

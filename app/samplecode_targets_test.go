@@ -294,3 +294,29 @@ func TestSampleCodeRefusesMismatchedClient(t *testing.T) {
 		t.Errorf("mutual TLS without TLS gave %v", err)
 	}
 }
+
+// Valkey with Sentinel has the Valkey Cluster's frame type and is no cluster: its servers are
+// offered one by one, and never as the target of a cluster client.
+func TestScValkeySentinelIsNotACluster(t *testing.T) {
+	app := newTestApp(t)
+	doc := designDoc{
+		Nodes: []designNode{{ID: "intra", Type: "intranet", Label: "intranet"},
+			{ID: "vk1", Type: "valkeycluster", Label: "valkey-01", FrameID: "fvk"}, {ID: "vk2", Type: "valkeycluster", Label: "valkey-02", FrameID: "fvk"}},
+		Frames: []designFrame{{ID: "fvk", Type: "valkeycluster", Label: "cache", ValkeyMode: "sentinel"}},
+	}
+	sec := scJSON(t, valkeySecrets{Password: "valkey_pw"})
+	st := scTestStack(t, app, doc, []Deployment{{NodeID: "intra"}, {NodeID: "vk1", Secrets: sec}, {NodeID: "vk2", Secrets: sec}})
+	n := 0
+	for _, tg := range app.scStackTargets(st, "oraclelinux") {
+		if tg.Engine != scValkey {
+			continue
+		}
+		n++
+		if len(tg.Hosts) > 1 || strings.Contains(tg.Note, "shard") || !strings.Contains(tg.Note, "Sentinel") {
+			t.Errorf("%s: %q, hosts %v", tg.ID, tg.Note, tg.Hosts)
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d targets, want the two servers", n)
+	}
+}

@@ -55,7 +55,7 @@ import {
 } from '../src/pages/UpstreamForms.jsx'
 import { Comparison, Verdicts, Advisor, ChartCard, KeptCaptures, HeadToHead, VerdictBody, VerdictMark, ConfigAdvice as StalkConfig } from '../src/pages/StalkSummary.jsx'
 import {
-  frameMemberSub, REPL_FRAME_TYPES,
+  frameMemberSub, nodeTypeLabel, REPL_FRAME_TYPES,
   NODE_TYPES, CONNECTABLE_FRAMES, SS_LINK_TYPES, SS_LINK_ENGINE,
   K3D_OPERATOR_LABEL, K3D_NO_DATABASE, ssLinkEngine,
   insertTemplateDesign, groupTemplates, templateSizeLabel, submenuPos, menuPos, menuWidth,
@@ -627,6 +627,10 @@ check('every frame type describes its own members', () => {
     }
     out.push(`${type}=${got}`)
   }
+  // Valkey with Sentinel has the Valkey Cluster's frame type and no shards.
+  const vk = { id: 'f1', type: 'valkeycluster', valkeyMode: 'sentinel' }
+  const sub = frameMemberSub(vk, {}), label = nodeTypeLabel({ type: 'valkeycluster', frameId: 'f1' }, [vk])
+  if (sub !== 'Valkey + Sentinel' || label !== 'Valkey Sentinel') throw new Error(`a Sentinel member reads "${sub}", "${label}"`)
   // A secondary in a replication frame must read as read-only.
   for (const type of REPL_FRAME_TYPES) {
     const got = frameMemberSub({ type }, { id: 'n2', role: 'secondary' })

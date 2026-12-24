@@ -224,9 +224,10 @@ export const NODE_TYPES = {
   // in a Valkey Cluster rendered with the Intranet's icon and colour. Every other
   // frame's member type has an entry here; this was the only one missing.
   valkeycluster: {
-    label: 'Valkey Cluster',
+    // The frame says which of the two it is; see nodeTypeLabel.
+    label: 'Valkey node',
     slug: 'valkeycluster',
-    sub: 'Valkey Cluster shard member',
+    sub: 'Member of a Valkey Cluster or of Valkey with Sentinel',
     color: '#7c3aed',
     icon: 'Database',
   },
@@ -1291,6 +1292,16 @@ export function k8sReplSslReplicasOf(frameId, edges, frames) {
 // instead, at the moment the link is drawn, and the field is then held.
 export const K3D_SOURCE_EXPOSE = 'loadbalancer'
 
+// nodeTypeLabel names a node's type. A Valkey member's type covers two set-ups, and its frame
+// says which: the shards of a Valkey Cluster, or a primary and replicas watched by Sentinel.
+export function nodeTypeLabel(n, frames = []) {
+  if (n?.type === 'valkeycluster') {
+    const f = frames.find((x) => x.id === n.frameId)
+    if (f) return f.valkeyMode === 'sentinel' ? 'Valkey Sentinel' : 'Valkey Cluster'
+  }
+  return NODE_TYPES[n?.type]?.label || n?.type || ''
+}
+
 // frameMemberSub is the one-line description under a cluster member's name on the
 // canvas.
 //
@@ -1315,7 +1326,7 @@ export function frameMemberSub(f, n, kids = []) {
     case 'repmgr': return 'PostgreSQL + repmgr'
     case 'pgstream': return 'PostgreSQL · streaming'
     case 'spock': return 'PostgreSQL + Spock'
-    case 'valkeycluster': return 'Valkey shard'
+    case 'valkeycluster': return f.valkeyMode === 'sentinel' ? 'Valkey + Sentinel' : 'Valkey shard'
     case 'k3d': return kids.indexOf(n) === 0 ? 'k3s server' : 'k3s agent'
     case 'kubeadm': return kubeadmControlPlane(kids) === n ? 'control plane' : 'worker'
     default: return 'Cluster member'
@@ -5706,7 +5717,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const announce = (() => {
     if (selected?.kind === 'node') {
       const n = nodes.find((x) => x.id === selected.id)
-      return n ? `${n.label}, ${NODE_TYPES[n.type]?.label || n.type}, ${depByNode[n.id]?.state || 'not deployed'}` : ''
+      return n ? `${n.label}, ${nodeTypeLabel(n, frames)}, ${depByNode[n.id]?.state || 'not deployed'}` : ''
     }
     if (selected?.kind === 'frame') {
       const f = frames.find((x) => x.id === selected.id)
@@ -5967,7 +5978,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const dep = depByNode[id]
     // The menu says what it is for: the node's name and type, first.
     const me = nodes.find((n) => n.id === id)
-    const actions = [{ heading: `${me?.label || id} · ${NODE_TYPES[me?.type]?.label || me?.type || ''}` }]
+    const actions = [{ heading: `${me?.label || id} · ${nodeTypeLabel(me, frames)}` }]
     // The applications are not servers: their images have no shell or files worth opening and
     // no Live figures, and the games' terminals work only inside a DBCanvas window. So their
     // menu is opening the page, and starting and stopping it.
@@ -6862,7 +6873,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               nodes={nodes} frames={frames} edges={edges} depByNode={depByNode}
               live={liveOn ? live : null} lbs={liveOn ? liveLbs : null} liveOn={liveOn}
               selectedId={selected?.kind === 'node' ? selected.id : null}
-              typeLabel={(t) => NODE_TYPES[t]?.label || t}
+              typeLabel={(n) => nodeTypeLabel(n, frames)}
               versionOf={(n) => deployedLabel(n.type, depByNode[n.id])}
               memberSub={(f, n) => frameMemberSub(f, n, nodes.filter((x) => x.frameId === f.id))}
               frameSub={(f, members) => frameSubLabel(f, members, depByNode)}
@@ -7086,7 +7097,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                             placement="bottom" delay={CARD_TIP_DELAY} avoid={CARD_TIP_AVOID} display="flex" className={liveOn ? 'shrink-0' : 'min-h-0 flex-1'}
                           >
                             <div className="flex w-full items-center gap-1.5 px-2" style={liveOn ? { height: PXC_NODE_H - 4 } : undefined}>
-                              <span data-engine-tile={tileGradient(n.type) ? '' : undefined} role="img" aria-label={NODE_TYPES[n.type]?.label || n.type}
+                              <span data-engine-tile={tileGradient(n.type) ? '' : undefined} role="img" aria-label={nodeTypeLabel(n, frames)}
                                 className="stk-fade flex h-5 min-w-[22px] shrink-0 items-center justify-center rounded-md border px-1" style={tileStyle(n.type)}>
                                 <NodeCode type={n.type} label={NODE_TYPES[n.type]?.label} size={20} />
                               </span>
@@ -16619,7 +16630,7 @@ const CONN_FRAME_KINDS = { proxysql: 'ProxySQL cluster', k3d: 'Kubernetes cluste
 export function connEndName(e) {
   const t = e.obj.type
   const kind = e.frame
-    ? CONN_FRAME_KINDS[t] || SS_LINK_TYPES[t] || `${NODE_TYPES[t]?.label || t} cluster`
+    ? t === 'valkeycluster' && e.obj.valkeyMode === 'sentinel' ? 'Valkey with Sentinel' : CONN_FRAME_KINDS[t] || SS_LINK_TYPES[t] || `${NODE_TYPES[t]?.label || t} cluster`
     : NODE_TYPES[t]?.label || t
   return `${e.obj.label} (${kind})`
 }

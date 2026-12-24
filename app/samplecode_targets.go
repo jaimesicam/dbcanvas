@@ -400,6 +400,8 @@ func (a *App) scStackTargets(st Stack, clientOS string) []scTarget {
 		case engine == scMongoDB && p.ReplSet != "":
 			t.Note = "a direct connection to one replica-set member; the set as a whole is offered separately"
 			t.ReplicaSet = p.ReplSet
+		case n.Type == "valkeycluster" && frameByID(doc, n.FrameID).ValkeyMode == "sentinel":
+			t.Note = "one server of a primary and its replicas, watched by Sentinel; a replica refuses writes"
 		case n.Type == "valkeycluster":
 			t.Note = "one shard of a Valkey cluster; the cluster as a whole is offered separately"
 		case p.Role == "secondary" || n.Role == "replica":
@@ -416,6 +418,10 @@ func (a *App) scStackTargets(st Stack, clientOS string) []scTarget {
 				out = append(out, t)
 			}
 		case "valkeycluster":
+			// Servers watched by Sentinel are no cluster: a cluster client finds no slot map there.
+			if f.ValkeyMode == "sentinel" {
+				continue
+			}
 			if t, ok := a.scValkeyClusterTarget(st, doc, f, hosts, domain, clientOS, running); ok {
 				out = append(out, t)
 			}
