@@ -3,17 +3,17 @@
 What changed in each DBCanvas release, newest first. To upgrade, see
 [Upgrade](README.md#upgrade).
 
-## 0.1.4
+## 0.1.5
 
-<details>
+<details open>
 <summary><b>Every password of a stack in one place</b></summary>
 
 **Passwords** in the stack's toolbar lists every account of the stack, by node or cluster, with its password, what it is for, and a command or link to sign in with. Passwords stay hidden until you show them, and can be copied without showing. The accounts of Kubernetes clusters are read from the operators' Secrets when you ask, OpenEverest's databases included. `dbcanvas passwords STACK [NODE]` prints the same list; `dbcanvas passwords` on its own still lists the settings. See [Every password of a stack](docs/STACKS.md#every-password-of-a-stack).
 
-Every database is deployed with the generated passwords: the `rootPassword` field a stack file could set on Valkey and on an All-in-One instance is ignored. Fixed: the All-in-One node's page shows the right password for PostgreSQL, MongoDB and Valkey, the commands suggested for a PostgreSQL operator cluster reach its primary, and an error from reading a Kubernetes cluster no longer includes what was read.
+Every database is deployed with the generated passwords: the `rootPassword` field a stack file could set on Valkey and on an All-in-One instance is ignored. Fixed: the All-in-One node's page shows the right password for PostgreSQL, MongoDB and Valkey, the commands suggested for a PostgreSQL operator cluster reach its primary, and an error from reading a Kubernetes cluster no longer includes what was read. `aioctl connect` signs in to MongoDB on an All-in-One node.
 </details>
 
-<details open>
+<details>
 <summary><b>Operator Summary: the cause, what followed, and what to ask for</b></summary>
 
 Operator Summary now opens on **one account** of a cluster-dump and its **problems**. A problem is a cause with everything that followed from it, so a member killed for memory is one thing and not five alerts. Each step says whether it is recorded, inferred or not in the capture, and shows the **lines it was read from**; each problem says what to do with your names filled in, what else would look like it, and what would settle it. Tabs hold a **Timeline** of everything in the archive that has a time, every **object** and **file**, the **database's own view** beside Kubernetes', the **operator's** messages with their rate and the code behind them, **backups** with the newest point to restore to, **certificates**, Secrets by name, and settings that are risky. A healthy capture is one sentence. **What this capture cannot tell you** becomes one request for the customer.
@@ -56,6 +56,12 @@ Fixed: on MySQL, a statement that failed was run a second time, which after a de
 </details>
 
 <details>
+<summary><b>DBCanvas on Windows</b></summary>
+
+Each release now has a **Windows** binary, for x64 and Arm, that works with Docker Desktop or Rancher Desktop and their WSL2 backend. Nodes run as containers; VM nodes need macOS or Linux. The files are signed with Sigstore and not with a Windows certificate, so SmartScreen asks before the first run. See [Windows](docs/GETTING_STARTED.md#windows).
+</details>
+
+<details>
 <summary><b>Packets: follow a request across several nodes</b></summary>
 
 Packets keeps **One node**, the capture you start without deciding anything first, and adds **A path**: up to eight nodes captured at once (a client, the server it logs in to, the LDAP directory and DNS it asks, a proxy, cluster members), on one timeline. tcpdump is installed everywhere first and every tap starts within milliseconds; a frame recorded at two taps is one row with both **sightings** and the transit between them, clocks of uploaded files are aligned from the frames they share, and a frame its receiver never saw is marked. **Propose path** reads the stack's design for the nodes to tap and the narrowest filter for each. Frames are read as **exchanges** (a request and what answered it) and **chains** across hosts, with **where the time went**, the **round trips** per pair and **findings** such as *the reason is on another hop* or *time is in a dependency*; the **Ladder**, **Waterfall** and **Map** views and a **filter line** (`proto:ldap host:intranet-01 result:!0 slower:100ms`) read them. Fourteen **recipes** (directory login, Kerberos, TLS, proxies, commits that wait for replicas, failovers…) run an action once all taps listen and check **expectations**; **Try it** repeats a capture with a delay on one node and **Compare** shows both runs. Elections, failovers, commits that wait for replicas, routing, redirects and replica syncs are read as chains of their own (MongoDB, Valkey cluster and Sentinel, Patroni, semi-sync, Galera, sync commit, `w:majority`, `WAIT`), with the client-visible outage of a failover. **Prepare** creates the directory user and database account a recipe's login needs, shows its password once and removes only what it made (`packets run --prepare`, `packets cleanup`). A **flight recorder** keeps the last N seconds in slices read off each node until an error code, a reset, a slow answer, a filter line, a server log line or a Query Runner run fires, and can re-arm for several hits. The Ladder measures between two rows and can draw time to scale, and the Map replays a capture. LDAP, Kerberos and TLS handshakes are decoded, passwords and scrambles are masked, packets show while a capture runs, captures are kept across restarts, a path downloads as one pcapng, and `dbcanvas packets run` exits 0 or 1 by the expectations. The Valkey cluster bus now reads light PUBLISH messages and tells replicas from primaries. See [Packets](docs/PACKETS.md), formerly Packet Inspector.
@@ -85,7 +91,9 @@ Two new templates beside Kubernetes (kubeadm) + Cluster Cadet: one whose three k
 A ready Kubeadm cluster can now get Cilium as its pod network, beside Calico and Flannel: Cilium 1.19.4 installed with its CLI, VXLAN between nodes and kube-proxy kept, so NetworkPolicy and CiliumNetworkPolicy are enforced on container and VM members alike. Pick it under Pod network in the frame, `kubeadmCni: cilium` in a stack file.
 </details>
 
-<details>
+## 0.1.4
+
+<details open>
 <summary><b>MongoDB Diagnosis: diagnostic data, logs and statements read together</b></summary>
 
 FTDC Summary is now **MongoDB Diagnosis**: a capture's `diagnostic.data`, the logs beside it and the statements the log or the profiler recorded are read together, per process and across a replica set or sharded cluster. A healthy cluster no longer raises findings: a first election, an idle member or a set still forming read as what they are. Findings name the statement behind them and where its time went (queued for admission, locks, write concern, cache, disk, planning, CPU), with its plans and runs and an index checked against the collection's own indexes on a running stack. The log says how a process ended (shut down, an assertion, or killed from outside), and causes cross processes: a router's failures sit under the shard finding they match. New rules cover a host whose mongod are allowed more cache than it has memory (with the cacheSizeGB that would fit), one shard doing the work of all, locks by name, history pinned by an old reader, delayed members, write conflicts on 6.0 and 7.0, and index builds folded into one finding per set. **Headroom** shows how close each resource came to its limit, a forecast says when a trend reaches one, the **Cluster map** shows each member's states and how it reached the others, and marks, links to a view, keys and a Markdown report make a reading shareable. See [MongoDB Diagnosis](docs/FTDC_SUMMARY.md).
