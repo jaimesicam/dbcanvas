@@ -129,36 +129,9 @@ func (a *App) pagerPanicDiagnose(ctx context.Context, st Stack, nodeID string, b
 
 	images := bank.PullImages(env)
 	set(5, "running", "pulling "+strings.Join(images, ", "))
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	var pullErrs []string
-	for _, n := range nodes {
-		wg.Add(1)
-		go func(n pagerPanicNode) {
-			defer wg.Done()
-			script := ""
-			for _, img := range images {
-				ref := img
-				if !strings.Contains(strings.SplitN(img, "/", 2)[0], ".") {
-					ref = "docker.io/library/" + img
-					if strings.Contains(img, "/") {
-						ref = "docker.io/" + img
-					}
-				}
-				script += fmt.Sprintf("crictl inspecti %q >/dev/null 2>&1 || crictl pull %q >/dev/null || exit 1\n", ref, ref)
-			}
-			out, code, err := sh(n, script, 6*time.Minute)
-			if err != nil || code != 0 {
-				mu.Lock()
-				pullErrs = append(pullErrs, n.Host+": "+pagerpanic.Summarize(firstNonEmpty(out, fmt.Sprint(err))))
-				mu.Unlock()
-			}
-		}(n)
-	}
-	wg.Wait()
+	pullErrs := a.ppPullImages(ctx, nodes, images, func(msg string) { set(5, "running", msg) })
 	if len(pullErrs) > 0 {
 		failed = true
-		sort.Strings(pullErrs)
 		set(5, "fail", strings.Join(pullErrs, "; "))
 		finish()
 		return
