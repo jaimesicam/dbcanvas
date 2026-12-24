@@ -1484,13 +1484,23 @@ const k8sKubeconfig = k3dKubeconfig + ":" + kubeadmAdminConf
 // kubectl runs kubectl inside a cluster's server node — a k3s server (the k3s image ships it) or a
 // Kubeadm control plane — against the cluster's own admin kubeconfig. Nothing outside the cluster
 // needs a Kubernetes client.
+//
+// Its error is what callers show and log, so it holds the command and kubectl's reason and nothing
+// that was read or sent (k3dkubectl.go). The string beside a failure is that reason again, or the
+// whole output for the few commands that say something of their own before they fail.
 func (a *App) kubectl(ctx context.Context, serverID string, args ...string) (string, error) {
 	res, err := a.engCtx(ctx).Exec(ctx, serverID, append([]string{"kubectl"}, args...), []string{"KUBECONFIG=" + k8sKubeconfig})
 	if err != nil {
 		return "", err
 	}
 	if res.Code != 0 {
-		return res.Stdout + res.Stderr, fmt.Errorf("kubectl %s: %s", strings.Join(args, " "), strings.TrimSpace(res.Stderr+res.Stdout))
+		line, hidden := kubectlLine(args)
+		why := kubectlReason(kubectlVerb(args), res, hidden...)
+		out := why
+		if kubectlTellsMore[kubectlVerb(args)] {
+			out = res.Stdout + res.Stderr
+		}
+		return out, fmt.Errorf("kubectl %s: %s", line, why)
 	}
 	return res.Stdout, nil
 }
@@ -1516,7 +1526,7 @@ func (a *App) kubectlApplyServerSide(ctx context.Context, serverID, ns string, m
 		return err
 	}
 	if res.Code != 0 {
-		return fmt.Errorf("kubectl apply --server-side: %s", strings.TrimSpace(res.Stderr+res.Stdout))
+		return fmt.Errorf("kubectl apply --server-side: %s", kubectlReason("apply", res))
 	}
 	return nil
 }
@@ -1532,7 +1542,7 @@ func (a *App) kubectlApply(ctx context.Context, serverID, ns string, manifest []
 		return err
 	}
 	if res.Code != 0 {
-		return fmt.Errorf("kubectl apply: %s", strings.TrimSpace(res.Stderr+res.Stdout))
+		return fmt.Errorf("kubectl apply: %s", kubectlReason("apply", res))
 	}
 	return nil
 }

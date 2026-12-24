@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -199,25 +200,21 @@ func k3dObjPatch(kind string, set map[string]string, remove []string) ([]byte, e
 	return json.Marshal(map[string]any{"data": data})
 }
 
-// kubectlQuiet runs kubectl and reports a failure with the command's OUTPUT ONLY, never its
-// arguments. That is not tidiness: the patch is an argument, half of what this file patches is a
-// password, and a.kubectl puts the whole argv in its error — which would put a new credential
-// (base64, which is not a secret) into an error box, a deployment log, and whatever the browser
-// does with them. The API server's own message is the useful half anyway.
+// kubectlQuiet runs kubectl and reports a failure with kubectl's reason only, not the command.
+// Half of what this file patches is a password, and the API server's own message is the useful
+// half anyway. What was sent is taken out of that message too (k3dkubectl.go).
 func (a *App) kubectlQuiet(ctx context.Context, serverID string, args ...string) (string, error) {
 	res, err := a.engCtx(ctx).Exec(ctx, serverID, append([]string{"kubectl"}, args...),
 		[]string{"KUBECONFIG=" + k3dKubeconfig})
 	if err != nil {
 		return "", err
 	}
-	out := strings.TrimSpace(res.Stdout + res.Stderr)
 	if res.Code != 0 {
-		if out == "" {
-			out = fmt.Sprintf("kubectl exited %d", res.Code)
-		}
-		return out, fmt.Errorf("%s", out)
+		_, hidden := kubectlLine(args)
+		why := kubectlReason(kubectlVerb(args), res, hidden...)
+		return why, errors.New(why)
 	}
-	return out, nil
+	return strings.TrimSpace(res.Stdout + res.Stderr), nil
 }
 
 // ------------------------------------------------------------------------ handlers
@@ -397,7 +394,7 @@ func (a *App) handleK3DObjectPatch(w http.ResponseWriter, r *http.Request) {
 		return a.kubectlQuiet(r.Context(), dep.ContainerID, args...)
 	}
 	if out, err := patch(true); err != nil {
-		_ = err // the message is the output; the argv carries the value being written
+		_ = err // out is the same reason
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 			"ok": false, "dryRun": true, "error": lastLines(out, 600),
 		})

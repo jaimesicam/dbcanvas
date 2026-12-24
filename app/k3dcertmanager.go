@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -154,7 +155,7 @@ func (a *App) waitCertManagerWebhook(ctx context.Context, serverID string) error
 		case res.Code == 0:
 			return nil
 		default:
-			last = fmt.Errorf("%s", strings.TrimSpace(res.Stderr+res.Stdout))
+			last = errors.New(kubectlReason("apply", res))
 		}
 		select {
 		case <-ctx.Done():

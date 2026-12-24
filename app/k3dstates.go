@@ -1556,10 +1556,10 @@ func (a *App) handleK3DStateLogs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// kubectlOut runs kubectl and keeps stdout and stderr apart, which a.kubectl (k3d.go) does
-// not: it returns stdout on success and the two concatenated on failure. That is right for
-// a command whose output is data and whose stderr is a failure — and wrong for `kubectl
-// logs`, where stderr carries notes about a perfectly successful read.
+// kubectlOut runs kubectl and keeps stdout and stderr apart, also on success. a.kubectl
+// (k3d.go) gives stdout alone then, which is wrong for `kubectl logs`, where stderr carries
+// notes about a perfectly successful read. Nothing is taken out of either, so a caller that
+// read objects must not quote them.
 func (a *App) kubectlOut(ctx context.Context, serverID string, args ...string) (stdout, stderr string, code int, err error) {
 	res, err := a.engCtx(ctx).Exec(ctx, serverID, append([]string{"kubectl"}, args...),
 		[]string{"KUBECONFIG=" + k8sKubeconfig})

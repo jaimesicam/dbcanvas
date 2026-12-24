@@ -18,6 +18,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -147,7 +148,7 @@ func (a *App) kubectlApplyNS(ctx context.Context, serverID, ns, manifest string)
 		return err
 	}
 	if res.Code != 0 {
-		return fmt.Errorf("%s", strings.TrimSpace(res.Stderr+res.Stdout))
+		return errors.New(kubectlReason("apply", res))
 	}
 	return nil
 }

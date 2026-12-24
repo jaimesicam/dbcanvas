@@ -469,11 +469,11 @@ func (a *App) k3dLRApply(ctx context.Context, dep Deployment, cfg k3dConfig, lis
 		}
 		return a.kubectl(ctx, dep.ContainerID, args...)
 	}
-	if out, err := patch(true); err != nil {
-		return fmt.Errorf("%s", lastLines(strings.TrimSpace(err.Error()+"\n"+out), 600))
+	if _, err := patch(true); err != nil {
+		return fmt.Errorf("%s", lastLines(err.Error(), 600))
 	}
-	if out, err := patch(false); err != nil {
-		return fmt.Errorf("%s", lastLines(strings.TrimSpace(err.Error()+"\n"+out), 600))
+	if _, err := patch(false); err != nil {
+		return fmt.Errorf("%s", lastLines(err.Error(), 600))
 	}
 	return nil
 }

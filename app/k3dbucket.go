@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -458,7 +459,8 @@ func (a *App) k3dBucketExec(ctx context.Context, serverID, ns, pod string, args 
 		return "", err
 	}
 	if res.Code != 0 {
-		return res.Stdout, fmt.Errorf("%s", strings.TrimSpace(lastLines(res.Stderr+res.Stdout, 400)))
+		// Never stdout: for a download that is the object itself.
+		return res.Stdout, errors.New(lastLines(kubectlReason("exec", res), 400))
 	}
 	return res.Stdout, nil
 }

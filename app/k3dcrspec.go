@@ -312,7 +312,7 @@ func (a *App) kubectlApplyCR(ctx context.Context, serverID, ns string, frame des
 		return err
 	}
 	if res.Code != 0 {
-		return fmt.Errorf("kubectl apply: %s", strings.TrimSpace(res.Stderr+res.Stdout))
+		return fmt.Errorf("kubectl apply: %s", kubectlReason("apply", res))
 	}
 	for _, l := range strings.Split(res.Stderr, "\n") {
 		if l = strings.TrimSpace(l); strings.HasPrefix(l, "Warning:") {

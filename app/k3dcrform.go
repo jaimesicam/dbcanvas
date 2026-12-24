@@ -485,10 +485,10 @@ func (a *App) handleK3DCRPatch(w http.ResponseWriter, r *http.Request) {
 		}
 		return a.kubectl(r.Context(), dep.ContainerID, args...)
 	}
-	if out, err := patch(true); err != nil {
+	if _, err := patch(true); err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 			"ok": false, "dryRun": true,
-			"error": lastLines(strings.TrimSpace(err.Error()+"\n"+out), 600),
+			"error": lastLines(err.Error(), 600),
 		})
 		return
 	}
@@ -497,8 +497,8 @@ func (a *App) handleK3DCRPatch(w http.ResponseWriter, r *http.Request) {
 			"message": "the API server accepts this change — nothing has been applied"})
 		return
 	}
-	if out, err := patch(false); err != nil {
-		writeErr(w, http.StatusBadGateway, lastLines(strings.TrimSpace(err.Error()+"\n"+out), 600))
+	if _, err := patch(false); err != nil {
+		writeErr(w, http.StatusBadGateway, lastLines(err.Error(), 600))
 		return
 	}
 	// Hand back the object as it now stands, so the form reloads from what the API server
