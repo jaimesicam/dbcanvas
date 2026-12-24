@@ -295,7 +295,7 @@ export const NODE_TYPES = {
       pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
-      enableOIDC: false, keycloakNodeId: '', oidcRealm: 'mongodb',
+      enableOIDC: false, keycloakNodeId: '', oidcRealm: 'dbcanvas',
       oidcClientId: 'mongodb-client', oidcAuthClaim: 'MyClaim', oidcUseAuthClaim: true,
       enableVault: false, openbaoNodeId: '',
     },
@@ -532,7 +532,7 @@ export const NODE_TYPES = {
   },
   // Keycloak — a per-stack singleton OpenID Connect identity provider. A standalone
   // PSMDB node can enable MONGODB-OIDC authentication against it. Runs the upstream
-  // keycloak image in dev mode (pulled at deploy); console published to the host.
+  // keycloak image in dev mode (pulled at deploy); its console is served on the stack network only.
   keycloak: {
     label: 'Keycloak',
     slug: 'keycloak',
@@ -10115,7 +10115,8 @@ function KeycloakForm({ node: n, patchNode, deleteNode, dep, deployed }) {
       </div>
       <p className="text-xs text-muted">
         OpenID Connect identity provider (<span className="font-mono">quay.io/keycloak/keycloak</span>, dev
-        mode). Enable Keycloak OIDC on a PSMDB node to authenticate with it. One Keycloak per stack.
+        mode). Percona Server, PXC, PostgreSQL, PSMDB and PMM can let their users sign in through it: choose it
+        under Security in their settings. One Keycloak per stack.
       </p>
       <p className="text-xs text-muted">
         The admin console is not published to this machine — it is served on the stack network only.
@@ -10149,9 +10150,8 @@ function KeycloakForm({ node: n, patchNode, deleteNode, dep, deployed }) {
       )}
 
       <div className="rounded-lg bg-surface2 px-3 py-2 text-xs text-muted">
-        Admin console is published to the host on auto-assigned ports (8080 http / 8443 https). The bootstrap
-        admin user + password appear here after deploy. When a PSMDB node enables OIDC, its realm, client,
-        groups and sample users are created automatically.
+        The bootstrap admin user and password appear here after deploy. The realm, the clients, the groups
+        and the sample users of the nodes that sign in through Keycloak are created automatically.
       </div>
 
       {!deployed && <p className="text-xs text-muted">Console URL + admin credentials appear here after deploy.</p>}
@@ -10226,7 +10226,7 @@ function KeycloakManager({ dep }) {
         <span className="text-sm font-semibold">Keycloak</span>
         <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
       </div>
-      <p className="text-xs text-muted">OIDC identity provider. Set up the realm/client/groups/users in the console.</p>
+      <p className="text-xs text-muted">OIDC identity provider. The realm, clients, groups and sample users of the nodes that sign in through it were created at deploy; the console changes them.</p>
       <div className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs text-primary">
         The admin console is not published to this machine. It opens in the browser on the stack&apos;s{' '}
         <span className="font-semibold">VNC</span> desktop, which resolves the stack&apos;s DNS names and
@@ -14604,7 +14604,7 @@ function MongoOidcFields({ obj: n, nodes, patch, deployed, cluster = false }) {
   return (
       <div className="rounded-md border border-border/60 p-2 space-y-2">
         <label className={`flex items-center gap-2 text-sm ${deployed || dirAuthOn ? 'opacity-70' : ''}`}>
-          <input type="checkbox" checked={!!n.enableOIDC} disabled={deployed || dirAuthOn} onChange={(e) => patch(n.id, e.target.checked ? { enableOIDC: true, oidcUseAuthClaim: n.oidcUseAuthClaim ?? true } : { enableOIDC: false })} />
+          <input type="checkbox" checked={!!n.enableOIDC} disabled={deployed || dirAuthOn} onChange={(e) => patch(n.id, e.target.checked ? { enableOIDC: true, oidcUseAuthClaim: n.oidcUseAuthClaim ?? true, oidcRealm: n.oidcRealm || 'dbcanvas' } : { enableOIDC: false })} />
           <span>Keycloak OIDC authentication (MONGODB-OIDC)</span><Help text={HELP.oidc} />
         </label>
         {dirAuthOn && <p className="text-xs text-muted">MongoDB cannot do directory authentication and Keycloak OIDC at once — turn off {dirAuthLabel} below to use Keycloak SSO.</p>}

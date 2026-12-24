@@ -1028,7 +1028,7 @@ func (a *App) provisionMongoStandalone(st Stack, n designNode, doc designDoc) {
 				"DOMAIN=" + domain,
 				"SAMPLE_PW=" + sec.OIDCSamplePassword,
 			}
-			if err := a.runStep(ctx, kcContainerID, keycloakSetupScript, env, pr.logln); err != nil {
+			if err := a.setUpMongoRealm(ctx, kcContainerID, env, pr.logln); err != nil {
 				pr.signInSkipped(warnKeycloak, err, fixKeycloakRealm)
 			} else {
 				pr.logln("Keycloak realm/client/groups/users configured (realm " + realm + ")")
@@ -1782,7 +1782,15 @@ func mongodConfYAML(replSet, clusterRole string, useKeyFile bool, setParams, vau
 // mongoOIDCSampleUsers names the Keycloak users keycloakSetupScript creates, for the manager.
 const mongoOIDCSampleUsers = "alice (dbadmins), bob (developers)"
 
-// mongoOIDCDefaults fills the OIDC fields of a psm node with the documented defaults.
+// setUpMongoRealm runs keycloakSetupScript in the Keycloak container.
+func (a *App) setUpMongoRealm(ctx context.Context, kcContainerID string, env []string, logln func(string)) error {
+	defer lockKeycloak(kcContainerID)()
+	return a.runStep(ctx, kcContainerID, keycloakSetupScript, env, logln)
+}
+
+// mongoOIDCDefaults fills the OIDC fields of a psm node with the documented defaults. A design
+// without a realm keeps "mongodb"; new ones name "dbcanvas", the realm of the other engines, so
+// that one Keycloak user signs in to all of them.
 func mongoOIDCDefaults(n designNode) (realm, clientID, authClaim string) {
 	realm = strings.TrimSpace(n.OIDCRealm)
 	if realm == "" {

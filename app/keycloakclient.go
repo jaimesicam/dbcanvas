@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // keycloakclient.go — a reusable helper to (idempotently) ensure a realm + OIDC client on a
@@ -37,6 +38,17 @@ type kcClientSpec struct {
 	Users       []kcSampleUser // sample users to create (+ optional group membership)
 	Domain      string         // email domain for sample users
 	SamplePW    string         // sample-user password
+}
+
+// keycloakLocks holds one lock per Keycloak container. Nodes that set up their sign-in at the same
+// moment share a realm, which each creates if it is not there, and kcadm's own login file.
+var keycloakLocks sync.Map
+
+// lockKeycloak waits for whoever sets up something in this Keycloak and returns the unlock.
+func lockKeycloak(containerID string) func() {
+	m, _ := keycloakLocks.LoadOrStore(containerID, &sync.Mutex{})
+	m.(*sync.Mutex).Lock()
+	return m.(*sync.Mutex).Unlock
 }
 
 // ensureKeycloakClient runs kcadm inside the Keycloak container and returns the client secret
@@ -76,6 +88,7 @@ func (a *App) ensureKeycloakClientUsers(ctx context.Context, kcContainerID, admi
 		"DOMAIN=" + spec.Domain,
 		"SAMPLE_PW=" + spec.SamplePW,
 	}
+	defer lockKeycloak(kcContainerID)()
 	out, err := a.execScript(ctx, kcContainerID, keycloakClientScript, env)
 	if err != nil {
 		return "", nil, err

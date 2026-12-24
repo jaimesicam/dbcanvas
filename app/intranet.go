@@ -834,7 +834,7 @@ type designFrame struct {
 	KerberosAuth   bool   `json:"kerberosAuth"`
 	EnableOIDC     bool   `json:"enableOIDC"`
 	KeycloakNodeID string `json:"keycloakNodeId"`
-	OIDCRealm      string `json:"oidcRealm"` // "" → "dbcanvas" ("mongodb" on a MongoDB frame)
+	OIDCRealm      string `json:"oidcRealm"` // "" → "dbcanvas" ("mongodb" on a MongoDB frame; new ones name "dbcanvas")
 	// MONGODB-OIDC on the Percona Server for MongoDB frames (Type=="psmrs" | "psmdb"), with the
 	// standalone PSMDB node's fields: every member, and mongos, names the Keycloak realm as its
 	// identity provider (mongoclusterauth.go).

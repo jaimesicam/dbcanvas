@@ -750,6 +750,10 @@ the group claim off, the two sample `$external` users). Each member's **Keycloak
 the `mongosh` command; on a sharded cluster it connects through the mongos router. As on the
 standalone node, Keycloak OIDC is not combined with LDAP or Kerberos.
 
+**One realm.** New nodes and clusters of every engine use the realm `dbcanvas`, so one Keycloak user
+can sign in to all of them; what the user may do is still decided by its groups on each. A MongoDB
+design from before 0.1.5 keeps the realm `mongodb` until you change **Realm** before a deploy.
+
 **Keycloak SSO on Percona Server.** Turning it on keeps a 9.7 node on 9.7 and moves any other to
 the latest 8.4. The deploy creates a realm and a public `mysql` client, sample users `jane` and
 `john` in an `accounting` group, MySQL accounts bound to them, and an `oidc_demo` schema only

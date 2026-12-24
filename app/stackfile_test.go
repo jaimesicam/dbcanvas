@@ -176,6 +176,41 @@ func TestApplyStackFileCreatesThenUpdates(t *testing.T) {
 // A PMM composed from a stack file gets the Intranet CA certificate, but applying the file
 // again over a deployed PMM built without one changes nothing; an export of that stack
 // keeps generateCert false through up -f.
+// A composed MongoDB signs in through the realm of the other engines, so one Keycloak user signs in
+// to all of them; one that is deployed keeps the realm it was built with.
+func TestComposedMongoSharesTheKeycloakRealm(t *testing.T) {
+	composeCatalogFixture(t)
+	sf, err := parseStackFile([]byte("apiVersion: dbcanvas/v1\nkind: Stack\nname: sso\nnodes:\n  - keycloak\n  - psm,oidc\n  - psmrs:3,oidc\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	realms := func(built map[string]designNode) (node, frame string, d json.RawMessage) {
+		t.Helper()
+		d, _, _, err := stackFileDesignResolved(sf, nil, built)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc designDoc
+		json.Unmarshal(d, &doc)
+		return nodesOfType(doc, "psm")[0].OIDCRealm, doc.Frames[0].OIDCRealm, d
+	}
+	node, frame, d := realms(nil)
+	if node != "dbcanvas" || frame != "dbcanvas" {
+		t.Fatalf("new design: node %q, cluster %q", node, frame)
+	}
+	var doc designDoc
+	json.Unmarshal(d, &doc)
+	running := map[string]bool{}
+	for i := range doc.Nodes {
+		doc.Nodes[i].OIDCRealm, running[doc.Nodes[i].ID] = "", true
+	}
+	doc.Frames[0].OIDCRealm = ""
+	old, _ := json.Marshal(doc)
+	if node, frame, _ = realms(builtNodes(old, running)); node != "" || frame != "" {
+		t.Fatalf("applied over a deployed stack without a realm: node %q, cluster %q", node, frame)
+	}
+}
+
 func TestApplyStackFileKeepsDeployedPMMCertificate(t *testing.T) {
 	composeCatalogFixture(t)
 	app := newTestApp(t)

@@ -561,13 +561,21 @@ func deployedItems(design json.RawMessage, running map[string]bool) map[string]b
 	return out
 }
 
-// builtNodes is the design's nodes that are deployed, by id.
+// builtNodes is the design's nodes that are deployed, by id. The Keycloak realm of a cluster is on
+// its frame; its members carry it here.
 func builtNodes(design json.RawMessage, running map[string]bool) map[string]designNode {
 	out := map[string]designNode{}
 	var doc designDoc
 	json.Unmarshal(design, &doc)
+	realm := map[string]string{}
+	for _, f := range doc.Frames {
+		realm[f.ID] = f.OIDCRealm
+	}
 	for _, n := range doc.Nodes {
 		if running[n.ID] {
+			if n.FrameID != "" {
+				n.OIDCRealm = realm[n.FrameID]
+			}
 			out[n.ID] = n
 		}
 	}

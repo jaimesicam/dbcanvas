@@ -6544,6 +6544,7 @@ check('drag to connect: a PSMDB replica set or sharded cluster takes a directory
     const f = { obj: { id: 'f', type, label: 'mongo-01' }, frame: true }
     const r = connectionBetween(kc, f)
     if (!r.ok || r.patch.enableOIDC !== true || r.patch.keycloakNodeId !== 'k' || r.patch.oidcUseAuthClaim !== true) throw new Error(`${type} to Keycloak: ${JSON.stringify(r.patch)}`)
+    if (r.patch.oidcRealm !== 'dbcanvas') throw new Error(`${type} to Keycloak: a new cluster uses the realm ${r.patch.oidcRealm}, the other engines use dbcanvas`)
     if (!r.explain[0].includes('every member')) throw new Error(`${type}: Keycloak explanation`)
     const both = connectionBetween({ obj: { ...f.obj, ldapAuth: true }, frame: true }, kc)
     if (both.ok) throw new Error(`${type}: Keycloak beside LDAP was accepted`)

@@ -127,7 +127,7 @@ export const RULES = [
   {
     service: ['keycloak'], kind: 'auth', field: 'keycloakNodeId', section: 'Security',
     cant: 'log in through Keycloak',
-    verb: (h, now) => (now ? 'accepts Keycloak logins from' : 'will accept Keycloak logins from'),
+    verb: (h, now) => (now ? 'lets its users sign in through' : 'will let its users sign in through'),
     frames: set('pxc', 'mysql', ...MONGO_FRAMES),
     nodes: set('ps', 'pg', 'psm', 'pmm'),
     refuse: (h) => {
@@ -141,10 +141,11 @@ export const RULES = [
       return ''
     },
     live: (h, s) => !!h.enableOIDC && h.keycloakNodeId === s.id,
-    // A MongoDB cluster stores the group-claim choice its panel shows ticked (the standalone
-    // node gets it when it is added).
+    // A MongoDB cluster stores the group-claim choice its panel shows ticked, and the realm the
+    // other engines use (the standalone node gets both when it is added). Without one the realm is
+    // "mongodb", as in a design from before.
     patch: (h, s) => ({ enableOIDC: true, keycloakNodeId: s.id, ...oidcPin(h),
-      ...(MONGO_FRAMES.includes(h.type) ? { oidcUseAuthClaim: h.oidcUseAuthClaim ?? true } : {}) }),
+      ...(MONGO_FRAMES.includes(h.type) ? { oidcUseAuthClaim: h.oidcUseAuthClaim ?? true, oidcRealm: h.oidcRealm || 'dbcanvas' } : {}) }),
     unpatch: () => ({ enableOIDC: false, keycloakNodeId: '' }),
     title: 'Single sign-on',
     explain: (h, s) => {
@@ -159,7 +160,7 @@ export const RULES = [
         return [
           h.type === 'psm' ? 'Turns on \`MONGODB-OIDC\` authentication.'
             : `Turns on \`MONGODB-OIDC\` authentication on every member${h.type === 'psmdb' ? ' and the mongos router' : ''}, before the first start.`,
-          `Creates realm \`${h.oidcRealm || 'mongodb'}\`, client \`${h.oidcClientId || 'mongodb-client'}\`, groups and sample users alice and bob on ${kc}.`,
+          `Creates realm \`${h.oidcRealm || (h.enableOIDC ? 'mongodb' : 'dbcanvas')}\`, client \`${h.oidcClientId || 'mongodb-client'}\`, groups and sample users alice and bob on ${kc}.`,
           'Roles come from the token\'s group claim.',
         ]
       }

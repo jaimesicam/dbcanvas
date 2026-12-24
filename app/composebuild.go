@@ -968,8 +968,11 @@ func (b *composeBuilder) provider(l composeLink, want string) (string, error) {
 func (b *composeBuilder) applyLink(l composeLink, res *composeResolved, providerID string) {
 	if res.FrameID != "" {
 		for i := range b.doc.Frames {
-			if b.doc.Frames[i].ID == res.FrameID {
-				l.Apply(providerID, nil, &b.doc.Frames[i])
+			if f := &b.doc.Frames[i]; f.ID == res.FrameID {
+				l.Apply(providerID, nil, f)
+				if l.Option == "oidc" && mongoAuthFrameType(f.Type) {
+					f.OIDCRealm = b.mongoRealm(res)
+				}
 			}
 		}
 		// A few relationships live on the members rather than the frame, so offer
@@ -984,8 +987,22 @@ func (b *composeBuilder) applyLink(l composeLink, res *composeResolved, provider
 	for _, id := range res.NodeIDs {
 		if n := b.node(id); n != nil {
 			l.Apply(providerID, n, nil)
+			if l.Option == "oidc" && n.Type == "psm" {
+				n.OIDCRealm = b.mongoRealm(res)
+			}
 		}
 	}
+}
+
+// mongoRealm is the Keycloak realm of a composed MongoDB node or cluster: the one the other
+// engines use, or what a deployed one was built with.
+func (b *composeBuilder) mongoRealm(res *composeResolved) string {
+	for _, id := range res.NodeIDs {
+		if prev, ok := b.deployed[id]; ok {
+			return prev.OIDCRealm
+		}
+	}
+	return "dbcanvas"
 }
 
 func (b *composeBuilder) node(id string) *designNode {
