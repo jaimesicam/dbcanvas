@@ -164,7 +164,7 @@ InnoDB and binary log settings (below) and resource limits.
 | **MySQL Replication** | Async or semi-sync replication. Can be watched by an Orchestrator node, and fronted by ProxySQL or HAProxy. | 2–9, default 3 |
 | **MySQL InnoDB / GR** | Group Replication, as InnoDB Cluster (MySQL Shell + MySQL Router) or raw GR. | 3–9, default 3 |
 | **MariaDB** | MariaDB from mariadb.org, 10.6 / 10.11 / 11.4 / 11.8 / 12.3 / 13.0 / 13.1 / 13.2. | — |
-| **MariaDB Replication** | Async or semi-sync replication using MariaDB GTIDs. | 2–9, default 3 |
+| **MariaDB Replication** | Async or semi-sync replication using MariaDB GTIDs. Can be watched by an Orchestrator node. | 2–9, default 3 |
 | **MariaDB Galera** | Galera cluster with `mariabackup` state transfers. | 3–9, default 3 |
 
 These do not offer OpenBao encryption (Oracle's packages have no vault keyring); MySQL and MySQL
@@ -232,6 +232,10 @@ nothing, so the server keeps its own default; once deployed they are locked.
 
 A deploy refuses a value the server would not start with, and warns when the buffer pool is not
 smaller than the server's memory limit.
+
+**Keep core dumps**, under them, writes `core_file`, so a crash leaves a core for
+[Core dump](CORE_DUMP.md). On a VM node the node's own kernel keeps it. A container shares the
+Docker host's kernel, which decides where cores go, and usually none is written.
 
 ### MongoDB
 
@@ -487,7 +491,7 @@ no options of its own: link it, deploy it, and choose everything on its dashboar
 
 - **Link:** an association line to a Percona Server, MySQL or MariaDB server or cluster frame
   (asynchronous replication, Group Replication, PXC, MariaDB Galera), a PostgreSQL node or a Patroni,
-  repmgr or Spock cluster, a PS MongoDB node, PSMDB replica set or sharded cluster, a Valkey node,
+  repmgr, PostgreSQL Replication or Spock cluster, a PS MongoDB node, PSMDB replica set or sharded cluster, a Valkey node,
   Valkey Cluster or Valkey Sentinel, an HAProxy, ProxySQL or PgBouncer node in front of one, or a
   Kubernetes frame running one of the database operators (see below). A stack file builds one with
   `nodes: ["perfsim,to=<name>"]`. The sim connects to every data member (MySQL as `admin@'%'`,
@@ -677,7 +681,7 @@ rate, which on the breakpoint ramp is the answer). It ends **passed**, **failed*
   per-second histograms and events, exported as JSON. Settings and runs are kept in the `perfsim`
   schema and survive a redeploy; DBCanvas also keeps a copy of each finished run in its data folder,
   so a run survives the stack being destroyed (`dbcanvas perfsim runs` and `export`). **Report**
-draws a run as a self-contained HTML page to mail or attach to a ticket, and two runs compared
+draws a run as a self-contained HTML page to send or keep, and two runs compared
 (before and after a setting, one version against another) as a table of what got better or worse,
 with the same stressors side by side (`dbcanvas perfsim report` and `compare`).
 - **On the stack's timeline:** what the sim does (a stressor started or released, the workload
@@ -965,6 +969,10 @@ replica again. Deploy never re-seeds. Removing the link stops the channel and ke
 Replication is one-way only. Start from the *Kubernetes — PXC operator, two clusters replicating*
 template.
 
+**Replicate from … over SSL**, on the replica's frame, encrypts the channel; both clusters then take
+their certificates from the Intranet CA. **Skip certificate verification** leaves out the host name
+check only.
+
 **Point-in-time recovery** (PXC) needs its own bucket. On the replica end it is turned on only
 after replication is running.
 
@@ -1017,7 +1025,7 @@ Docker host's own architecture (`arm64` on Apple Silicon).
 | Nodes | 1–4, default 3: a control plane and up to three workers. With one node, pods run on the control plane |
 | Kubernetes version | Any release in the catalog (the newest minor and the three before it); newest by default |
 | Stage | **Ready**, **Initialized** or **Prepared** — see below |
-| Pod network | **Calico** (enforces NetworkPolicy) or **Flannel** (does not); Ready only |
+| Pod network | **Calico** (enforces NetworkPolicy), **Flannel** (does not) or **Cilium** (eBPF; enforces NetworkPolicy and CiliumNetworkPolicy); Ready only |
 | CPU / memory | Per node, on the node's own form. kubeadm wants 2 CPUs on the control plane and 2 GB per node |
 
 ### Stages
@@ -1295,18 +1303,18 @@ cluster. Members of a cluster that have the same accounts are one entry.
 
 The passwords are those the node was deployed with, so they stay right when a
 [password setting](CONFIGURATION.md#node-passwords) changes later. A password you change inside a
-database is not known to DBCanvas. A few accounts are not recorded at deploy, such as PMM's own
-account on a MySQL, PostgreSQL or Valkey server: those come from the settings, and say so. A
-node that is not deployed yet has none to show.
+database is not known to DBCanvas. On a node deployed by an older version, a few accounts were not
+recorded, such as PMM's own account on a MySQL, PostgreSQL or Valkey server: those come from the
+settings, and say so. A node that is not deployed yet has none to show.
 
 **Kubernetes clusters** are read when you open the panel, because the operators generate and
 change passwords themselves; nothing read is stored. Each entry names the Secret it came from:
 
 | Operator | What is listed |
 | --- | --- |
-| Percona for MySQL (PXC, PS) and MongoDB | The system users in the cluster's Secret |
+| Percona for MySQL (PXC, PS) and MongoDB | The system users in the cluster's Secret, and the users you declare under `spec.users` |
 | Percona for PostgreSQL, Crunchy PGO | One account for each user Secret, those you add later included |
-| CloudNativePG | The application's account, and the superuser when it is enabled |
+| CloudNativePG | The application's account, the superuser when it is enabled, and the `spec.managed.roles` that have a password Secret |
 | OpenEverest | The first admin password, and the accounts of each database it created |
 
 A cluster that is stopped or does not answer within 10 seconds says so, with **Try again**, and
@@ -1506,7 +1514,7 @@ data, log and configuration directories that exist on that node, plus `/var/log`
 
 **Reach a node from your own machine.** When `CONTAINER_BIND_IP` keeps published ports on the
 server's loopback, set `SSH_FORWARDING_HOST` under `env:` in `~/.dbcanvas/config.yaml` to the server's SSH address (`10.0.0.7` or
-`10.0.0.7:2222`). Right-clicking a running node then offers **Copy SSH tunnel command**, an
+`10.0.0.7:2222`). Right-clicking a running node then offers **SSH tunnel command** under *Copy*, an
 `ssh -L` line forwarding every port the node publishes:
 
 ```
@@ -1517,7 +1525,7 @@ Without `user@` in the setting, the login is your user name on the DBCanvas mach
 click, since they change when a container restarts.
 
 **Open a shell on a VM node from the host.** Right-clicking a running node that runs as a virtual
-machine offers **Copy limactl shell command**: a `LIMA_HOME=… limactl shell <instance> sudo -i`
+machine offers **limactl shell command** under *Copy*: a `LIMA_HOME=… limactl shell <instance> sudo -i`
 line for a root shell from the DBCanvas machine.
 
 **Add DNS records.** The Intranet's **DNS** tab adds custom **A** (including wildcards such as
@@ -1544,10 +1552,10 @@ A **template** is a saved canvas design — nodes, clusters, links and options �
 | PostgreSQL | Patroni + HAProxy · PostgreSQL + pgBackRest |
 | MongoDB | PSMDB replica set + PBM · PSMDB sharded cluster |
 | Valkey | Valkey Cluster |
-| Kubernetes | Kubernetes — Percona Operator for MySQL (PXC) · Kubernetes — PXC operator, two clusters replicating · Kubernetes — Percona Operator for PostgreSQL · Kubernetes — Percona Operator for MongoDB · Kubernetes (kubeadm) + Pager Panic · Kubernetes (kubeadm) + Cluster Cadet |
+| Kubernetes | Kubernetes — Percona Operator for MySQL (PXC) · Kubernetes — PXC operator, debuggable · Kubernetes — PXC operator, two clusters replicating · Kubernetes — Percona Operator for PostgreSQL · Kubernetes — Percona Operator for MongoDB · Kubernetes (kubeadm) + Pager Panic · Kubernetes (kubeadm) + Cluster Cadet · Kubernetes (kubeadm, VM nodes) + Cluster Cadet · Kubernetes (kubeadm, Cilium) + Cluster Cadet |
 | All in One | All-in-One playground |
 
-Every one except the two Kubernetes (kubeadm) templates (Pager Panic, Cluster Cadet) includes a PMM server monitoring its databases.
+Every one except the four Kubernetes (kubeadm) templates (Pager Panic, Cluster Cadet) includes a PMM server monitoring its databases.
 They do not pin minor versions, so they deploy with whatever this installation's catalog offers.
 Built-in templates can be applied and exported but not edited or deleted.
 
@@ -1633,12 +1641,12 @@ Benchmark, Sample Client Code), **Diagnose**, **Scratchboard** and **Kanban**, w
 **Settings** at the bottom. Data tools opens a menu of its pages; the arrow keys move through it and
 Escape closes it. Hover a rail icon for its name.
 
-**Diagnose** is one page with a tab per tool: **Logs**, **pt-stalk**, **FTDC**, **Packets**,
-**Core dump**, then the Kubernetes tools, **Kubernetes**, **Operator Summary** and **Operator
-debugger**. It opens on the tab you used last, each at its own address (`#diagnose/logs`,
+**Diagnose** is one page with a tab per tool: **Log Summary**, **Stalk Summary**, **FTDC**,
+**Packets**, **Core dump**, **Investigations**, then the Kubernetes tools, **States**, **Operator
+Summary** and **Operator debugger**. It opens on the tab you used last, each at its own address (`#diagnose/logs`,
 `#diagnose/ftdc`, …), and each tab keeps its work while another is shown. A tab that cannot read
 the node you are working on is greyed, with the reason under the tabs (FTDC reads MongoDB only,
-pt-stalk MySQL only); it still opens, for an uploaded file.
+Stalk Summary MySQL only); it still opens, for an uploaded file.
 
 The top bar shows where you are (**Stacks / my-stack**; click **Stacks** to go back to the list),
 **Refresh** for pages that read from the server, the **search** box, who is in a shared session,

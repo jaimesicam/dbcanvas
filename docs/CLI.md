@@ -10,13 +10,13 @@ dbcanvas open [--print]       the same; --print prints the one-time sign-in link
 dbcanvas ls [--json]          list your stacks
 dbcanvas export STACK [-o FILE]
 dbcanvas up -f FILE [--platform amd64|arm64] [--dry-run] [--wait] [--timeout 1h] [--json]
-dbcanvas up NAME --node SPEC... [--ttl 8h] [--label k=v]... [--platform …] [--dry-run]
-            [--wait] [--timeout 1h] [--json]
+dbcanvas up NAME --node SPEC... [--ttl 8h] [--label k=v]... [--data NODE=SCENARIO]...
+            [--platform …] [--dry-run] [--wait] [--timeout 1h] [--json]
 dbcanvas down STACK | --id ID remove a stack's containers, keep its design
 dbcanvas rm STACK | --id ID   delete a stack and everything it deployed
 dbcanvas exec STACK NODE [--user USER] [--timeout 10m] [-i] [--json] -- CMD [ARG...]
 dbcanvas cp STACK NODE:/path ./file | dbcanvas cp STACK ./file NODE:/path
-dbcanvas coreclient ls [STACK] | coreclient rm|rebuild STACK CLIENT [--drop-cache]
+dbcanvas coreclient ls [STACK] [--json] | coreclient rm|rebuild STACK CLIENT [--drop-cache] [--json]
                               the hidden analysis clients Analyse builds for core dumps
 dbcanvas token create NAME [--scope read|write|admin] [--days 30]
                [--own-stacks] [--label k=v]... [--max-ttl 8h] [--deny TYPE,...]
@@ -37,8 +37,19 @@ dbcanvas check STACK NODE [NAME] [--db NAME] [--md] [--json]
                               one of its checks on a node, or the list of them
 dbcanvas members STACK CLUSTER settings|state|users|schema [--db NAME] [--all] [--md] [--json]
                               what differs between the members of a cluster
-dbcanvas notebook ls | notebook run FILE|NAME [--stack STACK] [-o FILE]
+dbcanvas notebook ls [--json] | notebook run FILE|NAME [--stack STACK] [-o FILE] [--timings]
+               [--stack-file] [--json]
                               the Database Explorer's notebooks
+dbcanvas datagen scenarios|jobs|run|fill|drop|import|forget …
+                              generate data, one table or a whole scenario
+dbcanvas queryrun presets|show|run …
+                              run a Query Runner scenario
+dbcanvas packets recipes|show|run|cleanup …
+                              capture the traffic between nodes with a recipe
+dbcanvas perfsim scenarios|show|check|run|status|stop|runs|export|report|compare …
+                              drive a stack's Performance Sim
+dbcanvas cadet validate|new-lab|selftest …
+                              check Cluster Cadet's content packs
 dbcanvas k8s ls STACK|CLUSTER [FRAME] [--problems] [-n NAMESPACE] [--json]
                               the objects of a Kubernetes cluster with their state
 dbcanvas k8s watch STACK|CLUSTER [FRAME] [--since 10m] [--no-follow] [--events] [--all]
@@ -62,12 +73,12 @@ dbcanvas operator snapshot STACK|CLUSTER [FRAME] [--stacks] [--keep] [--json]
                               what it waits for
 dbcanvas operator recipes STACK|CLUSTER [FRAME] [--json]
 dbcanvas operator run STACK|CLUSTER [FRAME] RECIPE [--set NAME=VALUE]... [--for 1m] [--until …]
-               [--full] [--keep] [--take] [--yes] [--json]
+               [--object …] [--controller NAME] [--full] [--keep] [--take] [--yes] [--json]
                               start from a question
 dbcanvas operator do STACK|CLUSTER [FRAME] [ACTION] [--set NAME=VALUE]... [--list] [--dry-run]
                [--yes] [--json]
                               make it reconcile
-dbcanvas operator make|unmake STACK|CLUSTER [FRAME] [--yes] [--no-wait] [--timeout 20m] [--json]
+dbcanvas operator make|unmake STACK|CLUSTER [FRAME] [--deployment NAME] [--yes] [--no-wait] [--timeout 20m] [--json]
                               run it under the debugger, and back
 dbcanvas operator report STACK|CLUSTER [FRAME] [--pass ID|--stop N|--snapshot ID] [-o FILE] [--json]
 dbcanvas operator markers STACK|CLUSTER [FRAME] [-o FILE|--import FILE] [--json]
@@ -104,8 +115,9 @@ The web app and the deploy engine run as a background service of your own user. 
 nothing to install or enable:
 
 - Any command that needs the service starts it when it is not running, in the background,
-  and returns the prompt at once. `dbcanvas`, `open`, `ls`, `export`, `up`, `down`, `rm`,
-  `exec`, `cp`, `token` and `passwords` need it.
+  and returns the prompt at once. Only `status`, `stop`, `kinds`, `commands`, `versions`,
+  `doctor`, `network check`, `rotate-key`, `version`, `cadet validate`, `cadet new-lab`,
+  `opsummary` on a cluster-dump file and the help do without it.
 - It stops by itself when no stack has containers and nothing has used it for 10 minutes
   (`DBCANVAS_IDLE_GRACE` changes the wait). A Kubernetes recording that is to go on, or a condition of
   Kubernetes States that waits, keeps it running too. A stack that is deployed keeps it running until
@@ -116,8 +128,10 @@ nothing to install or enable:
   stopped without being asked to is started again when the service starts.
 - When Docker does not answer, `dbcanvas` and `ls` say so on stderr and go on (stacks can still
   be designed), and the commands that act on containers (`up`, `down`, `rm`, `exec`, `cp`,
-  `datagen run`, `fill`, `drop`, `import`, `packets run`, `cleanup`, `queryrun run`,
-  `perfsim check`, `run`, `stop`, `k8s` on a cluster of a stack) stop with how to start it. The
+  `query`, `check`, `members`, `notebook run`, `datagen run`, `fill`, `drop`, `import`,
+  `packets run`, `cleanup`, `queryrun run`, `perfsim check`, `run`, `stop`, `cadet selftest`,
+  `coreclient rm`, `rebuild`, `k8s` and `operator` on a cluster of a stack) stop with how to
+  start it. The
   service checks Docker every 15 seconds and says in the bell when it stops answering and when it is back.
 - When the `dbcanvas` file is replaced by a newer build, the service switches to it once no
   deploy is running and no browser tab is open.
@@ -128,7 +142,7 @@ containers, a running deploy, open connections):
 ```console
 $ dbcanvas status
 dbcanvas 0.1.0 is running (pid 4242, since 2026-11-17T15:58:35Z) at http://127.0.0.1:8080/
-Instance dbcanvas-alex, data in /home/alex/.dbcanvas
+Instance dbcanvas-testuser01, data in /home/testuser01/.dbcanvas
 Docker runs on amd64; nodes default to amd64, Kubernetes nodes run on amd64
 Kept up by: 3 node(s) with containers
 ```
@@ -152,7 +166,7 @@ the link to open there. `dbcanvas open --print` prints just a new link, the 127.
 
 ```sh
 # on your laptop: the same port number on both ends
-ssh -N -L 8080:127.0.0.1:8080 alex@lab-host.example.com
+ssh -N -L 8080:127.0.0.1:8080 testuser01@lab-host.example.com
 # on lab-host
 dbcanvas open --print
 # open the printed link on the laptop, within 3 minutes
@@ -290,6 +304,63 @@ name, or a directory that exists (with or without a trailing `/`). Copying from 
 local directory keeps the file's name. Directories are not copied: archive one on the node with
 `dbcanvas exec … -- tar czf /tmp/x.tgz …` and copy the archive. The browser's file manager copies
 directories and between nodes.
+
+### `dbcanvas coreclient`
+
+**Analyse** on the [Core dump](CORE_DUMP.md#the-analysis-client) page builds a hidden analysis
+client for a core's build. `coreclient ls [STACK]` lists them with their state, build step and
+cores. `coreclient rm STACK CLIENT` removes one, and Analyse builds it again; `coreclient rebuild
+STACK CLIENT` removes it and builds a new one at once. `CLIENT` is its `coreclient-…` id.
+`--drop-cache` also deletes the packages downloaded for its build. Both are refused while readers
+run on its cores.
+
+## Databases and tools
+
+### `dbcanvas query`, `check` and `members`
+
+The [Database Explorer](DATABASE_EXPLORER.md#command-line) from a terminal. `query` runs a
+statement (SQL, a Valkey command or MongoDB shell text) on a node, read from standard input when
+none is given; `check` runs one of its checks, or lists them without a `NAME`; `members`
+compares the settings, state, accounts or tables of a cluster's members.
+
+```sh
+dbcanvas query pxc-lab pxc-01 "SHOW STATUS LIKE 'wsrep_cluster%'" --all-members
+dbcanvas check pxc-lab pxc-01
+dbcanvas members pxc-lab pxc-cluster-01 settings --all
+```
+
+| Flag | |
+| --- | --- |
+| `--db NAME` | The database to run in or look at (`members`: with `schema`). |
+| `--all-members` | `query`: run it on every member of the node's cluster at the same time. Reads only. |
+| `--watch SECONDS` | `query`: run it again every so many seconds until Ctrl-C, with each number's change per second. |
+| `--limit N` | `query`: at most this many rows (500). |
+| `--all` | `members`: also what is the same everywhere. |
+| `--md`, `--json` | Markdown tables, or JSON, instead of text. |
+
+### `dbcanvas notebook`
+
+`notebook ls` lists your Database Explorer notebooks. `notebook run FILE|NAME` runs one and
+prints it with its results as Markdown; one that ships takes `--stack`.
+
+| Flag | |
+| --- | --- |
+| `--stack STACK` | Run it on this stack: each connection's stand-in is found by node, name, then kind. |
+| `-o FILE` | Write to a file: `.md`, `.html`, or `.json` for the notebook itself. |
+| `--timings` | Include when and how long each cell ran. |
+| `--stack-file` | Add the stack file that makes the lab again. |
+| `--json` | Print JSON instead of text. |
+
+### `dbcanvas datagen`, `queryrun` and `packets`
+
+Each is described with its page:
+
+- `datagen` fills a table, or creates a scenario's database and fills it: see
+  [Data Generator](DATA_GENERATOR.md#command-line).
+- `queryrun` runs a preset or a scenario file and prints its report: see
+  [Query Runner](QUERY_RUNNER.md#from-the-command-line).
+- `packets` captures a recipe's path between two nodes and checks what it expects to see: see
+  [Packets](PACKETS.md#command-line).
 
 ## Kubernetes clusters: `dbcanvas k8s`
 
@@ -567,8 +638,8 @@ dbcanvas opsummary file cluster-dump.tar.gz 'pxc/*.yaml'
 
 ## Scripting
 
-- `--json` on `ls`, `status`, `up`, `exec`, `k8s ls`, `k8s why` and `k8s record` prints JSON instead
-  of text, and on `k8s watch` one JSON object per line. `dbcanvas status
+- `--json` on most commands (`ls`, `status`, `up`, `exec`, `query`, `k8s ls` and others; `dbcanvas
+  commands` shows which) prints JSON instead of text, and on `k8s watch` one JSON object per line. `dbcanvas status
   --json` answers `{"running": false}` without starting the service.
 - `dbcanvas kinds` lists the compose kinds with their options, what they need and their
   `opt.` and `member.` fields, from the binary itself; `--json` prints the same as
@@ -627,8 +698,8 @@ build of that line in the version catalogue, and `up --dry-run` shows what it re
 `dbcanvas kinds` lists them all with their options. The kinds include `ps`, `pxc`, `ps-repl`, `mysql`, `mysql-repl`, `innodb`, `mariadb`,
 `mariadb-galera`, `pg`, `pg-pgdg`, `patroni`, `pg-stream`, `repmgr`, `spock`, `psmdb`, `psmrs`,
 `mdb`, `mdb-rs`, `valkey`, `valkey-cluster`, `valkey-sentinel`, `proxysql`, `haproxy`,
-`pgbouncer`, `orchestrator`, `pmm`, `seaweedfs`, `keycloak`, `openbao`, `sambaad`, `vnc` and
-the simulators.
+`pgbouncer`, `orchestrator`, `pmm`, `seaweedfs`, `keycloak`, `openbao`, `sambaad`, `vnc`, `k3d`,
+`perfsim` and `mclusteradmin`.
 
 A `pmm` entry serves HTTPS with a certificate from the Intranet CA by default (`pmm,cert` means
 the same); `pmm,opt.generateCert=false` keeps PMM's own self-signed certificate. `up` on an
@@ -662,8 +733,8 @@ returns.
 Patroni and repmgr clusters take at least 3 members. A node or cluster with `runtime=vm` runs
 as a virtual machine; see [Nodes that run as virtual machines](VM_NODES.md).
 
-Kubeadm, All in One, the Stock Market Sim and core-dump hosts are not built by
-compose: build them in the browser, on the canvas or from a template, then `dbcanvas export` the
+Kubeadm, All in One, the Stock Market Sim, Pager Panic, Cluster Cadet, Linux Client (core-dump
+hosts included), Repository and Ceph are not built by compose: build them in the browser, on the canvas or from a template, then `dbcanvas export` the
 stack and keep the file.
 
 ## Tokens: `dbcanvas token`
@@ -683,7 +754,7 @@ Its secret is shown this once:
 | --- | --- |
 | `--scope read` | Every `GET`, and the requests that only compute something (validate, compare, preview). Not a node's terminal, the Operator Debugger or gdb, which need `write`. |
 | `--scope write` | Everything the browser can do with stacks. The default. |
-| `--scope admin` | Also system settings, image builds and the doctor. No token can create tokens. |
+| `--scope admin` | Also system settings, image builds, the doctor, the audit log, a core dump's masked values, and clusters added by kubeconfig. No token can create tokens. |
 | `--days 30` | Days until it expires, at most **Settings → API token lifetime**; `0` never expires. |
 | `--own-stacks` | Reach only the stacks this token creates. |
 | `--label k=v` | Reach only stacks with this label, which it puts on every stack it creates. Repeatable. |
@@ -778,7 +849,7 @@ dbcanvas perfsim compare STACK [SIM] A B [--json]              # B measured agai
 ```
 
 `report` writes one run as a self-contained HTML page (charts with the stressors shaded,
-impacts, expectations and events) that opens anywhere, to mail or attach to a ticket; with
+impacts, expectations and events) that opens anywhere; with
 `--vs` it compares the two, the `--vs` run as the reference. `compare` prints the same comparison
 as a table: throughput, latency percentiles, errors by kind, lag, the same stressors side by side,
 and notes on what makes the runs hard to compare (a different workload, version or length).
@@ -854,8 +925,8 @@ Prints the version.
 | Status | |
 | --- | --- |
 | `0` | Success. |
-| `1` | The command failed; the reason is on standard error. `doctor` exits 1 when a check fails. |
-| `2` | A usage error: an unknown command or flag, or missing arguments. |
+| `1` | The command failed; the reason is on standard error. `doctor` exits 1 when a check fails, `query` when the database refuses the statement, `datagen run` and `fill` with `--wait` when the job did not end *done*, `queryrun run` and `packets run` when an expectation is not met, and `notebook run` when a cell failed. |
+| `2` | A usage error: an unknown command or flag, or missing arguments. `queryrun run`, `packets run` and `notebook run` also exit 2 when they could not run. |
 | `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`; `perfsim run --wait`: the scenario was aborted; `k8s watch --until`: not ready within `--timeout`; `operator trace --until` and `operator run --until`: not reached within `--for`; `operator make` and `unmake`: not done within `--timeout`; `opsummary read`, `compare` and `still` with `--fail-on`: a problem that severe was found; `opsummary capture`: not finished within `--timeout`. |
 | `4`, `5` | `perfsim run --wait`: the scenario was invalid, or stopped. |
 | `130` | `k8s watch --until`, `operator trace --until` or `operator run --until` was stopped with Ctrl-C before it was reached. Without `--until`, Ctrl-C ends it with `0`. Also `opsummary capture`, which then goes on without the command. |

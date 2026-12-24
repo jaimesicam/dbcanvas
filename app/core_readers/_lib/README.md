@@ -27,6 +27,8 @@ variables (`dbc_flag(name)` reads both).
 | `DBC_TEXT=1` | print a text report for people instead of the `<<DBCANVAS id>> json` line |
 | `DBC_BESIDE=dir` | directory of files collected beside the core (below) |
 | `DBC_RAW=1` | no masking (the kit's `--raw`) |
+| `DBC_SECRETS=1` | set by DBCanvas: masked values carry a ref, and a `<<DBCANVAS-SECRETS id>>` line with their values comes before the envelope. No effect with `DBC_TEXT` |
+| `DBC_CORE_FACTS=file` | the core facts (JSON) of the analysis client's core check |
 | `DBC_UNWIND=gdb` | unwind stacks with gdb's own unwinder in this session (uses debuginfo) instead of a child gdb without debug information |
 | `DBC_UNWIND_TIMEOUT=300` | seconds for the child gdb |
 
@@ -43,13 +45,14 @@ stand-alone run computes what it needs.
 
 | Name | What |
 |---|---|
-| `Env(rid)` | the envelope. `.section_table(title, columns, rows)` (columns: `(key, label)`, dict or str), `.section_kv(title, items)` (items: `(label, value[, state[, why]])` or dicts; `value None` → absent), `.text(title, text)`, `.field(name, state, why)`, `.node(id, kind, label, sub=, lwp=, doing=, **extra)` (merged by id), `.edge(from, to, kind, object, since_s, evidence=rid, **extra)` (deduplicated by from/to/kind), `.holds(holder, obj, object)`, `.fact(key, value)`, `.time(bound, ts, source)` (ts: epoch float or RFC3339), `.note(s)`, `.error(s)`, `.guard(what, field=None)` (context manager: records `what: error`, marks the field absent, goes on), `.ok`, `.to_dict()` |
-| `emit(env)` | one `<<DBCANVAS id>> {json}` line, or the text report when `DBC_TEXT` |
+| `Env(rid)` | the envelope. `.section_table(title, columns, rows)` (columns: `(key, label)`, dict or str), `.section_kv(title, items)` (items: `(label, value[, state[, why]])` or dicts; `value None` → absent), `.text(title, text)`, `.field(name, state, why)`, `.node(id, kind, label, sub=, lwp=, doing=, **extra)` (merged by id), `.edge(from, to, kind, object, since_s, evidence=rid, **extra)` (deduplicated by from/to/kind), `.holds(holder, obj, object)`, `.fact(key, value)`, `.time(bound, ts, source, inferred=False)` (ts: epoch float or RFC3339; `inferred`: worked out, not read as a wall-clock time), `.note(s)`, `.error(s)`, `.guard(what, field=None)` (context manager: records `what: error`, marks the field absent, goes on), `.ok`, `.to_dict()` |
+| `emit(env)` | one `<<DBCANVAS id>> {json}` line in ASCII (with `DBC_SECRETS`, the secrets line first), or the text report when `DBC_TEXT` |
 | `run_reader(rid, main)` | `Env` + `main(env)` + `emit`, even when `main` raises (then `errors` says so; `ok:false` only when nothing was produced) |
 | `render_text(d)` | the text report of an envelope dict |
 | `fld(val, *names)` / `fldn(val, *names)` | a field by the first name present (fallback names: `fld(thd, "m_thread_id", "thread_id")`), through base classes and anonymous unions/structs; `val` may be a struct, reference or pointer; read at its cached offset, so a THD is never materialised. `fldn` also returns the name used |
 | `fld_int(val, *names, default=…)` | int of a field, atomics unwrapped |
 | `field_path(type, name)` | `(offset, type)` of a field (bitfields: `(offset, type, bitpos, bitsize)`) |
+| `atomic_enum_text(v)` | an enum, possibly inside `std::atomic`, by its enumerator name, else the number |
 | `atomic_int(v)` / `atomic_ptr(v)` | `std::atomic<T>` (libstdc++ `_M_i`/`_M_base`/`_M_b._M_p`, libc++ `__a_`), `std::thread::id` (`_M_thread`), ints, enums, pointers; an unknown wrapper is read raw by its size |
 | `chrono_count(v)` / `chrono_seconds(v, scale=1e-9)` | ticks of `std::chrono::duration` / `time_point` (`__d.__r`, `__r`, libc++ `__d_.__rep_`), else the raw int64 |
 | `timespec_seconds(v)` | `timespec` / `timeval` → float |
@@ -61,6 +64,7 @@ stand-alone run computes what it needs.
 | `static_var(name, type_name=None)` | `(value, how)`: by name, else `sym_addr` + the type from debug info |
 | `ev`, `rd`, `u64`, `i64`, `u32`, `i32`, `s32`, `s64`, `readable`, `as_int` | basic reads |
 | `core_path()`, `program_path()`, `core_key()` | the open core and program |
+| `writer_at()` | epoch seconds at which the DBCanvas core writer stopped the process (from the core facts, else the writer's note), or `None` |
 | `dbc_flag(name, default)`, `dbc_truthy(v)` | run flags |
 | `Timer`, `iso_ms(ts)` | timing (`with Timer() as t: …; t.ms`), RFC3339 with ms |
 | `elf_sections(f)`, `symtab_find(f, names)`, `mangled_candidates(name)` | the pure ELF parts of `sym_addr` |
@@ -69,7 +73,7 @@ stand-alone run computes what it needs.
 
 | Name | What |
 |---|---|
-| `core_info()` | `parse_core()` of the open core, cached: `machine`, `arch`, `threads {lwp: {lwp, sig, pc, sp, nr, args[6], tls, synth, regs, siginfo?}}`, `thread_order` (note order: a kernel core lists the signalled thread first), `prpsinfo`, `siginfo`, `auxv`, `auxv_raw`, `files` (NT_FILE), `loads` (PT_LOAD) |
+| `core_info()` | `parse_core()` of the open core, cached: `machine`, `arch`, `threads {lwp: {lwp, sig, pc, sp, nr, args[6], tls, synth, regs, siginfo?}}`, `thread_order` (note order: a kernel core lists the signalled thread first), `prpsinfo`, `siginfo`, `auxv`, `auxv_raw`, `files` (NT_FILE), `loads` (PT_LOAD), `dbcanvas` (the core writer's note, or `None`) |
 | `core_threads()` | `(machine, threads)` |
 | `thread_pointers()` | `{lwp: tp}`: x86-64 `fs_base` from NT_PRSTATUS, arm64 `tpidr_el0` from NT_ARM_TLS |
 | `parse_core(f)`, `decode_prstatus`, `decode_prpsinfo`, `decode_siginfo`, `decode_auxv`, `decode_nt_file`, `iter_notes` | pure parsers |
@@ -84,7 +88,7 @@ stand-alone run computes what it needs.
 | Name | What |
 |---|---|
 | `syscall_state(mach, pc, read=rd)` | `''` user code, `'in'` (pc after `syscall`/`svc`: blocked, or just returned), `'restart'` (pc on it: interrupted, arguments intact) |
-| `decode_syscall(mach, t, state, read=rd)` | `name, kind (disk/rw/net/poll/sleep/aio/futex/other), fd, fd_reliable, caveat, args, args_text, len, offset, path (openat), futex{uaddr, op, op_name, clock, timeout_abs}, deadline, poll_fds` |
+| `decode_syscall(mach, t, state, read=rd)` | `name, kind (disk/rw/net/poll/sleep/aio/child/futex/other), fd, fd_reliable, caveat, args, args_text, len, offset, path (openat), futex{uaddr, op, op_name, clock, timeout_abs}, deadline, poll_fds` |
 | `thread_syscall(lwp=None, t=None)` | the above for a thread of the open core, `None` in user code |
 | `first_arg_reliable(mach, state, synth)` | **arm64 crash-core caveat**: x0 is both the first argument and the return value and `orig_x0` is not saved; with pc past the `svc` of a kernel core the fd/futex address is lost (x1..x5 survive). x86-64: `rdi` survives, `orig_rax` keeps the number |
 | `deadlines(mach, threads, read=rd)` | `(monotonic, realtime)` lists of `(t, lwp, what)`: pending absolute deadlines (futex `WAIT_BITSET`, `clock_nanosleep(TIMER_ABSTIME)`), each an upper bound of "now" |
@@ -106,11 +110,13 @@ stand-alone run computes what it needs.
 |---|---|
 | `all_stacks(maxf=64)` | `({lwp: [[function, library or None for the program, pc], …]}, how)`, innermost first, cached. A child gdb (`/proc/self/exe`) with `set debug-file-directory /nonexistent`, `debuginfod off`, this session's `sysroot` and `solib-search-path`; gdb's own unwinder when `DBC_UNWIND=gdb` or the child fails |
 | `frame_names(frames)`, `top_own_frame(frames)`, `has_frame(names, pattern, top=None)` | |
-| `thread_state(names, sc)` | running, mutex, rwlock, condition, semaphore, futex, read, write, fsync, open, network, poll, sleep, aio, signal-wait, syscall |
+| `thread_state(names, sc)` | running, mutex, rwlock, condition, semaphore, futex, read, write, fsync, open, network, poll, sleep, aio, child-wait, signal-wait, syscall |
+| `frame_edges(names_by_lwp)` | `[(from lwp, to lwp, kind, object)]`: waits only the stacks show (the InnoDB redo log writer and flusher, binary log group commit) |
 
-### mask (section 12 of the spec)
+### mask
 
-`mask(key, value)` → `"******** (set, N bytes)"` when the key looks like a secret;
+`mask(key, value)` → `"******** (set, N bytes)"` when the key looks like a secret
+(`"******** (set, N bytes, ref sN)"` with `DBC_SECRETS`); `masked(value, label=None)` always;
 `mask_argv(argv)` (`--password=x`, `--requirepass x`, `-pSECRET` but not `-p3306`, URLs with
 `user:pass@`), `mask_env(["K=V"])`, `mask_url(s)`, `mask_sql(text)` (IDENTIFIED BY, PASSWORD(),
 SOURCE_/MASTER_PASSWORD=, SET PASSWORD, ALTER/CREATE USER|ROLE … PASSWORD, `password=` in
@@ -120,7 +126,10 @@ conninfo, AUTH), `is_secret_key(key)`. All off with `DBC_RAW=1`.
 
 `beside_fds()` → `({fd: target}, source)` or `(None, why)`; `beside_task_syscalls()` →
 `({tid: {nr, args, sp, pc} | {running}}, source)`; `fd_kind(target)` (file, socket, pipe, anon,
-deleted-file, device); `parse_fd_listing(text)`, `parse_task_syscall(text)`.
+deleted-file, device); `parse_fd_listing(text)`, `parse_task_syscall(text)`; `beside_killed_by(pid)` (who sent the
+signal, from a Valkey crash report in `journal.txt`, `error.log` or `valkey.log`);
+`beside_taken_by()` (the record of a core DBCanvas took, `taken-by.txt`);
+`systemd_core_time(name)` (pid and time from a systemd-coredump file name).
 Accepted under `DBC_BESIDE`:
 
 | What | Names tried, in order |

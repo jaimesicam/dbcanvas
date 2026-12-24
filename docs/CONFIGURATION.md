@@ -21,10 +21,17 @@ readable by your user only.
 | `dbcanvas.sock` | The service's control socket. When the folder's path is too long for a socket, it is in `/tmp/dbcanvas-<uid>/` instead, so `DBCANVAS_DATA` can be any folder; `dbcanvas status` says where. |
 | `versions.yaml`, `versions-arm64.yaml` | A version catalogue downloaded by `dbcanvas versions update`, read ahead of the built-in one. |
 | `assets/<version>/` | Files the binary carries and unpacks on start: node image Dockerfiles, licence texts, Pager Panic banks, Cluster Cadet content packs, Big Hole. |
+| `assets/addons/` | Cluster add-on files kept after their first download. |
 | `bin/k3d-<version>` | k3d, downloaded and checksum-verified the first time a K3D cluster is deployed. |
 | `lima/` | The Lima folder that holds the [VM nodes](VM_NODES.md), apart from your own Lima instances (`DBCANVAS_LIMA_HOME` moves it). When the folder's path is too long for Lima's sockets, it is `~/.dbcanvas-lima/<hash>` instead. |
 | `ptstalk/`, `k8sdumps/`, `recordings/` | pt-stalk archives, Kubernetes diagnostic dumps and shared-session recordings. |
 | `k8sstates/` | Recordings of Kubernetes clusters: `live/` while one is made, `kept/` for those you keep. See [Kubernetes States](KUBERNETES_STATES.md#files). |
+| `packets/`, `ftdc/`, `mongodiag/`, `logsummary/`, `opsummary/`, `cases/` | What the Diagnose tools keep: packet captures, MongoDB diagnostic data and its workspaces, Log Summary's lab cases, operator sources Operator Summary reads, and Investigations with their files. |
+| `core-readers/`, `core-uploads/` | Readers' results for core dumps, and uploaded cores (`CORE_UPLOAD_DIR` moves the second). |
+| `opdebug/`, `opdebug-builds/` | What the Operator Debugger keeps, and its operator builds. |
+| `queryrun/scenarios/`, `scenarios/`, `notebooks/`, `checks/` | Your Query Runner scenarios (with the presets beside them), Data Generator scenarios, and Database Explorer notebooks and checks. |
+| `datagen-files/`, `snapshots/` | Files the Data Generator wrote instead of inserting, and the Database Explorer's snapshots. |
+| `perfsim/runs/`, `clustercadet/` | Performance Sim runs, and Cluster Cadet progress. |
 | `tmp/` | Files being uploaded to nodes. |
 | `engine.lock` | Held by the running service, so only one runs per data folder. |
 
@@ -56,7 +63,7 @@ brackets) uses the environment's value.
 | `port` (`APP_PORT`) | `8080` | The browser's port on 127.0.0.1. When it is taken, a free one is used; `dbcanvas status` shows which. |
 | `publicUrl` (`PUBLIC_URL`) | *(empty)* | The address a reverse proxy or tunnel of yours gives DBCanvas. Shared-session join links are built on it, and `dbcanvas` prints your own sign-in link on it too; empty uses the address your browser is on. DBCanvas itself listens on 127.0.0.1 only. |
 | `domain` (`DOMAIN`) | `example.net` | The DNS domain of every stack's nodes (Intranet DNS, LDAP base DN, mail, CA). |
-| `dockerSocket` (`DOCKER_SOCK`) | the current Docker context's | The Docker API socket. |
+| `dockerSocket` (`DOCKER_SOCK`) | `DOCKER_HOST`, else the current Docker context's | The Docker API socket (on Windows, a named pipe such as `//./pipe/docker_engine`). |
 | `platform` (`DOCKER_PLATFORM`) | the Docker host's | `linux/amd64` or `linux/arm64`: what a node on Automatic runs as. See [Architecture](#architecture). |
 | `imageRegistry` (`IMAGE_REGISTRY`) | `ghcr.io/jaimesicam` | Where DBCanvas's own node images are pulled from when this host does not have them. `off` turns the pulls off. |
 | `deploymentTimeout` (`DEPLOYMENT_TIMEOUT`) | `60` | How long a deploy waits for a dependency to become ready: minutes (`90`) or a duration (`45m`, `2h`). Raise it for large stacks. |
@@ -68,12 +75,16 @@ brackets) uses the environment's value.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `CONTAINER_BIND_IP` | `127.0.0.1` | The host interface that nodes publish their exported ports on. `0.0.0.0` publishes on all interfaces. |
-| `SSH_FORWARDING_HOST` | *(empty)* | Where this machine answers SSH, as `[user@]IP[:port]`. When set, a running node's menu offers **Copy SSH tunnel command**, an `ssh -L` line forwarding every port the node publishes. Without `user@` the login is your OS login. |
+| `SSH_FORWARDING_HOST` | *(empty)* | Where this machine answers SSH, as `[user@]IP[:port]`. When set, a running node's menu offers **SSH tunnel command** under **Copy**, an `ssh -L` line forwarding every port the node publishes. Without `user@` the login is your OS login. |
 | `K8S_PLATFORM` | the Docker host's | The platform of Kubernetes nodes (K3D and Kubeadm). It must be the Docker host's own architecture: under emulation a node cannot create pods. |
 | `GDB_MOUNT_ROOT` | `/srv/coredumps` | The only host directory a Linux Client set up for [Core dump](CORE_DUMP.md) analysis may bind-mount from, read-only. |
 | `CORE_GDB_VMEM_GB` | `12` | The memory cap (`ulimit -v`, in GB) on each gdb that reads a core on an analysis client; `0` turns it off. The interactive session is capped only when this is set. See [Core dump](CORE_DUMP.md#gdb-on-the-analysis-client). |
 | `CORE_CLIENT_IDLE` | `2h` | How long an analysis client that **Analyse** built may sit unused before it is removed (minutes, or a duration such as `90m`; `0` keeps it). See [Core dump](CORE_DUMP.md#the-analysis-client). |
 | `CORE_CLIENT_MEMORY_GB` | `8` (MySQL, PXC, MongoDB), `4` | The memory limit of an analysis client that **Analyse** builds, never more than the Docker host's memory minus 2 GB. |
+| `CORE_INSTALL_STALL` | `10m` | How long the downloads of an analysis client may stand still before its build gives up (minutes or a duration; `0` never gives up). |
+| `CORE_UPLOAD_MAX_BYTES` | `32G` | The largest core upload (bytes, or with a `K`, `M`, `G` or `T` suffix). See [Core dump](CORE_DUMP.md#upload-a-core-from-a-customer). |
+| `CORE_UPLOAD_MAX_UNPACKED` | four times the upload limit | The most an uploaded core may unpack to. |
+| `CORE_UPLOAD_DIR` | `~/.dbcanvas/core-uploads` | Where uploaded cores are kept. |
 | `EXPERIMENTAL` | `off` | `on` also offers unfinished features, which are not documented. |
 | `EOL` | `off` | `on` also offers end-of-life releases: CentOS 7 as a Linux Client release and a PMM 2 node. |
 | `SPOCK_REF` | `v5.0.10` | The pgEdge Spock git ref built for Spock clusters. |
@@ -81,6 +92,7 @@ brackets) uses the environment's value.
 | `DBCANVAS_CATALOG_URL` | the project's repository | Where `dbcanvas versions update` downloads catalogues from (a fork or a mirror). |
 | `DBCANVAS_LIMA_HOME` | `~/.dbcanvas/lima` | Where Lima keeps the VM nodes. Keep it short: Lima's socket paths have a length limit. Without it, a data folder whose `lima` path is too long uses `~/.dbcanvas-lima/<hash>`. See [VM nodes](VM_NODES.md). |
 | `DBCANVAS_VM_PREVIEW` | *(empty)* | Node types allowed to run as VMs before their support is verified, comma-separated. See [VM nodes](VM_NODES.md). |
+| `DBCANVAS_LIMA_TEMPLATE_<OS>_<VER>` | *(empty)* | A Lima template of your own for one OS. See [VM nodes](VM_NODES.md#where-the-vms-are). |
 | `K3D_BIN` | *(empty)* | A k3d binary to use instead of the one downloaded into `bin/`. |
 | `DBCANVAS_NODE_DIAL` | `auto` | How the service reaches node addresses: `direct` (Linux), `tunnel` (through the Docker API, as on macOS) or `auto`. |
 | `DBCANVAS_ENCRYPTION_KEY_PATH` | `~/.dbcanvas/dbcanvas-encryption.key` | Where the encryption key is read from. |
@@ -176,7 +188,8 @@ The Intranet, VNC and K3D collector images can also be built on this host: Valid
 ## Settings in the app
 
 **Settings** in the browser has two tabs. **Administration** holds the settings below, which are kept
-in the database for the whole installation. **Preferences** holds your own (theme, terminal colours,
+in the database for the whole installation, and the **Audit log**, which records who revealed a masked value of a
+[core dump](CORE_DUMP.md#masked-values-and-reveal). **Preferences** holds your own (theme, terminal colours,
 tooltips, times); see [Settings](STACKS.md#settings).
 
 | Setting | Default | Meaning |

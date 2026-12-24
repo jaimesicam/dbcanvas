@@ -6,8 +6,8 @@ to run a stack.
 
 ## The shape of it
 
-DBCanvas is one Go binary, `dbcanvas`, run by one person (the owner) on their own Mac or Linux
-machine. It serves the embedded React SPA **and** the JSON API on one port, keeps its own
+DBCanvas is one Go binary, `dbcanvas`, run by one person (the owner) on their own Mac, Linux or
+Windows machine. It serves the embedded React SPA **and** the JSON API on one port, keeps its own
 metadata in SQLite, and talks to the Docker Engine API to provision stack containers. Nodes set
 to run as virtual machines are created with Lima (`limactl`) instead; see [VM nodes](#vm-nodes).
 
@@ -63,7 +63,7 @@ runs per data folder: it holds a lock there, and a second one that finds the loc
   once no deploy is running and nothing is connected.
 - **Embedded files.** Besides the web app, the binary carries the version catalogue
   (`app/catalogembed.go`) and a bundle (`app/bundle.go`): the node images' Dockerfiles, Pager
-  Panic's banks, the licence texts and Big Hole. The bundle is unpacked once per version into
+  Panic's banks, Cluster Cadet's content packs, the licence texts and Big Hole. The bundle is unpacked once per version into
   `~/.dbcanvas/assets/<version>`. Its log is `~/.dbcanvas/dbcanvas.log`.
 
 ### Why the Docker socket
@@ -76,7 +76,7 @@ reason.
 ### Reaching nodes
 
 On a Linux host the host routes to Docker's bridge networks, and DBCanvas dials container
-addresses directly. On macOS (Docker Desktop, Rancher Desktop) Docker's networks live inside a
+addresses directly. On macOS and Windows (Docker Desktop, Rancher Desktop) Docker's networks live inside a
 VM, so a connection is tunnelled through an exec in a container on the stack's network — a relay
 over the Docker API (`app/nodedial.go`, `app/noderelay.go`). Container IPs need not be routable
 from the host. The relay is bash's `/dev/tcp` in a node that has bash; a container without it (a
@@ -223,6 +223,7 @@ Everything is in the data folder, `~/.dbcanvas` (`DBCANVAS_DATA` overrides it).
 | VM nodes | Lima's folder, `~/.dbcanvas/lima` (`DBCANVAS_LIMA_HOME` overrides it; `~/.dbcanvas-lima/<hash>` when the data folder's path is too long for Lima's sockets) |
 | pt-stalk archives, Kubernetes dumps, session recordings, upload staging | `~/.dbcanvas/ptstalk`, `k8sdumps`, `recordings`, `tmp` |
 | Recordings of Kubernetes clusters | `~/.dbcanvas/k8sstates` |
+| What the other tools keep (captures, core readers' results, investigations, scenarios, notebooks) | One folder each; see [Configuration](CONFIGURATION.md#the-data-folder) |
 | The one-service lock | `~/.dbcanvas/engine.lock` |
 
 Everything a stack needs is derived from the design plus the settings and node passwords at
@@ -318,5 +319,5 @@ they agree), rebuild, and run `make adopt-images`.
 ## Tech stack
 
 Go (standard library HTTP, `modernc.org/sqlite`, no ORM) · React + Vite + Tailwind ·
-Docker Engine API over the unix socket, no SDK · Lima for VM nodes · k3d/k3s for Kubernetes
+Docker Engine API over the unix socket (a named pipe on Windows), no SDK · Lima for VM nodes · k3d/k3s for Kubernetes
 frames.

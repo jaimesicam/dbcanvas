@@ -11,7 +11,7 @@ It reads captures of the Percona operators for MySQL (PXC and Percona Server), M
 Crunchy's PostgreSQL operator, of CloudNativePG and of OpenEverest. It only reads: advice on somebody's
 cluster is a command to copy, never something the page does.
 
-![Operator Summary, Overview: the account of a PXC cluster with one member killed for memory, the captures of the cluster, the seven checks, the first problem from cause to consequence, and where everything runs](screenshots/operator-summary.png)
+![Operator Summary, Overview: the account of a PXC cluster with one member no node has the memory for, the seven checks, the first problem from cause to consequence, and where everything runs](screenshots/operator-summary.png)
 
 - [Get a capture](#get-a-capture)
 - [Read one](#read-one): the account, the checks, the problems

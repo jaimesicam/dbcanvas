@@ -143,28 +143,26 @@ Settings live in `~/.dbcanvas/config.yaml`; every one has a working default. See
 ## Where things are
 
 Every page opens from the **icon rail** on the left: Stacks, Database Explorer, Data tools,
-Diagnose, Scratchboard and Kanban, with API and Settings at the bottom. Data tools and Diagnose open
-a menu of their pages. ⌘K (Ctrl+K) finds any page, stack, node or template, and runs commands
+Diagnose, Scratchboard and Kanban, with API and Settings at the bottom. Data tools opens a menu of
+its pages; Diagnose opens one page with a tab per tool, on the tab you used last. ⌘K (Ctrl+K) finds any page, stack, node or template, and runs commands
 such as **Deploy** or **Add a node** for the stack on screen.
 
 | Section | Pages |
 | --- | --- |
 | **Workspace** | **Stacks** (design, deploy and operate stacks — where DBCanvas opens), **Scratchboard**, **Kanban** |
 | **Data and queries** | **Data Generator**, **Database Explorer**, **Query Runner**, **Benchmark**, **Sample Client Code** |
-| **Diagnose** | **Packets**, **Operator Debugger**, **Core Dump Analyzer**, **Stalk Summary**, **Log Summary**, **FTDC Summary**, **Operator Summary**, **Kubernetes States** |
-| **System** | **Profile**, **API**, **Settings** |
+| **Diagnose** | **Log Summary**, **Stalk Summary**, **FTDC** (MongoDB Diagnosis), **Packets**, **Core dump**, **Investigations**, and for Kubernetes **States**, **Operator Summary** and **Operator debugger** |
+| **System** | **API**, **Settings**, and **Profile** in your avatar's menu |
 
-- **Choosing a page that is already open switches to it.** Right-click an entry to open another
-  copy — two stacks side by side, say.
-- **Open pages keep their state** (scroll position, filters, running work) while you look
-  elsewhere. Up to 20 can be open at once; change this in **Settings → Tabs** (2–40). At the
-  limit a new page does not open, and nothing is closed for you.
+- **Pages keep their state** (scroll position, filters, running work) while you look elsewhere.
+- **Two pages side by side:** **Split** in the top bar opens a second pane, and Shift-clicking a
+  rail icon or a Diagnose tab opens it there.
 - **Hover a `?`** next to any field, panel value, toolbar button or library entry for what it is
-  for and when to change it. Turn these off in **Settings → Tooltips → Hidden**.
-- **Settings has four tabs:** **Appearance** (theme, look, tooltips), **Workspace** (terminals,
-  deployment, the node library, tabs, Scratchboard), **Access & security** (shared sessions,
-  token lifetime) and **System** (uploads, writes to internal databases, stack history and
-  alerts). A link can open one: `#settings/access`.
+  for and when to change it. Turn these off in **Settings → Preferences → Tooltips → Hidden**.
+- **Settings has two tabs:** **Preferences** (theme, terminal, tooltips, times, adding nodes,
+  Scratchboard) and **Administration** (shared sessions, token lifetime, uploads, writes to
+  internal databases, stack history and alerts, the audit log). A link can open one:
+  `#settings/administration`.
 
 ## Your first stack
 
@@ -182,14 +180,14 @@ The fastest route is a template.
 
 5. Press **Validate** to check the design without building anything (missing links, impossible
    topologies, clashing host ports).
-6. Press **Deploy**. Nodes come up in dependency order and the deployment console shows each
+6. Press **Deploy**. Nodes come up in dependency order and the **Deployment** panel shows each
    step.
 7. Wait for the node cards to show **running**.
 
 ![A deployed three-node stack: Intranet, Percona Server and VNC, all running](screenshots/getting-started-deployed.png)
 
 > *`running` means the container is up and provisioning finished. A node that failed shows
-> `error`, and the deployment console shows the failed step. **Console** is there before that: as
+> `error`, and the Deployment panel shows the failed step. **Console** is there before that: as
 > soon as a node's container runs, on its row of the Deployment panel, its side panel and its menu.*
 
 A first deploy downloads packages, so it takes minutes. Later deploys are faster, especially
@@ -226,10 +224,15 @@ side panel: **Console**, **Files** and **Restart** as buttons, the rest under **
 
 | Group | Actions |
 | --- | --- |
-| **Open** | **Console** (a root shell in the browser), **Files** (browse, upload, download, edit, permissions), **Upload files…** (into `/tmp` on the node, like dropping files on its card), **Activity…**, each web page by name (**Open webmail**, **Open the stats page**, **Open PMM**) in a new tab or the VNC Browser; on a VNC node, **Open the desktop** in a window |
+| **Open** | **Console** (a root shell in the browser), **Files** (browse, upload, download, edit, permissions), **Upload files…** (into `/tmp` on the node, like dropping files on its card), each web page by name (**Open webmail**, **Open the stats page**, **Open PMM**) in a new tab or the VNC Browser; on a VNC node, **Open the desktop** in a window |
+| **Work with it** | On a database node: **Query in Explorer**, **Generate data**, **Benchmark**, **Run queries in parallel**, those its engine has, each opening on this node |
+| **Investigate** | **Logs**, **Activity…**, **pt-stalk**, **Packets**, **FTDC**, those its engine has, with this node picked |
 | **Copy** | **docker exec command** (a shell from your own terminal; **limactl shell command** on a [VM node](VM_NODES.md)), **Client command** (for example `mysql -h ps-01.example.net -u root -p`, to run from another node in the stack), **SSH tunnel command** when `SSH_FORWARDING_HOST` is set under `env:` in `config.yaml` — see [Connecting](#connecting-to-your-databases) |
 | **Cluster** | On a cluster member: replication role, rebuild, rolling restart, failure drill, configuration compare, database users |
+| **Live** | **Live details**, in the side panel |
+| **Download** | On a Percona Server for MongoDB or MongoDB Community node: **diagnostic.data** with its log |
 | **Lifecycle** | **Stop** / **Restart** / **Start**. Data survives a stop. |
+| **Connect to** | What this node can be connected to (monitoring, keys, sign-in, backups); the same as drawing a line |
 | **Delete…** | Asks first, naming the node; a deployed node's container and data go with it. |
 
 The node's image, version, credentials, certificate and provisioning steps are in its side panel.
@@ -270,9 +273,9 @@ those of every node:
 
 **4. Through an SSH tunnel, when DBCanvas runs on another machine.** Published ports bind to the
 server's loopback by default (`CONTAINER_BIND_IP`), so your laptop cannot reach them directly.
-Set `SSH_FORWARDING_HOST` under `env:` in `~/.dbcanvas/config.yaml` and right-click a running node → **Copy SSH tunnel
+Set `SSH_FORWARDING_HOST` under `env:` in `~/.dbcanvas/config.yaml` and right-click a running node → **SSH tunnel
 command**. It forwards every port the node publishes to the same port locally, so every address
-DBCanvas shows works through the tunnel. The SSH login is your login on that machine (`alex@10.0.0.7`)
+DBCanvas shows works through the tunnel. The SSH login is your login on that machine (`testuser01@10.0.0.7`)
 unless the setting names a fixed `user@`.
 
 ## Putting load on it
@@ -281,7 +284,7 @@ unless the setting names a fixed `user@`.
 | --- | --- |
 | [**Data Generator**](DATA_GENERATOR.md) | Fills tables with realistic data at scale. Start here. |
 | [**Database Explorer**](DATABASE_EXPLORER.md) | Browse and query any database in your stacks. |
-| [**Query Runner**](QUERY_RUNNER.md) | Runs SQL across nodes in parallel, optionally gated on the processlist. |
+| [**Query Runner**](QUERY_RUNNER.md) | Runs sessions against each other and shows, second by second, who waits for whom: locks, deadlocks, online DDL. |
 | [**Benchmark**](BENCHMARK.md) | OLTP, OLAP, read-write and read-only workloads with throughput and latency. |
 | **Demo applications** | Canvas nodes that drive continuous traffic — the Stock Market Sim — and Performance Sim, whose stressors make a database misbehave on purpose. Connect one to a database and it runs on its own. |
 
@@ -292,7 +295,7 @@ unless the setting names a fixed `user@`.
 | **PMM** | Add a PMM node and set **Monitored by (PMM)** on your databases; they register at deploy. Open PMM from the VNC desktop, or from your browser if you exported its port. |
 | **Stacks** | Each stack's state, last hour of load and lifetime, what needs attention, recent activity, and this machine's CPU, memory and disk. |
 | [**Log Summary**](LOG_SUMMARY.md) | Several nodes' logs on one timeline, sorted by severity. |
-| [**Packets**](PACKETS.md) | Captures traffic on a node and decodes MySQL, PostgreSQL, MongoDB or Valkey. |
+| [**Packets**](PACKETS.md) | Captures traffic on a node, or along a path of several, and decodes MySQL, PostgreSQL, MongoDB or Valkey. |
 | [**Stalk Summary**](STALK_SUMMARY.md) / [**MongoDB Diagnosis**](FTDC_SUMMARY.md) | Charts and findings from a pt-stalk archive or MongoDB diagnostic data. |
 | [**Kubernetes States**](KUBERNETES_STATES.md) | A board of every object in a Kubernetes cluster: red when broken and why, every change recorded, and the board as it was at any moment. |
 
@@ -323,8 +326,8 @@ If the Stacks page shows more running than you expect, look there first.
 
 | Problem | What to do |
 | --- | --- |
-| **"Docker is not running"** | Docker does not answer where DBCanvas reaches it. Start it (Docker Desktop, Rancher Desktop, OrbStack, Colima, or `sudo systemctl start docker`); the banner over every page goes away by itself within 15 seconds, or press **Check again**. Meanwhile stacks can be designed, but deploys, terminals and the file manager wait, and commands that act on containers (`up`, `down`, `rm`, `exec`, `cp`, `datagen`, `packets`, `queryrun`, `perfsim`) stop with the same message. Nothing about your stacks is lost: their containers start again with Docker, and the bell says when it stopped and when it was back. `dbcanvas doctor` shows the endpoint it tried. |
-| **A deploy failed** | Open the deployment console and read the step that failed. The rest of the stack keeps running so you can investigate, and the failed node's **Console** still opens while its container runs. |
+| **"Docker is not running"** | Docker does not answer where DBCanvas reaches it. Start it (Docker Desktop, Rancher Desktop, OrbStack, Colima, or `sudo systemctl start docker`); the banner over every page goes away by itself within 15 seconds, or press **Check again**. Meanwhile stacks can be designed, but deploys, terminals and the file manager wait, and commands that act on containers (`up`, `down`, `rm`, `exec`, `cp`, `query`, `datagen run`, `packets run`, `queryrun run`, `perfsim run` and others) stop with the same message. Nothing about your stacks is lost: their containers start again with Docker, and the bell says when it stopped and when it was back. `dbcanvas doctor` shows the endpoint it tried. |
+| **A deploy failed** | Open the Deployment panel and read the step that failed. The rest of the stack keeps running so you can investigate, and the failed node's **Console** still opens while its container runs. |
 | **A node shows `error`** | Right-click → **Console** and check the service (`systemctl status`, then its log). The Deployment panel shows how far provisioning got. |
 | **A deploy sits on one step** | Open **Console** on that node's row of the Deployment panel: the node need not be running, only its container. `ps -ef` shows what the set-up is running. |
 | **"Add an Intranet node first"** | Add the Intranet node; the rest of the library becomes available. |

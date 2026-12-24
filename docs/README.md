@@ -27,7 +27,7 @@ configure it, [Configuration](CONFIGURATION.md); for what it exposes and who can
 | Guide | What it covers |
 | --- | --- |
 | [Data Generator](DATA_GENERATOR.md) | Fill tables with realistic data. |
-| [Query Runner](QUERY_RUNNER.md) | Run SQL on several nodes in parallel. |
+| [Query Runner](QUERY_RUNNER.md) | Run sessions against each other and see who waits for whom: locks, deadlocks, online DDL. |
 | [Database Explorer](DATABASE_EXPLORER.md) | Browse and query databases, including PMM's internal ones. |
 | [Benchmark](BENCHMARK.md) | Run workloads and measure throughput and latency. |
 
@@ -38,7 +38,7 @@ configure it, [Configuration](CONFIGURATION.md); for what it exposes and who can
 | [Packets](PACKETS.md) | Capture traffic on one node or along a path of several, and read it as requests, chains and where the time went. |
 | [Log Summary](LOG_SUMMARY.md) | Several nodes' logs on one timeline. |
 | [Stalk Summary](STALK_SUMMARY.md) | Charts and recommendations from a pt-stalk capture. |
-| [FTDC Summary](FTDC_SUMMARY.md) | MongoDB's diagnostic data. |
+| [MongoDB Diagnosis](FTDC_SUMMARY.md) | MongoDB's diagnostic data (FTDC), logs and statements, for one process or a whole cluster. |
 | [Kubernetes States](KUBERNETES_STATES.md) | A board of every object in a Kubernetes cluster: why something is broken, every change, replay, logs. |
 | [Operator Summary](OPERATOR_SUMMARY.md) | What is wrong in a pt-k8s-debug-collector cluster-dump: the cause and what followed, with the lines that say so, what to do and what to ask for; compare two, or build a copy. |
 | [Operator Debugger](OPERATOR_DEBUGGER.md) | Watch, trace and step through a Kubernetes operator: why it did something, or why it does nothing. |
@@ -63,6 +63,6 @@ configure it, [Configuration](CONFIGURATION.md); for what it exposes and who can
 | --- | --- |
 | [HTTP API](API.md) | Tokens, scopes, status codes and the OpenAPI document. Read this first. |
 | [API reference](API_REFERENCE.md) | Every feature's endpoints. |
-| [The `dbcanvas` command](CLI.md) | The service, stack files (`ls`, `export`, `up`, `down`, `rm`), tokens, node passwords and maintenance. |
+| [The `dbcanvas` command](CLI.md) | The service, stack files (`ls`, `export`, `up`, `down`, `rm`), commands on nodes, the tools from a terminal, tokens, passwords and maintenance. |
 
 For contributors: [Architecture](ARCHITECTURE.md).

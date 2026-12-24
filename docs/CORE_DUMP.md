@@ -403,7 +403,7 @@ debug packages.
 | Percona Server 8.x | `percona-server-server-debuginfo`, `percona-server-debuginfo` (+ `-debugsource`) | Both packages are required: the second holds the DWZ file the first refers to |
 | PXC 8.x | `percona-xtradb-cluster-server-debuginfo`, `percona-xtradb-cluster-debuginfo` (+ `-debugsource`) | Includes Galera's `libgalera_smm.so` debug file |
 | PostgreSQL | `percona-postgresqlNN-server-debuginfo` (+ `-debugsource`) | About 64 MB |
-| MongoDB | `percona-server-mongodb-server-debuginfo`, unpacked with `rpm2archive` rather than installed (mongod's debug file is about 10 GB, over cpio's 4 GB limit) | Symbols only by default; **Read with types** on the Cores list builds a reduced debug file once per build id: a 2.9 GB download (7 to 9 minutes in the test), and the file takes about 2 GB on the client's disk (10 GB apparent, sparse). Without it the frames still show lock-manager and write-concern waiters |
+| MongoDB | `percona-server-mongodb-server-debuginfo`, unpacked with `rpm2archive` rather than installed (mongod's debug file is about 10 GB, over cpio's 4 GB limit) | Symbols only by default; **Read with types** on the Cores list builds a reduced debug file once per build id: a 2.9 GB download (several minutes), and the file takes about 2 GB on the client's disk (10 GB apparent, sparse). Without it the frames still show lock-manager and write-concern waiters |
 | Valkey | `percona-valkey-debuginfo`, `percona-valkey-debugsource` | The server's own types come from a donor build, made once per version and architecture |
 
 On Debian and Ubuntu, Percona Server and PXC use their `-dbg` package. The other products are
@@ -459,7 +459,7 @@ what it could not read as absent, with the reason.
 | Galera, PXC | `galera.state`, `galera.view`, `galera.gcomm`, `galera.flow`, `galera.monitors`, `galera.sessions`, `galera.errorlog` (and every MySQL reader) | | 8.4.13 |
 | PostgreSQL | `postgres.activity`, `postgres.backend`, `postgres.locks`, `postgres.time`, `postgres.settings`, `postgres.shmem`, `postgres.wal` | 17.12.1, 19.0.1 | 13 to 18 (`postgres.wal` 15 to 18) |
 | MongoDB | `mongodb.hang`, `mongodb.ops`, `mongodb.locks`, `mongodb.repl`, `mongodb.wiredtiger`, `mongodb.config`, `mongodb.log` | 8.0.40-17 | `mongodb.hang` on 6.0 and 7.0 |
-| Valkey | `valkey.clients`, `valkey.hang`, `valkey.info`, `valkey.keyspace`, `valkey.replication`, `valkey.persistence`, `valkey.cluster`, `valkey.time`, `valkey.slowlog` | 9.1.5 | 8.0 to 9.0 (varies per reader; the By hand tab lists each) |
+| Valkey | `valkey.clients`, `valkey.hang`, `valkey.info`, `valkey.keyspace`, `valkey.replication`, `valkey.persistence`, `valkey.cluster`, `valkey.time`, `valkey.slowlog` | 9.1.5 | 8.0 to 9.0, and 7.2 for `valkey.time` (varies per reader; the By hand tab lists each) |
 
 Most readers need the build's debug symbols (`needs: debuginfo`). `any.threads`, `any.mutexes`,
 `mongodb.hang` and `postgres.backend` work from symbols alone; `any.process`, `any.syscalls` and
@@ -581,7 +581,7 @@ and field with the value's label. A shared-session guest never sees Settings; a 
 shows the value for 30 seconds, then masks it again; it is not kept. Comparing two cores ignores the
 refs; copy as text, investigations, kits and scripts carry the mask without them.
 
-A result read on another DBCanvas, by hand or with the kit, or before this release, keeps only the
+A result read on another DBCanvas, by hand or with the kit, or by a version without Reveal, keeps only the
 mask (`******** (set, 8 bytes)`, no ref), and a ref whose value is no longer kept answers 404
 ("that value is not kept on this DBCanvas: run the reader again to reveal it …"). In both cases the
 page offers **Run the reader again to reveal** beside the masked value (to whoever may reveal): it

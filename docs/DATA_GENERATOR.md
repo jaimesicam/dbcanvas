@@ -529,7 +529,7 @@ in a pass after it.
 | --- | --- |
 | PostgreSQL | PostgreSQL, Patroni, repmgr, PostgreSQL Replication, Spock |
 | MySQL | Percona Server, PXC, InnoDB Cluster / GR, MySQL Community, MariaDB |
-| MongoDB | PSMDB standalone, PSMDB RS members, and the **mongos** router of a sharded cluster |
+| MongoDB | PSMDB or MDB standalone, replica set members, and the **mongos** router of a sharded cluster |
 | Valkey | standalone Valkey nodes (keys, below) |
 
 Also offered:

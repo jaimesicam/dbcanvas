@@ -273,9 +273,10 @@ creates its own `qr_lab` schema and drops it in its cleanup.
 | Certification conflicts | PXC | The same row updated on two members |
 | Redo log too small | MySQL | A bulk insert that outruns `innodb_redo_log_capacity`, and the one warning it leaves |
 | Frozen server | MySQL, PostgreSQL | `SIGSTOP` on the server process: clients hang, nothing is logged, then everything resumes |
+| Long semaphore wait (crash) | MySQL | The data directory frozen (`fsfreeze`) under writers until InnoDB aborts the server, and the core it leaves. Needs a VM node with the slow disk prepared and **Keep core dumps** on |
 
 The Certification conflicts preset needs its second card pointed at another member of the cluster.
-The Frozen server preset asks you to confirm its fault on every run.
+The Frozen server and Long semaphore wait presets ask you to confirm their fault on every run.
 
 ## From the command line
 
@@ -395,6 +396,7 @@ monitor stops with the server.
 | Method, path | Purpose |
 |---|---|
 | `GET /api/queryrun/targets` | Servers a card can run on. |
+| `GET /api/queryrun/accounts?stackId=&nodeId=` | The accounts a card can pick on a server, by name. |
 | `POST /api/queryrun/runs` | Start a run: `{v: 2, scenario, cards, cleanupSQL, expect, evidence, faults}`. A 400 lists problems with their `card` and `field`. A body without `v` is read as the first version's `queries`. |
 | `GET /api/queryrun/runs?state=running` | Runs in memory; the running ones, to reattach. Without `state`, the runs kept in the database follow (`saved: true`, with their status, cards, expectations and number of takes), after a restart too. |
 | `GET /api/queryrun/runs/{id}?since=<s>` | Snapshot: phase, outcome, cards, totals, error classes, and series and segments from second `s`. |

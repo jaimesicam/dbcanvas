@@ -12,8 +12,8 @@ any `dbcanvas` command starts when it is needed.
 
 **Two ways in.** Use the `dbcanvas` command for stacks and nodes: it resolves names,
 waits for deploys and passes a node command's exit status through. Use the HTTP API,
-with a token, for everything the command does not cover: the design catalogue, changing
-a design piece by piece, templates, and the load and diagnosis tools.
+with a token, for what the command does not cover: the design catalogue, changing a design
+piece by piece, templates, the Benchmark, the Log Summary, pt-stalk and FTDC.
 
 ---
 
@@ -101,8 +101,8 @@ deploy starts. With it, `up` returns when every node is running, or exits **3** 
 node that failed and why. Deploying takes minutes, tens of minutes for an HA cluster or a
 Kubernetes operator: say so before you start.
 
-**Always give `--ttl`**: `2h`, `4h`, `8h`, `24h`, `2w` or `30d`. Every stack expires (30 days at
-most); pick the shortest that covers the work.
+**Always give `--ttl`**: any duration from `30m` to `30d`, such as `4h`, `3d` or `2w`. Every stack
+expires; pick the shortest that covers the work.
 
 An Intranet node (DNS, CA, LDAP, package proxy) is added for you. A PMM node is **not**:
 `monitor` without one is an error telling you to add `--node pmm`. A PMM 3 node serves HTTPS
@@ -294,8 +294,17 @@ RUN=$(api -X POST "$URL/api/benchmark/runs" \
 api "$URL/api/benchmark/runs/$RUN" | jq '{status, message, tps, qps}'
 ```
 
-The Data Generator fills tables with realistic data, and the Query Runner
-(`/api/queryrun/runs`) runs SQL on several nodes at once. For test data, prefer the command:
+The Query Runner runs SQL on several nodes at once, and the Performance Sim (`perfsim` in the
+stack) makes a cluster misbehave on purpose. Both have commands:
+
+```sh
+dbcanvas queryrun presets                                    # queryrun show NAME prints one as YAML
+dbcanvas queryrun run "Hot row (MySQL)" --server repro-1234/ps-01    # exit 0 when every expectation passes, 1 when one fails
+dbcanvas perfsim scenarios
+dbcanvas perfsim run repro-1234 --scenario NAME --wait       # exit 0 passed, 1 failed, 3 aborted, 4 invalid, 5 stopped
+```
+
+The Data Generator fills tables with realistic data:
 
 ```sh
 dbcanvas datagen scenarios                                   # starter, ecommerce, hr, library, blog, helpdesk, restaurant, bank, hotel, iot, airline, school, hospital, logistics
@@ -316,6 +325,14 @@ airline and logistics; the others refuse, saying why). A lab can arrive loaded: 
 ```sh
 dbcanvas exec repro-1234 pxc-1 -- journalctl -n 200 --no-pager
 dbcanvas exec repro-1234 pxc-1 -- sh -c 'tail -n 200 /var/log/mysqld.log'
+```
+
+To read the database itself, as the Database Explorer does:
+
+```sh
+dbcanvas query repro-1234 pxc-1 'SHOW GLOBAL STATUS LIKE "wsrep%"' --all-members   # --json, --md, --watch SECONDS
+dbcanvas check repro-1234 pxc-1                                 # the ready-made checks; add a name to run one
+dbcanvas members repro-1234 pxc-1 settings                      # what differs: settings, state, users or schema
 ```
 
 For several nodes at once, the Log Summary puts their logs on one timeline, classified by
@@ -354,7 +371,11 @@ api "$URL/api/k8sstates/events?src=$SRC" | jq '.groups[] | select(.type=="Warnin
 api "$URL/api/k8sstates/board?src=$SRC" | jq '.operations[] | {title, step, wait, ended}'
 ```
 
-Packet captures (`/api/pktinspect/captures`), pt-stalk (`…/nodes/{nid}/ptstalk`) and MongoDB's
+A running operator is read with `dbcanvas operator ls` and `operator passes`, and a cluster-dump with
+`dbcanvas opsummary capture` and `opsummary read` (`dbcanvas <command> -h` for each).
+
+Packet captures have ready-made recipes (`dbcanvas packets recipes`, then `packets run NAME --stack …
+--from NODE --to NODE`); any other capture goes through `/api/pktinspect/captures`. pt-stalk (`…/nodes/{nid}/ptstalk`) and MongoDB's
 FTDC (`…/nodes/{nid}/ftdc`) work the same way; their paths and bodies are in
 `docs/API_REFERENCE.md`. A `mysqld` **core dump** is read in the Core Dump Analyzer in the
 browser (`dbcanvas open`), which runs gdb interactively.
@@ -375,8 +396,8 @@ dbcanvas cp repro-1234 pxc-1:/var/log/mysqld.log ./
   most 1h) stops a long command (exit 124), `--user` runs as someone else, `--json` returns
   the result as one object.
 - `cp` copies one file. For a directory, `tar` it on the node and copy the archive.
-- The accounts DBCanvas created on the nodes are in `dbcanvas passwords`. As root on a node
-  the database clients usually need none.
+- `dbcanvas passwords STACK [NODE]` lists the accounts of a stack with their passwords; alone it lists
+  the settings new nodes get theirs from. As root on a node the database clients usually need none.
 - For an interactive shell, the user opens the node's console in the browser
   (`dbcanvas open`). Do not try to drive one.
 

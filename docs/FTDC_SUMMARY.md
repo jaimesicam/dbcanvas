@@ -11,6 +11,8 @@ samples to check it against.
 Open it from **Diagnose › FTDC** on the rail, at `#diagnose/ftdc`, or with
 **Investigate › FTDC** on a MongoDB node.
 
+![MongoDB Diagnosis: the timeline of an uploaded diagnostic.data, what happened, and the headroom of each resource](screenshots/ftdc-summary.png)
+
 > [!NOTE]
 > A MongoDB node or cluster, or a Linux Client, can also serve **Big Hole**, a separate
 > browser-based FTDC viewer (see [Stacks](STACKS.md#big-hole)). Both read the same files.
@@ -24,7 +26,7 @@ Open it from **Diagnose › FTDC** on the rail, at `#diagnose/ftdc`, or with
   changed on the nodes.
 - **Bring files.** Drop files or folders on the page, or choose them: `metrics.*` files, a
   whole `diagnostic.data` directory, `mongod` and `mongos` logs, exports of
-  `system.profile`, or a `.tar.gz` / `.zip` of any of them. Files are sorted into processes
+  `system.profile`, or a `.tar.gz` / `.zip` of any of them, up to 2 GB per upload. Files are sorted into processes
   **by the directory they sit in**, so a folder per host keeps the members apart and puts
   each log with the data beside it. The archive **Download logs and diagnostic data**
   produces on a MongoDB node is read back as it is.
@@ -178,14 +180,14 @@ The rules exist to be quiet on a healthy server and right on a sick one.
 - **Locks by name.** Every lock counts the time operations waited to acquire it; half an
   operation waiting all the time, for twenty seconds, is a finding that names the lock and
   its mode and says what usually holds it (the global lock, the replication state lock, the
-  batch-apply lock of a secondary, the storage engine's schema and handle locks, …). On the
-  lab both `fsyncLock` runs read as writers waiting for the global lock, with the log's
-  lock and unlock times and the member's lag under it.
+  batch-apply lock of a secondary, the storage engine's schema and handle locks, …). An
+  `fsyncLock` reads as writers waiting for the global lock, with the log's lock and unlock
+  times and the member's lag under it.
 - **One shard doing the work of all.** With two shards or more, the operations each shard
   served are compared: a shard serving 70% or more of them (and over three times its even
   share) for a minute or longer is a finding, with the likely reasons (a shard key whose
   values land in one chunk, a collection that is not sharded, statements that target one
-  range). On the lab the whole workload went to `rs0`.
+  range).
 - **Settings worth knowing.** An open-file limit under 64000, transparent huge pages on, a
   process held to fewer cores than the machine has, a full cache on a host with memory to
   spare, and an oplog holding a quarter or more of the cache are notes. Each is listed as

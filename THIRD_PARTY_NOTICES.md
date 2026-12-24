@@ -25,7 +25,7 @@ compiled in, embedded in the binary, and unpacked to `~/.dbcanvas/assets/<versio
 |---|---|---|
 | `LICENSE` | DBCanvas itself (GPL-3.0) | — |
 | `THIRD_PARTY_LICENSES-web.txt` | npm packages bundled into the web interface, fonts included | `app/web/licenses/generate.mjs` |
-| `THIRD_PARTY_LICENSES-go.txt` | Go modules in the `dbcanvas` binary | `app/scripts/go-third-party-licenses.sh` |
+| `THIRD_PARTY_LICENSES-go.txt` | Go modules in the `dbcanvas` binary and its relay | `app/scripts/go-third-party-licenses.sh` |
 | `k3d.LICENSE` | `k3d`, which dbcanvas downloads the first time a K3D cluster is deployed | fetched from the release tag |
 | `big-hole.LICENSE` | Big Hole, the bundled demo application | fetched from its pinned commit |
 
@@ -63,12 +63,13 @@ The rrweb packages publish no licence file; their upstream MIT text is kept in
 | Licence | Modules |
 |---|---|
 | BSD-3-Clause | the Go standard library and runtime, golang.org/x/{crypto,sync,sys,term,text}, github.com/google/uuid, github.com/golang/snappy, github.com/klauspost/compress, filippo.io/edwards25519, modernc.org/{sqlite,libc,mathutil,memory}, github.com/remyoudompheng/bigfft |
-| MIT | github.com/jackc/{pgx,puddle,pgpassfile,pgservicefile}, github.com/Microsoft/go-winio (Windows builds only), github.com/dustin/go-humanize, github.com/montanaflynn/stats, github.com/youmark/pkcs8, sigs.k8s.io/yaml |
+| MIT | github.com/jackc/{pgx,puddle,pgpassfile,pgservicefile}, github.com/Microsoft/go-winio (Windows builds only), github.com/dustin/go-humanize, github.com/montanaflynn/stats, github.com/youmark/pkcs8, github.com/mattn/go-isatty, github.com/ncruces/go-strftime, sigs.k8s.io/yaml |
 | Apache-2.0 | go.mongodb.org/mongo-driver, github.com/xdg-go/{scram,pbkdf2,stringprep}, go.yaml.in/yaml/v2 |
+| MIT and Apache-2.0 | go.yaml.in/yaml/v3 |
 | ISC | github.com/coder/websocket |
 | MPL-2.0 | github.com/go-sql-driver/mysql |
 
-The simulator images (below) also link three modules the server does not:
+The perfsim and stocksim images (below) also link three modules the server does not:
 
 | Licence | Modules |
 |---|---|
@@ -90,13 +91,16 @@ requires.
 
 The demo application images built by `images/apps.sh` carry the GPL text as well:
 `apps.sh` stages `LICENSE` and `app/scripts/go-third-party-licenses.sh` into each
-simulator's build context for the build. The Go simulators (perfsim, stocksim)
-ship `/usr/share/doc/<name>/LICENSE` and `THIRD_PARTY_LICENSES.txt`.
-pagerpanic (also a Go simulator) embeds xterm.js 6.0.0 and @xterm/addon-fit 0.11.0 (MIT)
+simulator's build context for the build. The simulators (stocksim, perfsim, pagerpanic,
+clustercadet) ship `/usr/share/doc/<name>/LICENSE` and `THIRD_PARTY_LICENSES.txt`.
+pagerpanic embeds xterm.js 6.0.0 and @xterm/addon-fit 0.11.0 (MIT)
 for its in-game terminal; their licence files are beside them in
 `pagerpanic/web/static/vendor/xterm/`, and the game serves them at `vendor/xterm/`.
 clustercadet embeds the same xterm.js and addon-fit files for its lab terminals, in
 `clustercadet/web/static/vendor/xterm/`, served at `vendor/xterm/`.
+The `dbcanvas` binary also carries the manifests Pager Panic applies to a cluster for its
+add-ons (`pagerpanic/banks/addons/`): Falco, ingress-nginx and metrics-server, all Apache-2.0.
+The cluster pulls their images from the publishers.
 
 The node images under `images/` are built by each installation from upstream
 distribution packages (Percona, MariaDB, MySQL, PostgreSQL and others); the DBCanvas

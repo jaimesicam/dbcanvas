@@ -132,7 +132,7 @@ and both runs' throughput on one chart, second by second from their start.
 | --- | --- |
 | MySQL family | Percona Server, PXC, InnoDB Cluster / GR, MySQL Community, MariaDB — standalone or clustered |
 | PostgreSQL family | PostgreSQL, Patroni, repmgr, PostgreSQL Replication, Spock |
-| MongoDB | PSMDB standalone, PSMDB RS members, and the **mongos** router of a sharded cluster (config servers and shard members are not offered) |
+| MongoDB | PSMDB or MDB standalone, replica set members, and the **mongos** router of a sharded cluster (config servers and shard members are not offered) |
 
 Also offered:
 

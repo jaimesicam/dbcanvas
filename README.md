@@ -20,14 +20,15 @@ Use it for testing, demos, training, troubleshooting, benchmarking and applicati
 
 - Stock Market Sim on MySQL, PostgreSQL, MongoDB or Valkey;
 - Performance Sim, whose stressors cause replication lag, lock contention, connection storms and
-  I/O pressure and chart the effect.
+  I/O pressure and chart the effect;
+- Pager Panic, an on-call game, and Cluster Cadet, a Kubernetes course with labs, on a Kubeadm
+  cluster.
 
 → [Application simulators](docs/STACKS.md#application-simulators)
 
-Fifteen built-in templates start from a working design, including PXC with ProxySQL and the
-Performance Sim, Patroni with HAProxy, sharded PSMDB, PSMDB vector search and the
-two-cluster PXC operator replication. All but the Kubeadm one come with a PMM server monitoring
-their databases.
+Nineteen built-in templates start from a working design, including PXC with ProxySQL and the
+Performance Sim, Patroni with HAProxy, sharded PSMDB and the two-cluster PXC operator
+replication. All but the four Kubeadm ones come with a PMM server monitoring their databases.
 
 ## Database stacks
 
@@ -45,8 +46,8 @@ otherwise. The **compose kind** is what a stack file's `nodes:` entries take.
 | **Percona Server for MongoDB** | Standalone · replica set · sharded cluster: 1 mongos, 1 config server and 3 single-member shards (5 nodes), or 1 mongos, 3 config servers and 3 shards of 3 (13 nodes) | 6.0, 7.0, 8.0, 8.3 | `psm` · `psmrs` · `psmdb` |
 | **MongoDB Community** | Standalone · replica set · sharded cluster (5 or 13 nodes, as for Percona Server for MongoDB) | 6.0, 7.0, 8.0, 8.2 | `mdb` · `mdb-rs` · `mdb-sharded` |
 | **Valkey** | Standalone · Valkey Cluster (3–7 shards) · Sentinel | 9.1 | `valkey` · `valkey-cluster` · `valkey-sentinel` |
-| **Kubernetes (K3D)** | k3s with one operator: Percona Operator for MySQL based on Percona XtraDB Cluster, Percona Operator for MySQL based on Percona Server, Percona Operator for MongoDB, Percona Operator for PostgreSQL, CloudNativePG, Crunchy Postgres for Kubernetes (PGO) or OpenEverest | k3s releases | designer or template |
-| **Kubernetes (kubeadm)** | Control plane + up to 3 workers, Calico or Flannel; ready, initialized, or prepared for a manual init | Kubernetes releases | designer or template |
+| **Kubernetes (K3D)** | k3s with one operator: Percona Operator for MySQL based on Percona XtraDB Cluster, Percona Operator for MySQL based on Percona Server, Percona Operator for MongoDB, Percona Operator for PostgreSQL, CloudNativePG, Crunchy Postgres for Kubernetes (PGO) or OpenEverest | k3s releases | `k3d` |
+| **Kubernetes (kubeadm)** | Control plane + up to 3 workers, Calico, Flannel or Cilium; ready, initialized, or prepared for a manual init | Kubernetes releases | designer or template |
 | **All in One** | Several of the engines above as instances in one node | as above | designer or template |
 
 ### What DBCanvas installs and configures
@@ -62,9 +63,9 @@ under the table.
 | PXC | yes | yes | yes | — | yes ⁴ | yes |
 | MySQL Community | yes | yes | — | — | — | — |
 | MariaDB | yes | yes | — | — | — | — |
-| Percona PostgreSQL | yes | yes ⁵ | yes ⁶ | yes ⁶ | yes ⁶ | yes ⁷ |
+| Percona PostgreSQL | yes | yes ⁵ | yes ⁶ | yes ⁶ | yes ¹¹ | yes ⁷ |
 | PostgreSQL (PGDG) | yes | yes ⁸ | yes ⁶ | yes ⁶ | — | — |
-| PSMDB | yes | yes | yes ⁶ | yes ⁶ | yes ⁶ | yes ⁶ |
+| PSMDB | yes | yes | yes | yes | yes | yes |
 | MongoDB Community | yes | yes | — | — | — | — |
 | Valkey | — | yes | yes | — | — | — |
 | Kubernetes (K3D) | yes ⁹ | yes | — | — | — | yes ¹⁰ |
@@ -79,6 +80,7 @@ under the table.
 8. Query Analytics from pg_stat_statements.
 9. Certificates through cert-manager.
 10. PXC, MongoDB, and Percona PostgreSQL with pg_tde.
+11. Standalone only; PostgreSQL 18.
 
 TLS certificates come from the stack's CA, keys go to OpenBao, sign-in goes to the Intranet's
 OpenLDAP or a Samba AD DC (LDAP, Kerberos) or Keycloak (OIDC).
@@ -91,8 +93,8 @@ OpenLDAP or a Samba AD DC (LDAP, Kerberos) or Keycloak (OIDC).
 | PXC | XtraBackup, full + incremental, binlog point-in-time restore | ProxySQL, HAProxy |
 | MySQL Community | XtraBackup, full + incremental, binlog point-in-time restore (standalone, replication) | ProxySQL, HAProxy, Orchestrator (replication); MySQL Router (InnoDB Cluster / Group Replication) |
 | MariaDB | — | Orchestrator (replication) |
-| Percona PostgreSQL | pgBackRest | HAProxy (clusters), PgBouncer |
-| PostgreSQL (PGDG) | pgBackRest (not Spock); Barman on repmgr | HAProxy (clusters), PgBouncer |
+| Percona PostgreSQL | pgBackRest | HAProxy (clusters), PgBouncer, ProxySQL 3 |
+| PostgreSQL (PGDG) | pgBackRest (not Spock); Barman on repmgr | HAProxy (clusters), PgBouncer, ProxySQL 3 |
 | PSMDB | PBM (replica set, sharded) | MClusterAdmin |
 | MongoDB Community | PBM (replica set, sharded) | MClusterAdmin |
 | Valkey | — | — |
@@ -101,7 +103,8 @@ OpenLDAP or a Samba AD DC (LDAP, Kerberos) or Keycloak (OIDC).
 Also per engine:
 
 - **MySQL family**: GTIDs, InnoDB sizing and durability (`innodb_buffer_pool_size`, redo log,
-  `sync_binlog`, `innodb_flush_log_at_trx_commit`), and innodump, binlogsum, mydumper and
+  `sync_binlog`, `innodb_flush_log_at_trx_commit`), encryption at rest with a keyring file
+  (not MariaDB), and innodump, binlogsum, mydumper and
   gcache-inspector on request. Replication between two PXC or Percona Server clusters, one-way
   or both ways.
 - **PostgreSQL**: pgvector, pgAudit, set_user, synchronous standbys, `pg_hba` methods
@@ -161,15 +164,18 @@ dbcanvas rm pxc-lab                  # remove everything
 | Scripts and other programs | `token create NAME [--scope read\|write\|admin] [--own-stacks] [--label k=v] [--max-ttl 8h]`, `token ls`, `token rm` |
 | Passwords | `passwords STACK [NODE]` for the accounts of a stack, `passwords [NAME]` for the settings new nodes use |
 | The service | `status`, `stop` |
+| Databases | `query`, `check`, `members`, `notebook` |
+| Load and captures | `datagen`, `queryrun`, `perfsim`, `packets`, `coreclient` |
+| Kubernetes | `k8s`, `operator`, `opsummary` |
 | Upkeep | `versions [update\|reset]`, `doctor`, `network check`, `rotate-key`, `version` |
-| Scripts | `--json` on `ls`, `status`, `up` and `exec`; `kinds`, `commands --json` |
+| Scripts | `--json` on most commands; `kinds`, `commands --json` |
 
 Everything else is in the [HTTP API](docs/API.md), with a token. → [The `dbcanvas` command](docs/CLI.md)
 
 > [!IMPORTANT]
 > **DBCanvas is for testing and learning, not production.** Everything it deploys is disposable:
-> default credentials, containers built for quick setup rather than durability, and stacks
-> meant to be torn down.
+> the same passwords on every node, containers built for quick setup rather than durability, and
+> stacks meant to be torn down.
 
 ---
 
@@ -289,9 +295,9 @@ The [database stacks](#database-stacks) above run alongside these nodes:
 ProxySQL, HAProxy, PgBouncer, Orchestrator, SeaweedFS (S3), Ceph, Keycloak, OpenBao, Samba AD DC,
 a package Repository, MClusterAdmin, a VNC desktop and a Linux Client.
 
-**Simulated load**: applications that send realistic traffic to your databases — support desk,
-ledger and stock market simulators — and Performance Sim, whose stressors make a server or
-cluster misbehave on purpose and show the impact live.
+**Simulated load**: the Stock Market Sim, an application that sends realistic traffic to your
+databases, and Performance Sim, whose stressors make a server or cluster misbehave on purpose and
+show the impact live. Pager Panic and Cluster Cadet run on a Kubeadm cluster.
 
 ## Tools
 
@@ -299,18 +305,20 @@ cluster misbehave on purpose and show the impact live.
 | --- | --- |
 | [**Stacks**](docs/STACKS.md) | Design, deploy and manage stacks, and every node from its panel. |
 | [**Data Generator**](docs/DATA_GENERATOR.md) | Fill tables with realistic data. |
-| [**Query Runner**](docs/QUERY_RUNNER.md) | Run SQL on several nodes in parallel. |
+| [**Query Runner**](docs/QUERY_RUNNER.md) | Run sessions against each other and see, second by second, who waits for whom: locks, deadlocks, online DDL. |
 | [**Database Explorer**](docs/DATABASE_EXPLORER.md) | Query MySQL, PostgreSQL, MongoDB, Valkey, and PMM's internal databases on a session you keep, see what a statement waits for, and compare the members of a cluster. |
 | [**Benchmark**](docs/BENCHMARK.md) | Run workloads, directly or through a proxy, and measure throughput and latency; every run is kept to compare. |
 | [**Sample Client Code**](docs/SAMPLE_CODE.md) | Generate and run client code for a node in your choice of language and driver. |
 | [**Packets**](docs/PACKETS.md) | Capture traffic on one node or along a path of several, and read it as requests, chains and where the time went. |
 | [**Log Summary**](docs/LOG_SUMMARY.md) | Several nodes' logs on one timeline, sorted into errors, warnings and the rest. |
 | [**Stalk Summary**](docs/STALK_SUMMARY.md) | Charts and recommendations from a pt-stalk capture. |
-| [**FTDC Summary**](docs/FTDC_SUMMARY.md) | Read MongoDB's diagnostic data. |
+| [**MongoDB Diagnosis**](docs/FTDC_SUMMARY.md) | MongoDB's diagnostic data (FTDC), logs and statements, for one process or a whole cluster, read together. |
 | [**Kubernetes States**](docs/KUBERNETES_STATES.md) | The board of a Kubernetes cluster as it happens: what is broken and why, who depends on it, every change recorded and replayed, logs and events in one stream. |
 | [**Operator Summary**](docs/OPERATOR_SUMMARY.md) | What is wrong in a pt-k8s-debug-collector cluster-dump: the cause and what followed, with the lines that say so, what to do and what to ask for; compare two, or build a copy. |
 | [**Operator Debugger**](docs/OPERATOR_DEBUGGER.md) | Watch, trace and step through a Kubernetes operator: why it did something, or why it does nothing. |
 | [**Core dump**](docs/CORE_DUMP.md) | Take a core of a database server and read it: threads, waits, sessions, locks, the engine and the cluster, and a verdict that names its evidence. |
+| **Investigations** | All the evidence about one incident, placed by node and time and read together. |
+| **Scratchboard** | A canvas for notes, conversions and inspecting what you paste. |
 | [**All in One**](docs/ALL_IN_ONE.md) | Many database instances in one node, side by side. |
 | [**Shared Sessions**](docs/SHARED_SESSIONS.md) | Share a live session through a link; others can follow, chat and take control. |
 | [**Kanban**](docs/KANBAN.md) | Boards of cards, which can link the stacks, nodes, captures and Scratchboard boards they are about. |
@@ -340,7 +348,7 @@ cluster misbehave on purpose and show the impact live.
 - **Docker** with access to the daemon socket. DBCanvas uses it to create your stacks, which
   is a privileged capability, so run DBCanvas somewhere you trust.
 - Enough CPU, memory and disk for what you deploy. An HA cluster is several containers.
-- Linux (recommended) or macOS, including Apple Silicon.
+- Linux (recommended), macOS, including Apple Silicon, or Windows 10 and 11 (containers only).
 - Optional, for nodes that run as VMs: Lima (`limactl` 2.0 or newer), and QEMU on Linux or for
   the other architecture on macOS. Each VM reserves its memory while it runs, 2 GiB by default.
 

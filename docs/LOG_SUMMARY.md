@@ -4,9 +4,9 @@ Log Summary reads several database servers' logs together on one timeline, sorts
 record into **Good**, **Warning**, **Bad** or **Background**, and writes a verdict on what
 the logs add up to. Use it when one node's log is not enough to explain what a cluster did.
 
-![A node's log read and classified — verdict, state timeline and events](screenshots/log-summary.png)
+![The logs of three PXC members read together: the sources, what happened, and the verdict of a member that lost the cluster](screenshots/log-summary.png)
 
-Open it from **Diagnose › Logs** on the rail, at
+Open it from **Diagnose › Log Summary** on the rail, at
 `#diagnose/logs`, or with **Investigate › Logs** on a node. It complements the [Packets](PACKETS.md): that page shows
 what crossed the wire; this one shows what the servers said about themselves.
 
@@ -38,10 +38,12 @@ stack at a time: ticking a node in another stack starts a new selection.
 | MongoDB | the `mongod` / `mongos` log |
 | Valkey | the log file if one exists, otherwise the systemd journal (which also carries systemd's own records, such as a process killed by signal) |
 
-Uploaded beside the servers' logs, the tools around them are read as sources of their own,
-named after the node in the file name: xtrabackup's output (`psr-1-xtrabackup.log`),
-pgBackRest's log (`pgs-1-pgbackrest.log`), PgBouncer's log, ProxySQL's `proxysql.log`, and
-PBM's agent (`mrs-1-pbm-agent.log`, from `journalctl -u pbm-agent -o cat` outside Kubernetes).
+The tools around the servers are read as sources of their own. From a stack, a PostgreSQL node
+also brings pgBackRest's backup log and a MongoDB node its PBM agent's journal, when it has one;
+PgBouncer and ProxySQL nodes can be ticked like any other. Uploaded files are named after the
+node in the file name: xtrabackup's output (`psr-1-xtrabackup.log`), pgBackRest's log
+(`pgs-1-pgbackrest.log`), PgBouncer's log, ProxySQL's `proxysql.log`, and PBM's agent
+(`mrs-1-pbm-agent.log`, from `journalctl -u pbm-agent -o cat` outside Kubernetes).
 They say what the servers do not: a backup that failed, a client the pool dropped.
 
 Nodes that run as VMs work the same way: their logs are read from the same places.
@@ -101,7 +103,8 @@ the peer's log for the same seconds can tell the two apart.
 - Bundles are kept in memory: the 12 most recent are kept, and all are lost when DBCanvas
   restarts.
 - The raw text of every source is kept with the bundle. **download** links under the
-  **Sources** table save each source exactly as it was read.
+  **Sources** table save each source exactly as it was read, and **report (Markdown)** saves
+  the page: each incident with its steps and the lines they cite, the notes and the verdict.
 - From the [Operator Summary](OPERATOR_SUMMARY.md), **Open the timeline in Log Summary →**
   opens that archive's logs here as a bundle.
 
@@ -109,9 +112,13 @@ the peer's log for the same seconds can tell the two apart.
 
 ## Read the page
 
-The page is laid out top to bottom as: **Sources**, **What the work cost** (MongoDB only),
-**Verdict**, **Cluster timeline**, **Events** with the selected **Record**, and **What
-happened most**.
+The page is laid out top to bottom as: **Sources**, **What the work cost** and **Slow query
+digest** (MongoDB only), **What happened** (the incidents, and the open one's panel),
+**Verdict**, **Cluster timeline**, **Files**, **Events** with the selected **Record**, and
+**What happened most**.
+
+A yellow note, **Log Summary's reading is inconsistent here**, means two of its own conclusions
+contradict each other; it names the rule, and the conclusions need care.
 
 ### Sources
 
@@ -153,6 +160,24 @@ Conclusions drawn from the whole bundle, worst first. Each one has a severity, a
 what was found, and usually advice. **— show me** narrows the timeline to that moment and
 shows every node's state there. See [What the verdict can report](#what-the-verdict-can-report).
 
+A badge says what each conclusion rests on:
+
+| Badge | Meaning |
+| --- | --- |
+| **Recorded** | a line in the log says it |
+| **Inferred** | read from the lines by a rule, with how sure it is (*strong*, *likely*, *possible*) |
+| **Absent** | a record that would be there if the obvious alternative were true is not |
+| **Log limit** | what this kind of log cannot show; silence is not evidence |
+| **DBCanvas** | not from the log: what the server answered, or DBCanvas saw, when the log was read |
+
+Under a conclusion:
+
+- **What supports this?** lists the records it cites; click one to open its line under **Files**.
+- **What else fits** lists other explanations, and **Missing here** what the bundle does not hold.
+- **Settle it** gives the commands that would decide. Run one on the server, then **Ran one? Paste
+  the output here →** and **Add to the bundle and re-read**: `journalctl` or `dmesg` output,
+  `SHOW REPLICA STATUS\G`, or `kubectl get events -o json`. The bundle is read again with it.
+
 When you drag a window on the timeline, the verdict narrows too:
 
 - conclusions about a period are kept if they **overlap** the window;
@@ -178,6 +203,14 @@ been `SYNCED` — is drawn faded and marked *deduced* in the tooltip. A deduced 
 extends before the source's first record; before that the lane is `UNKNOWN`.
 
 See [Node states](#node-states) for every state and its colour.
+
+### Files
+
+The logs themselves, one source at a time, with every line explained beside it: what the record
+is, what it means given the lines around it, what else writes it, and the conclusions that rest on
+it. Coloured lines are events; grey ones were not made events, and hovering says why. Click a line
+to pin it, and add a note to it if you like. Keys: `j` / `k` next or previous event, `n` / `p` next
+or previous record the open conclusion cites, `Esc` unpins.
 
 ### Events
 
@@ -224,13 +257,15 @@ The most common event types, worst first. Click one to filter the event list to 
 - **What happened** lists the incidents: findings that belong together, on the same nodes and
   close in time, each with its steps in order. A planned switchover and a kill a minute later
   are two incidents; a kill and the full resync it forced are one. A backup is never an
-  incident: it is a note that says where it ran and what it cost.
+  incident: it is a note that says where it ran and what it cost. Click an incident for its
+  panel: a dashed step (⌀) is a record that is absent, and **Looks like a lab case** shows a
+  known case with the same kinds of record and what was done there.
 - **Notes.** Pin a note to an incident; tick **this is what was done** when you know the cause.
   Notes travel with the bundle and go into the Markdown report.
 - **Add this bundle to the lab** appears once a note says what was done. Every log is fetched
   and run through the Redactor in the page, together with the notes and the file names, so one
   address or host gets one replacement everywhere. You see what was masked (counts and the
-  mapping) and can add words of your own (a customer, a schema). Only the redacted text is
+  mapping) and can add words of your own (a product, a schema). Only the redacted text is
   sent. The new case expects whatever the confirmed incident found, so the coverage matrix
   shows it green when the redacted reading finds the same, and amber when it does not.
 - **⌘K** (Ctrl+K) on this page also lists: open an incident, Generate for the open incident,
@@ -241,6 +276,33 @@ The most common event types, worst first. Click one to filter the event list to 
   the line; hover for lag and problems), and one strip per Performance Sim run that overlaps the
   window (throughput, with a red tick for every second with errors). It can confirm a reading,
   never replace it; turned off, the lanes are the logs alone.
+- **Lab cases and coverage** opens the matrix of the cases the readings are checked against: the
+  topologies against what was done, the cases that exercise a rule, and every case.
+
+### Reproduce an incident
+
+**Generate** on an open incident reads what was done from its records, by fixed rules, and shows it
+as markers above the lanes (**What was done**) and in a panel:
+
+| Tab | Shows |
+| --- | --- |
+| **Steps** | each action with its offset, node, command, the records it was read from and what to expect |
+| **Lab** | the command that builds a matching stack, and the assumptions: what the logs do not say |
+| **Performance Sim** | the steps that are Performance Sim faults, as a scenario file, and those to run by hand |
+| **Runbook** | the plan as Markdown, for servers of your own |
+| **Run in DBCanvas** | carries the plan out |
+
+**Checklist to Scratchboard** sends the steps to the Scratchboard. **Run in DBCanvas** builds the
+lab as a new stack with a 4-hour lifetime, waits for it, performs the steps at the same offsets,
+collects the lab's logs and compares them with the incident record by record. It acts only on the
+stack it builds, and lists the steps it cannot perform. A run that reproduces the incident is kept
+as a lab case.
+
+### Compare incidents
+
+**Compare these incidents with another bundle, or with each other →** pairs each incident with the
+most similar one of another bundle, or of the same bundle, and says how long each lasted. Open a
+pair to see, record by record, when each came and which only one of them has.
 
 ### What the work cost (MongoDB)
 
@@ -248,6 +310,13 @@ For each `mongod` with slow-operation lines: how many documents were examined ag
 returned, bytes read from disk, collection scans, the share of time spent waiting, the
 busiest collections and the plans used. It also notes when the member is logging at debug
 verbosity.
+
+**Slow query digest** groups the slow-operation lines by shape, with literals replaced by `?`:
+count, total, average, p95 and slowest time, documents examined against returned, and bytes read
+from disk. Rank by **total time**, **CPU**, **count**, **slowest**, **examined ÷ returned** or
+**disk read**, for all members or one. Open a shape for its plans, application, query hash and
+slowest run. **include internal** adds handshakes, heartbeats and tailing cursors. Only operations
+over the slow-operation threshold are logged, so it ranks what the log caught.
 
 ---
 
@@ -624,7 +693,18 @@ curl -s -H "$AUTH" "$API/api/logsummary/bundles/<bundle-id>/events?sev=bad,warn&
 | GET | `/api/logsummary/bundles/{id}/timeline` | lanes and ticks: same filters plus `buckets` (2–1000, default 180) |
 | GET | `/api/logsummary/bundles/{id}/at?at=<unix-seconds>` | every node's state at one instant |
 | GET | `/api/logsummary/bundles/{id}/sources/{src}/raw` | download a source; with `line` and `context`, just the lines around it |
+| GET | `/api/logsummary/bundles/{id}/sources/{src}/lines` | a range of a source's lines (`from`, `to`) with every record explained |
 | POST | `/api/logsummary/bundles/{id}/offset` | set a source's clock offset |
+| POST | `/api/logsummary/bundles/{id}/evidence` | add pasted host output to a bundle: `{"node", "text"}` |
+| POST | `/api/logsummary/bundles/{id}/annotations` | add a note to an incident or a line, or delete one |
+| GET | `/api/logsummary/bundles/{id}/report` | the page as Markdown |
+| GET | `/api/logsummary/bundles/{id}/dbcanvas` | the DBCanvas layer: what DBCanvas did and saw in the window |
+| GET | `/api/logsummary/bundles/{id}/reproduce?incident=inc-N` | the plan that would make the same lines appear |
+| POST | `/api/logsummary/bundles/{id}/reproduce/run` | carry it out on a new lab: `{"incident"}` |
+| GET | `/api/logsummary/runs`, `/api/logsummary/runs/{run}` | the runs, and one run with its match report |
+| GET | `/api/logsummary/compare?a=&b=` | compare two bundles, or one with itself (`a` alone) |
+| GET | `/api/logsummary/lab` | the lab cases and the coverage matrix |
+| POST | `/api/logsummary/bundles/{id}/promote` | add a redacted bundle to the lab as a case |
 
 See [HTTP API](API.md) for authentication and the [API reference](API_REFERENCE.md) for
 every endpoint.

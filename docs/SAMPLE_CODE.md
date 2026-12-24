@@ -8,8 +8,8 @@ come from the real deployment, so the program works without edits.
 
 ## Generate and run a sample
 
-1. Deploy a database, and a **Linux Client** in the same stack (**Apps & Clients** in the canvas's
-   Add node menu). With no Linux Client running, the page offers **Add a Linux Client to
+1. Deploy a database, and a **Linux Client** in the same stack (**Apps & test workloads** in the
+   canvas's Add node menu). With no Linux Client running, the page offers **Add a Linux Client to
    <stack>** for each running stack: it opens that stack with one added to the canvas, ready
    for you to deploy.
 2. Open **Sample Client Code** — from the rail's **Data tools** menu, at `#sample-code`, or with the
@@ -199,7 +199,7 @@ PKCS#12 truststore with `keytool` first (pgJDBC reads the PEM directly).
 
 > [!NOTE]
 > A node deployed before DBCanvas 0.0.6 has a certificate without a `subjectAltName`, which Go and
-> Java clients reject. Press **Reissue certificate** on the node's certificate tab and restart the
+> Java clients reject. Press **Generate certificate** on the node's **Certificate** tab and restart the
 > server.
 
 ### Mutual TLS

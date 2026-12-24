@@ -6,36 +6,38 @@ yet. IMPLEMENTATION.md builds every feature on it, area by area.
 
 ## What DBCanvas is
 
-DBCanvas is one Go program, `dbcanvas`, run by one person (the owner) on their own macOS or Linux
-machine. The owner draws database stacks on a canvas, deploys them as containers or VMs, and works
-on the running nodes from the browser or the command line.
+DBCanvas is one Go program, `dbcanvas`, run by one person (the owner) on their own macOS, Linux
+or Windows machine. The owner draws database stacks on a canvas, deploys them as containers or VMs,
+and works on the running nodes from the browser or the command line.
 
 **Build**
 - It drives the Docker daemon already on the machine through the Docker Engine API over the unix
-  socket (no SDK). A node runs as a container, or optionally as a Lima VM (`limactl`).
+  socket, or the named pipe on Windows (no SDK). A node runs as a container, or optionally as a Lima
+  VM (`limactl`).
 - It serves the embedded React SPA and the JSON API on one port, keeps its metadata in SQLite in
   the data folder, and provisions stack containers by Docker API calls plus commands run inside
   them. There is no agent, no message bus, no scheduler and no container for DBCanvas itself.
 - Limits:
   - one owner account: no sign-up, no roles, no password sign-in;
   - listens on `127.0.0.1` only;
-  - unix only (flock, setsid, unix socket); release binaries for linux and darwin on amd64 and
-    arm64;
+  - release binaries for linux, darwin and windows on amd64 and arm64; no VM nodes on Windows;
   - nodes are `linux/amd64` or `linux/arm64` only;
   - a database with another schema version is refused, never migrated;
   - a Docker socket proxy is not supported: DBCanvas creates privileged containers and mounts the
     socket into helpers, so a proxy would not reduce what it can do.
 
-**Contracts** — binary name `dbcanvas`; release assets `dbcanvas-<os>-<arch>`.
+**Contracts** — binary name `dbcanvas`; release assets `dbcanvas-<os>-<arch>`
+(`.exe` on Windows).
 
 ## Tech stack and version policy
 
 **Build**
 - Go: `go 1.26.10` in `app/go.mod`, module `dbcanvas`, CGO off. HTTP is the standard library with
   Go 1.22+ mux patterns (method and `{wildcards}`). Direct dependencies:
-  `github.com/coder/websocket`, `github.com/go-sql-driver/mysql`, `github.com/jackc/pgx/v5`,
+  `github.com/Microsoft/go-winio` (the Windows named pipe), `github.com/coder/websocket`,
+  `github.com/go-sql-driver/mysql`, `github.com/jackc/pgx/v5`, `github.com/klauspost/compress`,
   `go.mongodb.org/mongo-driver` (v1), `go.yaml.in/yaml/v3`, `golang.org/x/crypto`,
-  `modernc.org/sqlite` (pure-Go SQLite, no ORM), `sigs.k8s.io/yaml`.
+  `golang.org/x/sys`, `modernc.org/sqlite` (pure-Go SQLite, no ORM), `sigs.k8s.io/yaml`.
 - Web (`app/web/package.json`, `"type": "module"`, licence `GPL-3.0-only`): React 19 and
   react-dom; Vite 8 with `@vitejs/plugin-react` 6 (build options under `rolldownOptions`);
   Tailwind CSS 4 through `@tailwindcss/vite`, CSS-first (`@import "tailwindcss"` and
@@ -68,11 +70,15 @@ on the running nodes from the browser or the command line.
 | `app/cmd/dbcanvas-relay/` | static TCP/tun forwarder copied into containers that have no bash |
 | `app/internal/seal/` | encryption at rest |
 | `app/internal/pagerpanic/` | Pager Panic bank and monitor logic |
+| `app/internal/clustercadet/` | Cluster Cadet packs, labs and progress |
+| `app/core_readers/` | the readers gdb runs on a core, one folder per product, embedded |
+| `app/dexchecks/`, `app/dexnotebooks/`, `app/pkt_recipes/`, `app/perfsim_scenarios/`, `app/queryrun_scenarios/` | built-in checks, notebooks, capture recipes and scenarios (YAML), embedded |
+| `app/*_unix.go`, `app/*_windows.go` | what differs by system: private folder, engine lock, control socket, Docker pipe, detaching, disk space |
 | `app/catalog/`, `app/bundle/`, `app/relaybin/` | build outputs embedded into the binary; only a `README.md` is in git |
 | `app/scripts/go-third-party-licenses.sh` | Go licence collector |
 | `app/testdata/` | test fixtures |
 | `images/` | node image Dockerfiles (`debian`, `rhel`, `intranet`, `vnc`, `k8scollector`, `kubeadm`) and `build.sh`, `service.sh`, `apps.sh`, `versions.sh`, `platform.sh`, `adopt.sh` |
-| `scripts/` | `verify.sh`, `release.sh`, `registry.sh`, `e2e.sh`, `e2e/<matrix>.sh`, `screenshots.mjs` |
+| `scripts/` | `verify.sh`, `release.sh`, `registry.sh`, `e2e.sh`, `e2e/<matrix>.sh`, `screenshots.mjs`, `opsmatrix.py` (writes `app/opsmatrix.yaml`) |
 | `stocksim/`, `perfsim/`, `pagerpanic/`, `clustercadet/` | simulators, each its own Go module |
 | root | `Makefile`, `VERSION`, `versions.yaml` and `versions-arm64.yaml` (committed catalogues), `images.yaml` (generated: what this host built or pulled), `CHANGELOG.md`, `README.md`, `docs/`, `LICENSE` (GPL-3.0), `THIRD_PARTY_NOTICES.md`, `dist/` (build output) |
 
@@ -93,6 +99,8 @@ forwarders and a bundle of files the features need at run time.
 - `make dbcanvas`: `relaybin` and `catalog`, then `npm ci && npm run build` in `app/web`, then
   `make bundle`, then
   `CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.appVersion=$(VERSION)" -o ../dist/dbcanvas .`
+- `make dbcanvas-windows`: the same, cross-compiled into `dist/dbcanvas-windows-<arch>.exe` for both
+  architectures.
 - Embeds:
 
 | Make target | Fills | Embedded by |
@@ -103,6 +111,7 @@ forwarders and a bundle of files the features need at run time.
 | `bundle` | `app/bundle/` (below) | `app/bundle.go` `//go:embed all:bundle` |
 
 - `app/bundle/` holds `images/` (every `images/*.Dockerfile`), `pagerpanic/` (`pagerpanic/banks/*`),
+  `clustercadet/packs/`,
   `licenses/` (`LICENSE`, `THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES-go.txt` from
   `app/scripts/go-third-party-licenses.sh` over `.` and `./cmd/dbcanvas-relay`,
   `THIRD_PARTY_LICENSES-web.txt` from `app/web/licenses/generate.mjs`, `k3d.LICENSE` fetched at the
@@ -202,12 +211,22 @@ the data folder; the browser signs in with a one-time link the command prints or
 | `open` (also no arguments) | `--print` |
 | `ls` | `--json` |
 | `export STACK` | `-o FILE` |
-| `up [NAME]` | `-f FILE\|-`, `--node SPEC`…, `--ttl`, `--label k=v`…, `--platform amd64\|arm64`, `--dry-run`, `--wait`, `--timeout 1h`, `--json` |
+| `up [NAME]` | `-f FILE\|-`, `--node SPEC`…, `--ttl` (30m to 30d), `--label k=v`…, `--data NODE=SCENARIO`…, `--platform amd64\|arm64`, `--dry-run`, `--wait`, `--timeout 1h`, `--json` |
 | `down STACK`, `rm STACK` | tear down; delete |
-| `exec STACK NODE -- CMD…` | `--user`, `--timeout` (≤1h), `-i` (stdin ≤16 MiB), `--json` |
+| `exec STACK NODE -- CMD…` | NODE may be an analysis client's `coreclient-…` id; `--user`, `--timeout` (≤1h), `-i` (stdin ≤16 MiB), `--json` |
 | `cp STACK SRC DST` | one side is `NODE:/path` |
 | `token create NAME`, `token ls`, `token rm ID` | `--scope`, `--days 30`, `--own-stacks`, `--label`, `--max-ttl`, `--deny` |
-| `passwords [NAME]` | |
+| `passwords [NAME \| STACK [NODE]]` | the password settings, or a stack's accounts (`--all`) |
+| `datagen scenarios\|run\|fill\|jobs\|import\|forget\|drop` | Data Generator |
+| `perfsim scenarios\|show\|run\|check\|status\|stop\|runs\|export\|report\|compare` | Performance Sim |
+| `queryrun presets\|show\|run` | Query Runner |
+| `query`, `check`, `members`, `notebook ls\|run` | Database Explorer |
+| `packets recipes\|show\|run\|cleanup` | Packets |
+| `k8s ls\|watch\|why`, `k8s record start\|stop\|status\|export` | Kubernetes States |
+| `operator ls\|passes\|trace\|snapshot\|recipes\|run\|do\|make\|unmake\|report\|markers` | Operator Debugger |
+| `opsummary list\|read\|capture\|compare\|ask\|copy\|still\|report\|file` | Operator Summary; a FILE needs no service |
+| `coreclient ls\|rm\|rebuild` | the hidden clients that analyse cores |
+| `cadet validate\|new-lab\|selftest` | Cluster Cadet packs |
 | `kinds` | `--json`; needs no service |
 | `commands` | `--json` → `{version, commands}` |
 | `status` | `--json`; never starts the service |
@@ -233,8 +252,9 @@ the data folder; the browser signs in with a one-time link the command prints or
 - `GET /api/cli/help` serves `cliUsage` with the data folder, for the API page.
 
 **Contracts** — exit status 0 ok, 1 error, 2 usage error (`errUsage`, flag errors), 3 deploy failed
-(`errDeployFailed`); `exec` exits with the command's own status (124 on timeout); `-h` on a
-command exits 0 (`errExit`). API paths used: `/api/stacks`, `/api/stacks?detail=1`,
+(`errDeployFailed`); `exec` exits with the command's own status (124 on timeout); the tools' commands
+give their outcome as the status, which their help states (3 for `--fail-on` and for a wait that ran
+out); `-h` on a command exits 0 (`errExit`). API paths used: `/api/stacks`, `/api/stacks?detail=1`,
 `/api/stacks/apply`, `/api/stacks/{id}/deploy`, `/api/stacks/{id}/destroy` (`down`),
 `DELETE /api/stacks/{id}` (`rm`), `/api/stacks/{id}/stackfile`,
 `/api/stacks/{id}/nodes/{nid}/exec`, `…/fs/download?path=`, `…/fs/upload`.
@@ -258,8 +278,9 @@ command exits 0 (`errExit`). API paths used: `/api/stacks`, `/api/stacks?detail=
 **Build**
 - There is no start command. `ensureService(dir)`: if the control socket answers, done. Otherwise
   rotate `dbcanvas.log` to `dbcanvas.log.1` above 10 MiB; start `os.Executable() _service` with
-  stdin `/dev/null`, stdout and stderr appended to `<data>/dbcanvas.log`, `Setsid: true`, the
-  environment inherited; poll the socket for up to 60 s. A child that exits cleanly (another
+  stdin `/dev/null`, stdout and stderr appended to `<data>/dbcanvas.log`, detached
+  (`detachedProcAttr`: `Setsid`; on Windows no console and a process group of its own), the environment
+  inherited; poll the socket for up to 60 s. A child that exits cleanly (another
   service holds the lock) is not a failure; keep polling. On failure report the last 5 log lines
   written since the start.
 - `runService`: take the engine lock (`errEngineRunning` → exit 0 quietly), install a
@@ -269,7 +290,9 @@ command exits 0 (`errExit`). API paths used: `/api/stacks`, `/api/stacks?detail=
   (`NewLima(limaHomeFor(dir))`, optional, then `resumeVMs`); `applyBundle`; `detectPlatforms`;
   `applyNodePasswords`; `ensureOwner`; register routes; host-port guard and image pull hook;
   `reseedHostPorts`; `failInterruptedDeployments`; background loops (reaper, live watch, perf-sim
-  conditions, Pager Panic sync, deep-instrumentation reverter, token maintenance, share reaper);
+  conditions, Pager Panic sync, Cluster Cadet sync, deep-instrumentation reverter, token maintenance,
+  share reaper, Docker check, Kubernetes States alarms and kept recordings, Operator Summary's trash,
+  retention and series, analysis-client reaper, armed cores);
   extra handlers (browse proxy, `GET /licenses/`, the SPA at `/`, `GET /start/{token}`,
   `/api/solo/*`); wrap the handler as `browseFallback` → `noStoreAPI` → activity counter; start
   `watchIdle` and `watchBinary`; listen; serve the control socket with the same handler.
@@ -282,7 +305,8 @@ command exits 0 (`errExit`). API paths used: `/api/stacks`, `/api/stacks?detail=
   duration), the service stops. It checks every min(30 s, grace/2), at least every 1 s.
 - Binary watch: every 10 s compare the executable's size and mtime with those at start. When
   changed, no deploy runs and nothing is connected: set `restartRequested`, stop, release the lock
-  and `syscall.Exec` the same path with `_service` (same pid, same log).
+  and `syscall.Exec` the same path with `_service` (same pid, same log); on Windows start a new process
+  and exit (`reexecService`).
 - Data-folder watch: every 10 s, if `engine.lock` on disk is not the locked inode
   (`stillOurs`), stop. On exit the control socket is removed only if it is still this process's
   (`os.SameFile`).
@@ -319,15 +343,42 @@ command exits 0 (`errExit`). API paths used: `/api/stacks`, `/api/stacks?detail=
 `TestDaemonSocketIsTheDaemonsPath`; `app/soloconfig_test.go`
 `TestDeploymentTimeoutTakesMinutesOrADuration`.
 
+### Docker's endpoint, and Docker not running
+**Build**
+- Endpoint: `DOCKER_SOCK`, else `DOCKER_HOST`, else the Docker CLI's current context
+  (`dockerContextSocket`), else `/var/run/docker.sock`, or on Windows the named pipe
+  `npipe:////./pipe/docker_engine` (`dialPipe`).
+- A connection that finds nothing listening is `errDockerDown`, whose text says Docker is not running and
+  how to start it on this system, wherever it surfaces.
+- `watchDocker` checks every 15 s. A change, down or back up, is one notification. While nothing answers
+  and no endpoint was set, each check looks where the context points now.
+- The service starts and the browser opens without Docker. A command that acts on containers asks for a
+  check and stops with how to start Docker (`withDocker`). The page shows a banner over every page with
+  Check again (`DockerNotice.jsx`).
+
+**Contracts** — `GET /api/system/docker`, `POST /api/system/docker/check`.
+
+**Decisions**
+- Nothing in the database changes while Docker is down — because the stacks are still there, and their
+  containers come back with it.
+
+**Check** — `app/dockerstate_test.go` `TestDockerDownErr`, `TestCheckDockerTransitions`,
+`TestDockerGate`, `TestDockerFoundWhereTheContextPointsNow`; `app/dockerpipe_test.go`
+`TestDockerPipePath`; smoke 'docker down: the banner says where nothing answers and how to start it, and
+goes when it is back'.
+
 ### Data folder, engine lock and control socket
 **Build**
 - Data folder: `DBCANVAS_DATA` (made absolute), else `~/.dbcanvas`. Created 0700; an existing
-  folder with group or other bits is chmod 0700 or refused (`ensureDataDir`).
-- Engine lock: `flock(LOCK_EX|LOCK_NB)` on `engine.lock`, which holds the pid. One service per data
-  folder.
+  folder with group or other bits is chmod 0700 or refused (`ensureDataDir`). On Windows an access list
+  grants the owner and the system alone (`makeDirPrivate`).
+- Engine lock: `flock(LOCK_EX|LOCK_NB)` (Windows: `LockFileEx`) on `engine.lock`, which holds the pid. One
+  service per data folder.
 - Control socket `<data>/dbcanvas.sock`: created under umask 077 and chmod 0600; any stale socket
-  file is removed first (the lock holder owns the path). The path must be at most 100 bytes or the
-  service refuses to start and says to set a shorter `DBCANVAS_DATA`.
+  file is removed first (the lock holder owns the path). When that path is
+  over 100 bytes the socket is `<16 hex of SHA-256(folder)>.sock` in a short folder of the user's own
+  (`ctlShortDir`: `/tmp/dbcanvas-<uid>`; on Windows `dbcanvas` in the temporary folder), which must be a
+  real folder, the user's and closed to everybody else.
 - Every request on the socket acts as the owner: `ctlSocketHandler` sets
   `principal{User: owner, Socket: true}` and `requireScope` passes socket requests through.
   `/api/solo/start-link`, `/api/solo/status`, `/api/solo/stop` and `/api/solo/passwords` answer
@@ -343,7 +394,13 @@ command exits 0 (`errExit`). API paths used: `/api/stacks`, `/api/stacks?detail=
 | `assets/<version>/` | the unpacked bundle |
 | `bin/k3d-<version>` | the pinned k3d |
 | `lima/` | Lima home (`DBCANVAS_LIMA_HOME`) |
-| `ptstalk/`, `k8sdumps/`, `recordings/` | kept archives |
+| `ptstalk/`, `k8sdumps/`, `recordings/`, `ftdc/`, `packets/`, `mongodiag/` | kept archives, captures and MongoDB Diagnosis workspaces |
+| `k8sstates/` | Kubernetes States recordings |
+| `cases/` | investigations |
+| `core-uploads/`, `core-readers/` | cores being uploaded; kept results of the core readers |
+| `opdebug/`, `opdebug-builds/` | kept passes, operator sources; debuggable builds |
+| `perfsim/runs/`, `clustercadet/` | recorded Performance Sim runs; Cluster Cadet progress |
+| `queryrun/scenarios/`, `scenarios/`, `checks/`, `notebooks/`, `datagen-files/` | the owner's Query Runner and Data Generator scenarios, checks, notebooks and imported files |
 | `tmp/` | temporary files, emptied at start |
 
 **Decisions**
@@ -351,11 +408,14 @@ command exits 0 (`errExit`). API paths used: `/api/stacks`, `/api/stacks?detail=
   alone.
 
 **Pitfalls**
-- Unix socket paths are limited (about 104 bytes on macOS, 108 on Linux); check before listening.
+- Unix socket paths are limited (about 104 bytes on macOS, 108 on Linux and Windows): work the path out
+  with `ctlSocketPath`, on both sides.
 - `DB_PATH` must be set so recordings and archives land beside the database, not in the service's
   working directory.
 
-**Check** — `app/ctlsock_test.go` `TestCtlSocketActsAsTheOwner`, `TestSoloInstanceIsValid`.
+**Check** — `app/ctlsock_test.go` `TestCtlSocketActsAsTheOwner`, `TestSoloInstanceIsValid`;
+`app/ctlsock_path_test.go` `TestCtlSocketPathShortStaysLongMoves`; `app/platform_windows_test.go`
+`TestPrivateDACL`.
 
 ### Browser sign-in
 **Build**
@@ -368,9 +428,10 @@ command exits 0 (`errExit`). API paths used: `/api/stacks`, `/api/stacks?detail=
 - Session: cookie `dbcanvas_session`, 32 random bytes hex, HttpOnly, SameSite=Lax, Secure only over
   TLS, 7 days; stored as SHA-256 in `sessions`.
 - `dbcanvas` / `dbcanvas open` starts the service, gets a link and opens it (`open` on macOS,
-  `xdg-open` otherwise). In an SSH session (`SSH_CONNECTION` or `SSH_TTY`) or on Linux without
-  `DISPLAY`/`WAYLAND_DISPLAY` it prints the `ssh -N -L PORT:127.0.0.1:PORT user@host` line and the
-  link instead. `--print` prints the `127.0.0.1` link, then the `publicUrl` one.
+  `rundll32` on Windows, `xdg-open` otherwise). In an SSH session (`SSH_CONNECTION` or `SSH_TTY`) or
+  on Linux without `DISPLAY`/`WAYLAND_DISPLAY` it prints the `ssh -N -L PORT:127.0.0.1:PORT
+  user@host` line and the link instead. `--print` prints the `127.0.0.1` link, then the `publicUrl`
+  one.
 - `soloGuard` on the browser port, in order:
   1. `Host` must be `127.0.0.1`, `localhost` or `[::1]` with the port, or `PUBLIC_URL`'s host;
      else 421.
@@ -427,8 +488,8 @@ command exits 0 (`errExit`). API paths used: `/api/stacks`, `/api/stacks?detail=
   buffered in memory and flushed every 60 s; tokens expired or revoked more than 30 days ago are
   purged hourly.
 - Limit (`limit_json`): `ownStacks` (only stacks this token created, `stacks.created_by_token`),
-  `labels` (the stack must carry all of them), `maxTtl` (one of `2h`, `4h`, `8h`, `24h`, `2w`,
-  `30d`: no TTL above it on create, no extend), `deny` (node and frame types it may not deploy). A
+  `labels` (the stack must carry all of them), `maxTtl` (a TTL, 30m to 30d: none above it on create, no
+  extend), `deny` (node and frame types it may not deploy). A
   stack-limited token may call `/api/stacks/{id}/…` for stacks within its limit, plus only:
   `GET /api/stacks` (filtered), `GET /api/stacks/events`, `POST /api/stacks`,
   `POST /api/stacks/compose`, `POST /api/stacks/apply`, `GET /api/stacks/compose/kinds`,
@@ -717,10 +778,10 @@ Header `Authorization: Bearer dbc_…` (scheme case-insensitive).
 ### Bundle unpacking and the relay forwarder
 **Build**
 - `applyBundle(dataDir)` (service start and in-process doctor) unpacks the embedded `bundle/` into
-  `<data>/assets/<appVersion>/` (directories 0700, files 0600) unless `.complete` exists there; an
-  unpack without `.complete` is wiped and redone. It then sets, where unset and present,
-  `DBCANVAS_IMAGES_DIR` → `images`, `PAGERPANIC_BANKS` → `pagerpanic`, `DBCANVAS_LICENSE_DIR` →
-  `licenses`, `BIGHOLE_TARBALL` → `bighole.tar.gz`.
+  `<data>/assets/<appVersion>/` (directories 0700, files 0600) unless `.complete` there holds this
+  bundle's fingerprint; anything else is wiped and redone. It then sets, where unset and present,
+  `DBCANVAS_IMAGES_DIR` → `images`, `PAGERPANIC_BANKS` → `pagerpanic`, `CLUSTERCADET_PACKS` →
+  `clustercadet/packs`, `DBCANVAS_LICENSE_DIR` → `licenses`, `BIGHOLE_TARBALL` → `bighole.tar.gz`.
 - Relay: `relayBin(arch)` gunzips the embedded forwarder; `installRelayBin` copies it to
   `/tmp/.dbcanvas-relay` (0755) through the archive API the first time a container needs it,
   remembered per container id (`forgetRelayBin` when `/tmp` was wiped). The forwarder answers the
@@ -760,8 +821,10 @@ All metadata lives in one SQLite file in the data folder.
 | `node_passwords` | generated node passwords (sealed) |
 
 - Feature tables are declared beside their code and created in the same pass: `shareSchema`,
-  `hostPortsSchema`, `kanbanSchema`, `scratchboardSchema`, `watchSchema`, `toolRunsSchema`. The
-  Database Explorer's two tables are created on first use (`dexReady`).
+  `hostPortsSchema`, `kanbanSchema`, `scratchboardSchema`, `watchSchema`, `toolRunsSchema`,
+  `casesSchema`, `coreSecretsSchema` (with `audit_log`), `k8sAlarmsSchema`, `k8sClustersSchema`,
+  `k8sRecordingsSchema`, `opsMarksSchema` and others. The Database Explorer's history, saved
+  statements and parameters are created on first use (`dexReady`).
 - Stack names are unique case-insensitively: `idx_stacks_name ON stacks(name COLLATE NOCASE)` plus
   `stackNameTaken` → `ErrStackNameTaken`; `FreeStackName` appends ` 2`, ` 3`, ….
 - `Deployment.ContainerName` is derived on read, never stored (`deploymentContainerName`): the
@@ -790,7 +853,8 @@ All metadata lives in one SQLite file in the data folder.
   `last_name`, `email`; `stacks.design_json`; `deployments.secrets_json` (AAD
   `…:<stack_id>:<node_id>`); `share_guests.name`, `email`; `share_messages.author`, `body`;
   `kanban_boards.name`; `kanban_columns.name`; `kanban_cards.title`, `description`;
-  `kanban_card_links.links`; `scratchboards.data`; `node_passwords.value`.
+  `kanban_card_links.links`; `scratchboards.data`; `dex_state.data`; `node_passwords.value`;
+  `k8s_clusters.config`; `core_secrets.value`.
 - Not sealed: `stack_templates.design_json` (sanitised instead), `deployments.config_json`
   (non-secret by convention), sessions, tokens, share links and guest cookies (stored only as
   SHA-256 hashes).
@@ -1359,7 +1423,9 @@ off takes the \"?\" with them", "tooltip: no call site references help text that
   `E2E_KEEP=1`. `E2E_TIMEOUT` per deploy (50m). Matrix in the tree: `keyring`.
 - CI (`.github/workflows/ci.yml`; push to main, tags `v*`, pull requests):
   - `test`: Node 24 (`npm ci`, build, smoke); Go from `go.mod` (gofmt, vet, shellcheck,
-    `go test -count=1 -timeout 20m ./`); `bash -n` on `images/*.sh` and `scripts/*.sh`;
+    `go test -count=1 -timeout 20m ./`, `./internal/clustercadet/`); `bash -n` on `images/*.sh` and
+    `scripts/*.sh`; the Windows binaries cross-compiled and vetted;
+  - `windows` (on Windows): the binary builds and says its version; the tests of the Windows code;
   - `container`: empty `web/dist`, container tests;
   - `sims`: gofmt, vet and test for `stocksim`, `perfsim`, `pagerpanic`, `clustercadet`.
 
@@ -1391,12 +1457,12 @@ off takes the \"?\" with them", "tooltip: no call site references help text that
 - `release.yml` (on tag `v*`; a manual dispatch builds and signs without publishing and uploads an
   artifact): check `v$(cat VERSION)` equals the tag; Node 24 and Go from `go.mod`; build the web
   app, `make relaybin catalog bundle`; `go build` with CGO off and
-  `-trimpath -buildvcs=false -ldflags "-s -w -X main.appVersion=$VERSION"` for linux/amd64,
-  linux/arm64, darwin/amd64, darwin/arm64 into `dist/dbcanvas-<os>-<arch>`;
+  `-trimpath -buildvcs=false -ldflags "-s -w -X main.appVersion=$VERSION"` for linux, darwin
+  and windows on amd64 and arm64 into `dist/dbcanvas-<os>-<arch>` (`.exe` on Windows);
   `dbcanvas-checksums.txt` (sha256); run the linux/amd64 binary and check it prints
   `dbcanvas <VERSION>`; cosign keyless `sign-blob --bundle <f>.sigstore.json` for each file; verify
   the checksums signature; create or edit the GitHub release "DBCanvas <VERSION>" with notes from
-  `release.sh notes`, uploading the four binaries first, then everything else.
+  `release.sh notes`, uploading the six binaries first, then everything else.
 - `scripts/registry.sh` (`IMAGE_REGISTRY`, default `ghcr.io/jaimesicam`; `ONLY` regex filter). The
   image list: 7 systemd bases (oraclelinux 8/9/10, ubuntu 22.04/24.04, debian 12/13), intranet,
   vnc, k8scollector (the run's platform), kubeadm (`run_k8s_platform`), and 4 apps (stocksim,
@@ -1414,7 +1480,7 @@ off takes the \"?\" with them", "tooltip: no call site references help text that
   from another release with the current release tag, rebuilding and removing nothing, and rewrites
   the `images.yaml` base tags.
 
-**Contracts** — tag `v<VERSION>`; assets `dbcanvas-<os>-<arch>`, `<asset>.sigstore.json`,
+**Contracts** — tag `v<VERSION>`; assets `dbcanvas-<os>-<arch>[.exe]`, `<asset>.sigstore.json`,
 `dbcanvas-checksums.txt`; cosign identity
 `https://github.com/jaimesicam/dbcanvas/.github/workflows/release.yml@refs/tags/v…`, issuer
 `https://token.actions.githubusercontent.com`; registry names `<IMAGE_REGISTRY>/<local tag>`.

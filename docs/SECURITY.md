@@ -60,7 +60,8 @@ way, the proxy or tunnel decides who can reach the port, and the credentials abo
 - **Scope.** `read` covers every `GET` and the requests that only compute something, except a
   node's terminal, the Operator Debugger and gdb, which hand over a shell or a debugger and need
   `write`; `write` covers everything the browser can do with stacks; `admin` also system
-  settings, image builds and the doctor.
+  settings, image builds, the doctor, the audit log, a core dump's masked values and adding a
+  cluster by kubeconfig.
 - **Limits.** A token can be limited to the stacks it creates (`--own-stacks`) and/or the stacks
   carrying given labels (`--label tool=ci`). Such a token can use only those stacks, list
   (filtered to them), create stacks and read the catalogues; every other endpoint answers 403.

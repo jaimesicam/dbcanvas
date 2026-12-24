@@ -34,7 +34,7 @@ curl -s -H "Authorization: Bearer $DBCANVAS_TOKEN" http://127.0.0.1:8080/api/met
 
 **Running load** · [Data Generator](#data-generator) · [Query Runner](#query-runner) · [Database Explorer](#database-explorer) · [Benchmark](#benchmark) · [Stock Market Sim](#stock-market-sim) · [Sample Client Code](#sample-client-code) · [Performance Sim](#performance-sim) · [Pager Panic](#pager-panic) · [Cluster Cadet](#cluster-cadet)
 
-**Finding out what happened** · [Activity](#activity) · [Packets](#packets) · [Log Summary](#log-summary) · [FTDC Summary](#ftdc-summary) · [Stalk Summary](#stalk-summary) · [Operator Summary](#operator-summary) · [Diagnostic captures](#diagnostic-captures) · [Operator Debugger](#operator-debugger) · [Core Dump Analyzer](#core-dump-analyzer)
+**Finding out what happened** · [Activity](#activity) · [Packets](#packets) · [Log Summary](#log-summary) · [FTDC Summary](#ftdc-summary) · [Stalk Summary](#stalk-summary) · [Operator Summary](#operator-summary) · [Diagnostic captures](#diagnostic-captures) · [Operator Debugger](#operator-debugger) · [Core Dump Analyzer](#core-dump-analyzer) · [Investigations](#investigations)
 
 **Managing a node** · [Node file manager](#node-file-manager) · [Certificates](#certificates) · [Intranet mail](#intranet-mail) · [Intranet LDAP](#intranet-ldap) · [Intranet DNS](#intranet-dns) · [Samba AD DC](#samba-ad-dc) · [SeaweedFS](#seaweedfs) · [OpenBao](#openbao)
 
@@ -133,14 +133,17 @@ create` sends 30 unless `--days` says otherwise). `limit` takes `ownStacks`, `la
 | Whether Docker answers: `up`, the `endpoint`, and when down the `message` and a `hint` on how to start it, as checked every 15 seconds | `GET /api/system/docker` |
 | Check Docker now, with the same answer | `POST /api/system/docker/check` |
 | Check Docker, images, catalogues, the data folder, disk space, the encryption key, passwords, stack networks, k3d, the bundled files and VM nodes (admin scope; `dbcanvas doctor` adds the service; see [HTTP API](API.md#doctor)) | `GET /api/system/doctor` |
+| The audit log, newest first: who revealed a masked value of a core dump, when, and which field, never the value (admin scope; `?limit=` up to 1000, default 200; `?before=` the answer's `next` for the page after) | `GET /api/system/audit` |
 
 ```sh
-curl -s -X PUT -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"maxTokenDays":30}' $API/system/settings
+curl -s -H "$AUTH" $API/system/settings | jq '.maxTokenDays = 30' |
+  curl -s -X PUT -H "$AUTH" -H 'Content-Type: application/json' -d @- $API/system/settings
 ```
 
-A `PUT` keeps any field it leaves out, and out-of-range values are clamped, not
-refused.
+Send the whole object back, as above. A `PUT` that leaves out `sessionRetentionDays`,
+`recordingRetentionDays` or `liveWatchSeconds` keeps them; any other field left out returns
+to its default, and leaving out `allowGuestSessions` turns shared sessions off and ends the
+live ones. Out-of-range values are clamped, not refused.
 
 | Field | Settings row | Default |
 | --- | --- | --- |
@@ -312,11 +315,11 @@ option (`monitorWith`, `ldapWith`, …).
 | Option | Wires | Provided by | Available on |
 | --- | --- | --- | --- |
 | `monitor` | PMM monitoring | `pmm` | every engine, cluster and ProxySQL |
-| `ldap` | directory authentication | `intranet`, `sambaad` | `ps`, `pg`, `pg-pgdg`, `psm`, `valkey`, `pxc`, `ps-repl`, `valkey-cluster` |
-| `oidc` | Keycloak single sign-on | `keycloak` | `ps`, `pg`, `psm`, `pmm`, `pxc`, `ps-repl` |
-| `kerberos` | GSSAPI single sign-on | `sambaad` | `pg`, `pg-pgdg`, `psm` |
-| `vault` | data-at-rest keys in OpenBao | `openbao` | `ps`, `pg` (pg_tde: PostgreSQL 17–19), `psm`, `pxc`, `ps-repl`, `patroni` |
-| `backup` | backups to S3 | `seaweedfs` | `ps`, `pg`, `pg-pgdg`, `pxc`, `ps-repl`, `patroni`, `patroni-pgdg`, `repmgr`, `pg-stream`, `pg-stream-pgdg`, `psmrs`, `mdb-rs`, `psmdb`, `mdb-sharded` |
+| `ldap` | directory authentication | `intranet`, `sambaad` | `ps`, `pg`, `pg-pgdg`, `psm`, `psmrs`, `psmdb`, `valkey`, `pxc`, `ps-repl`, `valkey-cluster`, `valkey-sentinel` |
+| `oidc` | Keycloak single sign-on | `keycloak` | `ps`, `pg`, `psm`, `psmrs`, `psmdb`, `pmm`, `pxc`, `ps-repl` |
+| `kerberos` | GSSAPI single sign-on | `sambaad` | `pg`, `pg-pgdg`, `psm`, `psmrs`, `psmdb` |
+| `vault` | data-at-rest keys in OpenBao | `openbao` | `ps`, `pg` (pg_tde: PostgreSQL 17–19), `psm`, `psmrs`, `psmdb`, `pxc`, `ps-repl`, `patroni` |
+| `backup` | backups to S3 | `seaweedfs` | `ps`, `mysql`, `pg`, `pg-pgdg`, `pxc`, `ps-repl`, `mysql-repl`, `patroni`, `patroni-pgdg`, `repmgr`, `pg-stream`, `pg-stream-pgdg`, `psmrs`, `mdb-rs`, `psmdb`, `mdb-sharded` |
 | `orchestrator` | topology discovery and failover | `orchestrator` | `ps-repl`, `mariadb-repl`, `mysql-repl` |
 
 ```json
@@ -339,6 +342,7 @@ refuses and lists the candidates.
 | Kind | Connects to |
 | --- | --- |
 | `proxysql`, `proxysql-cluster` | `pxc`, `ps-repl`, `mysql-repl` |
+| `proxysql` alone (upstream ProxySQL 3) | also `pg`, `pg-pgdg`, `patroni`, `patroni-pgdg`, `repmgr`, `pg-stream`, `pg-stream-pgdg`, `spock` |
 | `haproxy` | one of `patroni`, `patroni-pgdg`, `repmgr`, `pg-stream`, `pg-stream-pgdg`, `spock`, `pxc`, `ps-repl`, `mysql-repl` |
 | `pgbouncer` | one of `pg`, `pg-pgdg`, `patroni`, `patroni-pgdg`, `repmgr`, `pg-stream`, `pg-stream-pgdg`, `spock` |
 | `perfsim` | `ps`, `mariadb`, `mysql`, `pxc`, `ps-repl`, `innodb`, `mariadb-repl`, `mariadb-galera`, `mysql-repl`, `mysql-innodb`, `pg`, `patroni`, `repmgr`, `pg-stream`, `spock`, `psm`, `psmrs`, `psmdb`, `valkey`, `valkey-cluster`, `valkey-sentinel`, `haproxy`, `proxysql`, `pgbouncer` |
@@ -364,9 +368,10 @@ connection string when the spec has exactly one MongoDB.
 | `selinux` | a VM node's SELinux mode: `enforcing` or `permissive`; left out, the kind's default |
 
 **Per-engine choices**: `replMode` (`async`, `semisync`, `innodbcluster`,
-`groupreplication`), `mode` (ProxySQL `singlewrite`/`loadbal`; PgBouncer pool mode
-`transaction` by default, `session` or `statement`), `mysqlRouter`, `setup` (sharded
-PSMDB: `standard` or `minimum`; `count` is refused),
+`groupreplication`), `mode` (ProxySQL `singlewrite`/`loadbal`, or `rwsplit`/`primary` in
+front of PostgreSQL; PgBouncer pool mode `transaction` by default, `session` or
+`statement`), `mysqlRouter`, `setup` (sharded PSMDB or MongoDB: `standard` or `minimum`;
+`count` is refused),
 `buckets` and `tls` (SeaweedFS), `alertEmail` (Orchestrator), `certTtl` (`365d`,
 `2h`, `30m`). `GET /api/stacks/compose/kinds` lists exactly which options each kind
 takes.
@@ -394,8 +399,9 @@ takes.
 - OpenBao runs only on Oracle Linux 9 and the VNC desktop only on Ubuntu 24.04.
 - Only one each of `intranet`, `keycloak`, `openbao` and `vnc` per stack.
 - Patroni and repmgr clusters need at least 3 members.
-- Not composable: Kubernetes frames, All in One, Stock Market Sim and Linux Client
-  nodes. Add them with the design endpoints, or start from a template.
+- Not composable: Kubeadm clusters, All in One, Stock Market Sim, Pager Panic, Cluster
+  Cadet, Linux Client, Repository and Ceph nodes. Add them with the design endpoints, or
+  start from a template. A K3D cluster is the kind `k3d`.
 
 **Any other option** by its design-catalogue name: `"options"` sets fields on the node
 (or a cluster's frame) and `"memberOptions"` on every member. They are checked like
@@ -1030,6 +1036,9 @@ the command line.
 | Fill several existing tables in one job | `POST …/generate-set` |
 | Poll · cancel a job | `GET /api/datagen/jobs/{job}` · `POST …/cancel` |
 | Running and recent jobs (`?stackId=` for one stack) | `GET /api/datagen/jobs` |
+| Download the SQL, CSV or NDJSON file of a job started with `output` | `GET /api/datagen/jobs/{job}/file` |
+| Write keys to a standalone Valkey node: `keyPattern`, `count`, `type` (`string`, `hash`, `list`, `set`, `zset`), values and an optional TTL | `POST …/valkey` |
+| Preview its first commands, and how many keys the database holds | `POST …/valkey/preview` |
 | Create and fill dbcanvas_sample (the starter scenario) | `POST …/sample-schema` |
 | The scenarios, with row counts at scale 1 | `GET /api/datagen/scenarios` |
 | One scenario, with its DDL for an engine | `GET /api/datagen/scenarios/{name}?engine=` |
@@ -1049,20 +1058,36 @@ written when a job is cancelled.
 
 ## Query Runner
 
-Run SQL on several nodes in parallel. See [Query Runner](QUERY_RUNNER.md).
+Contention experiments on MySQL and PostgreSQL servers: cards of sessions run against each
+other, with what each one did and waited for, second by second. See
+[Query Runner](QUERY_RUNNER.md).
 
 ![The Query Runner](screenshots/query-runner.png)
 
 | To do this | API |
 | --- | --- |
 | Nodes it can run against | `GET /api/queryrun/targets` |
-| Start a run | `POST /api/queryrun/runs` |
-| Poll it | `GET /api/queryrun/runs/{id}` |
+| Start a run: `{v: 2, scenario, cards, cleanupSQL, expect, evidence, faults}`; a `400` lists the problems with their `card` and `field` (`dbcanvas queryrun run`) | `POST /api/queryrun/runs` |
+| Runs in memory, then the kept ones (`?state=running`: only the running ones) | `GET /api/queryrun/runs` |
+| Poll a run (`?since=` second, for the series from there) | `GET /api/queryrun/runs/{id}` |
 | Stop it, killing the statements | `POST /api/queryrun/runs/{id}/stop` |
+| End a statement a card left running: `{card, session}` | `POST /api/queryrun/runs/{id}/kill` |
+| A card's statements (times in ms from the start) | `GET /api/queryrun/runs/{id}/statements?card=&from=&to=&class=` |
+| The report, in Markdown | `GET /api/queryrun/runs/{id}/report.md?from=&to=` |
+| Test a run condition now: `{stackId, nodeId, gate}` | `POST /api/queryrun/gate-test` |
 | Your previous runs | `GET /api/queryrun/history` |
+| Presets and your scenarios · save one named from its title | `GET /api/queryrun/scenarios` · `POST /api/queryrun/scenarios` |
+| One scenario (`?format=yaml` for the file) · save it · delete it (presets are refused) | `GET /api/queryrun/scenarios/{name}` · `POST /api/queryrun/scenarios/{name}` · `DELETE /api/queryrun/scenarios/{name}` |
+| An editable copy of one | `POST /api/queryrun/scenarios/{name}/duplicate` |
+| The evidence of a run's servers: lanes, logs, snapshots, settings | `GET /api/queryrun/runs/{id}/evidence?server=&source=&from=&to=` |
+| Take a snapshot now | `POST /api/queryrun/runs/{id}/evidence/snapshot` |
+| Hand the evidence to an [investigation](#investigations) | `POST /api/queryrun/runs/{id}/evidence/case` |
+| Stacks, a live core or a fatal core from a server of the run: `{server, kind: stacks\|gcore\|abort, samples, intervalMs, install, confirm}` | `POST /api/queryrun/runs/{id}/take` |
+| The run's takes and faults | `GET /api/queryrun/runs/{id}/takes` |
+| What a node offers for stacks, cores and faults: `{stackId, nodeId}` | `POST /api/queryrun/nodes/needs` |
+| Put a VM node's data directory on the slow disk · and back; both restart the server and need `confirm` | `POST /api/queryrun/nodes/prepare-slow-disk` · `POST /api/queryrun/nodes/undo-slow-disk` |
 
-A run takes the statement, the target nodes, the database, a count per node (`0`
-repeats until the time limit, default 60 s) and the number of threads.
+A body without `v` is read as the first version's `queries`.
 
 A target is a node (`"nodeId"`), or a proxy in front of a MySQL or PostgreSQL cluster: such
 a target's `nodeId` is `proxy:` followed by its [Database Explorer](#database-explorer)
@@ -1402,7 +1427,7 @@ exchanges and chains. See [Packets](PACKETS.md).
 | Server-log records from the same window | `GET …/captures/{id}/serverlog` |
 | Upload a `.pcap` (several: one `file` part each, with `host_<n>` their addresses) | `POST /api/pktinspect/upload` *(multipart, field `file`)* |
 
-![One decoded packet in detail](screenshots/packet-inspector-detail.png)
+![One chain of a capture in detail](screenshots/packet-inspector-detail.png)
 
 ```sh
 curl -s -H "$AUTH" -F file=@capture.pcap $API/pktinspect/upload
@@ -1426,7 +1451,17 @@ Several nodes' logs on one timeline, classified by severity. See
 | The per-source timeline | `GET …/bundles/{id}/timeline` |
 | What every node was doing at one instant | `GET …/bundles/{id}/at?t=` |
 | Download one source's raw log | `GET …/bundles/{id}/sources/{src}/raw` |
+| A range of one source's lines, each record explained | `GET …/bundles/{id}/sources/{src}/lines` |
+| The page as Markdown | `GET …/bundles/{id}/report` |
+| What DBCanvas did and saw on the stack in the bundle's window | `GET …/bundles/{id}/dbcanvas` |
 | Correct a source's clock offset | `POST …/bundles/{id}/offset` |
+| Add pasted host output (journal, kernel log) about one node | `POST …/bundles/{id}/evidence` |
+| Pin a note to an incident or a line, or remove one | `POST …/bundles/{id}/annotations` |
+| The steps, lab, Performance Sim scenario and runbook that would make an incident's lines appear again | `GET …/bundles/{id}/reproduce?incident=` |
+| Build that lab, carry the steps out and compare its logs with the original: `{"incident"}` | `POST …/bundles/{id}/reproduce/run` |
+| Those runs · one, as far as it has got | `GET /api/logsummary/runs?bundle=` · `GET /api/logsummary/runs/{run}` |
+| Compare two bundles, incident by incident (`a` alone: with itself) | `GET /api/logsummary/compare?a=&b=` |
+| The lab cases the readings are checked against · add a bundle as one | `GET /api/logsummary/lab` · `POST …/bundles/{id}/promote` |
 | Delete a bundle | `DELETE /api/logsummary/bundles/{id}` |
 | Upload logs | `POST /api/logsummary/upload` *(multipart, field `files`)* |
 
@@ -1444,6 +1479,7 @@ name because the page lives at `#diagnose/ftdc`.
 | Kept workspaces; one workspace; forget one | `GET /api/mongodiag`, `GET /api/mongodiag/{id}`, `DELETE /api/mongodiag/{id}` |
 | The account, findings and events of a window | `GET /api/mongodiag/{id}/reading?from=&to=` |
 | Evaluate expressions on processes over a window | `POST /api/mongodiag/{id}/series` `{nodes, from, to, n, exprs: [{label, expr}]}` |
+| The chosen charts of one process over a window | `GET /api/mongodiag/{id}/charts?node=&from=&to=` |
 | Search a process's metrics | `GET /api/mongodiag/{id}/catalogue?node=&q=&prefix=&moving=1` |
 | Rank what moved in a window | `POST /api/mongodiag/{id}/explain` `{node, from, to}` |
 | Parameters and header facts a process recorded | `GET /api/mongodiag/{id}/params?node=` |
@@ -1559,10 +1595,6 @@ answers is described under [The JSON](OPERATOR_SUMMARY.md#the-json).
 | Capture and analyse in one request | `POST …/frames/{fid}/k3d/opsummary` |
 | Analyse a kept cluster-dump | `POST /api/opsummary/dumps/{did}` |
 | Upload a cluster-dump, analyse it and keep it | `POST /api/opsummary/upload` *(multipart)* |
-| A stack file that builds a copy of a captured cluster, with every change and why | `GET /api/opsummary/copy?src=dump:<id>&cluster=<id>` |
-| Make the stack of a copy, and deploy it when asked | `POST /api/opsummary/copy` `{file, deploy}` |
-| What can be made to happen on a copy, and the run in progress | `GET /api/opsummary/make?stack=<id>&frame=<id>` |
-| Make a problem happen on a copy, or undo it | `POST /api/opsummary/make` `{stack, frame, id, action, confirm}` |
 
 ## Diagnostic captures
 
@@ -1714,16 +1746,36 @@ The addresses from before go on working for scripts:
 
 ## Core Dump Analyzer
 
-Read a crashed `mysqld`'s core dump and get a diagnosis. See
-[Core dump](CORE_DUMP.md#the-stack-tab).
+The **Core dump** page: take, collect or upload a core of a MySQL-family server, PostgreSQL,
+MongoDB or Valkey, and read what happened from it. See [Core dump](CORE_DUMP.md);
+[its endpoints](CORE_DUMP.md#endpoints) are described there with their answers. `{core}` is
+a core's `id` in `GET /api/gdb/cores`.
 
 ![The Core Dump Analyzer: a SIGABRT read out of a real core, with its threads and stack](screenshots/core-dump-analyzer.png)
 
 | To do this | API |
 | --- | --- |
-| Linux Clients set up as core-dump hosts | `GET /api/gdb/targets` |
-| The cores available, and whether symbols and libraries match | `GET …/nodes/{nid}/gdb/cores` |
-| The live gdb session (a token needs `write` scope) | `GET …/nodes/{nid}/gdb/ws` *(WebSocket)* |
+| Every core, and the nodes one can be taken of | `GET /api/gdb/cores` |
+| Take a core: `{stackId, nodeId, kind: live\|abort, confirm, pid, dryRun}` | `POST /api/gdb/cores/take` |
+| Wait for a node's next crash: `{stackId, nodeId}` · stop waiting | `POST /api/gdb/cores/arm` · `DELETE /api/gdb/cores/arm?stackId=&nodeId=` |
+| The cores on a node · collect them | `GET …/nodes/{nid}/cores` · `POST …/nodes/{nid}/cores/collect` |
+| Upload a core *(multipart, or raw pieces)* | `POST /api/gdb/cores/upload` |
+| The uploads · one · cancel or remove it | `GET /api/gdb/uploads` · `GET /api/gdb/uploads/{id}` · `DELETE /api/gdb/uploads/{id}` |
+| The collected cores · delete one | `GET /api/gdb/collected` · `DELETE /api/gdb/collected/{name}` |
+| Prepare a core's analysis client and run the quick readers | `POST /api/gdb/cores/{core}/analyse` |
+| What happened | `GET /api/gdb/cores/{core}/verdict` |
+| Who waits for whom | `GET /api/gdb/cores/{core}/waits` |
+| Compare two cores of one engine · cores of several Galera members | `GET /api/gdb/cores/{core}/compare?with=` · `GET /api/gdb/compare?cores=a,b,c` |
+| Send a core's findings to an [investigation](#investigations) | `POST /api/gdb/cores/{core}/investigation` |
+| The readers · one's script · all of an engine's as a `.tar.gz` | `GET /api/gdb/readers` · `GET /api/gdb/readers/{rid}/script` · `GET /api/gdb/kit?engine=` |
+| Each reader's state for a core · run the quick ones or all (`?set=cheap\|all`, `&rerun=1`) | `GET /api/gdb/cores/{core}/readers` · `POST /api/gdb/cores/{core}/readers` |
+| One reader's result · run it · cancel it | `GET /api/gdb/cores/{core}/readers/{rid}` · `POST /api/gdb/cores/{core}/readers/{rid}` · `DELETE /api/gdb/cores/{core}/readers/{rid}` |
+| One masked value: `{"field"}` (admin scope; written to the audit log) | `POST /api/gdb/cores/{core}/readers/{rid}/reveal` |
+| Linux Clients set up as core-dump hosts, and the running built clients | `GET /api/gdb/targets` |
+| The built analysis clients (`dbcanvas coreclient list`) | `GET /api/gdb/clients` |
+| Look into one · remove it (`?dropCache=1` with its cache) · build it again | `GET …/nodes/{nid}/diagnose` · `DELETE …/nodes/{nid}/coreclient` · `POST …/nodes/{nid}/coreclient/rebuild` |
+| The cores on a client, and whether symbols and libraries match | `GET …/nodes/{nid}/gdb/cores` |
+| The live gdb session (a token needs `write` scope) · close it | `GET …/nodes/{nid}/gdb/ws` *(WebSocket)* · `DELETE …/nodes/{nid}/gdb/session` |
 
 The WebSocket takes one JSON command per message, `{"cmd": …}`: `open`, `backtrace`,
 `variables`, `evaluate`, `disassemble`, `source`, `console`, and:
@@ -1738,6 +1790,26 @@ The WebSocket takes one JSON command per message, `{"cmd": …}`: `open`, `backt
 
 > [!NOTE]
 > The Core Dump Analyzer's session is an interactive WebSocket built for the UI.
+
+## Investigations
+
+All the evidence about one incident (logs, captures, dumps, statements) placed by the node
+it is about and the time it covers, and read together.
+
+**UI:** **Diagnose › Investigations** (`#diagnose/analysis`).
+
+| To do this | API |
+| --- | --- |
+| Your investigations · start one: a title, and notes | `GET /api/cases` · `POST /api/cases` |
+| One, with its nodes, items and clocks · change its title or notes · delete it with its files | `GET /api/cases/{cid}` · `POST /api/cases/{cid}` · `DELETE /api/cases/{cid}` |
+| Add evidence: files, archives or a paste | `POST /api/cases/{cid}/items` *(multipart)* |
+| Move an item to a node, tag it, exclude it, or set its clock offset · remove it · download it | `POST /api/cases/{cid}/items/{iid}/tag` · `DELETE /api/cases/{cid}/items/{iid}` · `GET /api/cases/{cid}/items/{iid}/raw` |
+| Read a pt-stalk item with Stalk Summary's reader | `POST /api/cases/{cid}/items/{iid}/stalksummary` |
+| Open its logs in Log Summary as one bundle | `POST /api/cases/{cid}/logsummary` |
+| Add, rename, move, merge or remove nodes and frames | `POST /api/cases/{cid}/topology` |
+| The reading: findings joined into incidents, the questions they answer, what is missing | `GET /api/cases/{cid}/reading` |
+| The report (`?format=md` or `html`; redacted unless `redact=0`) | `GET /api/cases/{cid}/report` |
+| Export it with every file · make a new one from an export | `GET /api/cases/{cid}/export` · `POST /api/cases/import` *(multipart)* |
 
 ---
 

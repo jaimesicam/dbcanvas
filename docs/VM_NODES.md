@@ -7,7 +7,7 @@ DBCanvas runs these VMs with [Lima](https://lima-vm.io) and puts them on the sta
 to its containers, so a cluster can mix the two: one Percona XtraDB Cluster member in a VM, the
 rest in containers.
 
-Lima is optional. Without it, every node runs in a container as before.
+Lima is optional, and runs on Linux and macOS only. Without it, every node runs in a container.
 
 ## What can run as a VM
 
@@ -47,7 +47,8 @@ simulators — and K3D clusters always run in containers. A Kubeadm node that ru
 prepared as its image is (containerd, the kernel modules and settings a pod network needs) and gets
 its Kubernetes packages at deploy, like a container node. Its pod network carries traffic over the
 stack network: Flannel on the interface that reaches the Intranet, Calico on the node's address
-there, encapsulated in VXLAN between all nodes when the cluster has VM members. Kubeadm VMs run on
+there, encapsulated in VXLAN between all nodes when the cluster has VM members, Cilium always in
+VXLAN. Kubeadm VMs run on
 the machine's own architecture.
 
 ## Requirements

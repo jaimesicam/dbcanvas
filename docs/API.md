@@ -62,9 +62,9 @@ so secret scanners can find a leaked one.
 
 | Scope | Can call |
 | --- | --- |
-| `read` | every `GET` except the interactive WebSockets, plus `POST`s that change nothing (validate, compare, preview, a lab step check) |
+| `read` | every `GET` except the interactive WebSockets (the live board and stream of Kubernetes States, `/api/k8sstates/ws` and `/api/k8sstates/stream/ws`, only read and are allowed), plus `POST`s that change nothing (validate, compare, preview, a lab step check) |
 | `write` | everything the web UI can do, except the endpoints `admin` adds. This includes the interactive WebSockets, which open with a `GET` but hand over a shell or a debugger: `…/nodes/{nid}/term`, `/api/opdebug/ws`, `…/frames/{fid}/k3d/debug/ws` and `…/nodes/{nid}/gdb/ws` |
-| `admin` | also the owner-only endpoints: `PUT /api/system/settings`, `POST /api/images/{id}/build`, `GET /api/system/doctor` |
+| `admin` | also the owner-only endpoints: `PUT /api/system/settings`, `POST /api/images/{id}/build`, `GET /api/system/doctor`, `GET /api/system/audit`, revealing a core dump's masked value (`POST /api/gdb/cores/{core}/readers/{rid}/reveal`), and what takes a kubeconfig: adding, changing, checking or removing a cluster (`/api/k8sstates/clusters…`) and `POST /api/opsummary/capture/kubeconfig` |
 
 `dbcanvas token create` uses `write` unless `--scope` says otherwise. A token with too
 narrow a scope gets `403` naming the scope it needs.
@@ -143,7 +143,7 @@ Most endpoints take and return JSON. The catalogue marks the others:
 | Download | `…/download`, `…/export`, `…/stackfile`, `…/raw` | an attachment: `curl -OJ` |
 | Raw bytes | `POST /api/share/recordings/{rid}/chunks` | the request body is the bytes |
 | Event stream | `GET /api/notifications/stream`, `GET /api/stacks/events` | `text/event-stream`; each event's data is one JSON object |
-| WebSocket | `…/term`, `…/gdb/ws`, `/api/opdebug/ws`, `…/k3d/debug/ws`, `/api/share/sessions/{sid}/ws` | send the `Authorization` header on the handshake; there is no `?token=` parameter. Browsers use the session cookie. |
+| WebSocket | `…/term`, `…/gdb/ws`, `/api/opdebug/ws`, `…/k3d/debug/ws`, `/api/k8sstates/ws`, `/api/k8sstates/stream/ws`, `/api/share/sessions/{sid}/ws` | send the `Authorization` header on the handshake; there is no `?token=` parameter. Browsers use the session cookie. |
 
 ## Status codes
 

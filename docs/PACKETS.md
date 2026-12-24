@@ -18,8 +18,8 @@ Open it from **Diagnose › Packets** on the rail, at `#diagnose/packets`, or wi
 
 ![A finished capture, summarised, and clear about what TLS hides](screenshots/packet-inspector.png)
 
-> *A 20-second capture on a Percona Server node in which every connection is encrypted. The
-> summary says so and tells you what to do about it, instead of showing an empty query list.*
+> *An uploaded capture of directory logins to a Percona Server node, in which 4 of the 12
+> connections are encrypted. The summary says so and tells you what to do about it.*
 
 ## Supported databases
 
@@ -148,7 +148,8 @@ node involved at the same time and merges the captures.
 4. Optionally add an **Action**: a login, a statement or a command that DBCanvas runs on the
    client once every tap is listening, so the capture holds exactly one occurrence. A password
    typed here is sent only with the start request, reaches the client's tool on its standard
-   input (never its command line) and is not kept.
+   input (never its command line) and is not kept. An action that changes the cluster, such as
+   a failover, starts only once you type the name of the node it acts on.
 5. Click **Start capture**.
 
 tcpdump is installed on every node first, then all taps start within a few milliseconds of
@@ -198,12 +199,12 @@ The views:
 | **Ladder** (the default for a path) | One lifeline per host in path order, arrows between them, a row per chain that opens into its exchanges, messages and frames. Errors are marked ✕, weak links are dashed. Keys: ↑ ↓ to move, → ← to open and close, Enter to inspect, Esc to close. **Time: rows \| to scale** places rows by time, with long quiet gaps cut and marked ≈. |
 | **Waterfall** | One row per chain, its exchanges as nested bars on one time axis. |
 | **Map** | Hosts and the pairs that talked, with exchange and error counts. Click a pair to filter by it. **Play** replays the capture (1×, 10×, 100×, or step by step): pairs light up as their exchanges happen and errors flash. |
+| **Table** | The frame list, as on a one-node capture. |
 
 **Measure** between two rows of the Ladder: click one, shift-click another (or Shift+↑ ↓). The
 bar above the rows gives the time between them and the exchanges and frames in between; Esc
 clears it. Findings with the same title are grouped (*Secret in the clear ×3*) and expand to
 the list.
-| **Table** | The frame list, as on a one-node capture. |
 
 Clicking a chain opens its panel:
 
@@ -386,13 +387,17 @@ dbcanvas packets run directory-login --stack lab --from ps-02 --to ps-01 --user 
 
 `run` captures the recipe's path with its action and prints the expectations; it exits 0 when
 every one is seen, 1 when one is not and 2 when the capture could not run. `--password -`
-reads the password from standard input. `--prepare` creates the login's user and account first
+reads the password from standard input. A recipe that changes the cluster needs
+`--confirm NODE`, the name of the node it acts on. `--prepare` creates the login's user and account first
 (see [Prepare a login](#prepare-a-login)) and uses the generated password without printing it;
 `dbcanvas packets cleanup directory-login --stack lab --from ps-02 --to ps-01` removes them.
+`--tls` connects with TLS even where the recipe does not, `--include A,B` captures on those parts of
+the path instead of the recipe's (`directory`, `kdc`, `dns`, `vault`, `proxy`, `members`, `etcd`,
+`config`, `shards`), and `--seconds N` sets the capture's longest duration.
 
 ## Read the results
 
-![The decoded packet list, the inspection panel, and the server's own error log](screenshots/packet-inspector-detail.png)
+![The traffic timeline, what the capture shows, the ladder of chains, and one login through ProxySQL opened as a chain: where its time went and each exchange](screenshots/packet-inspector-detail.png)
 
 The page has five parts:
 
@@ -450,7 +455,7 @@ These apply to every engine:
 | **TCP gap** (N bytes missing) | The capture never saw bytes that the sequence numbers account for. |
 | **TCP duplicate ACK** | The peer is signalling loss. |
 | **TCP zero window** | The receiver's buffer is full. |
-| **TCP reset** | The connection was closed abruptly. |
+| **TCP reset** | The connection was closed abruptly. A reset that only ends something already explained is marked *Expected reset* and why. |
 | **Connection refused** | A SYN was answered with a reset. |
 | **Connection attempt unanswered** | Nothing ever answered a SYN. |
 | **High latency** / **Slow response** | More than 100 ms to the first response byte (50 ms for Valkey). |
@@ -529,7 +534,7 @@ written only to the server's error log. See
 
 ## PXC and MariaDB Galera
 
-![A PXC member captured on all four of its ports](screenshots/packet-inspector-galera.png)
+![A capture of a PXC member: the group communication beside the client traffic](screenshots/packet-inspector-galera.png)
 
 A capture on a Galera node covers four ports:
 
@@ -540,9 +545,19 @@ A capture on a Galera node covers four ports:
 | 4568 | IST, the incremental catch-up of a rejoining member | `Galera/IST` |
 | 4444 | SST, a full copy of the dataset from a donor | `Galera/SST` |
 
-Galera's own protocols are not decoded. You see their volume, direction and continuity,
-and for a state transfer its total size and stream format (xbstream, rsync, gzip/zstd or
-SQL text). Flagged events are **Galera IST started**, **Galera SST started** and
+Group communication on 4567 is framed and named, with the member that sent each message:
+
+| Shown as | What it is |
+| --- | --- |
+| `Write-set: conn_id 42, trx 1187, last_seen 5310, 412 bytes, source …` | a transaction replicated to the group; `conn_id` is the client's thread on the member that ran it |
+| `Flow control STOP` / `Flow control CONT — replication paused 12.3 ms by …` | a member asking the group to pause, and how long it held it |
+| `GCS LAST: applied up to seqno 5310` | how far that member has applied |
+| `Keepalive: …` | heartbeats and acknowledgements |
+
+A message that does not fit the known format is shown by size. IST and SST streams are not
+decoded: you see their direction, their total size and, for an SST, the stream format
+(xbstream, rsync, gzip/zstd or SQL text). Flagged events are **Galera flow control STOP**,
+**Galera member leaving**, **Galera IST started**, **Galera SST started** and
 **Galera SST is large** (once a transfer passes 1 MB). Retransmissions and gaps on 4567 are
 the usual cause of a cluster that keeps evicting members.
 
@@ -625,8 +640,11 @@ A capture on a Patroni node covers 5432, 8008, 2379 and 2380:
 REST calls are explained by endpoint. For example, `GET /primary → 200 OK` means this
 member is the leader. A **503** on `/primary` is normal for a replica and is not flagged.
 A **500** is flagged. etcd calls such as `/v3/lease/keepalive` and `/v3/kv/txn` are named
-and explained. An etcd **5xx** is flagged because a member that cannot reach etcd gives up
-the leader lock. HTTP/2 traffic is described by frame type only.
+and explained, with the keys and values in their JSON bodies: the race for the leader key, lease
+keepalives and the events of a watch stream. Flagged are the **leader key deleted**, a **new
+leader key**, a lease keepalive answered without a TTL (the lease is gone), and an etcd **5xx**,
+because a member that cannot reach etcd gives up the leader lock. HTTP/2 traffic is described by
+frame type only, with the gRPC method when its header shows it.
 
 ## MongoDB
 
@@ -833,9 +851,10 @@ On PostgreSQL, a server with `ssl = off` answers `SSLRequest` with `N`. Clients 
 
 ## Limits
 
-- **Captures are kept in memory only.** The newest 12, whether taken here or uploaded,
-  stay available, and all of them are lost when DBCanvas restarts. Download anything you
-  want to keep. Uploaded files are not written to disk.
+- **Kept captures:** the newest 100, up to 2 GB in all, whether taken here or uploaded; the
+  oldest go first. The newest 12 stay decoded in memory, and an older one is decoded again
+  when you open it.
+- **A flight recording** keeps up to 64 MB per node, whatever its window.
 - **Capture limits:** 3600 s, 100,000 packets and 192 MB. A capture stopped by the size
   limit says so.
 - **Upload limits:** 192 MB for a capture file and 64 MB for a server log.
@@ -845,8 +864,8 @@ On PostgreSQL, a server with `ssl = off` answers `SSLRequest` with `N`. Clients 
   outran tcpdump. The decode is still valid for what was captured.
 - **Snaplen:** a snaplen below 65535 cuts payloads short. The summary counts truncated
   frames.
-- **One protocol per capture.** If a file holds two engines' traffic, one of them is shown
-  as plain TCP.
+- **One database protocol per node or file.** If a file holds two engines' traffic, one of them
+  is shown as plain TCP. Each tap of a path capture is decoded as its own node's engine.
 - **Cut-off transfers:** a capture that ends during a large MySQL packet shows the rest as
   `[continuation] N bytes, M buffered`.
 - **Large captures:** Valkey cluster captures are mostly bus traffic, and a full resync

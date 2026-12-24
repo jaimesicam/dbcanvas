@@ -333,7 +333,8 @@ ways to get a design without drawing it: a compose spec, a YAML stack file, and 
   createdByToken?}` with status `draft|deployed|expired`.
 - Names are unique case-insensitively at both lookup and insert (`StackIDByName` `COLLATE NOCASE`,
   `stackNameTaken`); a clash answers 409 naming the existing id (`writeStackNameTaken`).
-- TTL values: `2h`, `4h`, `8h`, `24h`, `2w`, `30d` (`ttlDurations`, `validTTL`). Every stack
+- TTL values: any duration from 30m to 30d in whole minutes, such as `2h`, `6h`, `3d`, `2w`
+  (`parseTTL`, which also gives the canonical spelling: `48h` is stored as `2d`; `validTTL`). Every stack
   expires; `infinity` gets its own refusal (`ttlRefusal`). `expiresAt` = now + TTL, RFC 3339 UTC
   (`expiryFor`).
 - Create (`handleCreateStack`) body `{name, ttl, design, templateId, defaultName, labels}`:
@@ -456,7 +457,7 @@ CLI: `dbcanvas ls`, `dbcanvas down STACK` (destroy, keeps the design), `dbcanvas
     value (`composeSpec.deployed`); `cert` sets `generateCert`; `seaweedfs` with no buckets gets
     `["backups"]`; `pgbouncer` maps `mode` → `pgbPoolMode` and sets `pgbFollowPrimary`,
     `pgbAuthQuery`; `haproxy` sets `haproxySource`/`haproxyVersion`; `proxysql` sets
-    `proxySQLSource`; `ImageOnly` kinds have os, osVersion and arch cleared.
+    `proxysqlSource`; `ImageOnly` kinds have os, osVersion and arch cleared.
   - `arch` is written into the design only when given; versions are resolved for `archOr(arch)`, so
     an unpinned node follows the host it deploys on.
 - Labels and ids: a given `name`, then `name-2`, `name-3`…; else `<kind>-NN`
@@ -711,15 +712,18 @@ CLI: `dbcanvas ls`, `dbcanvas down STACK` (destroy, keeps the design), `dbcanvas
 | `psmdb-sharded` | PSMDB sharded cluster | MongoDB |
 | `valkey-cluster` | Valkey Cluster | Valkey |
 | `k3d-pxc-operator` | Kubernetes — Percona Operator for MySQL (PXC) | Kubernetes |
+| `k3d-pxc-operator-debug` | Kubernetes — PXC operator, debuggable | Kubernetes |
 | `k3d-pxc-replication` | Kubernetes — PXC operator, two clusters replicating | Kubernetes |
 | `k3d-pg-operator` | Kubernetes — Percona Operator for PostgreSQL | Kubernetes |
 | `k3d-psmdb-operator` | Kubernetes — Percona Operator for MongoDB | Kubernetes |
 | `kubeadm-pager-panic` | Kubernetes (kubeadm) + Pager Panic | Kubernetes |
 | `kubeadm-cluster-cadet` | Kubernetes (kubeadm) + Cluster Cadet | Kubernetes |
+| `kubeadm-cluster-cadet-vm` | Kubernetes (kubeadm, VM nodes) + Cluster Cadet | Kubernetes |
+| `kubeadm-cluster-cadet-cilium` | Kubernetes (kubeadm, Cilium) + Cluster Cadet | Kubernetes |
 | `aio-playground` | All-in-One playground | All in One |
 
 - Built-in rules: each has an Intranet node; node ids start `tpl-`; no `arch`; no pinned minor
-  version (majors only); every one except kubeadm + Pager Panic has a PMM monitoring its
+  version (majors only); every one except those with a kubeadm cluster has a PMM monitoring its
   databases.
 - Sanitizing (`sanitizeTemplateDesign`, `scrubTemplateTree`) walks the raw JSON tree at every depth
   (it reaches nested `aioInstances[]`): blanks secret keys `rootPassword`, `adminPassword`,
@@ -1042,15 +1046,17 @@ index on owner.
     ignore:true}]'`; `--vm-type=qemu` when the arch differs from the host; template last
     (`limaCreateArgs`). Creates are serialized (`createMu`);
   - save metadata, `limactl start --tty=false --timeout=<10m native | 30m emulated> <id>`, then
-    the preparation script (3 attempts, 3 s apart). Any failure deletes the instance.
+    the preparation script (3 attempts, 3 s apart, 12 min each: `limaBaselineAttempt`). Any failure
+    deletes the instance.
 - Preparation (`limaPrepareScript`), in order: `hostnamectl set-hostname`; the OS baseline matching
   the container images (RHEL: `ip_resolve=4`, net-tools, openldap-clients, sysstat, git,
   iproute-tc, which, hostname, sudo, percona-release, `setup pt`, `enable tools release`,
   percona-toolkit; Debian: `/usr/sbin/policy-rc.d` exiting 101, the same tools, percona-release
   for `lsb_release -sc`); SELinux mode in `/etc/selinux/config` plus `setenforce`;
   `/etc/modules-load.d/dbcanvas-netem.conf` (`sch_netem`); the Kubeadm baseline when the image is
-  `dbcanvas-kubeadm` (containerd with `SystemdCgroup = true`, `/etc/crictl.yaml`, kubelet after
-  containerd, overlay and br_netfilter, sysctls, swapoff); last, `limaBootOrder`.
+  `dbcanvas-kubeadm`, whose Ubuntu baseline leaves the database tooling out (containerd with
+  `SystemdCgroup = true`, `/etc/crictl.yaml`, kubelet after containerd, overlay and br_netfilter,
+  sysctls, swapoff); last, `limaBootOrder`.
 - `limaBootOrder`: records `/etc/dbcanvas/base-units`; adds `dbcanvas-stack-link.service`
   (oneshot, waits up to 1800 s for an IPv4 on `dbc0`); a generator
   `/etc/systemd/system-generators/dbcanvas-stack-link` adds `Wants=`/`After=` that unit to every
@@ -1063,7 +1069,8 @@ index on owner.
   `ListManaged` reports `missing` for metadata without an instance. Images, networks and volumes
   are no-ops (`ImageExists` true); `NetworkSubnet` errors; `HostArch` is this machine's arch;
   `HostResources` is zero.
-- Commands: `ssh -F <home>/<id>/ssh.config -o BatchMode=yes -o ConnectTimeout=15 lima-<id>
+- Commands: `ssh -F <home>/<id>/ssh.config -o BatchMode=yes -o ConnectTimeout=15
+  -o ControlMaster=no -o ControlPath=none -o ServerAliveInterval=15 -o ServerAliveCountMax=4 lima-<id>
   '<remote>'`, remote = `sudo [-u <user>] env 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:
   /usr/bin:/sbin:/bin' <env…> <cmd…>`, each argument shell-quoted; user `""`, `0`, `root` = root.
   Exit 255 is an ssh failure (drops the cached config); other exits are `Code`. `CopyFile` =
@@ -1087,7 +1094,9 @@ index on owner.
     (10 s); install the relay in the Intranet at `/tmp/.dbcanvas-relay` and run
     `tun dbcvm<last octet> router <ip>` through `StreamExec`; copy bytes both ways. When up: an
     `/etc/hosts` entry for the hostname, cloud-init `manage_etc_hosts: false` in
-    `/etc/cloud/cloud.cfg.d/99-dbcanvas-hosts.cfg`, and the node's netem re-applied on `dbc0`.
+    `/etc/cloud/cloud.cfg.d/99-dbcanvas-hosts.cfg`, and the node's netem re-applied on `dbc0`. The relay
+    runs the executables in `/etc/dbcanvas/tun-up.d` with `IFACE` and `IP` each time the interface comes
+    up; a Kubeadm VM's `50-kubernetes-services` routes the Service range over `dbc0`.
   - Supervision: one link per VM (`a.vmLinks`); backoff 1 s doubling to 30 s, reset after a link
     lasting over a minute; the cached ssh config dropped on each retry.
   - Join on create (`joinVM`): address, link up within 2 min, then resolver: `systemd-resolved`
@@ -1136,6 +1145,8 @@ index on owner.
 - Stop timeouts bounded only when infinite — because the link dies early in shutdown and a service
   reaching for peers would hold the VM's shutdown forever.
 - `sch_netem` loaded at boot — because Oracle Linux UEK refuses on-demand loading by tc.
+- Each command makes its own ssh connection — because an ssh that became a ControlMaster would keep the
+  command's pipes open, and the exec would never end.
 - PATH passed explicitly — because sudo's `secure_path` omits `/usr/local/bin`, where provisioning
   links tools.
 - Host key pinned and key types restricted — because the VM's ssh port is on 127.0.0.1, where
@@ -1662,7 +1673,12 @@ own container.
   4. Seed LDAP: base entry (dcObject + organization), `ou=People`, `ou=Groups`.
   5. Mail; 6. webmail; 7. Squid (sections below).
   8. named: prepend the `filter-aaaa.so` plugin (`filter-aaaa-on-v4 yes`).
-  9. Enable and restart rsyslog, slapd, squid, named, postfix, dovecot, dbcanvas-roundcube.
+  9. Simulated outside services (`dbcanvas-outside.service`): a metadata service on
+     169.254.169.254:80 and two partner gateways on 198.51.100.10 and 198.51.100.20, port 9000, on `lo`
+     with host scope. They are outside every cluster, for egress policies; a cluster routes them to the
+     Intranet when a Cluster Cadet lab needs them.
+  10. Enable and restart rsyslog, slapd, squid, named, postfix, dovecot, dbcanvas-roundcube,
+     dbcanvas-outside.
 - Deployment config: `domain, baseDN, os ("oel9"), arch, alias ("intranet"), hostname, fqdn,
   ldapAdminDN, services[], webmailPort`. Secrets: `domain, baseDN, ldapAdminDN, ldapAdminPassword,
   mailAdminUser (admin@<domain>), mailAdminPassword`.
@@ -3368,8 +3384,9 @@ Oracle's repositories.
 Node `mariadb`, replication frame `mariadbrepl`, Galera frame `mariadbgalera`, from mariadb.org.
 
 **Build**
-- Series 10.6, 10.11, 11.4 (default), 11.8, 12.3. RHEL: `MariaDB-server MariaDB-client
-  MariaDB-backup` (+ `galera-4`), repo `/etc/yum.repos.d/dbcanvas-mariadb.repo` →
+- Series 10.6, 10.11, 11.4, 11.8, 12.3, 13.0, 13.1, 13.2 (a design that names none gets 11.4,
+  `mariadbMajorOf`; the catalogue offers what is published for the OS). RHEL: `MariaDB-server
+  MariaDB-client MariaDB-backup` (+ `galera-4`), repo `/etc/yum.repos.d/dbcanvas-mariadb.repo` →
   `mirror.mariadb.org/yum/$MAJOR/rhel/$releasever/$basearch`, `dnf module disable mariadb mysql`.
   Debian: `mariadb-server mariadb-client mariadb-backup` (+ `galera-4`), key
   `/etc/apt/keyrings/dbcanvas-mariadb.pgp`, `mirror.mariadb.org/repo/$MAJOR/ubuntu $CODENAME main`.
@@ -3403,12 +3420,17 @@ Node `mariadb`, replication frame `mariadbrepl`, Galera frame `mariadbgalera`, f
   lacks it, `galera_new_cluster`, wait Synced, users, SST privileges to `cluster@localhost`.
   Joiners one at a time (`mariadbGaleraJoinScript`: no datadir init, `restart --no-block`, poll
   150 × 2 s for Synced, fail fast if the unit failed). No barrier for Galera.
+- DuckDB engine (`duckdb`, mariadb_duckdb.go): the plugin package of exactly the server's version,
+  installed after the server. The stable plugin on EL9, EL10, Debian and Ubuntu; a gamma build for one
+  release of a series, on EL8 too; none for 10.6 and 10.11 (`mariadbDuckDBIssues`). With no version named
+  the server install picks the newest release that has a plugin. `run_in_duckdb()` is off unless
+  `duckdbRunInDuckdb`.
 - No keyring, no Repository node, no LDAP/OIDC on MariaDB.
 
 **Contracts**
 - Compose kinds `mariadb` (links monitor), `mariadb-repl` (2–9, `replMode`; links monitor,
   orchestrator), `mariadb-galera` (3–9; links monitor). Ports 3306, 4567, 4568, 4444.
-- Fields `mariadbMajor` (default 11.4), `mariadbVersion`, `gtid`, `replMode`, `role`,
+- Fields `mariadbMajor`, `mariadbVersion`, `duckdb`, `duckdbRunInDuckdb`, `gtid`, `replMode`, `role`,
   `installGcacheInspector` (Galera).
 - Config `mariadbConfig`: role (standalone|primary|secondary|seed|member), mariadbMajor/Version,
   replMode, gtid, gtidDomainId, readOnly, sourceHost, clusterAddress, sstMethod, ports [3306],
@@ -3419,6 +3441,8 @@ Node `mariadb`, replication frame `mariadbrepl`, Galera frame `mariadbgalera`, f
   and directory order makes the drop-in win.
 - Option values quoted (`mariadbOptQuote`) — because `#` mid-line starts a comment and node
   passwords contain `#`.
+- `run_in_duckdb()` off although the package turns it on — because it gives any SUPER account DuckDB's
+  file and network access.
 - GTID domain from the label — shared inside a topology, distinct between clusters, non-zero, stable
   across deploys.
 - Galera joiners sequential — because a donor serves one SST at a time and parallel joins wedge it
@@ -3441,7 +3465,8 @@ Node `mariadb`, replication frame `mariadbrepl`, Galera frame `mariadbgalera`, f
 `TestMariaDBBaselineStopsSlaveBeforeResettingGTID`, `TestMariaDBDatadirInitGuardsOnPrivilegeStore`,
 `TestMariaDBPackagesAndPaths`, `TestMariaDBScriptsSurviveARedeploy`,
 `TestMariaDBReadOnlyDropInHasSectionHeader`, `TestMariaDBGrantsIncludeSlaveMonitor`,
-`TestMariaDBBaselinesDropAnonymousUsers`, `TestMariaDBOrchestratorGrantCoversEveryProbe`).
+`TestMariaDBBaselinesDropAnonymousUsers`, `TestMariaDBOrchestratorGrantCoversEveryProbe`);
+`mariadb_duckdb_test.go` (`TestMariaDBDuckDBIssues`, `TestMariaDBDuckDBScripts`).
 
 ### Percona XtraDB Cluster
 
@@ -4400,9 +4425,9 @@ each PostgreSQL topology does for cluster operations and joins.
   `perfsim`. Node/frame types `pg`, `patroni`, `repmgr`, `pgstream`, `spock`, `pgbouncer`.
 - Design fields: `pgMajor`, `pgVersion`, `distribution`, `pgHostAuth`, `pgQuerySource`,
   `pgVector`, `pgAudit`, `pgAuditLog`, `pgSetUser`, `pgbenchScale`, `pgTdeWal`, `enableVault`,
-  `openBaoNodeId`, `usePgBackRest`, `useBarman`, `seaweedfsNodeId`, `seaweedfsBucket`,
+  `openbaoNodeId`, `usePgBackRest`, `useBarman`, `seaweedfsNodeId`, `seaweedfsBucket`,
   `generateCert`, `certTtlValue/Unit`, `pmmNodeId`, `useProxy`, `exportEnabled`/`exportHostPort`,
-  `ldapAuth`, `kerberosAuth`, `enableOidc`; frame only `pgSyncStandbys`, `pgSyncCommit`,
+  `ldapAuth`, `kerberosAuth`, `enableOIDC`; frame only `pgSyncStandbys`, `pgSyncCommit`,
   `pgNoSlots`, `disablePgRewind`, `enableRoleChangeCallback`.
 - Env `POSTGRES_PASSWORD`, `REPL_PASSWORD`, `PMM_PASSWORD`, `DOMAIN`, `SPOCK_REF`.
 
@@ -5395,7 +5420,7 @@ Sentinel.
 - Start (`valkeyStartScript`): under amd64 emulation on an arm64 host a drop-in clears
   `MemoryDenyWriteExecute`, `SystemCallFilter`, `SystemCallArchitectures` and sets
   `Restart=always`; enable, restart, check active; wait for an authenticated PING (30 s).
-- Password: node/frame `rootPassword`, else `VALKEY_PASSWORD`; stored as secret `password`.
+- Password: `VALKEY_PASSWORD`; stored as secret `password`, and PMM's as `pmmUserPassword`.
 - LDAP only on Oracle Linux (Debian has no `percona-valkey-ldap`; logged as skipped).
 - Cluster frame (`valkeycluster`, `valkeyMode` ""): members by label, parallel start, then
   `valkey-cli --cluster create <fqdn:6379…> --cluster-replicas <valkeyReplicas> --cluster-yes` from
@@ -5421,7 +5446,7 @@ Sentinel.
 - Types `valkey`, `valkeycluster`; compose kinds `valkey`, `valkey-cluster` (scalar `replicas`),
   `valkey-sentinel`.
 - Fields `valkeyVersion`, `valkeyReplicas`, `valkeyMode` (`""`|`sentinel`), `useLdap`,
-  `rootPassword`, `pmmNodeId`, `exportEnabled`, `exportHostPort`, `useProxy`,
+  `pmmNodeId`, `exportEnabled`, `exportHostPort`, `useProxy`,
   `installRevalSummary` (node, or frame for every member; installed by `reconcileDBFileTools`
   once the server is running, dbfiletools.go).
 - Config `valkeyConfig` (image, role standalone|cluster|primary|replica, hostname, fqdn,
@@ -5891,6 +5916,39 @@ folder's disk (`statfs`). It starts no probes.
 
 **Check** — stacksoverview_test.go (`TestLoadSeries`, `TestStacksOverviewEndpoint`).
 
+### Stack passwords
+
+**Build**
+- Every account of one stack in one list (stackpasswords.go): the stack page's Passwords panel
+  (`StackPasswords.jsx`) and `dbcanvas passwords STACK [NODE] [--all]`.
+- Ordinary nodes (stackpasswords_nodes.go) come from `Deployment.Secrets`: what the node was built with,
+  whatever the settings say now. What an older deployment did not record is worked out as the provisioner
+  did, and says so.
+- Kubernetes clusters (stackpasswords_k8s.go) are asked one request each, reading the operators' Secrets
+  live; nothing read is stored.
+- Each account has what it is for, a sign-in command that asks for the password, or a link. Accounts only
+  DBCanvas or an operator uses are `internal` and shown with "all".
+
+**Contracts** — `GET /api/stacks/{id}/passwords`, `GET /api/stacks/{id}/passwords/clusters/{fid}` →
+`{groups[{type, nodeIds, nodes, frameId, state, note, accounts[{user, password, use, internal, initial,
+from, command, link}]}]}`.
+
+**Decisions**
+- A cluster is a request of its own — because one that is slow or stopped must not hold up the rest.
+- Kubernetes passwords are never kept — because operators change them, and a copy goes stale unnoticed.
+
+**Pitfalls**
+- No key above `password` in the answer may name a credential: `scrubJSON` would mask everything below it
+  for guests.
+- kubectl's output holds passwords on its error path too; never log or answer its text.
+- A new node type or a new secret of one needs its accounts here.
+
+**Check** — stackpasswords_nodes_test.go (`TestStackNodePasswordsKnowsEveryNodeType`,
+`TestStackNodePasswordsCoversEverySecret`, `TestStackNodePasswordsHiddenFromGuests`, …);
+stackpasswords_k8s_test.go (`TestStackClusterPasswordsPerOperator`,
+`TestStackClusterPasswordsFailuresKeepSecretsOut`, …); smoke 'passwords: what a search lists, the copied
+text, the terminal command'.
+
 ### Activity and deep instrumentation
 
 **Build**
@@ -5958,6 +6016,8 @@ and drive when given control; the host can record.
   cookie (HttpOnly, SameSite=Strict, Secure on TLS, expiring with the session) and notifies
   `share.lobby`. `GET …/status` (waiting | admitted | denied | removed | left | ended);
   `POST …/leave`.
+- Add time: `POST /api/share/sessions/{sid}/extend {minutes}` by the host; the time left is never more
+  than `maxGuestMinutes`, more is cut to that, and a session that already has it is refused.
 - Host only: admit or deny (waiting), remove (drops sockets and control), mute, draw on/off per
   guest and for all, give or take control `{to: guestId|"host"}`, mirror on/off, end, new link,
   transcript, recordings.
@@ -6003,7 +6063,7 @@ and drive when given control; the host can record.
   (`shareDriverGrace`). Expiry warnings at 10 and 2 min; the hub ends the session at expiry; a
   reaper (every minute) ends hub-less expired sessions, purges ended sessions past
   `sessionRetentionDays` hourly (default 90, 0 = forever, max 3650), and runs recording upkeep.
-- Mirror: the driver's browser records its page with rrweb (`session/mirrorRecord.js`, blocking
+- Mirror: the driver's browser records its page with rrweb (`session/Mirror.jsx`, blocking
   host-only pages and masking secrets when Hide secrets is on); the hub relays only the driver's
   batches (≤ 16 MiB) and keeps nothing; late viewers ask for a resync (sent to the driver at most
   once a second); viewers replay read-only (`session/Mirror.jsx`).
@@ -6044,7 +6104,7 @@ not once at connect.
 
 **Check** — share_test.go (`TestGuestNeedsTheHostsAdmit`, `TestWatcherReadsButNeverWrites`,
 `TestDriverWritesAndIsAudited`, `TestSomeThingsNoGuestReaches`, `TestExpiryIsTheServersClock`,
-`TestHiddenSecretsNeverReachAGuest`, `TestAWatcherCanLeave`,
+`TestHiddenSecretsNeverReachAGuest`, `TestHostAddsTime`, `TestAWatcherCanLeave`,
 `TestADriverWhoDropsLosesControlAfterTheGrace`, `TestRetentionSettingSurvivesAPartialSave`, …);
 sharedraw_test.go (`TestOnlyTheHostErasesOthers`, …); sharemirror_test.go
 (`TestOnlyTheDriversScreenIsMirrored`, …); sharerecord_test.go (`TestWebMDurationIsWritten`,
@@ -6215,8 +6275,11 @@ bighole_ref_test.go `TestBigHoleRefIsPinnedEverywhere`.
 - A running node is redeployed only when the plan has instances not yet Ready
   (`aioNeedsRedeploy`); removed instances keep running; a newly exported port on a reused container
   needs a destroy and redeploy.
-- Credentials: MySQL instances share the node passwords (`mysqlFamilySecrets`); PG, Mongo and
-  Valkey honour a per-instance `rootPassword`; MySQL datadirs use `--initialize-insecure`; admin
+- Credentials: one set per node (`aioSecrets`, `aio_secrets.go`), from the node passwords, recorded
+  in the deployment and passed to every provisioner; it lasts as long as the container, so an added
+  instance gets the same (`aioKeptSecrets`). Keys: MySQL's (`pxcSecrets`) plus `pgSuperUser/Password`,
+  `pgReplUser/Password`, `mongoAdminUser/Password`, `valkeyPassword`; absent on nodes deployed by
+  older versions, whose readers use the settings. MySQL datadirs use `--initialize-insecure`; admin
   SQL over the instance socket. GR members use `group_replication_start_on_boot=OFF` and an
   executable `<inst>.poststart` run by aioctl after start; Galera members are ordered after their
   predecessor (`aioGaleraPredecessor`). Patroni's etcd runs per member and starts with
@@ -6250,7 +6313,7 @@ bighole_ref_test.go `TestBigHoleRefIsPinnedEverywhere`.
 
 **Contracts**
 - Design `type: "aio"`, `aioInstances[]` of `{id, kind, name, members, distribution,
-  rootPassword, generateCert, certTtlValue, certTtlUnit, exportEnabled, exportHostPort, pmmNodeId,
+  generateCert, certTtlValue, certTtlUnit, exportEnabled, exportHostPort, pmmNodeId,
   orchestratorRef ("<nodeId>" | "inst:<instanceId>"), openbaoNodeId, keycloakNodeId,
   seaweedfsNodeId, seaweedfsBucket, ldapAuth, ldapDirNodeId, backendInstanceId, enableVault, gtid,
   replMode, pgMajor, pgVersion, usePgBackRest, useBarman, psmdbSetup, enablePBM, enableOIDC,
@@ -6439,7 +6502,7 @@ build belong to the engine and catalogue areas; only what is Kubernetes-specific
 **Build**
 - Frame type `kubeadm`, 1–4 members (default 3); the first by label is the control plane. Members
   take the usual node size options and may run as VMs.
-- Validation: stage ready|initialized|prepared; CNI calico|flannel; version in `kubernetes:` with
+- Validation: stage ready|initialized|prepared; CNI calico|flannel|cilium; version in `kubernetes:` with
   minor ≥ 31 (v1beta4 config); < 2 GB memory warns; a 1-CPU control plane is an error; the image
   must exist; `K8S_PLATFORM` must be native (`kubeadmEmulationIssue`).
 - Deploy (`kubeadmProvision`): wait for the Intranet; fail when the stack subnet overlaps pod CIDR
@@ -6456,9 +6519,10 @@ build belong to the engine and catalogue areas; only what is Kubernetes-specific
     workers join in parallel with `kubeadm token create --print-join-command` (skipped when
     kubelet.conf exists). Stage `initialized` stops here.
   - Phase 4: Calico `v3.33.0` (CRDs and tigera-operator server-side, pod CIDR,
-    `nodeAddressAutodetectionV4: kubernetes: NodeInternalIP`, VXLAN when any member is a VM) or
-    Flannel `v0.28.10` (`--iface-can-reach=<Intranet IP>`); one node removes the control-plane
-    taint; wait ≤ 10 min for nodes Ready and CoreDNS.
+    `nodeAddressAutodetectionV4: kubernetes: NodeInternalIP`, VXLAN when any member is a VM),
+    Flannel `v0.28.10` (`--iface-can-reach=<Intranet IP>`) or Cilium `1.19.4` (installed with its CLI
+    `v0.20.3`: VXLAN tunnel, kube-proxy kept, `policyCIDRMatchMode=nodes`); one node removes the
+    control-plane taint; wait ≤ 10 min for nodes Ready and CoreDNS.
 - Every script opens with `kubeadmCgroupFix` (re-establishes cgroup v2 delegation). New members of
   a running frame (`joinKubeadmFrame`) are built as workers and joined; the CNI is not reinstalled.
 - `k8sFrameAndServer` resolves a K3D or Kubeadm frame to its running server; Kubeadm frames count
@@ -6466,8 +6530,9 @@ build belong to the engine and catalogue areas; only what is Kubernetes-specific
 
 **Contracts**
 - Design `kubeadmVersion` ("" = newest), `kubeadmStage` ("" = ready), `kubeadmCni` ("" = calico);
-  edge `directional` kubeadm→pagerpanic. Member config `kubeadmConfig`: image, hostname, fqdn, ip,
-  role, cluster, version, stage, cni, controlPlane, podCidr, serviceCidr, configFile.
+  edge `directional` kubeadm→pagerpanic and kubeadm→clustercadet. Member config `kubeadmConfig`:
+  image, hostname, fqdn, ip, role, cluster, version, stage, cni, controlPlane, podCidr, serviceCidr,
+  configFile.
 - `/root/kubeadm-config.yaml`: advertiseAddress, bindPort 6443, containerd socket;
   controlPlaneEndpoint `<cp fqdn>:6443`, certSANs, subnets; kubelet cgroupDriver systemd,
   `failSwapOn: false`, `resolvConf: /etc/kubernetes/resolv.conf`; kube-proxy
@@ -6558,7 +6623,8 @@ release's own `cr.yaml`.
   it readable in `/root`. Blocks are inserted, not uncommented — because shipped examples carry
   cloud-specific keys.
 - Anti-affinity `none`, requests commented out — because 1–3 nodes cannot place one pod per node
-  or admit the shipped requests.
+  or admit the shipped requests. Percona Server for MySQL 1.3.0 keeps a small CPU and memory request
+  (`psMySQLCPU`, `psOptions.MySQLMemory`) — because its `autoConfig` is refused without one.
 - `secrets.yaml` before `cr.yaml` — because the operator reads it once when creating users.
 - Per-tier Service types — because database pods stay in-cluster while the front door takes an
   address; a ClusterIP replication source would be unreachable, so it is overridden.
@@ -7278,25 +7344,33 @@ wait for it before dropping; never touch a sync applied by hand.
 ### Cluster dumps and Operator Summary
 
 **Build**
-- Capture (`runK8sCollect`): a helper container `helperName("k8scollect", …)` from
-  `k8sCollectorImage()` on the stack network (`sleep 1200`, removed on every path with a
-  non-cancellable context); kubeconfig written by exec to `/capture/kubeconfig.yaml`; `cd /capture
-  && pt-k8s-debug-collector --kubeconfig … --resource $RESOURCE`; the newest
-  `cluster-dump*.tar.gz` renamed to `cluster-dump.tar.gz`, checked non-empty, read back.
-  `k8sCollectResource`: pxc, ps, psmdb as is; pg → `pgv2`; others → `none`.
-- `keepK8sDump` stores `<dir(DB_PATH)>/k8sdumps/clusterdump-<cluster>-<stamp>.tar.gz` and a
-  `k8s_dumps` row. Dumps outlive their stack. Async capture under
-  `captureKey(stack, frame, "k8scollect")`, 20-minute timeout; status falls back to `done` when a
-  kept dump exists.
+- Capture (`opscapture.go`; endpoints in `opscaptureapi.go`): a helper container
+  `helperName("k8scollect", …)` from `k8sCollectorImage()` beside the cluster, removed on every path;
+  kubeconfig written by exec to `/capture/kubeconfig.yaml`; `pt-k8s-debug-collector` with double-dash
+  flags; whichever `cluster-dump*` archive appeared is read back. The cluster is a K3D or Kubeadm one of
+  a stack, one added to Kubernetes States, or any other by a kubeconfig used once and never stored.
+  `k8sCollectResource`: pxc, ps, psmdb as is; pg → `pgv2`; others → `none`. 20-minute timeout.
+- On its way to disk the archive is copied member by member (`opscapturetrim.go`), leaving out what the
+  options exclude. On clusters DBCanvas runs, `dbcanvas-extra/` is added (`opscaptureextra.go`): logs of
+  containers that ended, Services with endpoints, field managers, volume use, names of Secret keys. What
+  cannot be read there is a warning, never a failed capture.
+- Kept in `<dir(DB_PATH)>/k8sdumps` with a `k8s_dumps` row and what is said about it in `k8s_dump_about`
+  (`opsarchive_keep.go`); it outlives its stack. A deleted one is in the trash for 24 h; retention by age
+  or total size, with "keep for good" exempt. Uploads are kept the same way (8 GiB each, 50 GiB
+  together); the same file opens the capture it already is.
+- Captures by themselves: `opswhen.go` (a cluster leaves ready, a pod restarts, a backup fails; one
+  capture, then 30 min of rest) and `opsseries.go` (every N minutes, at most 300 over 7 days).
 - Image `dbcanvas-k8scollector:debian-12-<arch>-<imageRelease()>`: percona-toolkit
   `v${TOOLKIT_VERSION}` (3.7.2) cross-compiled on `$BUILDPLATFORM` (`pt-k8s-debug-collector`,
   `pt-mongodb-summary`) plus `pt-mysql-summary`, on `debian:12-slim` with mysql and postgresql
   clients and kubectl `v1.34.1`; a build step checks `--version`. `make k8scollector-image`, part
   of `make images`, in extraimages.go and scripts/registry.sh.
-- `readOpArchive`: regular files, ≤ 4 GiB uncompressed, paths cleaned and cut after
-  `cluster-dump/`; empty or non-gzip input is an error. `parseOpDump` builds nodes, workloads,
-  pods (`podProblem`: waiting reason other than ContainerCreating/PodInitializing, OOMKilled,
-  `Error`, `Restarting`, not Ready, Pending with reason; plus a 12-line log tail), CRs with
+- `readOpArchive`: read as a stream (`opsarchive.go`), regular files, ≤ 256 GiB uncompressed, paths
+  cleaned and cut after `cluster-dump/`; empty or non-gzip input is an error. YAML is kept whole, up to a
+  budget; logs share 56 MiB in memory, the largest as their first and last lines, with what was left out
+  on disk in compressed blocks so that the file viewer shows any line. `parseOpDump` builds nodes,
+  workloads, pods (`podProblem`: waiting reason other than ContainerCreating/PodInitializing,
+  OOMKilled, `Error`, `Restarting`, not Ready, Pending with reason; plus a 12-line log tail), CRs with
   components (`crComponentsFrom`: one object or a map) and secret references, grouped operator
   error lines (top 25), images, certificates, a secrets reference graph (never values), backups,
   storage, deployment identity from the operator image, Galera state, pod summaries, backup logs
@@ -7313,11 +7387,30 @@ wait for it before dropping; never touch a sync applied by hand.
   blocked PDBs, stuck rollouts, a capture taken while pods were starting (warning); running
   backups, seqno -1, collector errors, missing server logs (note). Verdicts: nodes, workloads,
   pods, backups, certs, operator.
-- UI: the panel's Diagnostics tab (`K8sCollectorCard`) starts a capture, polls 3 s, and lists kept
-  captures with Download and Operator Summary (handoff `op.dump`). Page `OperatorSummary`
-  (`#diagnose/k8s-dump`, "Cluster dump") uploads or picks a kept capture and renders cards for
-  every model part; Logs opens Log Summary (handoff `ls.bundle`). `opSummaryApi.js` uses raw
-  `fetch` with FormData.
+- One capture opened (`opscore.go`: `opsCase`): the files, the objects with the line each begins at, and
+  their graph. Every part reads it, and every text that leaves goes through a mask that keeps line
+  numbers.
+- Problems (`opsproblem*.go`): one cause with everything that follows from it, made from the findings
+  (`opsfinding.go`): a chain whose steps are recorded, inferred by a named rule or missing; evidence by
+  file and line; what to do, what else fits, what would settle it. `opsaccount.go` writes the paragraph
+  and the seven checks.
+- The other parts: the databases' own view per engine laid beside Kubernetes' (`opsdb*.go`,
+  `opsjoin.go`); configuration rules and the support matrix (`opslint*.go`, `opsmatrix.yaml` written by
+  `scripts/opsmatrix.py`); needed permissions (`opsrbac.go`); certificates and Secrets by name
+  (`opssecurity.go`); schedules, recovery points and restores (`opsbackup*.go`); everything with a time
+  on one clock (`opstime*.go`); the operator's messages and passes (`opsoperator*.go`); known issues
+  (`opsknown.yaml`); search (`opssearch.go`).
+- Two captures (`opscompare.go`): problems new, still there and gone, and the earliest change. Is it
+  still true (`opsstill*.go`): each problem's question asked of the running cluster, or as a read-only
+  script whose output is pasted back. Deploy a copy (`opscopy.go`): a stack file for a K3D cluster with
+  the captured resource, every change listed; `opsmake.go` brings a problem about, only on a cluster
+  recorded as such a copy.
+- Out: case note, report as Markdown, PDF or JSON (`opsnote.go`, `opsreport.go`, `opspdf.go`), evidence
+  in an investigation (`opsevidence.go`).
+- UI: the panel's Diagnostics tab (`K8sCollectorCard`) starts a capture and lists kept ones with
+  Download and Operator Summary (handoff `op.dump`). Page `OperatorSummary` (`#diagnose/k8s-dump`,
+  `pages/opsum/`): tabs Overview, Timeline, Objects, Database, Operator, Backups, Security,
+  Configuration, Files. CLI `dbcanvas opsummary`, which reads a file with no service running.
 
 **Contracts**
 - Table `k8s_dumps(id, stack_id, frame_id, cluster, operator, captured_at, size_bytes, note,
@@ -7326,11 +7419,13 @@ wait for it before dropping; never touch a sync applied by hand.
   name}`.
 - `GET|POST …/k3d/collect`, `GET …/k3d/collect/dumps`, `GET /api/k8sdumps/{did}/download`,
   `DELETE /api/k8sdumps/{did}`; `GET /api/opsummary/dumps`, `POST /api/opsummary/dumps/{did}`,
-  `POST /api/opsummary/upload` (96 MiB in memory, 1 GiB read cap), `POST …/k3d/opsummary`.
-- Model: `{source, capturedAt, kubernetes, collector, deployment{…}, images, secrets, backups,
-  certs, storage, galera, podSummaries, backupLogs, schedules, config, rollouts, budgets, rbac,
-  nodes, namespaces, workloads, pods, crs, operators, findings, verdicts, logs{sources, events,
-  findings, worst, bundleId}, collectorErrors, available{…}}`.
+  `POST /api/opsummary/upload`, `POST …/k3d/opsummary`; the tabs' `/api/opsummary/…` reads take the
+  capture as `src`: [docs/API_REFERENCE.md](docs/API_REFERENCE.md). What `dbcanvas opsummary read --json`
+  and `GET /api/opsummary/read` print is in `opstypes.go`.
+- Model of `opsummary.go`: `{source, capturedAt, kubernetes, collector, deployment{…}, images,
+  secrets, backups, certs, storage, galera, podSummaries, backupLogs, schedules, config, rollouts,
+  budgets, rbac, nodes, namespaces, workloads, pods, crs, operators, findings, verdicts,
+  logs{sources, events, findings, worst, bundleId}, collectorErrors, available{…}}`.
 
 **Decisions**
 - The collector runs in its own container — because rancher/k3s is busybox and the per-pod
@@ -7342,7 +7437,9 @@ wait for it before dropping; never touch a sync applied by hand.
 - Logs go through Log Summary's builder — so every log rule applies to a dump.
 - Running-and-Ready pods with restarts are still reported, and a Running backup with failing pods
   is critical — because captures land between restarts and the CR can stay Running.
-- The read cap sits below the uncompressed cap — so a cap hit reads as a size error.
+- A problem, not a list of alerts — because one member killed for memory otherwise reads as five.
+- What the capture lacks is said, with what that costs — because silence reads as health.
+- Nothing is ever run on the captured cluster except a capture and reads — advice is a command to copy.
 
 **Pitfalls**
 - Single-dash flags break on 3.7; `--resource pg` gives an empty CR file.
@@ -7354,6 +7451,9 @@ wait for it before dropping; never touch a sync applied by hand.
 **Check** — k8sdiag_test.go (`TestK8sCollectResource`, `TestK8sDumpStoreRoundTrip`);
 opsummary_test.go over `app/testdata/cluster-dump*.tar.gz` (`TestOpSummaryReadsARealArchive`,
 `TestOpSummaryReadsNestedCRComponents`, `TestOpSummaryRegistersLogsForAnUpload`, …);
+opscapture_test.go `TestOpsCaptureCommand`; opsarchive_test.go `TestOpsArchiveKeepsBothEnds`;
+`TestOpsAccountReal`, `TestOpsProblemDump`, `TestOpsCompareLab`, `TestOpsStillScript`,
+`TestOpsLintMatrixData`, `TestOpsCopyFixtures`, `TestOpsWhen`;
 `make k8scollector-image`; smoke 'operator summary: …'.
 
 ### Kubernetes States
@@ -7410,7 +7510,8 @@ opsummary_test.go over `app/testdata/cluster-dump*.tar.gz` (`TestOpSummaryReadsA
 
 ### Operator Debugger
 
-Runs a Percona operator under Delve and drives it over DAP from a page in DBCanvas.
+Watches an operator from outside, and runs a Percona operator under Delve to trace, stop and read it from
+a page in DBCanvas. User guide: [docs/OPERATOR_DEBUGGER.md](docs/OPERATOR_DEBUGGER.md).
 
 **Build**
 - `k3dDebugOn(f)` = `k3dDebug` and an operator in `k3dDebugProfiles` (others: designer warning, no
@@ -7445,40 +7546,51 @@ Runs a Percona operator under Delve and drives it over DAP from a page in DBCanv
   patch of the template under Recreate, rollout, strategy and replicas, files.
 - Watchdog (10 s): no ESTABLISHED socket on port `9C40` and the operator in state `t` → pipe
   `clearall`, `exit -c`, `n` into `dlv connect 127.0.0.1:40000`.
-- DAP client (k3ddap.go): Content-Length framing, `seq`/`request_seq`, events from the read loop,
-  32 MiB frames, 30 s default per call; initialize (clientID `dbcanvas`), attach `{mode: remote}`,
-  breakpoints, threads, stack, scopes, variables, evaluate (context `variables`), setVariable,
-  stepping, disconnect without terminating. The app dials the first node `InternalIP` (`k3dNodeIP`)
-  on the NodePort through `stackDial`; the host port is for IDEs.
-- Session (k3ddebugsess.go), one per frame for every viewer (detached | attaching | running |
-  stopped): attach (2 min, detached from the request) re-arms breakpoints, sends
-  configurationDone and `continue`; an event pump on its own goroutine maps stops to repo paths
-  and arms an idle guard (default 5 min) that resumes a forgotten stop; breakpoints kept per file
-  and resent whole as `<buildDir>/<rel>`; non-pause commands need a stop; calls in `evaluate` only
-  with `allowCalls`; `setVariable` logged as warn. Subscribers get 200 log lines and the state; a
-  slow one is dropped; the last leaving tears down at once when stopped, after 20 s when running.
-  Teardown clears breakpoints, continues, disconnects. `k3dDebugForget` runs on stack destroy.
-- API (k3ddebugapi.go): targets across stacks (with quick-breakpoint presets and a start file per
-  operator); source listing and reading from `operatorSrc` on the node (never cached;
-  `k3dDebugCleanRel`); reconcile by annotating the CR `dbcanvas-debug=<unix>`; a WebSocket carrying
-  `attach`, `detach`, `continue|pause|next|stepIn|stepOut`, `breakpoint`, `fnbreakpoint`,
-  `clearBreakpoints`, `scopes`, `variables`, `evaluate`, `setVariable`, `allowCalls`, `idle`,
-  `reconcile`, `state` (id 0 = no reply); the server pushes `state` and `log`.
-- Page `OperatorDebugger` (`#diagnose/k8s-debugger`): target picker (handoff
-  `dbcanvas.debugTarget`), reconnect after 1.5 s, source with gutter breakpoints, call stack,
-  variables, watches, event log, Attach/Detach, Force a reconcile, stepping, maximisable panels
-  (`DebugPanel.jsx`). The cluster panel shows "Open debugger", a VS Code `launch.json` (attach,
-  remote, 127.0.0.1:<debugPort>, substitutePath → `debugBuildDir`) and `go.toolsEnvVars`.
+- The unit is the pass: one run of one controller's `Reconcile` for one object (opdtypes.go). Three
+  levels, and a snapshot:
+  - Watch (opdwatch*.go) touches nothing: the operator's `/metrics` every second, its log grouped by
+    `reconcileID`, and the journal of the Kubernetes States watcher are put together into passes, with
+    why each ran marked read or inferred. It stops 2 min after the last reader.
+  - Trace (opdtrace*.go): ready-made groups of markers (steps, API writes, database, exec; reads off at
+    first). A hit notes the time and the values named; YAML, diffs and sentences are made after the
+    operator runs again. The budget (opdtracebudget.go) takes the busiest markers off when they hold the
+    operator for more than 10 % of five minutes or are hit over 500 times a second.
+  - Step (opdsess.go, opdsessval.go, opdsesswatch.go): stops, stepping, values, edits, stop when a value
+    changes.
+  - Snapshot (opdsnap*.go): one pause, what every goroutine is for and waits on.
+- Delve client (opdebugrpc.go): JSON-RPC, API version 2, on the port DAP would use. The app dials the
+  first node `InternalIP` (`k3dNodeIP`) on the NodePort through `stackDial`; the host port is for IDEs.
+- Session (opdsess.go), one per operator for every viewer: one goroutine, `loop`, owns the execution and
+  is the only one that lets the operator run; everything else asks it through `with()`. A stop nobody
+  touches ends after 5 min; the last viewer leaving takes the markers out and lets it run, at once when
+  stopped, after 20 s when running. One person drives, another can take over. A stop longer than a minute
+  is written to the stack's Activity.
+- Values (opdval*.go): times, quantities, errors and Kubernetes objects as they are written; masked by
+  name and by type until revealed, which is logged; compared with the stop before and with the cluster.
+- Source (opdsrc*.go): one release parsed with `go/parser`, without a type checker; what cannot be known
+  from the text is marked approximate. Also from a log line to the statement that wrote it. The map
+  (opdmap.go) lists each controller's steps by hand, with those the source adds.
+- Make it reconcile (opddo*.go): each action worked out into the exact kubectl lines, shown, then run.
+  Recipes (opdrecipes.go, opdrecipejudge.go): a question with its markers, what sets it off and what to
+  expect.
+- Kept (opdkeep*.go): traced passes in `<data>/opdebug/<source>/passes-*.jsonl.gz`, masked, 200 MB and 14
+  days per operator; what a person keeps stays; reports as Markdown; evidence in an investigation.
+- API: `/api/opdebug/…` (opdapi.go and the parts' files); the socket needs a write token, what only
+  watches is plain GET. k3ddebugapi.go still answers the cluster panel's targets, source and reconcile.
+- Page `OperatorDebugger` (`#diagnose/k8s-debugger`, `pages/opdebug/`): tabs Passes, Step, Goroutines,
+  Effects, Recipes and By hand. The cluster panel shows "Open debugger", a VS Code `launch.json` (attach,
+  remote, 127.0.0.1:<debugPort>, substitutePath → `debugBuildDir`) and `go.toolsEnvVars`. CLI
+  `dbcanvas operator`.
 
 **Contracts**
 - Design `k3dDebug`, `k3dDebugPort`, `k3dDebugNoPublish`; `k3dConfig` `debugPort`,
   `debugNodePort`, `debugBuildDir`, `debugGoarch`, `debugStatus`.
 - `GET /api/k3d/debug/targets`; `GET …/k3d/debug/sources`; `GET …/k3d/debug/source?path=` →
   `{path, buildPath, content}`; `GET …/k3d/debug/ws`; `POST …/k3d/debug/reconcile`. A WebSocket
-  outside the share group needs write scope.
-- State `{status, reason, detail, threadId, frames[{id, name, file, line, hasSource}],
-  breakpoints[], functions[], allowCalls, idleSeconds, subscribers, target}`; log line `{at, kind,
-  text}`. Env `DLV_VERSION`, `CONTAINER_BIND_IP`.
+  outside the share group needs write scope. `GET /api/opdebug/ws?src=live:<stack>/<frame>|kc:<id>`.
+- State `opdState{status, level, reason, detail, stop, stops[], markers[], groups, trace, idleSeconds,
+  stoppedMs, allowCalls, stopOnPanic, stopOnError, queues[], halted[], viewers[], driver, target,
+  version, …}`. Env `DLV_VERSION`, `CONTAINER_BIND_IP`.
 
 **Decisions**
 - Rebuild unoptimised from the release source — because the release binary is optimised and
@@ -7493,10 +7605,11 @@ Runs a Percona operator under Delve and drives it over DAP from a page in DBCanv
 - Probes nulled, limits raised, rootfs writable, process namespace shared — so a halted pod is not
   killed, Delve has room and /tmp, and the watchdog sees process state. The watchdog clears before
   resuming — so it does not re-hit the breakpoint.
-- DAP, not JSON-RPC — because RPC breakpoints block while the target runs; one session per frame —
-  because Delve serves one DAP client; attach ends with `continue` — because a halted operator
-  reconciles nothing; context `variables` — because other contexts truncate; calls opt-in —
-  because they run code in the operator.
+- Delve's JSON-RPC, not DAP — because DAP answers a logpoint with a line of text, lists goroutines
+  without what they wait for, and cannot load a value to a chosen depth in one request. One owner of the
+  execution — because Delve serves one blocking command at a time and answers nothing else meanwhile.
+- Watch first — because a stopped operator is not the operator somebody wanted to look at.
+- Function calls opt-in — because they run code in the operator.
 - Source read from the node's unpacked tarball — so lines match the running binary.
 
 **Pitfalls**
@@ -7506,16 +7619,18 @@ Runs a Percona operator under Delve and drives it over DAP from a page in DBCanv
   CGO; the tar's top entry must match `/opt/dbcanvas-debug`; busybox has no bash or `find -printf`.
 - `kubectl logs deployment/…` may pick the old pod; read the newest with `--limit-bytes`.
 - `/proc/net/tcp` ports are upper-case hex.
-- Never disconnect with `terminateDebuggee: true`.
-- Work off the read loop or it deadlocks; ignore `terminated` from an old client; attach must not
-  use the request's context; `setVariable` needs an `evaluateName`.
-- The page stamps the open file with its target; presets are package-qualified.
+- Never let a second goroutine send a command to Delve: it blocks until the operator stops.
+- Do as little as possible at a hit, because every thread stands still; keep the order in one worker.
+- On arm64 a watched value halts the thread before the write; run the instruction, then compare.
+- Attaching must not use the request's context.
 
 **Check** — k3ddebug_test.go (`TestK3DDebugPatchJSON`, `TestK3DDebugLeaderElectFlag`,
-`TestK3DDebugPortHexMatchesListener`, …); k3ddebugsess_test.go
-(`TestSessionTeardownClearsThenResumes`, `TestSessionReattachRearmsBreakpoints`,
-`TestSessionIdleStopResumesItself`, …); k3ddebugapi_test.go (`TestDebugResolveTarget`,
-`TestDebugRunDispatch`, …); opt-in live tests (`DELVE_IT`, `DBCANVAS_IT`).
+`TestK3DDebugPortHexMatchesListener`, …); k3ddebugapi_test.go (`TestDebugResolveTarget`, …);
+opdwatch_test.go `TestOpdWatchRuns`; opdtrace_test.go; opdtracebudget_test.go `TestOpdTraceBudget`;
+opdsnap_test.go `TestOpdSnapVerdicts`; opdsrc_test.go `TestOpdSrcFromLog`; opdmap_test.go
+`TestOpdMapResolves`; opdmake_test.go `TestOpdDepPatchAndBack`; opddo_test.go `TestOpdDoEveryAction`;
+opdkeep_test.go `TestOpdKeepSurvives`; opdtouched_test.go `TestOpdRoutesDocumented`; live tests with
+`DLV` set to a dlv binary (opdsess_live_test.go).
 
 ## Data tools
 
@@ -7558,10 +7673,12 @@ smoke/browser.jsx `driveTargetPicker`.
 - Each engine implements `dexAdapter`: `Capabilities, Version, TestConnection, ListDatabases,
   ListSchemas, ListObjects(database, schema, folder, cursor, filter), DescribeObject,
   Query(dexQueryRequest), Close`. An adapter is opened per HTTP request and closed with it
-  (`dexWithConnRW`); there are no long-lived pools.
+  (`dexWithConnRW`), or belongs to a tab's session with its connection pinned (below); there are no
+  shared pools.
 - Capabilities (`dexCapsFor`): base `schemaBrowser, charts, queryCancel`. mysql adds sql, explain,
   transactions, multiResult, editableRows = !readOnly; postgres the same plus `schemas`; clickhouse
-  sql and explain, never editableRows or transactions; mongodb documents, editableRows = !readOnly;
+  sql and explain, never editableRows or transactions; mongodb documents, explain, editableRows =
+  !readOnly;
   valkey keyValue, editableRows = !readOnly, charts and queryCancel off. A Kubernetes exec endpoint
   has queryCancel off.
 - Connection id = `<stackId>~<shape>[~target][~extra]` (`dexRef.String`, `dexParseID`): 3 or 4
@@ -7670,8 +7787,10 @@ pipeline, skip}, limit, offset, explain, timeoutS, allowWrites, selection`.
 | GET, DELETE | `/api/dbexplorer/history`; DELETE `/api/dbexplorer/history/{hid}` | history |
 | GET, POST | `/api/dbexplorer/saved`; DELETE `/api/dbexplorer/saved/{sid}` | saved queries |
 
-Only `cancel` is a ReadOnly route; a read-scoped token cannot run `query`. Env `DOMAIN` (host
-labels only).
+These are in `api_routes.go`; everything the sections below add is in `dexRoutes()` (`dexroutes.go`),
+which collects one route list per feature file. A POST that only reads (`cancel`, `sample`, `touch`,
+`checks/run`, `members/check`, `index/suggest`, `activity/explain`, …) is marked ReadOnly; a
+read-scoped token cannot run `query`. Env `DOMAIN` (host labels only).
 
 **Decisions**
 - The admin account, not the application account — because browsing needs the server catalogue.
@@ -7716,14 +7835,14 @@ labels only).
   `sslmode=prefer`.
 - Cancel: the query handler registers the context's cancel under the client's `queryId` (trimmed to
   64 characters); `POST /cancel` fires it; entries older than 600 s are swept on each register. A
-  client disconnect also cancels.
+  client disconnect also cancels. A statement of a session is ended on the server instead (below).
 
 **Contracts** — `DBCANVAS_NODE_DIAL`; `$TMPDIR/dbcanvas-dex-ca-<stackId>.crt`; TLS config name
 `dbcanvas-dex-<stackId>`.
 
 **Decisions**
-- One adapter per request — because a node restarted or destroyed between clicks must show on the
-  next click, not as a pool of dead connections.
+- One adapter per request outside a session — because a node restarted or destroyed between clicks
+  must show on the next click, not as a pool of dead connections.
 - Chain-only verification — because the app dials an IP and the certificate names the FQDN.
 - TLS demanded only for nodes deployed with a certificate — because libpq has no "verify if
   offered" mode and a server with ssl off would refuse the connection.
@@ -7738,10 +7857,12 @@ the endpoint's sslmode.
 ### Database Explorer: engine adapters
 
 **Build**
-- SQL splitting (`dexSplitSQL`): split on `;` outside `'`, `"` and backticks (backslash escapes
-  except in backticks, doubled quotes), PostgreSQL `$tag$…$tag$`, `--` comments, `# ` comments (hash
-  then space or tab) and `/* */`. Each statement keeps its offset and verb; `dexVerbOf` skips
-  leading comments and resolves `WITH` to INSERT/UPDATE/DELETE/MERGE if present, else SELECT.
+- SQL splitting (`dexsplit.go`, used by the Query Runner too): a statement ends at the delimiter,
+  `;` until a MySQL `DELIMITER` line changes it, or at a client's terminator (`\G`, `\gx`), outside
+  quotes, comments, PostgreSQL `$tag$…$tag$` and `BEGIN ATOMIC … END`; what is a quote or a comment
+  differs by engine. Each statement keeps its offset and verb; `dexVerbOf` skips leading comments and
+  resolves `WITH` to INSERT/UPDATE/DELETE/MERGE if present, else SELECT. The page's splitter
+  (`lib/dbxSplit.js`) follows the same rules; both run against `testdata/dexsplit.json`.
 - MySQL: databases from `information_schema.SCHEMATA` with summed `DATA_LENGTH+INDEX_LENGTH`;
   `information_schema, performance_schema, mysql, sys` marked system; folders Tables, Views,
   Procedures, Functions, Triggers; DDL from `SHOW CREATE …`. A query uses one `sql.Conn`: `USE db`,
@@ -7764,16 +7885,22 @@ the endpoint's sslmode.
   `EstimatedDocumentCount`; describe = `collStats` props, indexes (TTL, sparse), columns inferred from
   the first 100 documents (types joined with ` | `, "in N of M sampled"), primary key `_id`.
   Operations find (limit+1), aggregate (appends `{$limit: limit+1}`, allowDiskUse), count
-  (`CountDocuments`), indexes, stats, command (document from `filter`). Input is Extended JSON.
-  Results carry `documents` (Extended JSON) and flattened `rows`. No explain.
+  (`CountDocuments`), indexes, stats, command (document from `filter`). Input is Extended JSON, or
+  shell text (`dexsuggest_shell.go`): chains such as `db.orders.find({…}).sort({…})` whose arguments
+  are literals, each statement turned into the one command mongosh would send
+  (`dexsuggest_shellcmd.go`); variables and functions are refused with a message. Results carry
+  `documents` (Extended JSON) and flattened `rows`. Explain = the `explain` command around a find or an
+  aggregate, `queryPlanner` unless asked otherwise.
 - Valkey: databases 0 .. `CONFIG GET databases`−1 (1 on a cluster), key counts from `INFO keyspace`.
   Keys by `SCAN cursor MATCH <glob> COUNT 500 [TYPE t]`, 200 keys per page, at most 20 SCAN rounds
   per page, cursor handed back; a bare prefix gets `*`; per key `TYPE`, `TTL` and length. Describe
   adds `MEMORY USAGE` and `OBJECT ENCODING`. Opening a key: string (JSON-looking → json), hash by
   `HSCAN`, list `LRANGE 0 limit`, set by `SSCAN`, zset `ZRANGE 0 limit WITHSCORES`, stream
-  `XRANGE - + COUNT limit`. The console runs one quote-aware command; refuses `KEYS`, `SUBSCRIBE`,
-  `PSUBSCRIBE`, `SSUBSCRIBE`, `MONITOR`, `SYNC`, `PSYNC`; renders `INFO` as section/key/value. Errors
-  split into token + message; `MOVED`/`ASK` add a hint to pick the owning shard.
+  `XRANGE - + COUNT limit`. The console runs one quote-aware command per line; refuses `KEYS`,
+  `SUBSCRIBE`, `PSUBSCRIBE`, `SSUBSCRIBE`, `MONITOR`, `SYNC`, `PSYNC`; renders `INFO` as
+  section/key/value. Errors split into token + message. On a cluster's own connection a `MOVED`/`ASK` is
+  followed and the result says which shard answered (`dexvalkeyfollow.go`); on one member's connection
+  it is shown as the error, with a hint to pick the owning shard.
 - ClickHouse: one adapter, two transports (`dexCHExec` for PMM, `dexCHHTTP` for a network node),
   JSONCompact parsed by declared type; `system`, `information_schema`, `INFORMATION_SCHEMA`,
   `default` marked system and sorted last; folders Tables, Views, Dictionaries; describe props include
@@ -7889,16 +8016,21 @@ field `unlockable`; result field `unlocked`.
 - History: tables `dex_history(id, at, connection_id, connection, engine, database, schema_name,
   statement, duration_ms, row_count, affected_rows, success, error)` and `dex_saved(id, name,
   engine, statement, description, database, created_at)`, created on first use with a "created"
-  flag per store (`dexEnsureTables`). Installation-wide, no user column.
+  flag per store (`dexEnsureTables`). `dex_history` also has `pinned`, `digest` (runs of one statement
+  are grouped by it), `first_row` and `cost`; `dex_state(key, data)` is sealed (open tabs, statements
+  with a password in them) and `dex_param` holds recent `:name` values. Installation-wide, no user
+  column.
 - A query, View Data or executed mutation writes one history row, best effort, with the statement
   per engine (`dexStatementOf`: SQL text, Valkey command, MongoDB shell form; opening a Valkey key
   records nothing), summed row and affected counts, and the error's display text. Statements over
-  64 KiB are cut with `\n-- (truncated by DBCanvas for storage)`; the table keeps the newest 500.
+  64 KiB are cut with `\n-- (truncated by DBCanvas for storage)`; passwords in a statement are masked;
+  the table keeps the newest 2000 (`dexHistoryKeep`) beside the pinned ones.
 - History stores the connection id and the label `stack · label`, never credentials; rerunning
   re-resolves the id.
 - Saved queries need a trimmed name and statement (≤ 64 KiB); listed by name.
 
-**Contracts** — `GET /api/dbexplorer/history?limit=` (1–500, else 200; newest first) →
+**Contracts** — `GET /api/dbexplorer/history?limit=` (1–2000, else 200; newest first; also searched and
+filtered), `…/history/groups`, `POST …/history/{hid}/pin` →
 `[dexHistoryEntry]`; `DELETE /api/dbexplorer/history` and `…/history/{hid}` → `{ok}`;
 `GET /api/dbexplorer/saved` → `[dexSavedQuery]`; `POST /api/dbexplorer/saved {name, engine,
 statement, description, database}`; `DELETE /api/dbexplorer/saved/{sid}`.
@@ -7958,15 +8090,17 @@ statement, description, database}`; `DELETE /api/dbexplorer/saved/{sid}`.
 ### Database Explorer page
 
 **Build**
-- `#database-explorer`, full height: header (Tree / History / Saved pills, Refresh), draggable tree
-  width (default 300) and editor height (default 220), tabs.
+- `#database-explorer`, full height: views Query, Activity, Schema, Across members, Checks, Notebook
+  and History. Query has the tree (draggable width) and the tabs, with the editor above the results or
+  beside them (both draggable).
 - The tree loads one level per expand. Refresh re-reads connections and remounts expanded nodes
   (`treeGen`) so failed nodes retry while staying expanded. PMM connections show the server's
   warning; Kubernetes connections with `exposable`/`exposedBy` show "Expose for tools" /
   "Exposed — remove" (`ExposeControl`).
 - Tab state: connection id, database, schema, SQL, MongoDB form (collection, operation `find`,
   filter `{}`, projection, sort, pipeline `[ { "$match": {} } ]`, skip), Valkey command, row limit
-  (100, 500, 1000, 5000, 10000, 50000; default 500), result, running, queryId, view, `armed`.
+  (100, 500, 1000, 5000, 10000, 50000; default 500), result, running, queryId, view, `armed`. Tabs
+  are kept across a restart (`lib/dbxTabs.js`, sealed in `dex_state`, at most 200 and 4 MiB).
 - Query bar: `TargetPicker` (changing connection clears database, schema and result and disarms),
   database and (with `schemas`) schema pickers, row limit, Run / Cancel, Explain, Save (asks a name),
   "Open in Query Runner" for mysql/postgres (handoff `qr-sql {stackId, nodeId, database, sql}`,
@@ -7978,8 +8112,9 @@ statement, description, database}`; `DELETE /api/dbexplorer/saved/{sid}`.
   confirmation from both the keyboard and the button (`isDestructiveSQL`). Format moves whitespace
   only.
 - Clicking an object opens a tab and fetches describe and View Data (limit 500) in parallel. Views:
-  Results; Overview/Columns/Indexes/DDL for an object; Documents and Raw JSON for MongoDB; Chart;
-  Explain, with "Read it in Scratchboard" (`sendToScratchboard({type:'explain', …})`).
+  Results; Overview/Columns/Indexes/DDL for an object; Documents, Raw JSON and Stages for MongoDB;
+  Chart; Explain, with "Read it in Scratchboard" (`sendToScratchboard({type:'explain', …})`); Cost;
+  Messages.
 - Per tab, an `unlockable` connection shows "Arm writes…" (confirm) → a red WRITES ARMED banner with
   Disarm; arming re-describes the object with `allowWrites=1`; an `unlocked` result says "ran with
   writes armed".
@@ -7992,8 +8127,11 @@ statement, description, database}`; `DELETE /api/dbexplorer/saved/{sid}`.
   histogram; aggregations none, sum, avg, min, max, count. Temporal + numeric → line;
   category + numeric → bar (sum, top 20, value-descending); two numerics → scatter; one numeric →
   histogram (20 bins).
-- Handoff `dbx-open {connectionId, database, sql}` opens a new tab. History shows 200 entries and
-  refreshes after each run.
+- Handoff `dbx-open {connectionId, database, sql}` opens a new tab; "Open in Explorer"
+  (`OpenInExplorer.jsx`, `lib/dbxOpen.js`) sends a statement from Packets, Log Summary, pt-stalk, the
+  Core dump page, Activity and the Scratchboard, without running it.
+- Every submission also carries `sessionId`, the tab's session. Files: `components/dbx/` (session bar,
+  wait and running panels, staging, measure, members, schema, checks, notebook) and `lib/dbx*.js`.
 
 **Contracts** — `#database-explorer`; handoffs `dbx-open` (in), `qr-sql` (out); `lib/dbxApi.js`
 wraps every endpoint.
@@ -8009,6 +8147,136 @@ wraps every endpoint.
 binary, NULL sorting, filter, chart suggestion and types, per-engine editors, destructive
 recognition, statement at the caret, formatter, errors, object views, documents, history and saved,
 arming, Kubernetes note, JSON export with duplicate columns).
+
+### Database Explorer: sessions, waits and errors
+
+**Build**
+- Session (`dexsession.go`): a query tab pins one server connection for as long as it is open, so
+  `BEGIN`, `SET SESSION`, temporary tables and prepared statements carry from one run to the next. The
+  session holds an ordinary adapter whose connection is pinned (`pin`), so `Query` and
+  `DescribeObject` read the same either way. One statement at a time (`s.run`); a second submission is
+  refused, not queued. Not offered over an exec transport.
+- Lifetime: 15 min idle, 2 min with a transaction open, a warning 1 min before; 40 sessions at most;
+  the reason a session ended is kept 30 min. A transaction left open is rolled back.
+- Cancel ends the statement on the server (`KILL QUERY`, `pg_cancel_backend`, `killOp`) from a second
+  connection; only when the server does not answer is the connection dropped.
+- Waits (`dexwait*.go`): from 700 ms into a statement a second connection of the usual account
+  (`dexSessionSide`) reads once a second what the server says of it: state, what it waits for, who
+  holds that and what the holder ran last. The readings are kept, so a lock wait timeout can still
+  name the holder; the summary is `res.extra.wait`. `POST …/errorhelp` explains an error from the
+  server's own views.
+- Who answered (`dexwho.go`, `dexproxy.go`): behind HAProxy or MySQL Router the server the session
+  opened on; behind ProxySQL and PgBouncer it is asked again on the same connection and marked as a
+  guess unless a transaction holds the route. Waits, Cancel and lock readings open on that server
+  itself (`dexMemberByServer`).
+- Run as (`dexaccount.go`, `dexaccess.go`): a tab can sign in as another account DBCanvas created on
+  the node, chosen by name; everything the tab does beside its session signs in as that account too.
+  Access answers who has an account, what was granted, and what each may do on one object.
+- Tags: a tab's statement carries `dbcanvas-dex-<session>`; statements DBCanvas sends only to look are
+  told apart in one place (`dexobserve.go`), for gates, evidence and checks.
+- Activity (`dexactivity.go`): the node Activity snapshot read over the connection, with the
+  Explorer's own tabs marked and what open transactions hold back; `POST /api/dbexplorer/kill`.
+
+**Contracts** — `/api/dbexplorer/sessions…`, `…/sessions/{ses}/{wait,holding,tx,keep,reset}`,
+`…/connections/{cid}/{accounts,access,activity}`: [docs/API_REFERENCE.md](docs/API_REFERENCE.md).
+
+**Decisions**
+- A running statement is ended on the server, not by closing the client — because closing takes the
+  transaction and the temporary tables with it.
+- The 2 min limit with a transaction open — because it holds locks and old row versions.
+- A password hash is never read; the columns that hold one are only compared with empty.
+
+**Pitfalls**
+- An id from the server (a thread, a backend) belongs to one server; opening the second connection
+  through the proxy can land on another.
+- Asking who answered right after `BEGIN` would take the transaction's snapshot, and after
+  `SQL_CALC_FOUND_ROWS` it would change the next answer; it is not asked there.
+
+**Check** — `TestDexSessionFailedTx`, `TestDexSessNote`, `TestDexSessForget`, `TestDexWaitTable`,
+`TestDexErrorHelpDeadlock`, `TestDexProxyRoute`, `TestDexObserves`, `TestDexSplitTable`.
+
+### Database Explorer: measuring, staged edits and full results
+
+**Build**
+- Measure (`dexmeasure*.go`): what one run cost, a repeat (1000 runs or 60 s), a measured plan
+  (`EXPLAIN ANALYZE`), the rows a write would touch, a write tried in a transaction that is rolled
+  back, and trying an index (invisible on MySQL, in a transaction or as a hypothetical one on
+  PostgreSQL). A call without `confirm` changes nothing and answers `ask`: what would happen.
+- A tried index can be kept (`dexindexkeep.go`): the same index is made visible and given its name; one
+  nobody chose for is dropped after 10 min.
+- Behind a plan (`dexplans.go`, `dexplanknew.go`): the rewritten statement, the optimizer trace, plans
+  with and without a hint, and what the optimizer knew (row estimates, statistics' age, selectivity,
+  histograms).
+- Staged edits (`dexstage.go`, `dexdoc.go`, `dexvkstage.go`): grid changes collected in the page (at
+  most 2000), built by `dexBuildMutation`, applied in one transaction on the tab's session; every
+  UPDATE and DELETE must find exactly its one row or all are taken back. In a transaction the tab
+  already has open they go behind a savepoint. MongoDB: `$set`/`$unset` against the document handed
+  out, in a transaction where there is one, else one by one, and it says so. Valkey: `MULTI … EXEC`
+  under `WATCH`, checked before because it cannot be undone.
+- Load more (`dexmore.go`): the first press opens a cursor and every page comes from that one
+  execution: a cursor in the open transaction, `WITH HOLD` on PostgreSQL up to 256 MiB, else a result
+  left half read on a second connection. Held 5 min (2 min for an open statement), 100,000 rows.
+- Full export (`/exports`): the statement is run again and streamed to a file, for at most 6 h.
+- Hand-offs (`dexout*.go`): capture a statement in Packets, the statement in PMM Query Analytics, a
+  certification conflict from the members' error logs, free disk and memory for an error about them;
+  each opens on the server that answered, not on the proxy.
+
+**Decisions**
+- Anything that adds load or changes something asks first — because the page is also open on servers
+  that matter to somebody.
+- One execution for every page of rows — because a second run with an OFFSET can repeat or miss rows.
+
+**Pitfalls**
+- A rollback does not take back what a trigger did outside the database, an auto-increment value or a
+  sequence (`dextriggers.go` says it before a write is tried).
+- A Valkey list element is changed by position; check that it is still the one shown.
+
+**Check** — `TestDexStageMongo`, `TestDexVKStageLive`, `TestDexMoreAlone`, `TestDexIndexCost`,
+`TestDexHintSQL`, `TestDexExportPrepare`, `TestDexDocBuild`.
+
+### Database Explorer: members, checks, schema and notebooks
+
+**Build**
+- Across members (`dexmembers*.go`): the cluster a connection belongs to is read from the stack's
+  design, never from the request; one statement on every member, 8 at once, in a read-only
+  transaction unless a write names its one member. Also role, lag and state (10 s per member),
+  settings, configuration files, schema, activity, users, and whether one table's data is the same:
+  the primary key is walked in ranges (1000 to 5000 rows) that are counted and checksummed on every
+  member at one replication position where that can be had; 60 s by default, 270 s at most, stopping
+  after 20 ranges that differ. Nothing is written.
+- Checks (`dexchecks*.go`): read-only questions in `app/dexchecks/<engine>.yaml` (mysql, postgres,
+  mongodb, valkey) and a person's own in `<data>/checks`, each with what its columns mean, when a value
+  is worth a look (`seconds > 60`) and the versions it was run on. Outside that list a failure reads
+  "not verified here", never as a finding. Schema notes (`dexnotes.go`) are checks with a reason and a
+  statement that is shown, not run.
+- Schema (`dexschema.go`, `dexcompare*.go`): the catalogue in one pass per kind of object, for the
+  picture (300 tables) and for Find; compare two databases, on one server or two or against a saved
+  snapshot, with the statements that would make one like the other, shown and never run.
+- Notebooks (`dexnotebook*.go`): one JSON file each in `<data>/notebooks` (16 MiB, 300 cells, 200 rows
+  kept per result): text, statements, charts, a Watch, Query Runner cells, `:name` parameters. The
+  built-in ones (`app/dexnotebooks`) open as a copy. Export is Markdown or one HTML file with
+  passwords masked, addresses replaced by a stable token and hosts written only when they are nodes.
+- Completion (`dexsuggest.go`): one endpoint, one kind at a time, each list with a ceiling.
+- Statements behind an answer (`dexasked.go`): a reading made of several statements returns them in
+  `queries`, to run by hand.
+- CLI: `dbcanvas query`, `check`, `members`, `notebook ls|run` over the same handlers.
+
+**Contracts** — `/api/dbexplorer/{members,checks,compare,snapshots,notebooks,params}…`,
+`…/connections/{cid}/{catalog,find,suggest,schemanotes}`:
+[docs/API_REFERENCE.md](docs/API_REFERENCE.md).
+
+**Decisions**
+- "Verified" is only a version the statement was run on — because a diagnostic query that no longer
+  fits a release gives a wrong answer that reads like a right one.
+- Data is compared at one position, else the writer first and the others once they reached it —
+  because under writes two plain reads always differ.
+
+**Pitfalls** — a notebook file never holds a password: the statement as typed is only in the sealed
+`dex_state`, so a copied file does not run it.
+
+**Check** — `TestDexCheckCatalogue`, `TestDexOwnChecks`, `TestDexCompareHelpers`,
+`TestDexClusterOfEveryShape`, `TestDexSumBounds`, `TestDexNotebookFile`, `TestDexNotebookExport`,
+`TestDexNotebookBuiltins`.
 
 ### Data Generator: targets and introspection
 
@@ -8026,10 +8294,17 @@ arming, Kubernetes note, JSON export with duplicate columns).
   provisioning, reconciles the container id and loads credentials: MySQL `pxcSecrets.RootUser`
   (default `root`); PostgreSQL `pgSecrets.Super()`; MongoDB `mongoSecrets.AdminUser` (default
   `admin`). Kubernetes targets via `k8sDBConn`, All-in-One via `aioDBConn`.
-- SQL engines run their CLI inside the container: MySQL `mysql -u <root> -N --raw -B` with
-  `MYSQL_PWD` in env and SQL on stdin; PostgreSQL `psql -U <super> -d <db> -tAqc <sql>` as OS user
-  `postgres` (empty inside a pod) and `psql -v ON_ERROR_STOP=1 … -q -f -` for writes. Introspection
-  queries return one JSON value.
+- An ordinary MySQL or PostgreSQL node is dialled over the stack network with the Go drivers and the
+  Explorer's account (`dgConnFor`, `datagen_direct.go`); so are proxy endpoints that take writes
+  (ProxySQL, HAProxy's write port, PgBouncer, MySQL Router's read-write port), which are reached only
+  this way. The connection list asks each member whether it takes writes now, and a job aimed at one
+  that does not is refused before anything is created.
+- When a node cannot be dialled, and for All-in-One instances, pods and the bulk paths, the server's
+  own CLI runs inside the container: MySQL `mysql -u <root> -N --raw -B` with `MYSQL_PWD` in env and
+  SQL on stdin; PostgreSQL `psql -U <super> -d <db> -tAqc <sql>` as OS user `postgres` (empty inside a
+  pod) and `psql -v ON_ERROR_STOP=1 … -q -f -` for writes. Introspection queries return one JSON
+  value.
+- Valkey: a standalone node gets keys instead of tables (below); a cluster is not a target.
 - MongoDB uses the driver: `mongodb://admin:pass@<ip|addr>:<port|27017>/?authSource=admin&
   directConnection=true`, 15 s connect and ping, tunnel dialer in tunnel mode (`mongoClientFor`).
 - Databases exclude system schemas (MySQL `mysql, information_schema, performance_schema, sys`;
@@ -8038,10 +8313,12 @@ arming, Kubernetes note, JSON export with duplicate columns).
   schemas, with `reltuples`; MongoDB collections (not `system.*`) with estimated counts.
 - Identifiers must match `^[A-Za-z_][A-Za-z0-9_$]*$` (≤ 63); an invalid `?db=` falls back to
   `postgres`, an invalid schema or table is refused.
-- `GET …/columns` → `dgTableMeta{database, schema, table, isHypertable, timeColumn, columns}`;
-  `dgColumn{name, dataType, udt, nullable, default, isIdentity, isGenerated, isPrimaryKey, isUnique,
-  charLen, numPrecision, numScale, vectorDim, fk{schema,table,column}, enum[], generator,
-  generators[]}` (+ `fields`, `elem` for MongoDB).
+- `GET …/columns` → `dgTableMeta{database, schema, table, isHypertable, timeColumn, columns,
+  uniqueGroups, partitioned, storageEngine, warnings, signature}`; `dgColumn{name, dataType, udt, kind,
+  nullable, default, isIdentity, isGenerated, isPrimaryKey, isUnique, charLen, numPrecision, numScale,
+  vectorDim, fk{schema,table,column}, enum[], domain, check, partition, generator, generators[]}`
+  (+ `fields`, `elem`, `suggest`, `note` for MongoDB). CHECK constraints and domains are read into
+  ranges, lists and patterns (`datagen_pattern.go`).
 - PostgreSQL meta (`pgTableMeta`): `pg_attribute`/`format_type` with identity, generated, lengths,
   precision and scale, vector dimension for `vector|halfvec|sparsevec`, enum labels; primary and
   unique from `pg_index`; single-column foreign keys from `pg_constraint`; hypertable time column
@@ -8056,7 +8333,8 @@ engine, type}]`; `GET /api/datagen/stacks/{id}/nodes/{nid}/databases` → `[stri
 `GET …/tables?db=` → `[{schema, table, estRows}]`; `GET …/columns?db=&schema=&table=`.
 
 **Decisions**
-- SQL engines go through the container's own client — so no port has to be published.
+- Dialled first, the container's own client as the fallback — because a batch is then a statement on
+  an open session instead of a client started in the container; neither needs a published port.
 - The MySQL password goes in `MYSQL_PWD`, never argv.
 - psql runs as the `postgres` OS user — because the image's local auth is peer.
 - A sharded cluster is offered only through mongos — because shard and config members reject
@@ -8069,31 +8347,33 @@ engine, type}]`; `GET /api/datagen/stacks/{id}/nodes/{nid}/databases` → `[stri
 ### Data Generator: generators and MongoDB
 
 **Build**
-- Generator ids: `auto, skip, default, null, constant, seqint, randint, randbigint, decimal, bool,
-  uuid, firstname, lastname, fullname, username, email, phone, address, city, country, company,
-  jobtitle, url, ipaddr, macaddr, date, timestamp, ts_timestamp, json_object, text, lorem, enum, fk,
-  pgvector, ts_metric, ts_device`.
+- Generator ids are the `gen…` constants of `datagen_gen.go` (`knownSQLGens` for validation): the
+  controls (`auto, skip, default, null, constant`), numbers, people, places, network, dates (`recent`,
+  `after` another column, `dob`), text, `pattern`, `oneof`, `weighted`, codes (`sku`, `ean13`, `isbn`,
+  `ulid`, `uuid7`), `fk`, `self_tree`, `pgvector`, `array_of`, `range`, `geo_point`, and the computed
+  `expr` (an expression over the row's other columns) and `copy`.
 - Default (`inferGenerator`, first match): identity, generated or a `nextval(` default → `default`;
-  foreign key → `fk`; vector → `pgvector`; enum labels → `enum`; `tinyint(1)` → `bool`; hypertable
-  time column → `ts_timestamp`; name patterns (first, last, email, username, phone, city, country,
-  company, job, url, address, then name → fullname on text); then by type kind: uuid; bool; int
-  (quantity names → randint, bigint → randbigint, else randint); float (money names → decimal,
-  metric names → ts_metric, else decimal); time (date → date, else timestamp); json → json_object;
-  network → ipaddr; text (status/state → enum with a status word list, device/sensor/series/node/
-  host id → ts_device, is_/has_/enabled/active/flag → bool, else text).
+  foreign key → `fk` (a nullable reference to its own table → `self_tree`); vector → `pgvector`; enum
+  labels → `enum` (`set` for a MySQL SET); hypertable time column → `ts_timestamp`; a CHECK with a list
+  → `oneof`, with a pattern → `pattern`; then the type's kind, and only inside a kind the column's name:
+  a unique integer → `seqint`, money names → `price`, created/updated names → `recent`/`after`, text
+  names → the matching person, place, network or code generator.
 - Choices (`generatorChoices`): `auto, skip, default, null, constant`, with fk/pgvector/enum/uuid
   first where relevant, plus the type kind's options.
 - Values (`valueRaw`): option `nullPct` on nullable columns; integers up to a per-type safe max
   (`intMax`: tinyint 120, smallint 32000, mediumint 8,000,000, int 1,000,000, bigint 1e9, bit 1);
-  decimals within precision and scale (scale default 2); text clipped to `charLen`; dates uniform
-  over 2020–2025; `ts_timestamp` = now − 720 h + row × 1 min; `ts_metric` a sine of the row plus
+  decimals within precision and scale (scale default 2); text clipped to `charLen`; dates relative to
+  the job's `asOf` (now, or with a seed the start of today, UTC); `ts_metric` a sine of the row plus
   noise in [min, max] (default 0–100); `ts_device` `device-%04d` among `devices` (default 100); JSON
   cast `::json`/`::jsonb` on PostgreSQL; pgvector `'[…]'::vector` (or `::halfvec`) with `dim` and
-  range default −1..1; `fk` picks from sampled literals. Options: `min, max, start, dim, devices,
-  value, nullPct`.
-- Uniqueness: on primary-key or unique columns whose value is a string literal (not `constant`), a
-  token = job nonce (first 6 characters of the job id) + base-36 global row index is inserted before
-  `@` for emails or before the closing quote, then re-clipped.
+  range default −1..1; `fk` picks from sampled literals, with `dist` uniform, zipf, exactly N or
+  min–max per parent, and a composite key takes all its columns from one parent. Options out of range
+  are refused (`validateColGen`), never replaced.
+- Uniqueness: on unique text columns a token (`uniqueToken`: the job's nonce + the base-36 global row
+  index; the nonce comes from the seed when there is one) is put inside the column's length. A column of
+  at most four characters, or limited to a list, takes values the table does not hold yet; the job is
+  refused up front when too few are left. Multi-column unique keys and unique foreign keys take each
+  free combination once.
 - Emails and URLs use `<host>.example.(com|net|org|edu)` only (`sampleDomain`).
 - Database-managed columns (identity, generated, serial) are always left out of the INSERT.
 - MongoDB meta (`mongoCollectionMeta`): `$sample` of 200 documents; fields in first-appearance
@@ -8101,6 +8381,9 @@ engine, type}]`; `GET /api/datagen/stacks/{id}/nodes/{nid}/databases` → `[stri
   missing or null anywhere; recurse into embedded documents (`fields`) and array elements (`elem`).
   An empty collection gives only `_id` objectId. `udt` names: `objectId, string, double, int, long,
   decimal, bool, date, timestamp, binData, regex, null, object, array, minKey, maxKey, javascript`.
+- A `$jsonSchema` validator describes a collection before anything is sampled, and a field can take its
+  value from another collection (`mongo_ref`, suggested for `customer_id`/`customerId` holding
+  ObjectIds) (`datagen_mongo_ref.go`).
 - MongoDB generators add `objectid, int64, double, decimal128, bson_date, bson_ts, binary, bson_uuid,
   regex, javascript, minkey, maxkey, embedded, array`; base choices `auto, skip, constant, null`.
   Strings reuse the SQL name generators; binary named uuid/guid/uid → `bson_uuid`.
@@ -8125,58 +8408,111 @@ datagen_mongo_test.go `TestMongoInfersBSONSchema`, `TestMongoInferGenerator`,
 ### Data Generator: jobs, sample schema and page
 
 **Build**
-- Preview and generate take `dgGenConfig{database, schema, table, rows, batch, threads, seed,
-  stopOnError, fkSampleSize, columns[{name, generator, skip, options, udt, fields, elem}]}`.
-- SQL preview re-reads the table meta, resolves generators, samples foreign keys (200) and returns
-  10 rows as display strings (casts stripped) → `{columns, rows}`; preview has no job nonce, so
-  unique values are not uniquified. MongoDB preview returns 5 documents as relaxed Extended JSON →
-  `{documents}`.
-- Generate: rows default 1000; batch ≤ 0 or > 20,000 → 1000; threads ≤ 0 or > 16 → 4; "no
-  insertable columns selected" is refused. A job `{id (16 hex), status running|done|error|canceled,
-  total, inserted, errors, message, start, end}` is kept in memory and runs on a background context.
-- SQL run (`runGenJob`): sample foreign keys first (`fkSampleSize`, default 500; MySQL
-  `QUOTE(col) … ORDER BY RAND() LIMIT n`, PostgreSQL `quote_nullable(col) … ORDER BY random()`); an
-  empty referenced table is a warning, and fatal for a NOT NULL key ("referenced table empty for a
-  NOT NULL foreign key"). Workers (= threads), RNG seed `seed + worker × 1,000,003` (seed 0 = time),
-  take row ranges of `batch` and send one multi-row `INSERT INTO schema.table (cols) VALUES …`
-  through `execSQL`. A failed batch adds its rows to `errors` and sets `message` (≤ 300 characters);
-  with `stopOnError` the job ends `error`.
+- Preview, test insert and generate take `dgGenConfig{database, schema, table, rows, batch, threads,
+  seed, asOf, stopOnError, fkSampleSize, columns[{name, generator, skip, options, udt, fields, elem}],
+  mode, targetBytes, rateLimit, truncate, truncateConfirm, churnUpdatePct, churnDeletePct, bulk,
+  output}`.
+- Preview writes nothing and returns 10 rows by default (`?rows=` up to 100).
+- Limits: 1,000,000,000 rows, 20,000 rows a batch, 16 workers, 4 MiB an INSERT, foreign-key sample
+  100,000. A value outside its range is refused with a message. Defaults 1000 rows, batch 1000, 4
+  workers, sample 500.
+- A job first inserts 20 generated rows in a transaction and rolls them back; when the table refuses
+  them it stops there and names the column when it can. A MySQL table that is not InnoDB cannot roll
+  back, so its test is skipped and the job says so.
+- Jobs are kept in memory (200, 24 h) and in the kept tool runs (`datagen`): status `running, done,
+  partial, error, canceled`, and `interrupted` for one that was running when DBCanvas stopped.
+- SQL run: sample foreign keys first, in an order fixed by the seed; an empty referenced table is a
+  warning, and fatal for a NOT NULL key. Workers take row ranges of `batch` and send one multi-row
+  INSERT each. A batch's values depend only on the seed and where the batch starts. A failed batch adds
+  its rows to `errors`, listed by distinct message; with `stopOnError` the job ends there.
+- Run modes: a row count; until a size on disk; a trickle at a rate until stopped; a rate limit;
+  emptying the table first (its name repeated); churn afterwards (update and delete a share); or a
+  SQL, CSV or NDJSON file in `<data>/datagen-files` instead of the table. From 50,000 rows
+  (`dgBulkMin`) rows go in with `COPY … FROM STDIN` or `LOAD DATA INFILE`, 20,000 at a time; a batch
+  holding an SQL expression goes in with INSERT.
+- Several tables (`datagen_set*.go`, at most 200): foreign keys decide the order and propose the row
+  counts; a cycle is broken at a nullable key, set by an UPDATE afterwards; one with none is refused.
+- Saved templates (`datagen_templates.go`, at most 500) are keyed by the engine and the table's column
+  signature, and export and import as YAML.
 - MongoDB run: one client, unordered `InsertMany` per batch; a partial success counts the inserted
   ids and the rest as errors.
-- On finish, `notifyStack` sends `datagen.done` (success), `datagen.error` (error) or
-  `datagen.canceled` (warning). Cancel stops the context; rows written stay.
-- Sample schema (`POST …/sample-schema`): `dbcanvas_sample` with `customers(id PK auto/serial,
-  name, email, city, created_at default now)` and `orders(id PK, customer_id NOT NULL →
-  customers(id), amount decimal(10,2), status varchar(20), ordered_at default now)`; MySQL one script
-  with `CREATE DATABASE IF NOT EXISTS` and InnoDB tables; PostgreSQL checks `pg_database`, then
-  `CREATE DATABASE` on its own (tolerating "already exists"), then the tables; MongoDB creates
-  missing collections. Never drops or alters.
-- Page `#data-generator`: connection (`TargetPicker`), database list, table list with filter and
-  estimated rows; an empty node or database offers "Create a sample schema" and opens it; the column
-  template (SQL: generator, options, skip, flags PK/FK/identity/generated/NOT NULL) or editable
-  field template (MongoDB: add, rename, change BSON type, remove; `_id` skipped). Options default
-  `{rows: 1000, batch: 1000, threads: 4, seed: 0, stopOnError: true, fkSampleSize: 500}`; a summary
-  counts inserted, skipped/DB-managed and FK columns. Preview, then Generate; progress polled every
-  800 ms (inserted/total, rows/s, elapsed, ETA, errors, message, Cancel).
+- Valkey run (`datagen_valkey*.go`): keys from a pattern, each a string, hash, list, set or sorted set
+  with an optional TTL, pipelined 500 per round trip.
+- On finish, `notifyStack` sends `datagen.done` (success), `datagen.partial` (warning),
+  `datagen.error` (error) or `datagen.canceled` (warning). Cancel stops the context; rows written stay.
+- Sample data set (`POST …/sample-schema`): the `starter` scenario at scale 1 in `dbcanvas_sample`
+  (customers and orders); when the database exists nothing changes.
+- Page `#data-generator`: tabs for an existing table, several tables and a scenario; connection
+  (`TargetPicker`), database list, table list with filter and rows; an empty node or database offers
+  the sample data set and opens it; the column template (SQL: generator, options, skip, flags
+  PK/FK/identity/generated/NOT NULL) or editable field template (MongoDB: add, rename, change BSON
+  type, remove; `_id` skipped). A summary counts inserted, skipped/DB-managed and FK columns.
+  Preview, Test insert, Generate; progress is polled (inserted/total, rows/s, elapsed, ETA, failed
+  rows by error, Cancel).
 - A finished SQL job offers "View the rows in Explorer": handoff `dbx-open {connectionId, database,
   sql: "SELECT * FROM <quoted db/schema>.<quoted table> LIMIT 100"}` and `#database-explorer`. The
   connection id is the Explorer id of the same endpoint (`<stackId>~n~<nodeId>` for a canvas node,
   the `aio` shape for an All-in-One instance); the button is offered only when the target has one.
 
 **Contracts** — `POST /api/datagen/stacks/{id}/nodes/{nid}/preview` (ReadOnly route),
-`POST …/generate` → `{jobId}`, `POST …/sample-schema` → `{database: "dbcanvas_sample", tables:
-["customers","orders"]}`, `GET /api/datagen/jobs/{job}` → `{id, status, total, inserted, errors,
-rowsPerSec, elapsedSec, etaSec, message}`, `POST /api/datagen/jobs/{job}/cancel` → `{status}`.
+`…/test-insert`, `POST …/generate` → `{jobId, warnings}`, `…/generate-set/plan`, `…/generate-set`,
+`…/sample-schema`, `…/valkey/preview`, `…/valkey`; `GET /api/datagen/jobs`,
+`GET /api/datagen/jobs/{job}`, `…/{job}/file`, `POST …/{job}/cancel`; `/api/datagen/templates…`:
+[docs/API_REFERENCE.md](docs/API_REFERENCE.md). CLI `dbcanvas datagen run|fill|jobs`.
 
 **Decisions**
-- Every sample-schema statement is IF NOT EXISTS or checked first — so re-running changes nothing.
-- Both sample tables have a primary key — because PXC strict mode requires one.
+- A test insert before anything is written — because a CHECK or a trigger would otherwise refuse the
+  first batch of a table that was just emptied.
+- A seed fixes the batch, not the worker — so the same seed gives the same rows whatever the number of
+  workers.
+- The sample data set never drops or alters a database — so asking for it twice changes nothing.
 - PostgreSQL `CREATE DATABASE` runs alone — because it cannot run in a transaction block and has no
   IF NOT EXISTS.
 - Unordered InsertMany — so one bad document does not sink the batch.
 
-**Check** — datagen_sample_test.go `TestSampleTablesOnlyAdd`; smoke/render.jsx "next steps: an
+**Pitfalls**
+- A rolled-back test insert still advances an auto-increment counter or a sequence.
+- Into a table that has rows, mix the starting row count into the seed, or a second run repeats the
+  first one's unique values.
+
+**Check** — datagen_sample_test.go `TestSampleIsTheStarterScenario`; `TestSeedPerBatch`,
+`TestSetOrdersParentsFirstAndSizesByRatio`, `TestSetRefusesACycleWithNoNullableKey`,
+`TestDataGenTemplates`, `TestValkeyCommands`, `TestFKDistribution`; smoke/render.jsx "next steps: an
 EXPLAIN as text the EXPLAIN reader reads, and the rows of a fill in Explorer".
+
+### Data Generator: scenarios
+
+**Build**
+- A scenario is a named, related schema created and filled in one job on MySQL, PostgreSQL or MongoDB.
+  Tables, keys, indexes, the MongoDB shape, checks and sample queries are a YAML file in
+  `app/catalog/scenarios`, embedded; the rows come from one Go function per scenario
+  (`datagen_scn_gen.go`, `datagen_scn_<name>.go`). A scenario without a Go function is filled from what
+  its columns say (`datagen_scn_yaml.go`, expressions in `datagen_scn_expr.go`, evaluated in Go and
+  never sent as SQL); a person's own files are in `<data>/scenarios`.
+- A run (`datagen_scn_run.go`): create the database and tables with keys only, generate the rows in one
+  stream from one random source while several workers write them, set the deferred references, add
+  foreign keys and secondary indexes, write the marker table `_dbcanvas_dataset`, analyze, run the
+  checks. Scale 0.01 to 1000 multiplies the main entities.
+- Mode `create`, `append`, or `recreate` with the database's name repeated. Data sets a scenario made
+  are listed and dropped by their marker.
+
+**Contracts** — `GET /api/datagen/scenarios`, `…/{name}?engine=`, `POST` and `DELETE` for a person's
+own; `POST /api/datagen/stacks/{id}/nodes/{nid}/scenario/preview` and `…/scenario`;
+`GET …/datasets`, `DELETE …/datasets/{db}?confirm={db}`. CLI `dbcanvas datagen scenarios|run|drop`;
+`dbcanvas up --data NODE=SCENARIO`.
+
+**Decisions**
+- The rules that tie rows together (an order's total is the sum of its lines) are code, the schema is
+  configuration — because a rule across rows does not fit a column's description.
+- One random stream, many writers — so the seed fixes every value whatever the number of workers.
+- Foreign keys and secondary indexes after the load — because it is faster and lets a cycle load.
+- Only a database with the marker is dropped or recreated — so a person's own is never lost.
+
+**Pitfalls** — keep per-row state small: at scale 1000 a generator writes tens of millions of rows and
+may hold only what a rule needs across them.
+
+**Check** — `TestScenariosLoad`, `TestScenarioDDLOnlyCreates`, `TestScenarioRowsFitTheSchema`,
+`TestScenarioSeedReproduces`, `TestHRMemory`, `TestYAMLOnlyScenario`, `TestScenarioExpressions`.
 
 ### Load-tool targets
 
@@ -8240,8 +8576,9 @@ new).
 - A finished Query Runner run is always saved (kind `queryrun`, stack id of its first query); a
   Benchmark run only when its measured window is longer than 0 (kind `bench`). Each saved DTO
   carries `saved: true`.
-- Each tool keeps its newest 200 runs in memory. History endpoints return `mergeRuns(live, stored)`:
-  the in-memory run wins over its stored copy, newest first by `start`, capped at 200.
+- Benchmark keeps its newest 200 runs in memory, the Query Runner its newest 50. History endpoints
+  return `mergeRuns(live, stored)`: the in-memory run wins over its stored copy, newest first by
+  `start`, capped at 200.
 - `stackNameOf(id)` stamps `stackName` on a run at start so the label survives the stack.
 - `RunHistory` (`components/RunHistory.jsx`): one list per tool, rows `{id, at, title, sub,
   status, stack, metrics}`, a checkbox per row with at most two picked (the last two). With runs
@@ -8260,61 +8597,80 @@ new).
 ### Query Runner
 
 **Build**
-- Runs 1–16 SQL statements at once, each against its own target with its own load and optional
-  processlist gate. MySQL and PostgreSQL families only.
+- Runs a scenario of 1–16 cards at once. A card is a group of 1–64 sessions, each holding its own
+  connection for the card's life, that run a Setup, a Body per iteration and a Teardown. MySQL and
+  PostgreSQL families only.
+- Files: `queryrun_model.go` (the request and its validation), `queryrun_engine.go` (the run),
+  `queryrun_sql.go` (scripts, pauses, placeholders, error classes), `queryrun_series.go` and
+  `queryrun_view.go` (what is kept and what the page reads), `queryrun_evidence*.go`,
+  `queryrun_faults.go`, `queryrun_expect.go`, `queryrun_report.go`, `queryrun_scenarios.go`.
 - Targets: `listSQLTargets` + `listK8sSQLTargets` minus MongoDB + `listProxySQLTargets` including
-  read-only ports (60 s).
-- Start: 0 queries or more than 16 → 400; each query normalised by `qrBuildQuery` (errors prefixed
-  `query N:`): SQL required; threads 1..64; count < 0 → 0 (0 = until the time limit); timeLimitS
-  < 1 → 60, > 3600 → 3600; gate pattern compiled as Go RE2 (invalid → 400); pollMs < 100 → 1000.
-  A Kubernetes target goes through `qrBuildK8sQuery` (database defaults to the endpoint's). Returns
-  `{runId}` (16 hex).
-- Execution: all queries start together. Per query: dial, `openStackDB`, pool sized to threads,
-  ping 10 s; deadline = time limit, child of the run context. `count` is one atomic budget across
-  threads. Each statement is sent with `ExecContext` as `/* dbcanvas-qr-<16hex> */ <sql>`; results
-  are not read. An error after the context ended is not counted.
-- Stats per query: executed, errors, last error, latency min/avg/max and p95 from a 5000-entry
-  reservoir, rounded to 0.01 ms.
-- Gate: a goroutine re-reads the target's active statements every pollMs (MySQL `SELECT INFO FROM
-  information_schema.PROCESSLIST WHERE INFO IS NOT NULL`; PostgreSQL `SELECT query FROM
-  pg_stat_activity WHERE state='active' AND query IS NOT NULL`), itself tagged with the query's
-  token. Rows carrying this query's token are skipped; the regex is matched against the rest.
-  `no_match` opens when nothing matches; `match` when something does; a read error closes. Check
-  `every` waits for open before each iteration; `once` waits once, then runs ungated. `gateWaits`
-  counts each time a thread actually blocked (50 ms tick).
-- Status: query `pending|running|done|error|stopped`; run `running|done|stopped`. Stop sets
-  `stopped` and cancels the context; a query ends `stopped` if the run context ended, `done` on time
-  limit or count, `error` on connect failure.
-- Page `#queryrun`: query cards (Server, Database, Query, Count 1, Threads 1, Time limit 60, Run
-  condition with Pattern, Condition, Check, Poll 1000); Add another query, Remove (not the last),
-  Run N queries / Stop. Only the first card adopts the shared node. Status polled every 800 ms; a
-  live line per card (executed, errors, avg, p95, max, gate badge, last error cut at 80
-  characters). History title = first query's SQL collapsed and cut at 48 characters; sub = query
-  count and distinct `stack › label`; compare metrics executed (higher), errors, weighted average
-  latency, worst p95, slowest max (lower). An inbound `qr-sql` handoff fills the first card
-  (server, database, query).
+  read-only ports. A card can connect as another account DBCanvas holds a password for
+  (`queryrun_account.go`); the run's own reads stay on the usual one.
+- Card rules: start with the run, after a delay, after another card's event, or when the run condition
+  first opens; stop at a count, a time limit (at most 3600 s), when the condition closes, after another
+  card, or on errors. Pace and think time; a transaction per iteration with an isolation level.
+- Run condition (gate): the text or the state of another statement on the server, or a number read by
+  a statement (`metric`), re-read every `pollMs` (100 to 60,000).
+- Validation (`qrValidate`) refuses anything out of range with the card and the field; nothing is
+  clamped. The first version's body (`queries`) is still accepted and read as cards (`qrFromV1`).
+- A stop gives running statements 2 s (`qrGrace`) and then ends them on the server (`KILL QUERY`,
+  `pg_cancel_backend`), unless the card says to leave them running, in which case the run says which
+  statement still runs where.
+- Kept per card and second: counts and a latency histogram; per session its segments (waiting, gated,
+  running, cut); a statement log. Totals are derived from the seconds, so a range of seconds gives its
+  own.
+- Evidence: from every server the run touches, a lane of counters and session states once a second,
+  and at triggers a snapshot (processlist, locks, transactions, `INNODB STATUS`, …), at most 120 per
+  server, 500 rows a source, 3 s a query, on one connection tagged `dbcanvas-qr-evidence` whose
+  statements are taken out of the counters.
+- Taken from inside a server: thread stacks, a live core, a fatal core; done to its node: a slow disk, a
+  frozen filesystem, a suspended device, a stopped process. A fault is undone at its hold time (at most
+  1800 s), at Stop, at the run's end, and by a watchdog on the node 60 s after its hold time.
+- Expectations are read against the finished run ("Expected vs seen") and give the CLI its exit status.
+- Scenarios are the whole form as YAML. Presets are `app/queryrun_scenarios/*.yaml`, embedded and
+  written to `<data>/queryrun/scenarios/presets/`; a person's own are beside that folder.
+- A run's evidence trigger and a card's first error are told to a Packets flight recorder
+  (`queryrun_pktwatch.go`); cores a run took link to the Core dump page and back (`coreqrlink.go`).
+- Page `#queryrun` (`QueryRunner.jsx`, `components/queryrun/`): cards, a timeline with a row per
+  card and the evidence lanes under it, results, evidence, history and compare. A handoff `qr-sql`
+  fills the first card. CLI `dbcanvas queryrun presets|show|run`.
 
 **Contracts**
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/queryrun/targets` | `[qrTarget]` |
-| POST | `/api/queryrun/runs` | `{queries:[{stackId, nodeId, database, sql, count, threads, timeLimitS, gate:{enabled, pattern, condition: no_match\|match, check: every\|once, pollMs}}]}` → `{runId}` |
-| GET | `/api/queryrun/runs/{id}` | `{id, status, start, end?, queries:[{index, label, engine, status, executed, errors, lastError?, gated, gateOpen, gateWaits, latMinMs, latAvgMs, latMaxMs, latP95Ms, stackId, stackName, nodeId, database, sql}], saved?}`; 404 when unknown |
-| POST | `/api/queryrun/runs/{id}/stop` | snapshot |
-| GET | `/api/queryrun/history` | `[run]` |
+| GET, POST | `/api/queryrun/runs` | the runs; start one: `{v: 2, scenario, cards, cleanupSQL, expect}` → `{runId, warnings}` |
+| GET | `/api/queryrun/runs/{id}` | snapshot, or what is new since the last poll |
+| GET | `/api/queryrun/runs/{id}/statements`, `…/evidence`, `…/takes`, `…/report.md` | parts of a run |
+| POST | `/api/queryrun/runs/{id}/stop`, `…/kill`, `…/take`, `…/evidence/snapshot`, `…/evidence/case` | act on a run |
+| POST | `/api/queryrun/gate-test` | what a run condition sees now |
+| GET, POST, DELETE | `/api/queryrun/scenarios…` | presets and saved scenarios |
+| POST | `/api/queryrun/nodes/needs`, `…/prepare-slow-disk`, `…/undo-slow-disk` | what a fault needs on a node |
+| GET | `/api/queryrun/history` | kept runs |
 
 **Decisions**
-- Every statement, load and polls, carries a per-query token and the gate ignores only that token
-  — because a gate matching its own traffic never opens, while other queries of the same run stay
-  visible ("SELECT while the ALTER runs").
+- Every statement carries `dbcanvas-qr-<run>-<card>`, and a gate leaves out only what DBCanvas sends to
+  look (`dexobserve.go`) — because a gate matching its own reading never opens, while the other cards
+  stay visible ("SELECT while the ALTER runs").
+- One connection per session, not a pool — because locks, `SET`, temporary tables and transactions
+  belong to a session.
+- A stopped statement is ended on the server — because a closed client leaves it running there.
 - Native drivers over `database/sql` — because a CLI per statement would time the process.
+- A fault's confirmation is never read from a scenario file — so an imported file cannot stop a server
+  by itself.
 
 **Pitfalls**
-- The gate poll runs on the query's pool and carries the token, or it matches a broad pattern.
-- A cancelled in-flight statement is not an error.
+- A cancelled in-flight statement is a cut, not an error.
+- A watcher that is not reading must miss an event rather than stall a card: send without waiting.
+- The evidence connection's own statements must be left out of what it counts.
 
-**Check** — `cd app/web && npm run build`; app/proxyqrtarget_test.go, app/toolruns_test.go.
+**Check** — queryrun_test.go `TestQRValidateRefusesOutOfRange`, `TestQRValidateStartRules`,
+`TestQRFromV1`, `TestQRHistogramQuantiles`, `TestQRParseScriptSplitsAndPauses`;
+queryrun_evidence_test.go; queryrun_faults_test.go `TestQRFaultScriptsAndWatchdog`,
+`TestQRFaultConfirmNeverInAScenarioFile`; `TestQRPresetsParseAndValidate`,
+`TestQueryRunKeptAcrossRestart`; app/proxyqrtarget_test.go; app/toolruns_test.go.
 
 ### Benchmark
 
@@ -8325,7 +8681,10 @@ new).
   `listProxySQLTargets` without read-only ports + MongoDB nodes: `psm`, `psmrs` members, `psmdb`
   only role `mongos`; All-in-One MongoDB instances (`psmdbsharded` only mongos); port 27017 (the
   instance's client port for All-in-One).
-- Start, body = `benchConfig`: workload ∈ `oltp|olap|rw|ro|crud` else 400. crud: `table`,
+- Vector workload (benchmark_vector.go; Percona Server for MySQL from 9.7.4-4): a table of clustered
+  embeddings (10,000 a scale unit), an HNSW index built once the rows are in, nearest-neighbour searches
+  with an optional share of inserts, and the index's recall against exact search after the run.
+- Start, body = `benchConfig`: workload ∈ `oltp|olap|rw|ro|crud|vector` else 400. crud: `table`,
   `schema` and every filter column match `^[A-Za-z_][A-Za-z0-9_]{0,62}$`; `createDb` forced off.
   Database blank → `dbcanvas_bench`, same pattern. Clamps: scale 1..50, threads 1..128, durationS
   1..3600, warmupS 0..600; seed 0 → `time.Now().UnixNano()`. A proxy target refuses crud ("pick
@@ -8660,9 +9019,10 @@ every WebSocket needs the write scope.
 
 **Build**
 - Diagnose is one page at `#diagnose/<tab>` (tabs `logs`, `pt-stalk`, `ftdc`, `packets`,
-  `core-dump`, then the Kubernetes tabs). `DiagnoseTabs` draws the heading "Diagnose", one line,
-  and a `role=tablist` of the tabs present in navigation; arrow keys, Home and End move and open; a
-  divider stands before the Kubernetes tabs.
+  `core-dump`, `analysis` (Investigations), then the Kubernetes tabs `k8s`, `k8s-dump`,
+  `k8s-debugger`; `DIAGNOSE_TABS` in `lib/route.js`). `DiagnoseTabs` draws the heading "Diagnose",
+  one line, and a `role=tablist` of the tabs present in navigation; arrow keys, Home and End move
+  and open; a divider stands before the Kubernetes tabs.
 - A tab that cannot read the shared node (FTDC on a non-MongoDB node, pt-stalk on a non-MySQL node,
   Packets on a non-database engine) is greyed, with the reason as title and `aria-description`, and
   the active tab shows the reason as a warning under the heading. It still opens.
@@ -8803,6 +9163,50 @@ fields `lsSource` (flavour, readAt, untimed, mongo, mongoConfig, pxcConfig, pgPe
 logsummary_{grouprepl,mongo*,postgres,valkey,pgop,psmdbop,psop,pxcop}_test.go; corpus
 `app/testdata/logsummary/`.
 
+### Log Summary: incidents, reproduction and lab cases
+
+**Build**
+- Every line explained (`logsummary_explain.go`): one note per record of a source, events and lines
+  that are not, with what the record means given its neighbours; the Files view reads it by range.
+- Incidents (`logsummary_incidents.go`): findings on the same nodes within 60 s (`lsIncidentSlack`) are
+  one incident with its steps in order; a gap of 600 s splits one. Each conclusion says what it rests
+  on: recorded, inferred, absent, log limit or DBCanvas.
+- Evidence from the host (`logsummary_host.go`): pasted `journalctl`, `dmesg`, replica status or
+  Kubernetes events become a source of the bundle, tied to a node, and the bundle is read again.
+- A process that ended with no record of it (`logsummary_ends.go`), and PostgreSQL records copied in
+  by pg_basebackup or pg_rewind (`logsummary_copied.go`), are told from the node's own.
+- More logs: ProxySQL, XtraBackup, pgBackRest and PgBouncer beside the servers' (`logsummary_proxysql.go`,
+  `logsummary_xtrabackup.go`, `logsummary_pgtools.go`).
+- The DBCanvas layer (`logsummary_layer.go`): what DBCanvas did and saw in the window, from
+  `live_events`, over the lanes; it can confirm a reading, never replace it.
+- Lint (`logsummary_lint.go`): conclusions that contradict each other are shown as an inconsistency of
+  the reading, with the rule.
+- Generate (`logsummary_reproduce.go`): an incident turned, by fixed rules, into what was done and the
+  steps that would make the same lines appear, with what the logs do not say listed as assumptions.
+  Run in DBCanvas (`logsummary_run.go`) builds a new stack with a 4-hour lifetime, performs the steps,
+  reads its logs and compares them record by record.
+- Lab cases (`logsummary_lab.go`, `logsummary_lab.json`): incidents whose cause is known, reduced to
+  signatures; the most similar one is shown beside an incident. `promote` adds a redacted bundle as a
+  case; the redaction happens in the page.
+- Notes, a Markdown report and compare (`logsummary_report.go`, `logsummary_compare.go`).
+
+**Contracts** — `GET /api/logsummary/bundles/{id}/{report,dbcanvas,reproduce}`,
+`GET …/sources/{src}/lines`, `POST …/{annotations,evidence,promote,reproduce/run}`,
+`GET /api/logsummary/{compare,lab,runs}`: [docs/API_REFERENCE.md](docs/API_REFERENCE.md).
+
+**Decisions**
+- Generate is rules, not a guess — because each action must be checkable against the records it was
+  read from.
+- A run acts only on the stack it builds — so an incident from elsewhere cannot touch a running one.
+- The server never stores the originals of a promoted case.
+
+**Pitfalls** — a missing shutdown record is evidence only when the log also shows the run before.
+
+**Check** — logsummary_live_test.go `TestLogSummaryLabCasesMatchTheirTruth`,
+`TestLogSummaryEveryLineIsExplained`, `TestLogSummaryCorpusLint`,
+`TestLogSummaryGenerateReadsTheActionsTaken`, `TestLogSummaryRunMatchReport`,
+`TestLogSummaryPromoteUploadToLabCase`, `TestLogSummaryCompare`.
+
 ### Operator logs in Log Summary
 
 **Build**
@@ -8874,13 +9278,23 @@ analyses it.
   `ptstalk_archives(id, stack_id, node_id, host, captured_at, size_bytes, note, path)`, best effort.
 - The archive list covers every existing stack, with stack name and node label (host as fallback),
   newest first; a per-node list too. Delete removes the row, then the file.
-- Parser (`parsePtStalk`): gzip + tar, each member ≤ 64 MB; members grouped by the suffix after the
-  `YYYY_MM_DD_HH_MM_SS-` prefix (flat files by name); host from the top directory minus `ptstalk-`.
-  Series: CPU (mpstat/vmstat, per-CPU), memory, swap, disk (iostat per device), mysqladmin MySQL and
-  InnoDB counters (engine `pxc` when wsrep counters exist), innodbstatus (history list, checkpoint
-  age, deadlock), replication lag (`slave-status` or `replica-status`), processlist, lock waits,
-  transaction census, netstat_s, error log, metadata locks, netstat, digests, variables. A missing
-  file omits its series (`available`); nothing recognisable is an error.
+- Parser (`parsePtStalk`): gzip + tar, each member ≤ 64 MB (`-mysqladmin` has no limit); members
+  grouped by the suffix after the `YYYY_MM_DD_HH_MM_SS-` prefix (flat files by name); host from the
+  top directory minus `ptstalk-`. Series: CPU (mpstat/vmstat, per-CPU), memory, swap, disk (iostat
+  per device), mysqladmin MySQL and InnoDB counters (engine `pxc` when wsrep counters exist),
+  innodbstatus (history list, checkpoint age, deadlock), replication lag (`slave-status` or
+  `replica-status`), processlist, lock waits, transaction census, netstat_s, error log, metadata
+  locks, netstat, digests, variables. A missing file omits its series (`available`); nothing
+  recognisable is an error.
+- Status variables (`statusvars*.go`): the per-second `-mysqladmin` file is read as a stream, whole,
+  into a typed table of samples by variables; each variable's class comes from
+  `statusvars_catalogue.tsv` (`GET /api/stalksummary/catalogue`), or from its own samples when it is not
+  there. Derived from it: rates, events (ALTER, FLUSH, KILL, state changes, rotations), Galera, InnoDB,
+  Group Replication and plugin measures, and IST/SST. The page's Status tab shows the table.
+- Anatomy, gates, citations (`stalksummary_anatomy.go`, `stalksummary_gates.go`,
+  `stalksummary_cite.go`): what kind of capture this is (trigger, iterations, restarts, warm-up, its own
+  load) is read first; a rule speaks only when its gates pass (samples, activity, role, duration) and is
+  listed under "Why not?" when they do not; each warning cites the file, the second and the lines.
 - Verdicts (`computeVerdicts`): buffer pool, page cache, redo headroom, scans, saturation,
   throughput; levels ok|info|warn|crit. Per-chart advisors (`advisorRules`). Configuration advice
   (`vsConfigAdvice`, below).
@@ -8930,6 +9344,7 @@ why, effect, risk}`; `risk` is set for exactly the settings that trade a guarant
 | POST | `/api/stalksummary/archive/{aid}` | analyse a kept archive (ReadOnly) |
 | POST | `/api/stalksummary/compare` | `{archiveIds:[…]}` (ReadOnly) |
 | POST | `/api/stacks/{id}/nodes/{nid}/stalksummary` | analyse the node's `/tmp/ptstalk.tar.gz` (ReadOnly; 404 if none) |
+| GET | `/api/stalksummary/catalogue` | the status variables and their classes |
 
 Model `vsModel` (source{host, engine, capturedAt, archiveId, note}, summary, cpu, disk, series,
 processlist, digests, innodbTrx, lockWaits, trxCensus, tcp, errorLog, errorLogCounts,
@@ -8957,9 +9372,13 @@ stalksummary_advice_test.go `TestAdvisorsNeverInventData`, `TestComputeAdvisorsK
 `TestParseLockWaits`, `TestParseTrxCensusTrueAge`, `TestParseMetadataLocks`;
 stalksummary_compare_test.go `TestBuildComparisonNWay`, `TestBuildComparisonNeedsTwo`,
 `TestCompareNoiseBand`; stalksummary_config_test.go `TestConfigInventsNothing`,
-`TestConfigCatchesTheDefaultBufferPool`.
+`TestConfigCatchesTheDefaultBufferPool`; stalksummary_lint_test.go; stalksummary_gates_test.go;
+statusvars_test.go `TestStatusCatalogue`, `TestStatusTypedTable`, `TestStatusReset`.
 
 ### FTDC Summary
+
+The decoder and the one-process summary. The page is MongoDB Diagnosis (next section); this summary
+answers its own endpoints.
 
 **Build**
 - Decoder (`ftdcParse`): a file is back-to-back BSON documents `{_id, type, data}`; type 0 =
@@ -8990,8 +9409,7 @@ stalksummary_compare_test.go `TestBuildComparisonNWay`, `TestBuildComparisonNeed
   All-in-One MongoDB instance).
 - `GET …/mongo/diagnostic` streams `<hostname>_log_diagnostic_data/` with the mongod/mongos log and
   the FTDC folder (the log alone when there is no FTDC) for offline use.
-- Page (`FTDCSummary.jsx`): file input with no `accept` list, folder pick allowed; a zoom stack with
-  Back / Whole capture; presets last 15 min and last hour.
+- Upload controls take a file input with no `accept` list, folder pick allowed.
 
 **Contracts** — `GET /api/ftdc/targets`; `POST /api/ftdc/upload[?from=&to=]` multipart;
 `POST /api/ftdc/compare[?from=&to=] {targets:[{stackId, nodeId}]}` → `{members:[{label, stackId,
@@ -9026,6 +9444,57 @@ current, suggest, why, effect}]}`.
 ftdcconfig_test.go. Fixtures `app/testdata/ftdc*`,
 `app/testdata/diagnostic.data`.
 
+### MongoDB Diagnosis
+
+**Build**
+- A workspace (`mongodiag.go`) reads several processes together: each node's `diagnostic.data` and its
+  log, from a running stack or uploaded (2 GiB; files are sorted into processes by the directory they
+  sit in). Workspaces are kept on disk and reopen without the cluster.
+- Capture store (`ftdcstore.go`): a capture is decoded once, keyed by content, into `<data>/ftdc`, read
+  again for any window at the width it is drawn; 4 GiB, the ones opened longest ago go first. Memory in
+  use is one chunk, whatever the capture's length.
+- Reading (`ftdcread.go`, `ftdcrules.go`): anatomy, then episodes. A rule runs twice: dry, so that every
+  metric it needs is read from the capture in one pass, then for real. A condition is a finding when it
+  held for its sustain time with short recoveries bridged; each threshold states where it comes from. A
+  host is judged once however many processes it runs, an election is stated once with its witnesses, and
+  a cause lists what it explains.
+- Joined to it: the log's account of an end, an election or a rollback (`mongojoin.go`), statements from
+  the slow-operation lines or the profiler (`mongostmt.go`), the statement behind a finding and the index
+  its filter asks for (`mongoshape.go`, `mongoindex.go`), heartbeats between members (`mongolinks.go`),
+  delayed members (`mongodelay.go`), one shard doing the work (`mongoshard.go`), headroom
+  (`ftdcheadroom.go`), marks (`mongomarks.go`).
+- Every metric can be searched, drawn by an expression (`ftdcexpr.go`: quoted names, `rate()`, `peak()`,
+  `lag()`, arithmetic) and ranked by how far it left its usual range (`ftdcexplain.go`).
+- Record statements: lowers `slowms` or sets the profiler to level 1 on the chosen nodes for 10 to 900 s
+  and puts every setting back; the previous settings are written down first and restored at the next start
+  if DBCanvas stopped in between.
+- Page (`MongoDiag.jsx`, at `#diagnose/ftdc`): one window in time for the timeline, account, charts,
+  metrics, logs, statements and cluster tabs.
+
+**Contracts** — `/api/mongodiag…` (`open`, `upload`, `{id}/reading`, `series`, `catalogue`, `charts`,
+`explain`, `links`, `marks`, `statements`, `profiling`, `profile/read`, `capture`, `capture/stop`):
+[docs/API_REFERENCE.md](docs/API_REFERENCE.md).
+
+**Decisions**
+- Each bucket keeps its lowest and highest sample — because every-nth thinning loses a two-second
+  stall in a day's chart.
+- Start-up is described, not judged; an absent metric is not zero; a counter is its change in the
+  window — because a healthy young cluster otherwise reads as broken.
+- A process's statements come from its log or its profiler, never both — because the same operation is
+  in each.
+- An index is advised only for a filter it can be read off (no `$or`, pattern or negation).
+
+**Pitfalls**
+- A log beside a capture may be another process's; compare host, port and replica set before joining.
+- Lag is how long ago the furthest member was where this one is; the plain difference of optimes reads
+  ten seconds and more on an idle set.
+- A rule must ask for the same metrics in both runs.
+
+**Check** — ftdcstore_test.go `TestStoreHoldsWhatTheDecoderReads`, `TestEpisodes`,
+`TestLagIgnoresAnIdleSet`, `TestReadingOfTheFixtures`, `TestExpressions`,
+`TestWorkspaceIsWholeAfterARestart`, `TestLogMustBelongToItsCapture`, `TestIndexReadOffAShape`,
+`TestStatementBehindAFinding`.
+
 ### Packet Inspector
 
 **Build**
@@ -9035,7 +9504,7 @@ ftdcconfig_test.go. Fixtures `app/testdata/ftdc*`,
   and adds Valkey.
 - Capture (`pktcap.go`), on the node: install tcpdump if missing (dnf/apt), take the interface that
   owns the default route's source address (`dbc0` on a VM node), run `setsid nohup timeout $SECS
-  tcpdump -i IF -s SNAP -n -q -c COUNT <BPF> -w /var/tmp/dbcanvas-pkt/<id>.cap`, write the pid to
+  tcpdump -U -i IF -s SNAP -n -q -c COUNT <BPF> -w /var/tmp/dbcanvas-pkt/<id>.cap`, write the pid to
   `<id>.pid` with CopyFile, and check after 1 s that it is alive. The command line is shown
   verbatim on the page.
 - Limits: seconds 1–3600 (default 20), packets 100–100,000 (default 50,000), snaplen 64–262,144
@@ -9048,14 +9517,16 @@ ftdcconfig_test.go. Fixtures `app/testdata/ftdc*`,
   use their slot's ports.
 - After stop or finish: SIGTERM the pid and its child, read the file back (base64 over exec), delete
   `.cap/.log/.pid`, decode, state `ready`. States: capturing | decoding | ready | error | stopped.
-  Registry in memory, newest 12, raw bytes kept for hex dump and download.
+  Captures are kept on disk (`pktstore.go`: the newest 100, 2 GiB in all); the newest 12 stay decoded in
+  memory and an older one is decoded again when it is opened.
 - Decoder (`pktDecode`, pure Go, no dependencies): pcap (µs/ns) and pcapng; Ethernet + VLAN, Linux
   cooked v1/v2, raw IP, BSD loopback; IPv4/IPv6; TCP health signals; per-port role dispatch; ARP and
   DNS; at most 400,000 packets; SQL text ≤ 8192; slow response ≥ 100 ms (Valkey 50 ms); big result ≥
   1 MiB. Protocols: MySQL with TLS detection; Galera GCS/IST/SST; PostgreSQL v3 with
   SSLRequest/GSSENC, replication and COPY (SQLSTATE catalogue); Patroni REST and etcd HTTP/2/raft;
   MongoDB OP_MSG, legacy and OP_COMPRESSED (noop, zlib, snappy decoded; zstd named only); Valkey
-  RESP and cluster bus. The engine is sniffed from bytes when not given.
+  RESP and cluster bus; LDAP, Kerberos and TLS handshakes on every engine. The engine is sniffed from
+  bytes when not given.
 - Queries: packets filtered by `fromNo, toNo, fromTs, toTs, stream, proto, issue(kind|any),
   dir(c2s|s2c), q`, `limit` 1–5000 default 500, `offset`, `around` (returns `nearestNo`,
   `nearestDelta`); timeline `buckets` 2–2000 default 200; packet detail = packet, stream and hex
@@ -9123,14 +9594,68 @@ valkey-bus, valkey-sentinel`. Node path `/var/tmp/dbcanvas-pkt/<id>.{cap,log,pid
 `TestPGReplicationAnchorsMidStream`), pktpgha_test.go `TestPGPortRolesCoverCluster`,
 pktmongo_test.go, pktvalkey_test.go, pktgalera_test.go; pktsamples_test.go `TestSampleCapturesDecode`.
 
-### Core Dump Analyzer
+### Packets: paths, chains, recipes and the flight recorder
 
 **Build**
-- The analysis host is a Linux Client with `gdbEnabled` (design fields `gdbEnabled, gdbCoreDir,
-  gdbLibDir, gdbProduct ps|pxc, gdbMajor 5.7|8.0|8.4…, gdbVersion`), running as a container; a VM
-  Linux Client with `gdbEnabled` is refused at validation. Validation (`gdbNodeIssues`): both host
-  paths absolute, no `:`, NUL or newline, inside `GDB_MOUNT_ROOT`; the same folder for both is a
-  warning; product known; major set; OS and arch in the PS/PXC catalogue; version in the catalogue.
+- A path is up to 8 taps (`pktMaxTaps`). `pktpath.go` proposes them from the stack's design: client,
+  proxy, server, directory, KDC, DNS, cluster members, each with the narrowest filter that still sees its
+  part. tcpdump is installed everywhere first, then all taps start together. A pod's tap runs on its node
+  with a filter for its address (`pktpod.go`).
+- Merge (`pktmerge.go`): each tap is decoded with its own ports and roles; a frame seen at two taps is
+  one frame with two sightings; clocks of uploaded files are aligned from the frames they share.
+- Model: frames → messages → exchanges (`pktexchange.go`) → chains (`pktchain*.go`). Within a connection
+  nesting is certain; across connections a rule links them, and the link says which rule and how sure it
+  is. Elections, failovers, commits, routed commands, syncs and chunk migrations are chains of their own.
+- Views from one model (`pktview.go`): Ladder, Waterfall, Map and Table, under one filter line
+  (`pktfilter.go`: `proto:ldap user:testuser01 slower:100ms`).
+- While it runs, new bytes are read every 2 s and decoded (`pktlive.go`); the final decode replaces it.
+- An action (`pktaction.go`): one login, statement or command run on the client once every tap listens;
+  60 s by default, 600 s at most. Its password arrives on the tool's standard input and is not kept.
+- Recipes: `app/pkt_recipes/*.yaml`, a path, an action and expectations; each line is answered pass, fail
+  or unknown, with the tap or port that was missing. Prepare makes the directory user, the account and
+  the mapping a login recipe needs (`pkt-user01`), labelled, and cleanup removes only those.
+- Try it (`pkttryit.go`): a delay on one node, the same capture again, the delay removed when the
+  taps stop and by a watchdog on the node.
+- Flight recorder (`pktrecorder.go`, `pktrectrig.go`, `pkttrigger.go`): two-second slice files, each
+  read off the node and deleted there once closed; triggers on an error, TCP trouble, a slow answer,
+  text, a server-log line or a Query Runner run; it can re-arm. Up to 3 cores per recording at a hit
+  (`pktcore.go`).
+- Secrets (`pktsecret.go`): passwords, scrambles and hashes are never in an info line and are masked in
+  the hex dump. Download is `.pcap` for one tap, one `.pcapng` with an interface per tap for a path.
+- CLI `dbcanvas packets recipes|show|run|cleanup`.
+
+**Contracts** — `GET /api/pktinspect/{taps,paths,recipes}`, `POST /api/pktinspect/prepare[/cleanup]`,
+`GET /api/pktinspect/captures/{id}/{overview,chains,exchanges,ladder,findings,expect}`,
+`POST …/{id}/tryit`: [docs/API_REFERENCE.md](docs/API_REFERENCE.md). `run` exits 0 when every
+expectation is seen, 1 when one is not, 2 when the capture could not run.
+
+**Decisions**
+- DBCanvas runs the action itself — because a login typed by hand races the taps starting.
+- *Unknown* is an answer — because a capture that lacks the traffic proves neither pass nor fail.
+- An action that changes the cluster needs the name of the node it acts on.
+
+**Pitfalls**
+- tcpdump starts a new slice only when a packet arrives: read a copy of the newest slice once it has not
+  changed for two seconds, or the answer to a slow query waits for the next packet.
+- A delay on a node shows in its own tap as frames that leave late, not that arrive late.
+- Traffic from a node to its own address is on loopback; a Patroni member and its etcd need `-i any`.
+
+**Check** — pktmerge_test.go `TestPktMergeThreeTaps`; pktexchange_test.go; pktpath_test.go
+`TestPktPathDirectoryLogin`; pktexpect_test.go; `TestPktRecipesParse`, `TestPktRingQuietReply`,
+`TestPktRecorderTriggers`, `TestPktCaptureRequestHasNoPassword`, `TestPktStoreRoundTrip`,
+`TestPktTryItSpecAndWatchdog`.
+
+### Core Dump Analyzer
+
+The interactive gdb session and the analysis node behind it. The page around it is in "Core dump page".
+
+**Build**
+- An analysis host set up by hand is a Linux Client with `gdbEnabled` (design fields `gdbEnabled,
+  gdbCoreDir, gdbLibDir, gdbProduct ps|pxc|ppg|psmdb|valkey, gdbMajor, gdbVersion`), running as a
+  container; a VM Linux Client with `gdbEnabled` is refused at validation. Validation
+  (`gdbNodeIssues`): both host paths absolute, no `:`, NUL or newline, inside `GDB_MOUNT_ROOT`; the
+  same folder for both is a warning; product known; major set; OS and arch in the product's
+  catalogue; version in the catalogue.
 - Deploy: before creating the container, bind only `GDB_MOUNT_ROOT` at `/probe` in a throwaway
   container of the node's image and count cores, libraries and mysqld (`gdbProbeMounts`); fail
   without cores, warn without libraries or mysqld. Bind `<coreDir>:/coredumps:ro` and
@@ -9167,8 +9692,8 @@ pktmongo_test.go, pktvalkey_test.go, pktgalera_test.go; pktsamples_test.go `Test
   `/usr/src`.
 - Recipe: state carries `docker exec -it <container> gdb -nx -ex … <binary> <core>` with the same
   settings minus mi3, stty and confirm, ending with `thread apply all bt`.
-- Page (`CoreDumpAnalyzer.jsx`): target from handoff `dbcanvas.gdbTarget` (the node's "Open
-  analyzer"); cores with build and missing-object warnings; verdict banner; Stack tab (fold
+- Stack tab of `CoreDumpAnalyzer.jsx`: target from handoff `dbcanvas.gdbTarget` (the node's "Open
+  analyzer"); cores with build and missing-object warnings; verdict banner; stacks (fold
   libraries, filter, jump to culprit/fault/own code, threads with identical stacks folded, `bt full`
   for the top 40); Frame, Evaluate, console and source panes; Server state tab; lock correlation in
   the browser once server state is read.
@@ -9212,6 +9737,97 @@ fire-and-forget; read limit 1 MiB. Env `GDB_MOUNT_ROOT` (default `/srv/coredumps
 `TestGDBResolvedSourceStaysInsideTheSourceTrees`; gdbdiag_test.go `TestDiagnose*`,
 `TestGDBFindCycle*`, `TestGDBFaultDetail*`; gdbmi_test.go; gdbsess_test.go; gdbserver_test.go
 `TestGDBExtractScriptEmbedded`, `TestGDBParseServerState_PS`, `TestGDBParseServerState_PXC`.
+
+### Core dump page: taking, preparing and reading a core
+
+**Build**
+- A core's id is `<stackId>~<nodeId>~<file>`. The list (`corereaders_list.go`) shows every core on every
+  analysis client of the caller's stacks, with its preparation and what its readers said.
+- Take a core (`coretake.go`): a live core with DBCanvas's own writer
+  (`core_readers/_corewriter`), gdb's `gcore` only where python3 is missing; or an abort, offered only
+  where the core is sure to land where it can be collected. Beside it `<core>.beside/` holds what a core
+  cannot: log tail, option files masked, `/proc`, Galera state. Wait for the next crash (`corearm.go`):
+  raises the limits, polls every 30 s and collects a core once it has settled for 40 s.
+- Upload (`coreupload*.go`): in pieces that resume, for 48 h; a collector bundle, or a core with its
+  binary and libraries; every archive entry checked, option files masked. `CORE_UPLOAD_MAX_BYTES`,
+  `CORE_UPLOAD_MAX_UNPACKED`, `CORE_UPLOAD_DIR`.
+- Hidden analysis client (`corehelper*.go`): one container per stack and build (product,
+  version-release, OS, architecture), id `coreclient-<10 hex>`, not a node of the design; it goes after
+  `CORE_CLIENT_IDLE` (2 h) unused, on request, or with the stack. `CORE_CLIENT_MEMORY_GB` caps it.
+- Prepare (`coreprep*.go`): identify the build from the core, install that exact server and its debug
+  packages, make the type files some engines need, check the core (`coreprep_facts.go` reads the ELF
+  notes without gdb). A download that moves no byte for `CORE_INSTALL_STALL` (10 min) is stopped.
+- Readers (`corereaders*.go`): one question each, a YAML file and a gdb Python script in
+  `app/core_readers/<engine>/`, `_lib` inlined, answering with one `<<DBCANVAS <id>>>` line of JSON. They
+  run in a batch gdb of their own, up to 8 to one gdb, one gdb at a time per client, with a memory cap
+  (`CORE_GDB_VMEM_GB`, 12). Results are kept beside the core and on the host, so a reopened core needs no
+  gdb.
+- The readers' nodes and edges are merged into one wait-for graph (`corereaders_graph.go`), and the
+  verdict (`corereaders_verdict.go`) grows as they finish, each clause naming its reader.
+- Secrets (`corereaders_secrets.go`): masked in every result; the values sealed in `core_secrets`; Reveal
+  shows one for 30 s and writes to `audit_log`.
+- Compare two cores of one engine, or several members of one Galera cluster (which one to bootstrap
+  from); send a verdict, a section or a chain to an investigation, masked.
+- Page tabs: Overview, Waits, Sessions, Locks, Engine, Cluster, Server, Stack, By hand (each reader as a
+  script, and a kit that runs with plain gdb).
+
+**Contracts** — `/api/gdb/cores…`, `/api/gdb/{clients,collected,compare,kit,readers,uploads}…`,
+`/api/stacks/{id}/nodes/{nid}/{cores,cores/collect,coreclient,coreclient/rebuild}`:
+[docs/API_REFERENCE.md](docs/API_REFERENCE.md). User guide: [docs/CORE_DUMP.md](docs/CORE_DUMP.md). CLI
+`dbcanvas coreclient ls|rm|rebuild`; `dbcanvas exec` reaches a `coreclient-…` id.
+
+**Decisions**
+- Never analyse on the node that crashed — because installing gdb and symbols there changes the
+  evidence.
+- Own core writer — because `gcore` fails on arm64 container nodes and hangs on a frozen server; the
+  writer never leaves the server stopped.
+- Batch gdb for readers, the live session for the Stack tab only — because the same script is several
+  times slower through the MI session, which holds one core.
+- One reader gdb per client — because each takes gigabytes with MySQL's symbols.
+
+**Pitfalls**
+- Ask rpm or dpkg whether a debug package is installed at the exact version-release; the package
+  manager's exit status is not enough.
+- Take the secrets lines out of gdb's output before anything else reads it.
+- A core whose signal says "sent by itself" may still be one DBCanvas aborted; the take record beside it
+  says so.
+
+**Check** — corereaders_test.go `TestCoreRegistryEmbedded`, `TestCoreInlineMatchesReference`,
+`TestMergeCoreWaitsCycle`; coreprep_test.go `TestCorePrepareNeverDoneWhenDNFFailed`;
+corehelper_test.go `TestCoreHelperRunBuildsAndReuses`; coreupload_test.go
+`TestCoreUploadArchiveTraversal`, `TestCoreUploadResume`; `TestCoreSecretsStoredApartAndRevealed`,
+`TestCoreTakeNeedsConfirm`, `TestCoreArmWatchFlow`, `TestCompareMembersStanding`.
+
+### Investigations
+
+**Build**
+- An investigation (`cases.go`; table `cases`, one JSON body, its creator's) holds up to 200 items of
+  evidence of at most 128 MiB each, the topology they belong to, and what each covers on a clock fixed to
+  UTC. Items are files under the data folder; an outer archive is expanded to at most 60 members.
+- An item is anything: pt-stalk, engine and operator logs, FTDC, packet captures, cluster dumps,
+  Kubernetes States, core dumps, pasted output. An unknown one is stored and tagged, never refused. The
+  node and the time are proposed from the content and can be corrected.
+- Reading (`cases_read.go`): each reader reads its own items, the logs together as one bundle; the
+  findings are put on the investigation's clock and nodes and joined: the same topic on the same node
+  within 30 s, a cause up to 120 s before its effect. `cases_status.go` and `cases_rejoin.go` join what
+  two captures of the same system say.
+- Items arrive from other pages with a link back to where they were taken: Core dump, Packets, Query
+  Runner, the Operator Debugger, Operator Summary, Kubernetes States.
+- Export is one archive, import reads it back; the report is Markdown. Page `CaseAnalysis.jsx` at
+  `#diagnose/analysis`.
+
+**Contracts** — `/api/cases…` (`items`, `items/{iid}/{raw,tag,stalksummary}`, `topology`, `logsummary`,
+`reading`, `report`, `export`, `import`): [docs/API_REFERENCE.md](docs/API_REFERENCE.md).
+
+**Decisions**
+- Nothing here parses a medium — because each has a reader already, and two would disagree.
+- What another page sends in arrives masked — because an investigation is exported and shared.
+
+**Pitfalls** — a finding joined across two items is only as good as their clocks; show each item's
+offset and what it rests on.
+
+**Check** — cases_test.go `TestCaseReadingJoinsCaptureAndLog`, `TestCaseExportImport`,
+`TestCaseServerStartAnchor`; cases_status_test.go `TestCaseRejoinByISTAndBySST`.
 
 ## The Stacks page and the stack canvas
 
@@ -9380,10 +9996,13 @@ cluster is under its corner'; smoke/browser.jsx `driveFit`.
   "monitors N targets", "serves N nodes". Their lines are drawn dotted and unlabelled only for the
   selected unit or connection. Toolbar count "Saved · N nodes · M connections" (hover splits links
   and relationships).
-- Routing (`routeEdge`): orthogonal paths between lanes, never under a card; connections that skip
-  a lane go over the lanes in their own channel; two facing units in one lane join straight. Lines
-  sit under frames, label pills in a layer above everything. A pill is one word ("LDAP", "keys",
-  "backup", "SSO"); when several lines share an end and say the same, only the first carries it.
+- Routing (`routeConnections`, lib/lanes.js): all connections together, orthogonal, around every card
+  they do not join. Lines of different ends on one stretch are set side by side; several lines from one
+  end share a trunk; `labelSpot` puts a label where its pill covers no card and no other label. A
+  routing is kept until a card or a connection changes. `routeEdge` is the fallback, one line at a
+  time. Lines sit under frames, label pills in a layer above everything. A pill is one word ("LDAP",
+  "keys", "backup", "SSO"); when several lines share an end and say the same, only the first carries
+  it.
 - Line state (`edgeState`): design (muted), waiting (muted dashed), configuring (warning, marching
   dashes), ready (success), failed (danger). Clicking a failed line opens the failing node's
   deployment log; other clicks select it. Legend: Waiting, Configuring, Ready, Failed, Implied.
@@ -9393,8 +10012,9 @@ cluster is under its corner'; smoke/browser.jsx `driveFit`.
   - PXC/MySQL frame → ProxySQL node or frame; PostgreSQL node or cluster → standalone ProxySQL;
   - Patroni, repmgr, Spock, PXC or MySQL-replication frame → HAProxy (one incoming);
   - PostgreSQL node or cluster → PgBouncer (one incoming);
-  - any database → Stock Market Sim; MySQL family → Performance Sim (each sim one outgoing);
-  - Kubeadm frame → Pager Panic;
+  - any database → Stock Market Sim; any database, HAProxy, ProxySQL, PgBouncer or K3D frame →
+    Performance Sim (each sim one outgoing);
+  - Kubeadm frame → Pager Panic or Cluster Cadet;
   - ProxySQL ↔ ProxySQL (a chain, any orientation the cardinality allows);
   - member ↔ member of different PXC/Percona Server frames → replication dialog (async or
     bidirectional); Patroni ↔ Patroni, PXC-operator K3D ↔ K3D and Percona PG operator K3D pairs →
@@ -9684,9 +10304,9 @@ from the canvas into Diagnose; the Settings and Profile pages; and the What's ne
 - Ctrl+PgUp/PgDn or Ctrl+Shift+[ / ] move between tabs of the window holding focus, caught in the
   capture phase. Choosing a tab gives it the keyboard (`focusSoon`: retried on 16 ms timers up to 60
   tries, holding focus for 8 ticks unless the user moved it).
-- Scope: a window belongs to the page where its first surface opened, and on the Stacks page also to
-  the stack. The shell calls `dock.setScope({page, stackId})` in a layout effect; out-of-scope
-  windows hide and their surfaces keep running.
+- Scope: a terminal window shows on every page. Any other window belongs to the page where its first
+  surface opened, and on the Stacks page also to the stack. The shell calls `dock.setScope({page,
+  stackId})` in a layout effect; out-of-scope windows hide and their surfaces keep running.
 - Minimised windows are pills at the bottom centre (active tab name + "+N", hover lists tabs, click
   restores with the keyboard in it).
 - Open windows list (`DockMenu`, top bar): count of windows plus extras; "Here" first, then windows
@@ -9716,7 +10336,7 @@ falls back to a no-op outside its provider. Holder attributes `data-dock-body`, 
 
 **Check** — smoke/render.jsx 'window resize: every edge and corner, the minimum kept, the far edge
 still', 'window tabs: what fits is shown, the active tab always among them'; smoke/browser.jsx
-`driveDock`.
+`driveDock`; 'windows: a terminal shows on every page; other windows stay where they were opened'.
 
 ### Terminals
 
@@ -9858,8 +10478,9 @@ routes'.
   click within 4 s and deletes every kept board). Account preferences save optimistically.
 - Administration › Access & security: shared sessions (allow, longest link minutes, keep ended
   sessions days, purge recordings days), API token lifetime. › System: node file uploads (value +
-  MiB/GiB/TiB, saved as bytes; the largest exact unit is shown), Writes to internal databases (PMM
-  internals from the Database Explorer, `internalWrites`), Stack history and alerts
+  MiB/GiB/TiB, saved as bytes; the largest exact unit is shown), Audit log (who revealed what,
+  newest first, 200 a page: `GET /api/system/audit?limit=&before=`, admin only), Writes to internal
+  databases (PMM internals from the Database Explorer, `internalWrites`), Stack history and alerts
   (`liveWatchSeconds`, 15–600 s, 0 off; the input steps by 5). System settings save through
   `PUT /api/system/settings`.
 - Profile page: first name, last name, email and avatar (`ProfileFields`, `AvatarPicker`) saved with
@@ -9880,6 +10501,7 @@ localStorage `dbcanvas.settingsTab`.
 **Pitfalls** — `inputCls` carries `w-full`; give widths through a wrapper.
 
 **Check** — smoke/render.jsx 'Settings: Preferences and Administration, each in named sections',
+'settings: the audit log — newest first, who, when, the action in words, the core, reader and field',
 'settings: the tooltip switch', 'profile prompt: "Later" is kept on the account, and nothing shows
 before it is read'; app/settings_test.go `TestProfileLaterIsRemembered`.
 
@@ -10124,6 +10746,7 @@ publishes the simulator's dashboard on a host port.
 | stocksim | `dbcanvas-stocksim:v<VERSION>` | 8093 | 60 s | `POST /api/stacks/{id}/nodes/{nid}/stocksim/test` |
 | perfsim | `dbcanvas-perfsim:v<VERSION>` | 8096 | 90 s | `POST …/perfsim/test` |
 | pagerpanic | `dbcanvas-pagerpanic:v<VERSION>` | 8097 | 90 s | `POST`/`GET …/pagerpanic/selftest` |
+| clustercadet | `dbcanvas-clustercadet:v<VERSION>` | 8098 | 90 s | `POST`/`GET …/clustercadet/selftest` |
 
 `imageRelease()` = `"v" + appVersion` equals `image_release` in images/platform.sh. Test bodies:
 stocksim `{engine, host, port, user, password, database, tls, params, dsn}`; perfsim `{engine,
@@ -10371,6 +10994,21 @@ app/stocksim_size_test.go; module tests in stocksim/internal/sim and stocksim/in
 - A Go image: a dashboard of stressors ("dials") against a linked server or cluster, a steady
   workload with throughput and p50/p99, a once-a-second timeline (900 s) with bands per dial, an
   event log (200), sessions with blockers, datasets, baseline/impact, and recorded runs.
+- Workload (core/workload.go): closed (workers with a pause) or open (operations arrive at a rate,
+  constant, ramp, step, spike or wave, take a connection from a bounded pool or wait in a bounded queue,
+  and are timed from when they were due), with a timeout, retries (none, immediate, backoff), an
+  operation profile and a key distribution over 100,000 rows.
+- Objectives (p99, error %, lag) are the steady state a run must keep. The baseline is the last 20 s,
+  called unstable when its rate varies by more than 10 %. The sim measures its own CPU and says when it is
+  the bottleneck (selfload.go).
+- Scenarios (core/scenario.go): workload, objectives, steps, expectations and abort conditions, run
+  unattended; the outcome is passed, failed, aborted, invalid (unstable baseline, or a stressor that did
+  not start) or stopped. DBCanvas turns the YAML into the sim's JSON, with friendlier spellings, and keeps
+  the built-in library (perfsim_scenarios/*.yaml).
+- Through DBCanvas (perfsim_api.go): the routes below reach the sim's API over the stack network; its
+  events are copied into the stack's history, and every recorded run into
+  `<data>/perfsim/runs/<stack>/<node>/`, so it outlives the sim and the stack. Reports (HTML) and
+  comparisons work on kept runs, also of different stacks. CLI `dbcanvas perfsim`.
 - DBCanvas passes one JSON env `PERFSIM_TARGET` (`perfSimTarget`: name, engine
   mysql|postgres|mongodb|valkey, kind, manager patroni|repmgr|pgstream|spock|operator, database,
   user/password (member superuser), writerUser/writerPassword (workload account), writer {host,
@@ -10408,9 +11046,9 @@ app/stocksim_size_test.go; module tests in stocksim/internal/sim and stocksim/in
   rewrite, pause, conflict, delay + storm, idle, hotrow, longtxn, commits, cpu, fullscan, redo,
   scan, tables, temptables; MongoDB bulk, index, fsynclock, delay + storm, idle, hotrow, commits,
   fullscan, scan, tables; Valkey bigvalues, bigdel, debugsleep, failover + storm, idle, cpu; every
-  engine netlat, netloss, netbw, diskw, diskiops, diskr. Groups Connections, Locks, I/O and CPU,
-  Memory, Network, Disk, and replication. A dial the topology cannot support is listed with
-  `Available=false` and `Why`.
+  engine netlat, netloss, netbw, diskw, diskiops, diskr, freeze, kill, cpulimit, memlimit. Groups
+  Connections, Locks, I/O and CPU, Memory, Network, Disk, the database process, and replication. A
+  dial the topology cannot support is listed with `Available=false` and `Why`.
 - Every dial has a hold; `Hub.tick` stops a dial whose hold elapsed ("released after its maximum
   hold"); Stop all and shutdown release everything. Replica-setting changes are saved as `undo:*`
   keys first and replayed at `Init`, so a killed sim undoes them.
@@ -10425,15 +11063,22 @@ Config `perfSimConfig{image, hostname, fqdn, httpPort, targetKind, targetName, w
 memberNodes, applied, k8sFrame, k8sNamespace, k8sExposed, k8sMongoUser, condWhy}`. Image env
 `PERFSIM_TARGET`, `PORT=8096`. Image API: `GET /healthz`, `GET /api/state`,
 `POST /api/dials/{id}/start|params|stop`, `POST /api/stop-all`, `POST /api/threads`,
-`POST /api/baseline`, `POST /api/datasets/prepare|cancel`, `POST /api/datasets/{name}/drop`,
-`POST /api/tablesets`, `POST /api/tablesets/{db}/drop`, `POST /api/tablesets/cancel`,
-`GET /api/sessions`, `POST /api/record/start|stop`, `GET|DELETE /api/runs/{id}`,
-`POST /api/conditions/sync`. Compose `nodes: ["perfsim,to=<name>"]`.
+`POST /api/baseline|workload|objectives`, `POST /api/scenarios/check|run|stop`,
+`GET /api/scenarios/current`, `GET /api/events|heatmap|runs`, `GET /api/runs/{id}/report`,
+`POST /api/report`, `GET|POST /api/compare`, `POST /api/datasets/prepare|cancel`, `POST
+/api/datasets/{name}/drop`, `POST /api/tablesets`, `POST /api/tablesets/{db}/drop`, `POST
+/api/tablesets/cancel`, `GET /api/sessions`, `POST /api/record/start|stop`, `GET|DELETE
+/api/runs/{id}`, `POST /api/conditions/sync`. Compose `nodes: ["perfsim,to=<name>"]`. DBCanvas's own
+routes: `/api/stacks/{id}/nodes/{nid}/perfsim/…` and `/api/perfsim/scenarios`
+([docs/API_REFERENCE.md](docs/API_REFERENCE.md)).
 
 **Decisions**
 - Every member is resolved, not only a write endpoint — because most stressors act on replicas.
 - Members connect as the network superuser while the workload uses the application account —
   because a ProxySQL in front knows only the app user and stressors need lock and reconfigure rights.
+- An open model beside the closed one — because a closed loop sends nothing while the server is stuck, so
+  the worst moments are never sampled.
+- "invalid" is an outcome of its own — because a run in which nothing happened is not a pass.
 - On K3D, companion Services are created beside the operator's, never by editing them, and labelled
   so only DBCanvas's are removed.
 
@@ -10444,10 +11089,12 @@ memberNodes, applied, k8sFrame, k8sNamespace, k8sExposed, k8sMongoUser, condWhy}
   sharded.
 
 **Check** — app/perfsim_test.go `TestPerfSimMembers`, `TestPerfSimIssues`; app/perfsim_k8s_test.go
-`TestPerfSimK8sDataPod`; perfsim/internal/core (conditions_test, tablesets_test, hub_test); per
+`TestPerfSimK8sDataPod`; app/perfsim_api_test.go `TestPerfSimLibraryScenariosRead`,
+`TestPerfSimScenarioFriendlySpellings`; perfsim/internal/core (conditions_test, loadgen_test,
+report_test, selfload_test, tablesets_test, hub_test); per
 engine engine_test and idle_test in mysqlx, pgsql, mongo, valkey.
 
-### Performance Sim: network and disk conditions
+### Performance Sim: network, disk and process conditions
 
 **Build**
 - `startPerfSimConditions` runs from app start: every 2 s, for each deployed stack's perfsim nodes,
@@ -10464,14 +11111,17 @@ engine engine_test and idle_test in mysqlx, pgsql, mongo, valkey.
   (`clampNetem` + `applyNetem`; clearing restores `nodeNetemSpec(node)`). Results and the kernel's
   description (`io.max …`, `describeNetem`) are stored in `cfg.Applied`, so a restarted DBCanvas
   still knows what to clear.
+- Process conditions (`perfSimProc`): freeze (SIGSTOP, then SIGCONT), crash (SIGKILL; on release the
+  services that stopped and are still down are started), a CPU limit and a memory limit
+  (`docker update`; clearing restores the member's own).
 - Caps: net false for types netem does not support; disk false for VM members and when the cgroup
   version is not 2; `DiskWarn` for members under amd64 emulation.
 - In the image a condition dial is unavailable until DBCanvas has polled within 20 s. Hold options
   30/60/120/300/600 s, default 120.
 
 **Contracts** — `perfSimNet{latencyMs, jitterMs, lossPct, rateMbit}`, `perfSimDisk{readMBps,
-writeMBps, writeIops}`, `perfSimDesired{member, net, disk, until}`, `perfSimCaps{net, disk, netWhy,
-diskWhy, diskWarn}`; applied report `{member: {net, disk, err}}`.
+writeMBps, writeIops}`, `perfSimDesired{member, net, disk, proc, until}`, `perfSimCaps{net, disk,
+proc, limits, kill, …Why, diskWarn}`; applied report `{member: {net, disk, err}}`.
 
 **Decisions**
 - DBCanvas polls the sim — the same direction as every DBCanvas-to-node path, and the sim needs no
@@ -10599,6 +11249,49 @@ active[{bank, instance}], save}`; secrets `{token}`; env `PAGERPANIC_BANKS`; gam
 `TestMonitorValidation`; app/internal/pagerpanic/addons_test.go (add-ons, tools, `pp_tool`, the
 probe); app/pagerpanic_test.go; pagerpanic/internal/game/game_test.go; the self-test endpoint on a
 live Kubeadm cluster, with container nodes and with VM nodes.
+
+### Cluster Cadet
+
+**Build**
+- A Go image linked to exactly one Kubeadm frame: a Kubernetes course. A skill is concept cards, commands
+  typed from memory and labs on the real cluster; passing its gate unlocks the next. Cards come back on a
+  spaced schedule (`clustercadet/internal/engine/fsrs.go`).
+- The app holds no credentials and keeps nothing on disk. DBCanvas polls it (clustercadet_sync.go):
+  every 2 s it posts the cluster, the packs' hash, finished work and the saved progress to
+  `/api/dbcanvas/sync`; the answer holds the work wanted next (`health`, `setup`, `check`, `reset`,
+  `repair`, `world`, `actor`, `audit`, `cleanup`), the progress and events. A result is sent until the app
+  acknowledges it.
+- Packs (`clustercadet/packs/<pack>`: `pack.yaml`, `skills/`, `labs/`, `addons/`) are read by DBCanvas
+  (app/internal/clustercadet) from `CLUSTERCADET_PACKS`, which the service points at the unpacked bundle,
+  and re-read when a file changes. The app gets them without their scripts; DBCanvas runs the scripts as
+  root on the nodes (setup 6 min, reset 8 min).
+- Capabilities (clustercadet_caps.go): every node is probed in the background, the answer kept 10 min; one
+  counts only when every node has it, plus `cni.calico` or `cni.cilium`. A skill the cluster cannot run is
+  shown as locked with what it needs, and validation names those before the deploy.
+- Repair in place (clustercadet_repair.go): Reset to base puts back the baseline kept on each node in
+  `/root/.clustercadet/baseline`; Re-initialize runs `kubeadm reset`, then the same init, joins and pod
+  network.
+- Add-on downloads are cached in `<data>/assets/addons/<add-on>/<arch>/` (clustercadet_assets.go).
+- Stories (clustercadet_story.go): a world planted in the cluster in stages, labs with its names, and an
+  actor with a kubeconfig of its own.
+- Self-test (clustercadet_selftest.go): plays every lab, or those named: setup, checks that must not all
+  pass, the solve script, checks that must, reset.
+
+**Contracts** — config `clusterCadetConfig{image, hostname, fqdn, httpPort, frame, frameLabel, profile,
+active, baselineAt, world}`; progress in `<data>/clustercadet/<profile>`; CLI `dbcanvas cadet validate`,
+`cadet new-lab`, `cadet selftest`; a pack states the `engine` it needs, and a newer one is refused.
+
+**Decisions**
+- Progress lives in the data folder — so the stack can be destroyed and deployed again at any time.
+- What the cluster cannot run is never offered with a stand-in.
+- It never creates, destroys or redeploys a stack or a cluster.
+
+**Pitfalls** — labs change the cluster, some on purpose: give it a Kubeadm frame of its own. Active labs
+are kept in the deployment, so a restart of DBCanvas can still reset them.
+
+**Check** — app/internal/clustercadet (`TestRepositoryPacksLoad`, `TestBadPackIsRefused`,
+`TestStoreSavesAtomicallyAndKeepsBackups`); clustercadet/internal/engine (`TestFullPathToMastery`,
+`TestUnlockFollowsTheTrack`, …); `dbcanvas cadet validate`.
 
 ### Simulator images and modules
 

@@ -4,10 +4,10 @@ Stalk Summary turns a **pt-stalk** archive from a MySQL-family server into timel
 verdicts and configuration advice. It also compares captures, for example one taken before
 a change and one taken after.
 
-Open it from **Diagnose › pt-stalk** on the rail, at
+Open it from **Diagnose › Stalk Summary** on the rail, at
 `#diagnose/pt-stalk`, or with **Investigate › pt-stalk** on a MySQL node.
 
-![Stalk Summary: the verdicts, the configuration advice and the summary of a pt-stalk capture](screenshots/stalk-summary.png)
+![Stalk Summary: how the capture was taken, the verdicts and the events of a pt-stalk capture](screenshots/stalk-summary.png)
 
 ## Get a capture
 
@@ -17,7 +17,8 @@ Open it from **Diagnose › pt-stalk** on the rail, at
   **Stalk Summary** to open it on this page, or **Download (.tar.gz)** to keep the file.
   Nodes that run as VMs work the same way.
 - **From a node, on this page.** Choose the node under **…or use a node's collected
-  capture** and click **Analyze pt-stalk**. This uses the node's most recent capture.
+  capture**, then **Capture now** runs `pt-stalk` on it (two samples, 30 seconds apart, about a
+  minute) and opens the result, and **Analyze the last capture** reads the node's most recent one.
 - **Upload.** Drop a pt-stalk `.tar.gz` on the page, or click to choose one (up to 128 MB).
   Archives from any server work, and missing files are skipped instead of failing the
   read. Each file inside the archive is read up to 64 MB, except the per-second status
@@ -101,4 +102,4 @@ catalogue and shown in the **Status** tab, and no rule judges them.
 
 ---
 
-See also: [Log Summary](LOG_SUMMARY.md) · [FTDC Summary](FTDC_SUMMARY.md) · [Packets](PACKETS.md)
+See also: [Log Summary](LOG_SUMMARY.md) · [MongoDB Diagnosis](FTDC_SUMMARY.md) · [Packets](PACKETS.md)

@@ -517,11 +517,11 @@ Which tools can use them:
 | Tool | LoadBalancer / NodePort | ClusterIP only |
 | --- | --- | --- |
 | **Database Explorer** | Yes | Yes |
-| **Data Generator** | PostgreSQL primary and MongoDB | PostgreSQL primary |
+| **Data Generator** | PostgreSQL primary, MongoDB, and MySQL through HAProxy, ProxySQL or MySQL Router | PostgreSQL primary |
 | **Query Runner** | Yes | No — use Expose for tools |
 | **Benchmark** | Yes | No — use Expose for tools |
 
-MySQL clusters inside Kubernetes are not offered to the Data Generator.
+A MySQL cluster's replica Services and its individual pods are not offered to the Data Generator.
 
 ### Expose for tools
 
