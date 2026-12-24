@@ -304,14 +304,17 @@ cmd_connect() {
   [ -r "/etc/dbcanvas/aio/$i.env" ] && sock=$(. "/etc/dbcanvas/aio/$i.env" 2>/dev/null; echo "$AIO_SOCKET")
   # runuser, not sudo: a node built from a base image of a release before 0.0.30 has no
   # sudo (the rest of the codebase uses runuser for the postgres user too).
-  # PGBIN/AIO_VALKEY_PW come from the instance env file sourced above.
-  local pgbin vkpw
+  # PGBIN, AIO_VALKEY_PW and AIO_MONGO_USER/PW come from the instance env file sourced above. A
+  # MongoDB instance made by an older version has none there, and its shell opens signed out.
+  local pgbin vkpw mguser mgpw
   pgbin=$(. "/etc/dbcanvas/aio/$i.env" 2>/dev/null; echo "${PGBIN:-/usr/bin}")
   vkpw=$(. "/etc/dbcanvas/aio/$i.env" 2>/dev/null; echo "$AIO_VALKEY_PW")
+  mguser=$(. "/etc/dbcanvas/aio/$i.env" 2>/dev/null; echo "$AIO_MONGO_USER")
+  mgpw=$(. "/etc/dbcanvas/aio/$i.env" 2>/dev/null; echo "$AIO_MONGO_PW")
   case "$client" in
     mysql)      exec mysql ${sock:+--socket="$sock"} -u root "$@" ;;
     psql)       exec runuser -u postgres -- "$pgbin/psql" -h "${sock:-/run/aio/$i}" -p "$port" -U postgres "$@" ;;
-    mongosh)    exec mongosh --host 127.0.0.1 --port "$port" "$@" ;;
+    mongosh)    exec mongosh --host 127.0.0.1 --port "$port" ${mgpw:+-u "$mguser" -p "$mgpw" --authenticationDatabase admin} "$@" ;;
     valkey-cli) exec valkey-cli -h 127.0.0.1 -p "$port" ${vkpw:+-a "$vkpw"} --no-auth-warning "$@" ;;
     *)          die "no interactive client for $i" ;;
   esac

@@ -133,7 +133,7 @@ func (a *App) aioProvisionMongo(ctx context.Context, st Stack, n designNode, doc
 				continue
 			}
 			pr.phase(fmt.Sprintf("Preparing MongoDB instance %s (%d/%d)", m.Inst, i+1, len(members)), base+span/3)
-			if err := a.aioMongoPrepare(ctx, id, in, m, cfg, pr); err != nil {
+			if err := a.aioMongoPrepare(ctx, id, in, m, cfg, sec, pr); err != nil {
 				return err
 			}
 		}
@@ -274,7 +274,7 @@ func aioMongoShardGroups(group string, cfg aioConfig) map[int][]aioInstanceRunti
 }
 
 // aioMongoPrepare writes one member's config and unit and starts it.
-func (a *App) aioMongoPrepare(ctx context.Context, id string, in aioInstance, m aioInstanceRuntime, cfg aioConfig, pr *pxcProg) error {
+func (a *App) aioMongoPrepare(ctx context.Context, id string, in aioInstance, m aioInstanceRuntime, cfg aioConfig, sec aioSecrets, pr *pxcProg) error {
 	l := aioLayout(m.Inst, m.Kind, m.Ports)
 	if err := a.runStep(ctx, id, l.mkdirScript(), nil, pr.logln); err != nil {
 		return fmt.Errorf("%s: create directories: %w", m.Inst, err)
@@ -300,8 +300,7 @@ func (a *App) aioMongoPrepare(ctx context.Context, id string, in aioInstance, m 
 		ExecStart:   fmt.Sprintf("%s --config %s", bin, l.ConfPath),
 		Type:        "simple", // the config sets fork:false, so systemd tracks the process directly
 		TimeoutSec:  180,
-		EnvFile: fmt.Sprintf("AIO_INST=%s\nAIO_KIND=%s\nAIO_PORT=%d\nAIO_DATADIR=%s\nAIO_CNF=%s\n",
-			m.Inst, m.Kind, m.Ports.Client, l.DataDir, l.ConfPath),
+		EnvFile:     aioMongoEnvFile(l, m, sec),
 	}
 	if err := a.aioWriteUnit(ctx, id, l, spec); err != nil {
 		return err
@@ -316,6 +315,15 @@ func (a *App) aioMongoPrepare(ctx context.Context, id string, in aioInstance, m 
 	}
 	pr.logln(fmt.Sprintf("%s running on port %d (%s)", m.Inst, m.Ports.Client, m.Role))
 	return nil
+}
+
+// aioMongoEnvFile is an instance's env file. The admin's password is in it for `aioctl connect`:
+// access control is on, and mongosh has no option file to take a password from. Quoted, because both
+// a shell and systemd read the file.
+func aioMongoEnvFile(l instLayout, m aioInstanceRuntime, sec aioSecrets) string {
+	user, pw, _ := sec.mongoAdmin()
+	return fmt.Sprintf("AIO_INST=%s\nAIO_KIND=%s\nAIO_PORT=%d\nAIO_DATADIR=%s\nAIO_CNF=%s\nAIO_MONGO_USER=%s\nAIO_MONGO_PW=%s\n",
+		m.Inst, m.Kind, m.Ports.Client, l.DataDir, l.ConfPath, shellQuote(user), shellQuote(pw))
 }
 
 // aioMongodConf renders one member's mongod.conf (or mongos.conf for a router).
