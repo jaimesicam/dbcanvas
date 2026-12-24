@@ -265,9 +265,9 @@ installation as a stack file and apply it with `dbcanvas up -f FILE`.
 
 ![A deployed stack — Intranet, Percona Server and VNC](docs/screenshots/getting-started-deployed.png)
 
-To build a stack from scratch, add the **Intranet** node first. It provides the DNS,
-certificate authority, LDAP and package proxy that the other nodes need, so the rest of the
-node library stays disabled until it is on the canvas.
+To build a stack from scratch, add the nodes you want. The first one brings the **Intranet** node
+with it, which provides the DNS, certificate authority, LDAP and package proxy that every stack
+needs.
 
 Give each stack a **TTL** (time to live). DBCanvas tears the stack down when it expires.
 

@@ -53,10 +53,10 @@ The side column lists what **needs attention** (open alerts and failed nodes, ea
 
 ## Build and deploy a stack
 
-1. **Add an Intranet node first.** Right-click the canvas and pick **Core → Intranet**. Everything
-   else stays greyed out until it is there: it provides the stack's DNS, a certificate authority
-   (CA) every node trusts, OpenLDAP, mail (Roundcube webmail) and a Squid proxy that caches
-   package downloads.
+1. **Start with the Intranet, or with any node.** Every stack has one Intranet: it provides the
+   stack's DNS, a certificate authority (CA) every node trusts, OpenLDAP, mail (Roundcube webmail)
+   and a Squid proxy that caches package downloads. Add it from **Core → Intranet**, or add another
+   node first and the Intranet is added with it.
 2. **Add nodes.** Right-click empty canvas (or press **A**) and the add menu opens, ready for
    typing. It starts with **Suggested for this stack** — two or three entries, each with the reason
    this stack wants it (ProxySQL when replication clusters have no proxy, Orchestrator for their

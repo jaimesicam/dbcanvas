@@ -210,9 +210,9 @@ with **Use Intranet proxy** left on, which caches packages.
 
 ## Building one by hand
 
-**Add the Intranet node first.** Other node types stay greyed out until it is on the canvas,
-because it provides DNS, the certificate authority, OpenLDAP, mail and a package proxy for the
-whole stack.
+**Every stack has one Intranet node.** It provides DNS, the certificate authority, OpenLDAP, mail
+and a package proxy for the whole stack. Add it yourself, or add any other node: the Intranet is
+then added with it.
 
 1. **Add nodes:** pick one in the **Infrastructure Library** on the left, or right-click the canvas
    (or press **A**, or use **+** in the canvas toolbar). The menu suggests what this stack is missing, then lists the lanes; a database is picked as engine,
@@ -345,7 +345,6 @@ If the Stacks page shows more running than you expect, look there first.
 | **A deploy failed** | Open the Deployment panel and read the step that failed. The rest of the stack keeps running so you can investigate, and the failed node's **Console** still opens while its container runs. |
 | **A node shows `error`** | Right-click → **Console** and check the service (`systemctl status`, then its log). The Deployment panel shows how far provisioning got. |
 | **A deploy sits on one step** | Open **Console** on that node's row of the Deployment panel: the node need not be running, only its container. `ps -ef` shows what the set-up is running. |
-| **"Add an Intranet node first"** | Add the Intranet node; the rest of the library becomes available. |
 | **A port is already taken** | A fixed **Host port** clashes with something else. Set it back to `0`. |
 | **A version is missing from a picker** | Run `dbcanvas versions update`. See [Troubleshooting](CONFIGURATION.md#troubleshooting). |
 | **A published port is unreachable** | Check **Export … to the host** is ticked. If DBCanvas runs on another machine, use an [SSH tunnel](#connecting-to-your-databases). |
