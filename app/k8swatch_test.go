@@ -24,6 +24,9 @@ func k8sTestWatch(t testing.TB, target k8sWatchTarget) *k8sWatcher {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Cleanups run last first: the watcher stops writing before its folder, made for the target
+	// earlier, is deleted.
+	t.Cleanup(func() { k8sStopWatcher(target.ID) })
 	return w
 }
 

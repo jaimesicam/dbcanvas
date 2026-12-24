@@ -458,6 +458,13 @@ func TestCoreHelperRemoveAndRebuild(t *testing.T) {
 		t.Fatalf("not built: %+v", h)
 	}
 
+	// The analysis started its own readers: they end first, so only the ones below are running.
+	for end := time.Now().Add(15 * time.Second); coreHelperReadersRunning(h); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the readers the analysis started did not end")
+		}
+	}
+
 	// Readers running on one of its cores: refused.
 	id := coreID{StackID: st.ID, NodeID: nid, Core: "core.1"}
 	cs := &coreRunState{id: id, runs: map[string]*coreRun{}, queue: []string{"any.process"}}
