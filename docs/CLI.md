@@ -21,7 +21,10 @@ dbcanvas coreclient ls [STACK] | coreclient rm|rebuild STACK CLIENT [--drop-cach
 dbcanvas token create NAME [--scope read|write|admin] [--days 30]
                [--own-stacks] [--label k=v]... [--max-ttl 8h] [--deny TYPE,...]
 dbcanvas token ls | token rm ID
-dbcanvas passwords [NAME]
+dbcanvas passwords STACK [NODE] [--all] [--json]
+                              the accounts a stack's nodes and clusters have, and their passwords
+dbcanvas passwords [NAME] [--json]
+                              the settings new nodes get their passwords from, or one of them
 dbcanvas kinds [KIND] [--json]
                               the compose kinds, their options and opt. fields
 dbcanvas commands [--json]    every command with its arguments and flags
@@ -690,7 +693,32 @@ Its secret is shown this once:
 `dbcanvas token ls` lists tokens (never their secrets), and `dbcanvas token rm ID` revokes
 one. The **API** page in the browser does the same.
 
-## Node passwords: `dbcanvas passwords`
+## Passwords: `dbcanvas passwords`
+
+### The accounts of a stack
+
+```console
+$ dbcanvas passwords orders-lab
+NODE            ACCOUNT  PASSWORD          USED FOR
+pxc-cluster-01  root     sample-root-41    on the node only
+                admin    sample-admin-27   administration
+                app      sample-app-93     applications
+pmm-01          admin    sample-pmm-35!    web sign-in
+
+$ dbcanvas passwords orders-lab pmm-01
+$ dbcanvas passwords --id 12 --all
+```
+
+It lists the accounts each node was deployed with, the same as **Passwords** on the
+[stack page](STACKS.md#every-password-of-a-stack). `NODE` is a node, a cluster, or a database in a
+Kubernetes cluster. The accounts of a Kubernetes cluster are read from its Secrets at that moment; a
+cluster that cannot be read is named on stderr with why, and the exit status is 1.
+
+Accounts that only DBCanvas or an operator uses, such as replication and monitoring, are counted
+and left out; `--all` lists them. `--json` always holds every account, those with
+`"internal": true`.
+
+### The settings new nodes get theirs from
 
 The accounts DBCanvas creates on nodes (database root and application users, PMM's admin,
 the VNC desktop, Keycloak's sample users and so on) take their passwords from settings such
@@ -709,6 +737,9 @@ PMM 3 requires an admin password of at least 12 characters, with upper and lower
 and a symbol. The generated `PMM_ADMIN_PASSWORD` already meets this requirement. When a value set in
 `config.yaml` does not, the deploy adds the missing characters, and `dbcanvas passwords` marks
 the setting with † and prints the password PMM 3 servers get.
+
+A single argument that is one of these settings, with or without `_PASSWORD` and in any case, prints
+that setting. For a stack with such a name (`vnc`), use `--id`.
 
 ## Cluster Cadet content: `dbcanvas cadet`
 
