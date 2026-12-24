@@ -446,7 +446,7 @@ The version lists come from the version catalogue.
 | --- | --- |
 | **SeaweedFS** | S3-compatible backup store with 1–10 buckets, optional HTTPS (**S3 TLS**). See [S3 backups](#browse-and-manage-s3-backups-seaweedfs). |
 | **Ceph** | Block storage for K3D volumes (RBD images that can grow). OSD size 5–1000 GB, default 20. |
-| **VNC** | XFCE desktop over web VNC with Firefox and Percona clients (MySQL client 8.4 with the OpenID Connect plugin). **Open the desktop** (its menu or its panel) shows it in a window at about 90% of the page (one click fills the page), connected, with the remote desktop resized to the window rather than scaled down, and without noVNC's own control bar; **Copy VNC password** is in the window's header and the password is under the button in its panel. **Open the desktop in a new tab** is beside it. |
+| **VNC** | XFCE desktop over web VNC with Firefox and Percona clients (MySQL client 8.4 with the OpenID Connect plugin, `psql` 19 with OAuth sign-in, `mongosh`). **Open the desktop** (its menu or its panel) shows it in a window at about 90% of the page (one click fills the page), connected, with the remote desktop resized to the window rather than scaled down, and without noVNC's own control bar; **Copy VNC password** is in the window's header and the password is under the button in its panel. **Open the desktop in a new tab** is beside it. |
 | **Linux Client** | A bare host with nothing installed. Optional database clients, Kubernetes tools and core-dump analysis. See [Linux Client](#linux-client). |
 | **Repository** | A yum/apt mirror of Percona repositories plus a container registry. See [Repository](#mirror-packages-and-images-with-a-repository-node). |
 

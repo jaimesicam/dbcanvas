@@ -134,6 +134,12 @@ Fixed: a PostgreSQL replica that reconnects while nothing is written, as after t
 </details>
 
 <details>
+<summary><b>VNC desktop: Keycloak sign-in to MongoDB and PostgreSQL</b></summary>
+
+Fixed: the command **From the VNC desktop** on a MongoDB node's **Keycloak SSO** tab opens the sign-in page in the desktop's Firefox and completes. Before, it failed with `spawn xdg-open ENOENT`. The desktop's `psql` is version 19, which works with older servers and can sign in to PostgreSQL 18 and newer through Keycloak with the command on the node's page. A desktop that is already deployed keeps its programs until its node is deleted and deployed again.
+</details>
+
+<details>
 <summary><b>VM nodes: the console's folder, and the Lima folder's length</b></summary>
 
 Fixed: a data folder whose Lima folder is a little too long for Lima (61 to 70 characters on macOS) passed DBCanvas's check, and then no VM node could be created. DBCanvas now uses its short folder there, `~/.dbcanvas-lima`, or says that `DBCANVAS_LIMA_HOME` needs a shorter path.

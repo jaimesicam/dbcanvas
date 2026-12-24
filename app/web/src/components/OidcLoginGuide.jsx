@@ -180,7 +180,8 @@ CREATE ROLE carol LOGIN;`
         This PostgreSQL node accepts Keycloak OAuth logins (realm <span className="font-mono">{info.realm}</span>,
         validated by <span className="font-mono">pg_oidc_validator</span>). The roles below already exist on the
         node, one per Keycloak user — sign in with the OAuth 2.0 device flow; no password is sent to
-        PostgreSQL. Manage users on the Keycloak node.
+        PostgreSQL. Manage users on the Keycloak node. The <span className="font-medium">VNC</span> desktop
+        has a <span className="font-mono">psql</span> that can do this, and the browser to open the page in.
       </div>
 
       <div className="space-y-2 text-sm">
@@ -198,7 +199,7 @@ CREATE ROLE carol LOGIN;`
         </div>
       )}
 
-      <Code label="Client prerequisites (psql + libpq-oauth)" text={clientPkg} />
+      <Code label="On another client: psql 18 or newer with libpq-oauth" text={clientPkg} />
       <Code label={`Log in with Keycloak (device flow, as ${u})`} text={loginCmd} />
       <Code label="Add your own Keycloak user" text={addUser} />
     </div>
