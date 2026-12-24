@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Reveal } from '../components/Reveal.jsx'
 import { engineName } from '../lib/engines.js'
 import { Icon } from '../components/Icons.jsx'
 import { Card, Button, Badge, Field, inputCls, FirstUse, EmptyState, ConfirmButton, pageTabs, pageTab } from '../components/ui.jsx'
@@ -273,11 +274,9 @@ export default function DataGenerator() {
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0 space-y-4">
-        {err && (
-          <div className="flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
-            <Icon.Bell size={16} /> <span className="min-w-0 break-words">{err}</span>
-          </div>
-        )}
+        <Reveal of={err} role="alert" className="flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+          <Icon.Bell size={16} /> <span className="min-w-0 break-words">{err}</span>
+        </Reveal>
 
         {/* Step 1 — connection */}
         <Card title="1 · Connection">
@@ -535,51 +534,55 @@ export default function DataGenerator() {
 
 
             {test && (
-              <div className={`mt-3 rounded-lg border px-3 py-2 text-sm ${test.ok ? 'border-success/40 bg-success/10' : 'border-danger/40 bg-danger/10'}`}>
+              <Reveal of={test} role="status" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${test.ok ? 'border-success/40 bg-success/10' : 'border-danger/40 bg-danger/10'}`}>
                 {test.ok
                   ? <span>{test.skipped ? `Test insert skipped: ${test.skipped}.` : `${test.rows} rows went in and were rolled back: the table takes these values.`}</span>
                   : <span><b>The table refuses these values{test.column ? <> in <code>{test.column}</code></> : ''}.</b> {test.message}</span>}
-              </div>
+              </Reveal>
             )}
 
-            {preview?.warnings?.length > 0 && (
-              <ul className="mt-3 space-y-1 text-xs text-warning">{preview.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
-            )}
-            {preview && preview.documents && (
-              <div className="mt-3 space-y-2">
-                {preview.documents.map((d, i) => (
-                  <pre key={i} className="overflow-auto rounded-lg border bg-surface2/50 px-3 py-2 font-mono text-xs">
-                    {JSON.stringify(d, null, 2)}
-                  </pre>
-                ))}
-              </div>
-            )}
-            {preview && preview.columns && (
-              <>
-                <div className="mt-3 overflow-auto rounded-lg border">
-                  <table className="w-full text-xs">
-                    <thead className="bg-surface2 text-muted">
-                      <tr>{preview.columns.map((c) => <th key={c} className="px-2 py-1 text-left">{c}</th>)}</tr>
-                    </thead>
-                    <tbody>
-                      {preview.rows.map((row, i) => (
-                        <tr key={i} className="border-t">
-                          {preview.columns.map((c) => <td key={c} className="px-2 py-1 font-mono">{String(row[c])}</td>)}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+            <Reveal of={preview}>
+              {preview?.warnings?.length > 0 && (
+                <ul className="mt-3 space-y-1 text-xs text-warning">{preview.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+              )}
+              {preview && preview.documents && (
+                <div className="mt-3 space-y-2">
+                  {preview.documents.map((d, i) => (
+                    <pre key={i} className="overflow-auto rounded-lg border bg-surface2/50 px-3 py-2 font-mono text-xs">
+                      {JSON.stringify(d, null, 2)}
+                    </pre>
+                  ))}
                 </div>
-                {preview.insertSql && (
-                  <div className="mt-2">
-                    <Button size="sm" variant="ghost" onClick={() => navigator.clipboard?.writeText(preview.insertSql)}><Icon.Copy size={14} /> Copy as INSERT</Button>
+              )}
+              {preview && preview.columns && (
+                <>
+                  <div className="mt-3 overflow-auto rounded-lg border">
+                    <table className="w-full text-xs">
+                      <thead className="bg-surface2 text-muted">
+                        <tr>{preview.columns.map((c) => <th key={c} className="px-2 py-1 text-left">{c}</th>)}</tr>
+                      </thead>
+                      <tbody>
+                        {preview.rows.map((row, i) => (
+                          <tr key={i} className="border-t">
+                            {preview.columns.map((c) => <td key={c} className="px-2 py-1 font-mono">{String(row[c])}</td>)}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                )}
-              </>
-            )}
+                  {preview.insertSql && (
+                    <div className="mt-2">
+                      <Button size="sm" variant="ghost" onClick={() => navigator.clipboard?.writeText(preview.insertSql)}><Icon.Copy size={14} /> Copy as INSERT</Button>
+                    </div>
+                  )}
+                </>
+              )}
+            </Reveal>
 
-            {job && <JobProgress job={job} onCancel={() => datagenApi.cancel(job.id).then(setJob).catch(() => {})}
-              onViewRows={(job.status === 'done' || job.status === 'partial') && conn && sel ? viewRowsFn(conn, db, sel) : null} />}
+            <Reveal of={job?.id}>
+              {job && <JobProgress job={job} onCancel={() => datagenApi.cancel(job.id).then(setJob).catch(() => {})}
+                onViewRows={(job.status === 'done' || job.status === 'partial') && conn && sel ? viewRowsFn(conn, db, sel) : null} />}
+            </Reveal>
           </Card>
         )}
 
@@ -938,7 +941,7 @@ function ScenarioPanel({ conn, onChanged }) {
 
   return (
     <div className="space-y-4">
-      {err && <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{err}</div>}
+      <Reveal of={err} role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{err}</Reveal>
       <Card title="2 · Scenario" subtitle="A related schema DBCanvas creates and fills in one job"
         action={
           <label className="cursor-pointer text-sm text-primary hover:underline" title="A scenario defined in YAML alone: its columns say how they are filled (docs/DATA_GENERATOR.md)">
@@ -1012,7 +1015,7 @@ function ScenarioPanel({ conn, onChanged }) {
           </div>
 
           {preview && (
-            <div className="mt-4 space-y-3">
+            <Reveal of={preview} className="mt-4 space-y-3">
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                 <span><b>{preview.totalRows.toLocaleString()}</b> rows in {preview.tables.length} tables</span>
                 <span className="text-muted">about {fmtBytes(preview.estimatedBytes)} on disk</span>
@@ -1077,10 +1080,12 @@ function ScenarioPanel({ conn, onChanged }) {
                 <summary className="cursor-pointer text-sm text-muted">{isMongo ? 'Collections and indexes' : 'DDL'}</summary>
                 <pre className="mt-2 max-h-80 overflow-auto rounded-lg border bg-surface2/50 px-3 py-2 font-mono text-xs">{preview.ddl}</pre>
               </details>
-            </div>
+            </Reveal>
           )}
 
-          {job && <ScenarioJob job={job} conn={conn} queries={preview?.queries || []} onCancel={() => datagenApi.cancel(job.id).then(setJob).catch(() => {})} onDrop={drop} />}
+          <Reveal of={job?.id}>
+            {job && <ScenarioJob job={job} conn={conn} queries={preview?.queries || []} onCancel={() => datagenApi.cancel(job.id).then(setJob).catch(() => {})} onDrop={drop} />}
+          </Reveal>
         </Card>
       )}
 
@@ -1251,7 +1256,7 @@ function SetPanel({ conn, onChanged }) {
 
   return (
     <div className="space-y-4">
-      {err && <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{err}</div>}
+      <Reveal of={err} role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{err}</Reveal>
       <Card title="2 · Tables" subtitle="Pick several tables; their foreign keys decide the order and the row counts">
         {dbs === null && <p className="text-sm text-muted">Reading databases…</p>}
         <div className="mb-3 flex flex-wrap gap-2">
@@ -1296,7 +1301,7 @@ function SetPanel({ conn, onChanged }) {
           </div>
 
           {plan && (
-            <div className="mt-4 space-y-3">
+            <Reveal of={plan} className="mt-4 space-y-3">
               {plan.refused?.length > 0 && (
                 <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
                   These tables reference each other with no nullable key, so neither can be filled first: {plan.refused.join('; ')}. Leave one of them out.
@@ -1351,10 +1356,10 @@ function SetPanel({ conn, onChanged }) {
                 </table>
               </div>
               <p className="text-xs text-muted">Changed a count or a ratio? Plan again to see the counts below it follow.</p>
-            </div>
+            </Reveal>
           )}
 
-          {job && <SetJob job={job} onCancel={() => datagenApi.cancel(job.id).catch(() => {})} />}
+          <Reveal of={job?.id}>{job && <SetJob job={job} onCancel={() => datagenApi.cancel(job.id).catch(() => {})} />}</Reveal>
         </Card>
       )}
     </div>
@@ -1550,7 +1555,7 @@ function ValkeyPanel({ conn, onChanged }) {
   const coll = f.type === 'list' || f.type === 'set' || f.type === 'zset'
   return (
     <div className="space-y-4">
-      {err && <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{err}</div>}
+      <Reveal of={err} role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{err}</Reveal>
       <Card title="2 · Keys" subtitle={`Keys on ${conn.label || conn.nodeId}: a pattern, a type and its values, an optional TTL`}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <Field label="Key pattern" hint="{n} {uuid} {word} {int}"><input value={f.keyPattern} onChange={set('keyPattern')} className={inputCls} /></Field>
@@ -1585,13 +1590,13 @@ function ValkeyPanel({ conn, onChanged }) {
           <Button onClick={doRun} disabled={!!busy || running}><Icon.Play size={16} /> Write keys</Button>
         </div>
         {preview && (
-          <div className="mt-3 space-y-2 text-sm">
+          <Reveal of={preview} className="mt-3 space-y-2 text-sm">
             {preview.keysNow !== undefined && <div className="text-muted">The database holds {Number(preview.keysNow).toLocaleString()} keys now; keys the pattern repeats are overwritten.</div>}
             {preview.warning && <div className="text-warning">{preview.warning}</div>}
             <pre className="max-h-64 overflow-auto rounded-lg border bg-surface2 p-2 font-mono text-xs">{(preview.commands || []).join('\n')}</pre>
-          </div>
+          </Reveal>
         )}
-        {job && <JobProgress job={job} onCancel={() => datagenApi.cancel(job.id).catch(() => {})} />}
+        <Reveal of={job?.id}>{job && <JobProgress job={job} onCancel={() => datagenApi.cancel(job.id).catch(() => {})} />}</Reveal>
       </Card>
     </div>
   )

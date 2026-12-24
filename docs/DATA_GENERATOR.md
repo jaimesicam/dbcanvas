@@ -44,6 +44,9 @@ Progress shows rows inserted, rows/s, elapsed time, ETA and the failed rows, wit
 distinct errors and the rows each cost. When it is done on MySQL or PostgreSQL, **View the rows in
 Explorer** opens the table in the [Database Explorer](DATABASE_EXPLORER.md).
 
+What a button brings about (the sample rows, the test's result, the job, an error) is scrolled into
+view when it appears.
+
 ### Test insert
 
 Before a job writes anything it inserts 20 generated rows inside a transaction and rolls them
