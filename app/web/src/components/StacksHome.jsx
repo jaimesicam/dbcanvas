@@ -37,7 +37,7 @@ export function Sparkline({ load, tone = 'success', w = 110, h = 26 }) {
   const lineW = w - 36
   const d = sparkPath(load, lineW, h)
   if (!d) {
-    return <span className="text-xs text-muted" title="No load recorded in the last hour: the stack is not running, or the history sampler is off (Settings › System)">—</span>
+    return <span className="text-xs text-muted" title="No load recorded in the last hour: the stack is not running, or the history sampler is off (Settings › Administration)">—</span>
   }
   const peak = Math.max(...load)
   return (

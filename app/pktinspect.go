@@ -874,7 +874,7 @@ func (a *App) pktOwned(w http.ResponseWriter, r *http.Request) (*pktCapture, boo
 	}
 	c := pktGet(r.PathValue("id"))
 	if c == nil {
-		writeErr(w, http.StatusNotFound, "capture not found (captures are kept in memory and do not survive an app restart)")
+		writeErr(w, http.StatusNotFound, "capture not found (it was deleted, or removed to make room for newer ones)")
 		return nil, false
 	}
 	return c, true

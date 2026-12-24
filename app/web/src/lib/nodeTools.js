@@ -14,8 +14,8 @@ export const NODE_TOOLS = [
     help: 'Fill a table on this node with realistic test data.' },
   { id: 'benchmark', label: 'Benchmark', verb: 'Benchmark', page: 'benchmark', engines: ['mysql', 'postgres', 'mongodb'],
     help: 'Put an OLTP or OLAP workload on this node and read its throughput and latency.' },
-  { id: 'queryrun', label: 'Run queries in parallel', verb: 'Run queries on', page: 'queryrun', engines: ['mysql', 'postgres'],
-    help: 'Run a statement on this node repeatedly and in parallel in the Query Runner.' },
+  { id: 'queryrun', label: 'Run concurrent sessions', verb: 'Run sessions on', page: 'queryrun', engines: ['mysql', 'postgres'],
+    help: 'Run sessions against each other on this node in the Query Runner, and watch who waits for whom.' },
   { id: 'logs', label: 'Read its logs', verb: 'Read the logs of', page: 'diagnose/logs', engines: ['mysql', 'postgres', 'mongodb', 'valkey'],
     help: "This node's log on the Diagnose timeline." },
 ]

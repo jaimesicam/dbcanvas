@@ -82,13 +82,6 @@ var mongoSimEdges = []catalogEdge{
 		Desc: "Drive a simulator's workload against this MongoDB (from the database to the simulator)."},
 }
 
-// mongoShardedSimEdges are a sharded cluster's: Performance Sim's lag stressors
-// act on one replica set's members, not yet on a sharded cluster's shards.
-var mongoShardedSimEdges = []catalogEdge{
-	{To: []string{"stocksim"}, Type: "directional",
-		Desc: "Drive a simulator's workload against this MongoDB (from the database to the simulator)."},
-}
-
 // mongoFrameAuthOptions are the logins a PSMDB cluster frame configures on every member
 // (mongoclusterauth.go).
 var mongoFrameAuthOptions = []catalogOption{
@@ -171,7 +164,7 @@ var catalogMongoFamily = []catalogEntry{
 		Requires:  []string{"an Intranet node", "a SeaweedFS node when enablePBM is on"},
 		Options:   mongoOpts(mongoVersionOptions, mongoCommonFrameOptions, mongoCertOptions, mongoFrameAuthOptions),
 		Relations: []string{"monitor", "repository", "ldap", "kerberos", "oidc", "vault", "backup"},
-		Edges:     mongoShardedSimEdges,
+		Edges:     mongoSimEdges,
 		Actions: []catalogAction{
 			{Method: "POST", Path: "/api/stacks/{id}/frames/{fid}/pbm/backup", Desc: "Run an on-demand PBM backup.", When: "enablePBM is on"},
 			{Method: "GET", Path: "/api/stacks/{id}/frames/{fid}/backup-status", Desc: "The newest PBM backup, how many there are, and whether one is running.", When: "enablePBM is on"},

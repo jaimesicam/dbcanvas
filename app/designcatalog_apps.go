@@ -12,12 +12,13 @@ const catalogAIOInstancesDesc = "The feature instances the container runs: an ar
 	"Only one MySQL flavour per node: Percona Server kinds (ps, psrepl, innodb), pxc, MySQL Community kinds (mysqlce*) and MariaDB kinds (mariadb*) cannot be mixed. " +
 	"name (string, required) — lowercase letters, digits and dashes, unique within the node; becomes the instance's hostname, directory and systemd unit (the designer proposes <kind>NN, or <kind>-cluster-NN for a cluster kind). " +
 	"members (integer) — cluster kinds only, 1 otherwise: psrepl, pxc, mysqlcerepl, mariadbrepl, patroni, repmgr 2–5 (default 3); spock 2–5 (default 2); innodb, mysqlceinnodb 3–9 odd (default 3); mariadbgalera 3–5 odd (default 3); psmrs 3–7 odd (default 3); psmdbsharded exactly 5 (mongos + 1 config server + 3 one-member shards) or 13 (mongos + 3-member config replica set + 3 three-member shards), default 5; valkeycluster 3–7 (default 3); proxysql 1–3 (default 1). Cluster members are named <name>-n1, <name>-n2, …. " +
+	"distribution (string) — \"community\" makes a MongoDB kind MongoDB Community Server, \"pgdg\" makes pg and patroni PGDG PostgreSQL; \"\" is Percona's build. " +
 	"gtid (boolean, default true) — ps only. " +
 	"replMode (string) — psrepl: \"async\" (default) or \"semisync\"; innodb: \"groupreplication\" (default; \"innodbcluster\" is refused because MySQL Shell is not installed). " +
 	"pgMajor, pgVersion (string) — PostgreSQL kinds: the major per instance (majors co-install) and the minor, \"\" for the newest; spock takes only the majors its patch set supports. " +
 	"generateCert (boolean), certTtlValue (integer, default 365), certTtlUnit (\"minutes\" | \"hours\" | \"days\", default \"days\") — a TLS certificate from the Intranet CA; MySQL, PostgreSQL and MongoDB kinds only. " +
 	"exportEnabled (boolean), exportHostPort (integer, 0 picks a free port) — publish the instance's client port (and, for orchestrator, haproxy and patroni, its web interface) to the host. " +
-	"pmmNodeId (string) — id of a pmm node that monitors the instance; every kind except orchestrator (valkey, valkeycluster, proxysql and haproxy are accepted with a warning: not registered as a PMM service). " +
+	"pmmNodeId (string) — id of a pmm node that monitors the instance; every kind except orchestrator. " +
 	"orchestratorRef (string) — \"<orchestrator node id>\" or \"inst:<orchestrator instance id>\" on this node; ps, psrepl, innodb, mysqlce, mysqlcerepl, mysqlceinnodb, mariadb, mariadbrepl, mariadbgalera only. " +
 	"backendInstanceId (string, required for proxysql and haproxy) — id of the instance on this node the proxy fronts: a MySQL-family instance for proxysql, MySQL-family or PostgreSQL for haproxy. " +
 	"alertEmail (string) — orchestrator: mailbox for failure alerts, a local part on the stack's mail domain or a full address such as dba@example.net; the designer sets \"admin\"; \"\" turns alerts off. " +
@@ -155,10 +156,11 @@ var catalogApps = []catalogEntry{
 			{To: []string{
 				"ps", "mariadb", "mysqlce",
 				"pxc", "mysql", "innodb", "mariadbrepl", "mariadbgalera", "mysqlcerepl", "mysqlceinnodb",
-				"pg", "patroni", "repmgr", "pgstream",
-				"psm", "psmrs",
+				"pg", "patroni", "repmgr", "pgstream", "spock",
+				"psm", "psmrs", "psmdb",
 				"valkey", "valkeycluster",
 				"haproxy", "proxysql", "pgbouncer",
+				"k3d",
 			}, Type: "directional",
 				Desc: "The server or cluster it stresses (required). It connects to every data member of the cluster (MySQL as admin@'%', PostgreSQL as the superuser, MongoDB as the admin user, Valkey with the default user's password), and runs its workload through the cluster's write endpoint."},
 		},

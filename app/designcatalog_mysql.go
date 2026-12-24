@@ -591,7 +591,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/mysqlce", "MySQL Community"),
 			[]catalogOption{
-				{Field: "mysqlceMajor", Default: "8.4", Desc: "MySQL series (\"8.0\" or \"8.4\"), from GET /api/catalog/mysqlce for the chosen image. Locked once deployed."},
+				{Field: "mysqlceMajor", Default: "8.4", Desc: "MySQL series (\"8.0\", \"8.4\" or \"9.7\"), from GET /api/catalog/mysqlce for the chosen image. Locked once deployed."},
 				{Field: "mysqlceVersion", Desc: "Exact MySQL version (e.g. \"8.4.5\"); \"\" is the newest of the series. Locked once deployed."},
 				{Field: "replMode", Default: "innodbcluster", Values: []string{"innodbcluster", "groupreplication"}, Desc: "\"innodbcluster\" (MySQL Shell orchestration and cluster metadata) or \"groupreplication\" (raw Group Replication). Locked once deployed."},
 				{Field: "mysqlRouter", Default: true, Desc: "Install and run MySQL Router on every member (6446 read/write, 6447 read-only)."},

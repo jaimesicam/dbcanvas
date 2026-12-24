@@ -40,7 +40,7 @@ console.log(`mounting pages in ${chrome.split('/').pop()} at ${url}`)
 
 const dom = await new Promise((resolve, reject) => {
   const args = [
-    '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run',
+    '--headless=new', '--use-mock-keychain', '--password-store=basic', '--disable-gpu', '--no-sandbox', '--no-first-run',
     // The harness reports after a fixed delay; virtual time lets Chrome run the
     // page's timers as fast as it can rather than waiting in wall-clock seconds.
     '--virtual-time-budget=20000', '--dump-dom', url,
