@@ -542,7 +542,9 @@ function renderPanel() {
   const focus = document.activeElement && document.activeElement.id;
   const openSql = [...document.querySelectorAll('#groups details[open] pre')].map((p) => p.id);
   if (document.activeElement && document.activeElement.type === 'range') return; // mid-drag
-  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.wl')) return; // typing in the workload form
+  // Typing or choosing in the workload form. A button there keeps the focus after its click, and must
+  // not hold the panel back: Open (arrival rate) changes what the form shows.
+  if (document.activeElement && document.activeElement.matches('.wl input, .wl select')) return;
   panelKey = key;
   const wk = JSON.stringify([S.workload, S.objectives]);
   if (wk !== ui.wlKey) { ui.wlKey = wk; ui.wl = null; }
@@ -582,8 +584,8 @@ function workloadHtml() {
   const prof = (S.profiles || []).find((x) => x.name === w.profile);
   return `<div class="wl">
     <div class="field"><span class="flabel">Model</span><div class="pills" role="group" aria-label="Model">
-      <button class="pill" data-wlmodel="closed" aria-pressed="${w.model === 'closed'}" title="A fixed number of workers, each waiting for its last operation: gentle, and slows down with the server">Closed loop</button>
-      <button class="pill" data-wlmodel="open" aria-pressed="${w.model === 'open'}" title="Operations arrive at a rate whatever the server does, and are timed from when they were due: how real traffic behaves">Open (arrival rate)</button></div></div>
+      <button class="pill" id="wlClosed" data-wlmodel="closed" aria-pressed="${w.model === 'closed'}" title="A fixed number of workers, each waiting for its last operation: gentle, and slows down with the server">Closed loop</button>
+      <button class="pill" id="wlOpen" data-wlmodel="open" aria-pressed="${w.model === 'open'}" title="Operations arrive at a rate whatever the server does, and are timed from when they were due: how real traffic behaves">Open (arrival rate)</button></div></div>
     ${w.model === 'closed'
       ? `<div class="field"><label for="threads">Workers<output id="o-threads">${w.threads}</output></label><input type="range" id="threads" min="0" max="64" step="1" value="${w.threads}"></div>`
       : `<div class="wl-grid"><div class="field"><label for="wlRate">Operations a second</label>${num('wlRate', w.rate, 1, 50000, 10)}</div>
@@ -782,6 +784,7 @@ document.addEventListener('change', (ev) => {
   if (t.id === 'threads') { wlRead(); act(() => api('POST', 'api/threads', { threads: Number(t.value) })); return; }
   if (t.id === 'scText') { ui.scText = t.value; return; }
   if (t.id === 'bpMax' || t.id === 'bpP99' || t.id === 'bpMins') { ui[t.id] = t.value; return; }
+  if (t.closest('.wl')) wlRead(); // kept when the panel is rebuilt while a button has the focus
   if (t.dataset.table) { draft(dialOf(t.dataset.table)).table = t.value; const pre = $('#sql-' + t.dataset.table); if (pre) pre.textContent = sqlFor(dialOf(t.dataset.table), draft(dialOf(t.dataset.table))); }
   if (t.type === 'range') { panelKey = ''; }
 });
