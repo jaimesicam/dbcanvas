@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -166,6 +167,9 @@ var (
 	// The user may be empty; the password runs to the last @ before the path.
 	k8sURLCred = regexp.MustCompile(`([A-Za-z][\w+.\-]*://[^\s:/@"']*:)([^\s"'/]+)@`)
 	k8sGoDSN   = regexp.MustCompile(`(^|[\s"'=])([\w.\-]+:)[^\s"']+@((?:tcp|unix)\()`)
+	// user:password@host, as an operator's own code puts it together. The host is an image's digest
+	// in name:tag@sha256:…, and a password is told from a word by its letters and digits.
+	k8sUserAt = regexp.MustCompile(`(^|[\s"'=(])([A-Za-z_][\w.\-]*:)([^\s"']{8,})@([A-Za-z0-9\[][\w.\-]*)`)
 	// A name with a word for a secret in it, and what separates it from its value.
 	k8sPair = regexp.MustCompile(`(?i)([\w.\-/]*(?:pass|pwd|secret|token|key|cred|auth)[\w.\-]*)(?:\[\w*\])?(\\*["'])?[ \t]*(?:=>|:=|[:=])[ \t]*`)
 	k8sFlag = regexp.MustCompile(`(?i)(?:^|[\s"'])(--?[\w\-]*(?:pass|pwd|secret|token|key)[\w\-]*)[ \t]+`)
@@ -187,8 +191,17 @@ var (
 	k8sToolDSN = regexp.MustCompile(`((?:^|[\s,"'])p=)([^,\s"']+)`)
 )
 
+func k8sMaskUserAt(u string) string {
+	p := k8sUserAt.FindStringSubmatch(u)
+	if strings.HasPrefix(p[4], "sha256") || strings.HasPrefix(p[4], "sha512") || strings.HasPrefix(p[3], "//") ||
+		!strings.ContainsAny(p[3], "0123456789") || strings.IndexFunc(p[3], unicode.IsLetter) < 0 {
+		return u
+	}
+	return p[1] + p[2] + k8sMasked + "@" + p[4]
+}
+
 // k8sTextHints are what a text must hold one of before any rule can match it.
-var k8sTextHints = []string{"pass", "pwd", "secret", "token", "key", "cred", "auth", "identified", "://", "@tcp(", "@unix(", "-p", "-a ", "-u", "p=", "bearer", "user "}
+var k8sTextHints = []string{"pass", "pwd", "secret", "token", "key", "cred", "auth", "identified", "://", "@", "-p", "-a ", "-u", "p=", "bearer", "user "}
 
 func k8sMaskText(s string) string {
 	if len(s) < 4 {
@@ -227,6 +240,9 @@ func k8sMaskText(s string) string {
 	}
 	if has("@tcp(", "@unix(") {
 		s = k8sGoDSN.ReplaceAllString(s, "${1}${2}"+k8sMasked+"@${3}")
+	}
+	if has("@") {
+		s = k8sUserAt.ReplaceAllStringFunc(s, k8sMaskUserAt)
 	}
 	if has("identified", "password") {
 		s = k8sSQL.ReplaceAllString(s, "${1}'"+k8sMasked+"'")

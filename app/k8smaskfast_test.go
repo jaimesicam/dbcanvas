@@ -67,6 +67,9 @@ func k8sMaskTextSlow(s string) string {
 	if has("@tcp(", "@unix(") {
 		s = k8sGoDSN.ReplaceAllString(s, "${1}${2}"+k8sMasked+"@${3}")
 	}
+	if has("@") {
+		s = k8sUserAt.ReplaceAllStringFunc(s, k8sMaskUserAt)
+	}
 	if has("identified", "password") {
 		s = k8sSQL.ReplaceAllString(s, "${1}'"+k8sMasked+"'")
 	}

@@ -23,7 +23,7 @@ import (
 // and never leaves the server stopped. gdb's gcore is the second choice only, where python3 is
 // missing: it fails on the arm64 container nodes and hangs on a frozen server (lab 17.1).
 // Beside the core, the collector script (core_readers/_kit/dbcanvas-core-collect.sh, the same
-// one customers run) puts what the core cannot hold: the error log tail, option files with
+// one the kit has) puts what the core cannot hold: the error log tail, option files with
 // secrets masked, grastate.dat/gvwstate.dat, /proc of the process, core_pattern.
 //
 // A fatal core ("abort") is offered only where the core is sure to land where it can be
