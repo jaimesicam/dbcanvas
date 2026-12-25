@@ -30,7 +30,7 @@ A node card shows what is not known as not known: a check that got no answer in 
 <details>
 <summary><b>Operator Summary: the cause, what followed, and what to ask for</b></summary>
 
-Operator Summary now opens on **one account** of a cluster-dump and its **problems**. A problem is a cause with everything that followed from it, so a member killed for memory is one thing and not five alerts. Each step says whether it is recorded, inferred or not in the capture, and shows the **lines it was read from**; each problem says what to do with your names filled in, what else would look like it, and what would settle it. Tabs hold a **Timeline** of everything in the archive that has a time, every **object** and **file**, the **database's own view** beside Kubernetes', the **operator's** messages with their rate and the code behind them, **backups** with the newest point to restore to, **certificates**, Secrets by name, and settings that are risky. A healthy capture is one sentence. **What this capture cannot tell you** becomes one request for the customer.
+Operator Summary now opens on **one account** of a cluster-dump and its **problems**. A problem is a cause with everything that followed from it, so a member killed for memory is one thing and not five alerts. Each step says whether it is recorded, inferred or not in the capture, and shows the **lines it was read from**; each problem says what to do with your names filled in, what else would look like it, and what would settle it. Tabs hold a **Timeline** of everything in the archive that has a time, every **object** and **file**, the **database's own view** beside Kubernetes', the **operator's** messages with their rate and the code behind them, **backups** with the newest point to restore to, **certificates**, Secrets by name, and settings that are risky. A healthy capture is one sentence. **What this capture cannot tell you** becomes one request to send to whoever runs the cluster.
 
 **Compare** says which problems are new, still there or gone and which change came first. **Is it still true** asks each problem again on a running cluster, or by a script for somebody else's. **Deploy a copy** writes a stack file of the captured cluster for K3D. Capture K3D and Kubeadm clusters, or any cluster by a kubeconfig that is used once and not stored; have a capture taken **when something happens** or every few minutes. Uploads are kept with a case reference, under a retention setting, and a deleted capture can be brought back for a day. **Report** gives a case note, a Markdown or PDF report, evidence for an investigation and a checklist per problem on the Scratchboard.
 
@@ -44,7 +44,7 @@ The Operator Debugger now opens on **passes**: each run of a controller's `Recon
 
 **Snapshot** pauses the operator once and says what every part of it waits for, and which wait is stuck. Values read as Kubernetes objects, as YAML, or against the object in the cluster; Secret values are dots until somebody reveals them. The source has search, go to definition, callers, the libraries' code, other releases, and the statement behind a line of an operator log. **Make it reconcile** lists ten changes with their `kubectl` lines, and **recipes** start from a question such as "Why did the operator restart my pods?". Passes, stops and snapshots can be kept, written as a report and sent to an investigation. **Make debuggable** works on a running K3D or Kubeadm cluster, and back again; a debug build is kept for the next time. New commands: `dbcanvas operator ls`, `passes`, `trace`, `snapshot`, `run`, `do` and `make`.
 
-A breakpoint set by hand in a script goes on working through the addresses from before. A tick box on a new cluster no longer publishes the debugger to the host unless you ask. See [Operator Debugger](docs/OPERATOR_DEBUGGER.md).
+Fixed: a password an operator puts together as `user:password@host` is masked like the other forms. A breakpoint set by hand in a script goes on working through the addresses from before. A tick box on a new cluster no longer publishes the debugger to the host unless you ask. See [Operator Debugger](docs/OPERATOR_DEBUGGER.md).
 </details>
 
 <details>
@@ -88,6 +88,22 @@ The Query Runner is rebuilt for contention experiments. A **card** is a group of
 </details>
 
 <details>
+<summary><b>Core dump: who waited for whom, and a verdict with its evidence</b></summary>
+
+The **Core dump** page is rebuilt. It opens on a **verdict**: a paragraph on what happened, each sentence linked to what it rests on. **Waits** joins every thread, session and lock into one graph with the root of the hang and how many wait behind it; **Sessions** and **Locks** show what each one holds and wants; **Engine**, **Cluster** and **Server** show the rest, and **Stack** is the live gdb session. This comes from **readers**, one gdb script per question, for MySQL, PXC, PostgreSQL, MongoDB and Valkey. Each value is marked as read, inferred or absent with the reason, and every reader can be downloaded and **run by hand** on another machine.
+
+**Analyse** builds what a core needs by itself, a client with the same build and its debug packages, so no Linux Client has to be designed for it. **Take a core** copies a running server's memory in about a second per GB and leaves the server running, aborts the server where that is safe, or **waits for the next crash**. A core from another server can be **uploaded**, two cores of one server or the cores of a Galera cluster can be **compared**, and Packets can take one when its trigger fires. Passwords and secrets in statements are masked until an administrator reveals them, which the new **audit log** in Settings records. New command: `dbcanvas coreclient`. See [Core dump](docs/CORE_DUMP.md).
+</details>
+
+<details>
+<summary><b>Cluster Cadet: Cluster Guardian grows into a full Kubernetes security course</b></summary>
+
+**Cluster Guardian**, Cluster Cadet's security course, goes from 8 skills to **33**, with lessons, exercises and drills at up to three levels: network isolation, node endpoints, API access, ServiceAccounts and Secrets, admission policies, AppArmor and seccomp, sandboxes with gVisor, supply chain, image scanning and signing, runtime detection with Falco, encryption between Pods, and investigating an attack. Every course now has a lesson reader with the terminal beside it, exercises checked step by step, a page of drills and a search. The courses no longer depend on each other. A **Friday rush** can have tickets on the nodes and a kubeconfig context for each ticket.
+
+Downloads the labs need are cached on the Docker host, so a new cluster does not fetch them again. Labs that need a virtual machine or a certain pod network say so, and the deploy preview names the skills a design leaves locked.
+</details>
+
+<details>
 <summary><b>Case Analysis is now Investigations</b></summary>
 
 The Diagnose tab that puts every piece of evidence about one incident on one board and one clock is now called **Investigations**, so it does not read as a support ticket. Nothing else changes: existing investigations, links and exported `.case.tar.gz` archives work as before. Opening a case made from Query Runner evidence no longer shows a blank page.
@@ -103,6 +119,12 @@ Two new templates beside Kubernetes (kubeadm) + Cluster Cadet: one whose three k
 <summary><b>Kubeadm clusters with Cilium</b></summary>
 
 A ready Kubeadm cluster can now get Cilium as its pod network, beside Calico and Flannel: Cilium 1.19.4 installed with its CLI, VXLAN between nodes and kube-proxy kept, so NetworkPolicy and CiliumNetworkPolicy are enforced on container and VM members alike. Pick it under Pod network in the frame, `kubeadmCni: cilium` in a stack file.
+</details>
+
+<details>
+<summary><b>When Docker is not running, DBCanvas says so</b></summary>
+
+With Docker stopped, `dbcanvas` still opens, and a banner on every page says that Docker does not answer until it is back. Commands that act on nodes stop with how to start Docker, and the notification bell says when it stopped and when it came back. The history is not filled with nodes shown as down in the meantime. DBCanvas finds Docker again by itself, also when Rancher Desktop was started after it.
 </details>
 
 <details>
@@ -163,6 +185,18 @@ Fixed: the command **From the VNC desktop** on a MongoDB node's **Keycloak SSO**
 Fixed: a data folder whose Lima folder is a little too long for Lima (61 to 70 characters on macOS) passed DBCanvas's check, and then no VM node could be created. DBCanvas now uses its short folder there, `~/.dbcanvas-lima`, or says that `DBCANVAS_LIMA_HOME` needs a shorter path.
 
 Fixed: the console of a VM node opened in the home folder of the account Lima signs in with, named after you, and so did `dbcanvas exec`. The console now opens in root's home, as on a container, and commands run in `/`.
+</details>
+
+<details>
+<summary><b>Smaller changes, and security updates</b></summary>
+
+**Security updates**: all node images are built again on the newest base images and packages, and the programs with Go 1.26.12 and newer libraries. Nodes that are already deployed keep what they have until they are deployed again. The version lists are from 2026-12-24.
+
+**New defaults**, for accounts that have not chosen: the theme follows the computer's setting, the Infrastructure Library is docked beside the canvas, and Scratchboard boards may be kept.
+
+**Terminal windows** stay open on every page. The host of a shared session can **add time** while it runs. The **DuckDB engine** on MariaDB installs its stable plugin where there is one. The **PXC + ProxySQL + Performance Sim** template sends the load through ProxySQL.
+
+Fixed: a Percona Server or MySQL instance on an **All-in-One** node starts again after a restart. The custom resource form of a Kubernetes cluster no longer empties the page when a list is opened. The Database Explorer offers the parameter values you used last in the right order.
 </details>
 
 ## 0.1.4

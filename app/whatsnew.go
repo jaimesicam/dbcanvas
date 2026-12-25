@@ -101,6 +101,19 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.5",
 		Date:    "2026-12-25",
+		Title:   "Core dump: who waited for whom, and a verdict with its evidence",
+		Body:    "The Core dump page opens on a verdict whose sentences link to what they rest on. Waits joins threads, sessions and locks into one graph with the root of a hang; Sessions and Locks show what each one holds and wants. It reads MySQL, PXC, PostgreSQL, MongoDB and Valkey. Analyse builds a client with the same build by itself. Take a core from a running server, wait for the next crash, upload one from another server, or compare two. Secrets stay masked until an administrator reveals them, which the audit log records.",
+		Doc:     "docs/CORE_DUMP.md",
+	},
+	{
+		Version: "0.1.5",
+		Date:    "2026-12-25",
+		Title:   "Cluster Cadet: Cluster Guardian grows into a full Kubernetes security course",
+		Body:    "Cluster Guardian goes from 8 skills to 33, from network isolation and admission policies to AppArmor, gVisor, image signing, Falco and investigating an attack. Every course has a lesson reader with the terminal beside it, exercises checked step by step, a page of drills and a search. Downloads are cached on the Docker host, and the deploy preview names the skills a design leaves locked.",
+	},
+	{
+		Version: "0.1.5",
+		Date:    "2026-12-25",
 		Title:   "Core dump: choose how much memory an analysis gets",
 		Body:    "Settings, Administration has a new row, Memory for core dump analysis: Automatic, or your own limit in GB for each analysis client. More memory reaches a client at once, also with a core open; less waits until nothing runs on it. Automatic now gives MySQL and PXC 12 GB instead of 8 when Docker has 24 GB or more. When a client runs out of memory, the message says how much it had and where to change it.",
 		Doc:     "docs/CORE_DUMP.md",
@@ -110,6 +123,12 @@ var whatsNewNotes = []releaseNote{
 		Date:    "2026-12-17",
 		Title:   "Cluster Cadet templates on VM nodes and with Cilium",
 		Body:    "Two new templates beside Kubernetes (kubeadm) + Cluster Cadet: one whose three kubeadm nodes are Lima virtual machines, for the labs that need a kernel of their own (Falco, AppArmor, gVisor), and one with Cilium as the pod network, for Cilium's NetworkPolicy and transparent encryption.",
+	},
+	{
+		Version: "0.1.5",
+		Date:    "2026-12-25",
+		Title:   "When Docker is not running, DBCanvas says so",
+		Body:    "With Docker stopped, dbcanvas still opens, and a banner on every page says so until Docker is back. Commands that act on nodes stop with how to start it, and the notification bell says when it stopped and came back. DBCanvas finds Docker again by itself.",
 	},
 	{
 		Version: "0.1.5",
