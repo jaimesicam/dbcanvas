@@ -68,7 +68,8 @@ for entry in "${MATRIX[@]}"; do
   echo "=================================================================="
   echo "==> building ${tag}  (base=${base}, platform=${platform})"
   echo "=================================================================="
-  if docker build \
+  # shellcheck disable=SC2046 # flags, one word each
+  if docker build $(fresh_flags pull) \
       --platform "$platform" \
       --build-arg "BASE_IMAGE=${base}" \
       -f "$IMAGES_DIR/$dockerfile" \

@@ -148,6 +148,7 @@ relaybin:
 ## machine, and one missing image should not stop the rest from being built. A node whose
 ## image is missing says so at Validate; retry with its own target below
 ## (`make vnc-image`, `make stocksim-image`, …) or the Build button DBCanvas shows there.
+## FRESH=1 builds without the cache and on the newest base images, for security updates.
 ## `make pull-images` fetches the same images from the registry instead of building them;
 ## a dbcanvas binary pulls the ones a deploy needs by itself.
 images:

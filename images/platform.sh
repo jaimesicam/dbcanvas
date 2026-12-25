@@ -136,3 +136,14 @@ image_release() {
   v="$(tr -d '[:space:]' <"$1/VERSION" 2>/dev/null)"
   printf 'v%s\n' "${v:-dev}"
 }
+
+# fresh_flags prints the docker build flags of a build that takes nothing old: with FRESH=1, no
+# build cache, so every package is installed again at its newest version, and (with "pull") the
+# newest image of each FROM. A release is built this way, for the security updates its bases and
+# packages had since the last one. The images baked on a dbcanvas-systemd base leave "pull" out:
+# that base exists only on this host.
+# $1: pull, or nothing
+fresh_flags() {
+  [ "${FRESH:-}" = 1 ] || return 0
+  if [ "${1:-}" = pull ]; then printf -- '--pull --no-cache\n'; else printf -- '--no-cache\n'; fi
+}

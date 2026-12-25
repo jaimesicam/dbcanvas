@@ -65,7 +65,7 @@ COPY --from=tools /src/COPYING /usr/share/doc/percona-toolkit/COPYING
 # rather than "stable" so a rebuild is reproducible; kubectl is skew-tolerant across
 # a couple of minor versions either way, and the k3s catalog in versions.yaml
 # currently tops out at v1.36.
-ARG KUBECTL_VERSION=v1.34.1
+ARG KUBECTL_VERSION=v1.34.13
 RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" \
  && chmod 0755 /usr/local/bin/kubectl \
  && kubectl version --client=true >/dev/null

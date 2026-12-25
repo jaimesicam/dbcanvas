@@ -13,10 +13,11 @@
 #
 # A run is one architecture of every image. A release is published for both by running
 #
-#   DOCKER_PLATFORM=linux/amd64 make images publish-images
-#   DOCKER_PLATFORM=linux/arm64 make images publish-images
+#   FRESH=1 DOCKER_PLATFORM=linux/amd64 make images publish-images
+#   FRESH=1 DOCKER_PLATFORM=linux/arm64 make images publish-images
 #
-# in either order and from one host or two. A DOCKER_PLATFORM given on the command line also
+# in either order and from one host or two. FRESH=1 builds without the cache and on the newest
+# bases, for their security updates. A DOCKER_PLATFORM given on the command line also
 # selects the Kubeadm node image's architecture for that run (images/platform.sh
 # run_k8s_platform); without it, the Kubeadm image is K8S_PLATFORM's, else the Docker host's, the one this
 # installation's nodes run, which `pull` takes too. Every image but the demo applications names its architecture in its tag; those are pushed

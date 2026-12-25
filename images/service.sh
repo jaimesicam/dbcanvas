@@ -82,7 +82,8 @@ build_service() {
     SKIPPED+=("${tag} (no ${base})")
     return
   fi
-  if docker build \
+  # shellcheck disable=SC2046 # flags, one word each
+  if docker build $(fresh_flags) \
       --platform "$PLATFORM" \
       --build-arg "BASE_IMAGE=${base}" \
       -f "$IMAGES_DIR/$dockerfile" \
@@ -106,7 +107,8 @@ build_standalone() {
   echo "=================================================================="
   echo "==> building ${tag}  (standalone, platform=${platform})"
   echo "=================================================================="
-  if docker build --platform "$platform" "${args[@]}" -f "$IMAGES_DIR/$dockerfile" -t "$tag" "$IMAGES_DIR"; then
+  # shellcheck disable=SC2046 # flags, one word each
+  if docker build $(fresh_flags pull) --platform "$platform" "${args[@]}" -f "$IMAGES_DIR/$dockerfile" -t "$tag" "$IMAGES_DIR"; then
     echo "    OK    ${tag}"
     BUILT+=("$tag")
   else

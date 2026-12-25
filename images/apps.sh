@@ -69,7 +69,8 @@ build_app() {
   # targets one platform, and a simulator built natively on a host whose stacks are
   # emulated would be the one container in the stack of a different architecture.
   local ok=0
-  docker build --platform "$PLATFORM" -t "$tag" "$ctx" && ok=1
+  # shellcheck disable=SC2046 # flags, one word each
+  docker build $(fresh_flags pull) --platform "$PLATFORM" -t "$tag" "$ctx" && ok=1
   rm -rf "$stage"
   if [ "$ok" = 1 ] && [ "$PLATFORM" = "$HOME_PLATFORM" ]; then
     docker tag "$tag" "$plain" || ok=0
