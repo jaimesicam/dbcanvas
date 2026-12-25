@@ -49,8 +49,9 @@ ENV DEBIAN_FRONTEND=noninteractive
 # The clients the summaries connect with, perl for pt-mysql-summary, and openssl,
 # which the collector runs on each TLS secret it describes. tcpdump is for Packets: a k3s node
 # has none and no way to install it, so its captures run in this image on the node's network
-# (app/pktpod.go).
+# (app/pktpod.go). The upgrade is for the security fixes the distribution's image lacks.
 RUN apt-get update \
+ && apt-get -y dist-upgrade \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl procps tar gzip openssl perl tcpdump \
       default-mysql-client postgresql-client \

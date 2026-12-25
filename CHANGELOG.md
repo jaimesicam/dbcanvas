@@ -190,7 +190,7 @@ Fixed: the console of a VM node opened in the home folder of the account Lima si
 <details>
 <summary><b>Smaller changes, and security updates</b></summary>
 
-**Security updates**: all node images are built again on the newest base images and packages, and the programs with Go 1.26.12 and newer libraries. Nodes that are already deployed keep what they have until they are deployed again. The version lists are from 2026-12-24.
+**Security updates**: all node images are built again on the newest base images, with every update their systems offer installed, and the programs with Go 1.26.12 and newer libraries. Nodes that are already deployed keep what they have until they are deployed again. The version lists are from 2026-12-24.
 
 **New defaults**, for accounts that have not chosen: the theme follows the computer's setting, the Infrastructure Library is docked beside the canvas, and Scratchboard boards may be kept.
 

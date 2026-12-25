@@ -29,8 +29,11 @@ ENV DEBIAN_FRONTEND=noninteractive
 # systemd, containerd and what a node is administered with. conntrack, socat, ebtables and
 # iptables are kubeadm's preflight requirements; openssh lets the control plane reach the
 # workers by name; bash-completion, vim, less, jq and sudo are for the person at the console.
+# The upgrade comes first: the distribution's image is behind its own package
+# repository, and what it lacks is mostly security fixes.
 RUN set -eux; \
     apt-get update; \
+    apt-get -y dist-upgrade; \
     apt-get install -y --no-install-recommends \
       systemd systemd-sysv dbus ca-certificates curl gpg apt-transport-https \
       containerd conntrack socat ebtables iptables ipset kmod \

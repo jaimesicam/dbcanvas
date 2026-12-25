@@ -21,8 +21,11 @@ ENV DEBIAN_FRONTEND=noninteractive
 #                  ships tc inside iproute2; RHEL splits it into iproute-tc.
 #   - sudo       → `sudo`, which the Debian and Ubuntu container images leave out;
 #                  installers, how-tos and users on a node expect it
+# The upgrade comes first: the distribution's image is behind its own package
+# repository, and what it lacks is mostly security fixes.
 RUN set -eux; \
     apt-get update; \
+    apt-get -y dist-upgrade; \
     apt-get install -y --no-install-recommends \
       systemd systemd-sysv net-tools ldap-utils sysstat git iproute2 sudo \
       wget gnupg2 lsb-release ca-certificates; \
