@@ -55,7 +55,8 @@ func (s *Store) DexParamsKeep(engine, statement string, params map[string]dexPar
 	if err := s.dexParamTable(); err != nil {
 		return err
 	}
-	at := time.Now().UTC().Format(time.RFC3339Nano)
+	// Sorted as text, so of one length: RFC3339Nano drops trailing zeros, and a "Z" sorts after a digit.
+	at := time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z07:00")
 	for name, v := range params {
 		if !dexParamName.MatchString(name) || dexParamSecret.MatchString(name) || len(v.Value) > dexParamLong || v.Value == "" || v.Type == "null" {
 			continue
