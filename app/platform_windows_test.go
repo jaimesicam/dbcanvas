@@ -30,11 +30,17 @@ func TestDataDirIsPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// SDDL writes a well-known account by its two letters, the built-in administrator as LA.
+	owner, err := windows.SecurityDescriptorFromString("O:" + me.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := strings.TrimPrefix(owner.String(), "O:")
 	sddl := sd.String()
 	if !strings.Contains(sddl, "D:P") {
 		t.Errorf("the list inherits from the parent: %s", sddl)
 	}
-	if n := strings.Count(sddl, "(A;"); n != 2 || !strings.Contains(sddl, me.String()) || !strings.Contains(sddl, ";;;SY)") {
+	if n := strings.Count(sddl, "(A;"); n != 2 || !strings.Contains(sddl, ";;;"+mine+")") || !strings.Contains(sddl, ";;;SY)") {
 		t.Errorf("want the owner and the system only, got %s", sddl)
 	}
 	// ensureDataDir again keeps it as it is.

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -81,6 +82,9 @@ func TestSoloInstanceIsValid(t *testing.T) {
 
 // A lock is no longer this process's once its data folder is deleted, or deleted and made again.
 func TestEngineLockNoticesTheFolderReplaced(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows deletes no folder with an open file in it")
+	}
 	dir := t.TempDir() + "/data"
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)

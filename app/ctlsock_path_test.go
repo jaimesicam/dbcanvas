@@ -37,7 +37,7 @@ func deepDataDir(t *testing.T) string {
 
 func TestCtlSocketPathShortStaysLongMoves(t *testing.T) {
 	short := shortSocketDir(t)
-	if got := ctlSocketPath("/home/u/.dbcanvas"); got != "/home/u/.dbcanvas/dbcanvas.sock" {
+	if got := ctlSocketPath("/home/u/.dbcanvas"); got != filepath.FromSlash("/home/u/.dbcanvas/dbcanvas.sock") {
 		t.Errorf("a short data folder keeps its socket: %s", got)
 	}
 	a, b := deepDataDir(t), deepDataDir(t)

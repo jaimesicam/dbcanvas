@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -132,7 +133,7 @@ func TestNodePath(t *testing.T) {
 	for in, want := range map[string][2]string{
 		"ps-01:/etc/my.cnf": {"ps-01", "/etc/my.cnf"},
 		"./my.cnf":          {"", ""},
-		"C:/x":              {"C", "/x"},
+		"C/x:/x":            {"", ""},
 		"ps-01:relative":    {"", ""},
 		"dir/ps:/x":         {"", ""},
 	} {
@@ -140,5 +141,9 @@ func TestNodePath(t *testing.T) {
 		if n != want[0] || p != want[1] {
 			t.Errorf("%s: %q %q", in, n, p)
 		}
+	}
+	// A one-letter name is a node, except on Windows, where it is a drive.
+	if _, _, ok := nodePath("C:/x"); ok != (runtime.GOOS != "windows") {
+		t.Errorf("C:/x taken for a node: %v", ok)
 	}
 }
