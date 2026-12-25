@@ -431,6 +431,9 @@ export function clientAction(api, h, what, drop) {
   return what === 'rebuild' ? api.rebuildClient(h.stackId, h.nodeId, dropCache) : api.removeClient(h.stackId, h.nodeId, dropCache)
 }
 
+// memoryGB: a client's limit as the settings page writes it ("8 GB", "5.5 GB").
+export const memoryGB = (mb) => `${Math.round(mb / 102.4) / 10} GB`
+
 // clientBlocked: why Remove and Rebuild wait on a client, or ''.
 export function clientBlocked(h) {
   if (h.readers) return 'Readers are running on one of its cores: Remove and Rebuild wait until they end (or cancel them)'
@@ -475,6 +478,7 @@ export function AnalysisClients({ api, data, onChanged, initial }) {
               <StatusPill tone={CLIENT_TONE[h.state] || 'muted'} label={h.state} />
               <span className="font-mono text-fg">{h.nodeId}</span>
               <span className="text-muted">{h.stackName} · {[h.key?.product, h.key?.version, `${h.key?.os || ''} ${h.key?.osVersion || ''}`.trim(), h.key?.arch].filter(Boolean).join(' · ')}</span>
+              {h.memoryMB > 0 && !h.removed && <span className="text-muted">{memoryGB(h.memoryMB)} of memory</span>}
               <span className="text-muted">{h.cores?.length ? `${h.cores.length} core${h.cores.length === 1 ? '' : 's'}` : 'no core linked'}</span>
               <span className="min-w-0 flex-1 basis-64 break-words text-muted">{h.removed ? `removed: ${h.removed}` : h.why || h.step?.detail || ''}</span>
               <label className="flex items-center gap-1 text-muted" title="Also delete the packages downloaded for this build, so the next build downloads them again">

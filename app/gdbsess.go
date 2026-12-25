@@ -104,6 +104,9 @@ type gdbState struct {
 	// Recipe is the command line that reproduces this session in a terminal — built when the core
 	// is opened, because it carries the search path this node actually resolved (gdbRecipe).
 	Recipe string `json:"recipe,omitempty"`
+	// OutOfMemory: the session ended because its analysis client ran out of memory, and the
+	// setting for it (corememory.go) is what to raise.
+	OutOfMemory bool `json:"outOfMemory,omitempty"`
 }
 
 // gdbSession is a gdb process plus everyone watching it.
@@ -145,6 +148,7 @@ type gdbSession struct {
 	allow        bool
 	grace        *time.Timer
 	oomKills     int64 // the node's out-of-memory kills when the core was opened; -1 unknown
+	oom          bool  // the session ended for want of memory that the setting can give
 
 	submu   sync.Mutex
 	subs    map[int]chan []byte
@@ -275,6 +279,7 @@ func (s *gdbSession) snapshot() gdbState {
 		Signal: s.signal, SignalText: s.sigText, Symbols: s.symbols, Verdict: s.verdict,
 		Threads: append([]miThread(nil), s.threads...), Thread: s.thread, SignalThread: s.signalThread,
 		Total: len(s.threads), AllowShell: s.allow, Target: s.tgt, Recipe: s.recipe,
+		OutOfMemory: s.oom && s.status == "ended",
 	}
 	if st.Threads == nil {
 		st.Threads = []miThread{}
@@ -491,11 +496,13 @@ func (s *gdbSession) watch(cli *miClient) {
 	s.mu.Lock()
 	tgt, kills := s.tgt, s.oomKills
 	s.mu.Unlock()
-	why := "gdb is no longer running on the node — open the core again"
+	why, oom := "gdb is no longer running on the node — open the core again", false
 	if now := s.a.gdbOOMKills(tgt); kills >= 0 && now > kills {
 		why = "the node ran out of memory and the kernel stopped gdb — open the core again when no reader is running on it"
 		if tgt.Hidden {
-			why += ", or give analysis clients more memory (" + coreHelperMemEnv + ") and rebuild this one"
+			why = "the analysis client ran out of memory" + coreMemoryHas(tgt) + " and the kernel stopped gdb — " + coreMemoryAdvice(tgt) +
+				", or open the core again when no reader is running on it"
+			oom = coreClientMemoryEnvGB() == 0
 		}
 	}
 	s.mu.Lock()
@@ -503,7 +510,7 @@ func (s *gdbSession) watch(cli *miClient) {
 		s.mu.Unlock()
 		return // a core was opened meanwhile
 	}
-	s.status, s.detail = "ended", why
+	s.status, s.detail, s.oom = "ended", why, oom
 	s.threads, s.thread, s.signalThread = nil, "", ""
 	s.mu.Unlock()
 	s.logf("error", "the gdb session ended: %s", why)

@@ -79,9 +79,9 @@ brackets) uses the environment's value.
 | `SSH_FORWARDING_HOST` | *(empty)* | Where this machine answers SSH, as `[user@]IP[:port]`. When set, a running node's menu offers **SSH tunnel command** under **Copy**, an `ssh -L` line forwarding every port the node publishes. Without `user@` the login is your OS login. |
 | `K8S_PLATFORM` | the Docker host's | The platform of Kubernetes nodes (K3D and Kubeadm). It must be the Docker host's own architecture: under emulation a node cannot create pods. |
 | `GDB_MOUNT_ROOT` | `/srv/coredumps` | The only host directory a Linux Client set up for [Core dump](CORE_DUMP.md) analysis may bind-mount from, read-only. |
-| `CORE_GDB_VMEM_GB` | `12` | The memory cap (`ulimit -v`, in GB) on each gdb that reads a core on an analysis client; `0` turns it off. The interactive session is capped only when this is set. See [Core dump](CORE_DUMP.md#gdb-on-the-analysis-client). |
+| `CORE_GDB_VMEM_GB` | `12`, or the client's memory when that is more | The memory cap (`ulimit -v`, in GB) on each gdb that reads a core on an analysis client; `0` turns it off. The interactive session is capped only when this is set. See [Core dump](CORE_DUMP.md#gdb-on-the-analysis-client). |
 | `CORE_CLIENT_IDLE` | `2h` | How long an analysis client that **Analyse** built may sit unused before it is removed (minutes, or a duration such as `90m`; `0` keeps it). See [Core dump](CORE_DUMP.md#the-analysis-client). |
-| `CORE_CLIENT_MEMORY_GB` | `8` (MySQL, PXC, MongoDB), `4` | The memory limit of an analysis client that **Analyse** builds, never more than the Docker host's memory minus 2 GB. |
+| `CORE_CLIENT_MEMORY_GB` | *(empty)* | The memory limit, in GB, of every analysis client that **Analyse** builds, used instead of **Memory for core dump analysis** in [Settings](#settings-in-the-app). Never more than the Docker host's memory minus 2 GB. |
 | `CORE_INSTALL_STALL` | `10m` | How long the downloads of an analysis client may stand still before its build gives up (minutes or a duration; `0` never gives up). |
 | `CORE_UPLOAD_MAX_BYTES` | `32G` | The largest core upload (bytes, or with a `K`, `M`, `G` or `T` suffix). See [Core dump](CORE_DUMP.md#upload-a-core-from-another-server). |
 | `CORE_UPLOAD_MAX_UNPACKED` | four times the upload limit | The most an uploaded core may unpack to. |
@@ -200,6 +200,7 @@ tooltips, times); see [Settings](STACKS.md#settings).
 | **Writes to internal databases** | off | Whether the [Database Explorer](DATABASE_EXPLORER.md#pmm-server) may write to PMM Server's own databases. |
 | **Shared sessions** | off | Whether a stack may be shared with guests through a link, and for how long. See [Shared sessions](SHARED_SESSIONS.md). |
 | **Stack history and alerts** | — | How often deployed stacks are sampled for trend lines, the failover timeline and alerts. Off records none. |
+| **Memory for core dump analysis** | Automatic | The memory limit of each [analysis client](CORE_DUMP.md#memory). Automatic gives MySQL and PXC 12 GB when Docker has 24 GB or more and 8 GB otherwise, MongoDB 8 GB, the others 4 GB. An own limit is 2 GB or more, at most Docker's memory minus 2 GB. |
 
 ## The encryption key
 

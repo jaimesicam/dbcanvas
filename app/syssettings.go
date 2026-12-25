@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // syssettings.go — the system settings, as opposed to settings.go's UI preferences.
@@ -124,6 +126,9 @@ type SystemSettings struct {
 	// alerts (livewatch.go), 15 to 600; 0 switches it off. Each pass costs one exec per database
 	// node.
 	LiveWatchSeconds int `json:"liveWatchSeconds"`
+	// CoreClientMemoryGB is the memory of an analysis client for core dumps (corememory.go), 0 for
+	// automatic. GET /api/gdb/memory says what that comes to on this Docker host.
+	CoreClientMemoryGB int `json:"coreClientMemoryGB"`
 	// PublicURL is the base share links are built on (PUBLIC_URL, config.yaml's publicUrl), or "" when
 	// links use the address the host's browser used. Derived and read-only.
 	PublicURL string `json:"publicUrl"`
@@ -181,6 +186,7 @@ func (s SystemSettings) normalize() SystemSettings {
 	s.SessionRetentionDays = clampRetentionDays(s.SessionRetentionDays)
 	s.RecordingRetentionDays = clampRecordingDays(s.RecordingRetentionDays)
 	s.LiveWatchSeconds = clampWatchSeconds(s.LiveWatchSeconds)
+	s.CoreClientMemoryGB = clampCoreClientMemoryGB(s.CoreClientMemoryGB)
 	return s
 }
 
@@ -211,6 +217,7 @@ func (a *App) systemSettings(appUser string) SystemSettings {
 	s.SessionRetentionDays = a.shareRetentionDays()
 	s.RecordingRetentionDays = a.recordingRetentionDays()
 	s.LiveWatchSeconds = a.watchSeconds()
+	s.CoreClientMemoryGB = a.coreClientMemorySetting()
 	s = s.normalize()
 	s.PublicURL = strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_URL")), "/")
 	s.SSHForwarding = sshForwardingSetting(appUser)
@@ -266,6 +273,9 @@ func (a *App) handleUpdateSystemSettings(w http.ResponseWriter, r *http.Request)
 	if _, ok := present["liveWatchSeconds"]; !ok {
 		in.LiveWatchSeconds = a.watchSeconds()
 	}
+	if _, ok := present["coreClientMemoryGB"]; !ok {
+		in.CoreClientMemoryGB = a.coreClientMemorySetting()
+	}
 	s := in.normalize()
 	if err := a.store.SetAppSetting(settingMaxUploadBytes, strconv.FormatInt(s.MaxUploadBytes, 10)); err != nil {
 		writeErr(w, http.StatusInternalServerError, "failed to save settings")
@@ -306,6 +316,15 @@ func (a *App) handleUpdateSystemSettings(w http.ResponseWriter, r *http.Request)
 	if err := a.store.SetAppSetting(settingWatchSeconds, strconv.Itoa(s.LiveWatchSeconds)); err != nil {
 		writeErr(w, http.StatusInternalServerError, "failed to save settings")
 		return
+	}
+	if s.CoreClientMemoryGB != a.coreClientMemorySetting() {
+		if err := a.store.SetAppSetting(settingCoreClientMemoryGB, strconv.Itoa(s.CoreClientMemoryGB)); err != nil {
+			writeErr(w, http.StatusInternalServerError, "failed to save settings")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		a.coreHelpersResize(ctx) // the clients that exist get it too
+		cancel()
 	}
 	// A shorter retention applies now, not at the next pass.
 	a.purgeShareSessions()

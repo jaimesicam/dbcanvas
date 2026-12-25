@@ -67,15 +67,19 @@ func cliCoreClientList(args []string) error {
 			return nil
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "STACK\tCLIENT\tBUILD\tSTATE\tCORES\tSTEP")
+		fmt.Fprintln(tw, "STACK\tCLIENT\tBUILD\tSTATE\tMEMORY\tCORES\tSTEP")
 		for _, h := range keep {
 			state := h.State
 			if h.Readers {
 				state += " (readers running)"
 			}
 			step := firstNonEmpty(h.Removed, h.Why, h.Step.Detail)
-			fmt.Fprintf(tw, "%s\t%s\t%s %s %s-%s %s\t%s\t%d\t%s\n", h.StackName, h.NodeID, h.Key.Product, h.Key.Version,
-				h.Key.OS, h.Key.OSVersion, h.Key.Arch, state, len(h.Cores), strings.ReplaceAll(step, "\n", " "))
+			mem := "-"
+			if h.MemoryMB > 0 && h.Removed == "" {
+				mem = strings.TrimSuffix(fmt.Sprintf("%.1f", float64(h.MemoryMB)/1024), ".0") + " GB"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s %s %s-%s %s\t%s\t%s\t%d\t%s\n", h.StackName, h.NodeID, h.Key.Product, h.Key.Version,
+				h.Key.OS, h.Key.OSVersion, h.Key.Arch, state, mem, len(h.Cores), strings.ReplaceAll(step, "\n", " "))
 		}
 		return tw.Flush()
 	})

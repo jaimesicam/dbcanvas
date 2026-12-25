@@ -317,8 +317,8 @@ directories and between nodes.
 ### `dbcanvas coreclient`
 
 **Analyse** on the [Core dump](CORE_DUMP.md#the-analysis-client) page builds a hidden analysis
-client for a core's build. `coreclient ls [STACK]` lists them with their state, build step and
-cores. `coreclient rm STACK CLIENT` removes one, and Analyse builds it again; `coreclient rebuild
+client for a core's build. `coreclient ls [STACK]` lists them with their state, memory limit,
+cores and build step. `coreclient rm STACK CLIENT` removes one, and Analyse builds it again; `coreclient rebuild
 STACK CLIENT` removes it and builds a new one at once. `CLIENT` is its `coreclient-…` id.
 `--drop-cache` also deletes the packages downloaded for its build. Both are refused while readers
 run on its cores.

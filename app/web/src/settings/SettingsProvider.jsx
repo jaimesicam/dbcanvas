@@ -40,6 +40,8 @@ const SYSTEM_DEFAULTS = {
   internalWrites: false,
   // Shared sessions (app/share.go): off until the owner turns them on.
   allowGuestSessions: false, maxGuestMinutes: 120, sessionRetentionDays: 90, recordingRetentionDays: 30, publicUrl: '',
+  // The memory of core dump analysis clients in GB (app/corememory.go); 0 = automatic.
+  coreClientMemoryGB: 0,
 }
 // Exported for the render checks, which need to mount a component under a chosen
 // preference — `tooltips: 'off'` is only observable through the context, and the

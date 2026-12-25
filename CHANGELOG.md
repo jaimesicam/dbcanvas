@@ -126,6 +126,14 @@ Fixed: **Wait for the next crash** also catches a core whose crashed thread has 
 </details>
 
 <details>
+<summary><b>Core dump: choose how much memory an analysis gets</b></summary>
+
+**Settings › Administration › Memory for core dump analysis** sets the memory limit of the analysis clients: **Automatic**, or your own number of GB. The row shows how much memory Docker has and the most a client can get. More memory reaches a client at once, also with a core open; less waits until nothing runs on it. Automatic now gives MySQL and PXC clients **12 GB** instead of 8 when Docker has 24 GB or more, because gdb with a large core open and a reader beside it can need more than 8 GB.
+
+When a client runs out of memory, the message says how much it had and where to change it, for the Stack tab's session and for a reader. **Analysis clients** and `dbcanvas coreclient ls` show each client's memory. `CORE_CLIENT_MEMORY_GB` is still used instead when it is set. See [Core dump](docs/CORE_DUMP.md#memory).
+</details>
+
+<details>
 <summary><b>Shared sessions: a terminal keeps its text when control moves</b></summary>
 
 Fixed: in a shared session, typing in a terminal could erase or overwrite the lines above on other people's screens, most often after control was handed over, until the page was reloaded. A terminal now has **one size for everyone**, that of whoever has control: other screens show it with smaller text when their window is smaller. This applies to node terminals and to the ones inside Pager Panic and Cluster Cadet.

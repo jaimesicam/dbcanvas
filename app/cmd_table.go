@@ -87,7 +87,7 @@ var cliCommands = []cliCommand{
 			jsonFlag,
 		}},
 	{Name: "coreclient ls", Args: "[STACK]", Stack: 1, Service: true,
-		Summary: "the hidden analysis clients Analyse built for core dumps (one per stack and build): state, build step, cores",
+		Summary: "the hidden analysis clients Analyse built for core dumps (one per stack and build): state, memory, cores",
 		Flags:   []cliFlag{jsonFlag}},
 	{Name: "coreclient rm", Args: "STACK CLIENT", Stack: 1, Service: true,
 		Summary: "remove a hidden analysis client (its coreclient-… id); its readers' results stay, and Analyse builds it again. Refused while readers run on its cores",

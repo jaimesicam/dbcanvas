@@ -240,7 +240,7 @@ import Api, {
   CliCommands as ApiCliCommands, CliHelpText as ApiCliHelpText,
 } from '../src/pages/Api.jsx'
 import WhatsNew, { WhatsNewLink } from '../src/components/WhatsNew.jsx'
-import { TooltipOptions, TOOLTIP_MODES, AuditLog, AuditLogTable, auditDetail, auditCore, AUDIT_ACTIONS } from '../src/pages/Settings.jsx'
+import { CoreMemory, TooltipOptions, TOOLTIP_MODES, AuditLog, AuditLogTable, auditDetail, auditCore, AUDIT_ACTIONS } from '../src/pages/Settings.jsx'
 import { THEMES, themeId, resolveTheme } from '../src/theme/ThemeProvider.jsx'
 import { tileGradient, tileStyle } from '../src/lib/engines.js'
 import {
@@ -4622,6 +4622,38 @@ check('core dump (re-test 5): the Analysis clients card disables Remove and Rebu
   const idle = renderToString(<CoreAnalysisClients api={api} initial={[{ stackId: 1, stackName: 'cdt5', nodeId: 'coreclient-a', state: 'ready', key: {}, cores: ['c'] }]} />)
   if (idle.includes('Readers are running') || idle.includes('disabled=""')) throw new Error(idle)
   return 'ok'
+})
+
+check('core dump: the client list shows each client\'s memory; a session that ran out of it links to the setting', () => {
+  const api = { clients: () => new Promise(() => {}) }
+  const list = renderToString(<CoreAnalysisClients api={api} initial={[
+    { stackId: 1, stackName: 'lab', nodeId: 'coreclient-a', state: 'ready', key: {}, cores: ['c'], memoryMB: 12288 },
+    { stackId: 1, stackName: 'lab', nodeId: 'coreclient-b', state: 'removed', removed: 'idle', key: {}, cores: [], memoryMB: 4096 }]} />)
+  const text = list.replace(/<!-- -->/g, '')
+  if (!text.includes('12 GB of memory') || text.includes('4 GB of memory')) throw new Error(text)
+  const ended = (more) => renderToString(<GdbSummary state={{ status: 'ended', detail: 'why', ...more }} />)
+  if (!ended({ outOfMemory: true }).includes('href="#settings/administration"')) throw new Error('no link to the setting')
+  if (ended({}).includes('href=')) throw new Error('a session that ended for another reason links to the memory setting')
+  return list
+})
+check('settings: Memory for core dump analysis says what Automatic gives, the limits, and what the environment sets', () => {
+  const noop = () => {}
+  const info = { settingGB: 0, envGB: 0, hostGB: 25.3, maxGB: 23.3, auto: { mysql: 12, mongodb: 8, other: 4 }, lowGB: 6, waiting: 0 }
+  const row = (gb, more = {}) => renderToString(
+    <SettingsCtx.Provider value={{ settings: {}, save: noop, system: { coreClientMemoryGB: gb }, saveSystem: noop, loaded: true }}>
+      <CoreMemory initial={{ ...info, settingGB: gb, ...more }} />
+    </SettingsCtx.Provider>,
+  ).replace(/<!-- -->/g, '')
+  const auto = row(0)
+  if (!auto.includes('Automatic gives 12 GB for MySQL and PXC, 8 GB for MongoDB and 4 GB for the others') ||
+    !auto.includes('Docker has 25.3 GB; a client gets at most 23.3 GB') || auto.includes('type="number"')) throw new Error(auto)
+  if (!row(20).includes('value="20"') || row(20).includes('text-warning')) throw new Error(row(20))
+  if (!row(4).includes('Below 6 GB')) throw new Error('a small limit has no warning')
+  if (!row(40).includes('so a client gets at most 23.3 GB')) throw new Error('a limit above what Docker has is not explained')
+  if (!row(4, { waiting: 1 }).includes('1 client waits to be lowered')) throw new Error('a waiting client is not named')
+  const env = row(0, { envGB: 10 })
+  if (!env.includes('CORE_CLIENT_MEMORY_GB') || !env.includes('10 GB') || env.includes('<select')) throw new Error(env)
+  return auto + env
 })
 
 check('core dump: the kind filter keeps the path to a match, marked as context; the text filter finds a table', () => {

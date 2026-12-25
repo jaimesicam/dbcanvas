@@ -4,6 +4,7 @@ import { Button, Field, Toggle, inputCls, pageTabs, pageTab } from '../component
 import { Help } from '../components/Tooltip.jsx'
 import { HELP } from '../lib/help.js'
 import { api } from '../lib/api.js'
+import { coreApi } from '../lib/coreApi.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
 import { DEFAULT_THEME, THEMES } from '../theme/ThemeProvider.jsx'
 import { TERMINAL_MODES, XTERM_DARK } from '../lib/terminalTheme.js'
@@ -363,6 +364,72 @@ export function LiveWatch() {
 }
 
 
+
+// CoreMemory is the memory of the analysis clients that read core dumps (app/corememory.go).
+// `initial` is what GET /api/gdb/memory answers, for the render checks.
+export function CoreMemory({ initial }) {
+  const { system, saveSystem } = useSettings()
+  const stored = system.coreClientMemoryGB ?? 0
+  const [info, setInfo] = useState(initial ?? null)
+  const [own, setOwn] = useState(stored > 0)
+  const [gb, setGB] = useState(stored || 12)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const load = () => coreApi().memory().then(setInfo).catch(() => { /* the row works without it */ })
+  useEffect(() => { if (!initial) load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setOwn(stored > 0); if (stored > 0) setGB(stored) }, [stored])
+  const want = own ? Math.max(0, Math.round(Number(gb) || 0)) : 0
+  const max = info?.maxGB || 0
+  const apply = async () => {
+    setErr(''); setBusy(true)
+    try { await saveSystem({ coreClientMemoryGB: want }); if (!initial) await load() } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  const env = info?.envGB || 0
+  const auto = info?.auto
+  return (
+    <Row
+      title="Memory for core dump analysis"
+      hint="The most memory each analysis client may use. gdb with a large MySQL core open, and the readers beside it, can need more than 8 GB; when it runs out, the gdb session ends."
+    >
+      {env > 0 ? (
+        <div className="text-sm">
+          <span className="font-medium">{env} GB</span>
+          <span className="text-muted"> from <span className="font-mono text-xs">CORE_CLIENT_MEMORY_GB</span>, which is used instead of this setting. Remove it from the environment or config.yaml to choose here.</span>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <select aria-label="Memory for core dump analysis" disabled={busy} value={own ? 'own' : 'auto'}
+            onChange={(e) => setOwn(e.target.value === 'own')}
+            className="rounded-lg border bg-bg px-2 py-1 text-sm">
+            <option value="auto">Automatic</option>
+            <option value="own">Own limit</option>
+          </select>
+          {own && <>
+            <input aria-label="Gigabytes for each analysis client" type="number" min="2" max={max ? Math.floor(max) : 1024} step="1" disabled={busy}
+              value={gb} onChange={(e) => setGB(e.target.value)}
+              className="w-20 rounded-lg border bg-bg px-2 py-1 text-sm" />
+            <span className="text-muted">GB for each client</span>
+          </>}
+          <Button variant="primary" onClick={apply} disabled={busy || want === stored || (own && want < 2)}
+            why={own && want < 2 ? 'At least 2 GB.' : 'Nothing has changed.'}>{busy ? 'Saving…' : 'Save'}</Button>
+        </div>
+      )}
+      {err && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-xs text-danger">{err}</div>}
+      {!env && own && max > 0 && want > max && (
+        <div className="text-xs text-warning">Docker has {info.hostGB} GB, so a client gets at most {max} GB.</div>
+      )}
+      {!env && own && want >= 2 && want < (info?.lowGB || 6) && (
+        <div className="text-xs text-warning">Below {info?.lowGB || 6} GB, gdb may be stopped while it reads a MySQL or PXC core.</div>
+      )}
+      <div className="text-xs text-muted">
+        {info?.hostGB > 0 && <>Docker has {info.hostGB} GB; a client gets at most {max} GB. </>}
+        {!env && auto && <>Automatic gives {auto.mysql} GB for MySQL and PXC, {auto.mongodb} GB for MongoDB and {auto.other} GB for the others. </>}
+        {!env && 'More memory reaches existing clients at once, less when nothing runs on them.'}
+        {info?.waiting > 0 && ` ${info.waiting} ${info.waiting === 1 ? 'client waits' : 'clients wait'} to be lowered.`}
+      </div>
+    </Row>
+  )
+}
 
 // TooltipOptions is the Tooltips row. Exported for the render checks: the page itself
 // needs an authenticated session to render, so a row worth a
@@ -754,6 +821,7 @@ export default function Settings() {
           </div>
           <div className="space-y-4">
             <LiveWatch />
+            <CoreMemory />
           </div>
         </div>
 

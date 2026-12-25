@@ -101,6 +101,7 @@ func (a *App) coreRunBatch(tgt gdbTarget, core string) coreManyRunner {
 		}
 		vars = a.coreReaderVars(ctx, tgt, core, vars)
 		o := coreGDBOptsFor(tgt, core)
+		o.VMemGB = coreReaderVMemGB(tgt)
 		cmd := o.BatchCommandSteps(tgt.Binary, cp, a.gdbSysroot(ctx, tgt.ContainerID), a.gdbSolibPath(ctx, tgt.ContainerID), coreBatchSteps(rds, vars))
 		release, err := coreGDBAcquire(ctx, tgt.ContainerID)
 		if err != nil {
@@ -128,9 +129,15 @@ func (a *App) coreRunBatch(tgt gdbTarget, core string) coreManyRunner {
 		if res.Code == 128+14 || strings.Contains(res.Stderr, "Alarm clock") {
 			stopped = coreLastStarted(res.Stderr)
 		}
+		if why := coreReaderOOM(tgt, res, o.vmemKB()); why != "" && stopped == "" {
+			res.Stderr = strings.TrimSpace(res.Stderr) + "\n" + coreOOMMark + why
+		}
 		out := res.Stdout
 		if t := strings.TrimSpace(res.Stderr); t != "" {
 			out += "\n" + t
+		}
+		if strings.TrimSpace(out) == "" {
+			out = fmt.Sprintf("gdb ended with status %d and printed nothing", res.Code)
 		}
 		return out, stopped, nil
 	}
@@ -262,6 +269,8 @@ func (cs *coreRunState) runMany(rids []string, vars map[string]string, run coreM
 				cs.runs[rid] = cs.keepResult(&coreRun{State: "queued"}, rid)
 				continue
 			}
+		case coreOOMWhy(out) != "":
+			msg = coreOOMWhy(out)
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
 			msg = "gdb did not finish loading the core and running the readers in " + budget.String()
 		}

@@ -100,6 +100,13 @@ var whatsNewNotes = []releaseNote{
 	},
 	{
 		Version: "0.1.5",
+		Date:    "2026-12-25",
+		Title:   "Core dump: choose how much memory an analysis gets",
+		Body:    "Settings, Administration has a new row, Memory for core dump analysis: Automatic, or your own limit in GB for each analysis client. More memory reaches a client at once, also with a core open; less waits until nothing runs on it. Automatic now gives MySQL and PXC 12 GB instead of 8 when Docker has 24 GB or more. When a client runs out of memory, the message says how much it had and where to change it.",
+		Doc:     "docs/CORE_DUMP.md",
+	},
+	{
+		Version: "0.1.5",
 		Date:    "2026-12-17",
 		Title:   "Cluster Cadet templates on VM nodes and with Cilium",
 		Body:    "Two new templates beside Kubernetes (kubeadm) + Cluster Cadet: one whose three kubeadm nodes are Lima virtual machines, for the labs that need a kernel of their own (Falco, AppArmor, gVisor), and one with Cilium as the pod network, for Cilium's NetworkPolicy and transparent encryption.",

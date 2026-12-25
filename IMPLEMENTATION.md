@@ -9753,7 +9753,7 @@ fire-and-forget; read limit 1 MiB. Env `GDB_MOUNT_ROOT` (default `/srv/coredumps
   `CORE_UPLOAD_MAX_UNPACKED`, `CORE_UPLOAD_DIR`.
 - Hidden analysis client (`corehelper*.go`): one container per stack and build (product,
   version-release, OS, architecture), id `coreclient-<10 hex>`, not a node of the design; it goes after
-  `CORE_CLIENT_IDLE` (2 h) unused, on request, or with the stack. `CORE_CLIENT_MEMORY_GB` caps it.
+  `CORE_CLIENT_IDLE` (2 h) unused, on request, or with the stack. The setting Memory for core dump analysis, or `CORE_CLIENT_MEMORY_GB`, caps it (`corememory.go`).
 - Prepare (`coreprep*.go`): identify the build from the core, install that exact server and its debug
   packages, make the type files some engines need, check the core (`coreprep_facts.go` reads the ELF
   notes without gdb). A download that moves no byte for `CORE_INSTALL_STALL` (10 min) is stopped.

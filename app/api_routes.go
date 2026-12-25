@@ -1523,6 +1523,8 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Remove a collected core, with its binary and libraries, from the Docker host. Refused while an analysis client mounts it."},
 		{Method: "GET", Path: "/api/gdb/clients", Group: gGDB, Handler: m((*App).handleCoreHelperList),
 			Summary: "The hidden analysis clients Analyse built, of every stack: build (product, version, OS, arch), state (building, ready, failed, removed), the build step, why it failed or was removed, memory, proxy, the cores linked in, and whether readers run on them (they cannot be removed then)."},
+		{Method: "GET", Path: "/api/gdb/memory", Group: gGDB, Handler: m((*App).handleCoreClientMemory),
+			Summary: "The memory of analysis clients, in GB: the setting (`coreClientMemoryGB` of the system settings, 0 = automatic), CORE_CLIENT_MEMORY_GB when it is used instead, the Docker host's memory, the most a client gets there, what automatic gives per product, and how many clients wait to be lowered until nothing runs on them."},
 		{Method: "GET", Path: "/api/gdb/targets", Group: gGDB, Handler: m((*App).handleGDBTargets),
 			Summary: "The Linux Client nodes deployed as core-dump analysis hosts, and the analysis clients Analyse built (hidden: true)."},
 		{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/gdb/cores", Group: gGDB, Handler: m((*App).handleGDBCores),

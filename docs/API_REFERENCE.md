@@ -141,7 +141,7 @@ curl -s -H "$AUTH" $API/system/settings | jq '.maxTokenDays = 30' |
 ```
 
 Send the whole object back, as above. A `PUT` that leaves out `sessionRetentionDays`,
-`recordingRetentionDays` or `liveWatchSeconds` keeps them; any other field left out returns
+`recordingRetentionDays`, `liveWatchSeconds` or `coreClientMemoryGB` keeps them; any other field left out returns
 to its default, and leaving out `allowGuestSessions` turns shared sessions off and ends the
 live ones. Out-of-range values are clamped, not refused.
 
@@ -152,6 +152,7 @@ live ones. Out-of-range values are clamped, not refused.
 | `internalWrites` | Writes to internal databases (PMM's own databases in the Database Explorer) | off |
 | `allowGuestSessions`, `maxGuestMinutes`, `sessionRetentionDays`, `recordingRetentionDays` | Shared sessions | off, 120 (5–120), 90 (`0` keeps them while the stack exists), 30 (1–3650) |
 | `liveWatchSeconds` | Stack history and alerts: sampling interval | 30 (15–600; `0` off) |
+| `coreClientMemoryGB` | Memory for core dump analysis, in GB for each analysis client | 0 = automatic (2–1024, and never more than the Docker host's memory minus 2 GB) |
 
 Read-only fields come from `~/.dbcanvas/config.yaml`: `publicUrl` (its `publicUrl:`
 key), and `sshForwarding`, `experimental` and `eol` (`SSH_FORWARDING_HOST`,
@@ -1783,7 +1784,8 @@ a core's `id` in `GET /api/gdb/cores`.
 | One reader's result · run it · cancel it | `GET /api/gdb/cores/{core}/readers/{rid}` · `POST /api/gdb/cores/{core}/readers/{rid}` · `DELETE /api/gdb/cores/{core}/readers/{rid}` |
 | One masked value: `{"field"}` (admin scope; written to the audit log) | `POST /api/gdb/cores/{core}/readers/{rid}/reveal` |
 | Linux Clients set up as core-dump hosts, and the running built clients | `GET /api/gdb/targets` |
-| The built analysis clients (`dbcanvas coreclient list`) | `GET /api/gdb/clients` |
+| The built analysis clients (`dbcanvas coreclient ls`) | `GET /api/gdb/clients` |
+| Their memory: the setting, what automatic gives here, and the most a client gets | `GET /api/gdb/memory` |
 | Look into one · remove it (`?dropCache=1` with its cache) · build it again | `GET …/nodes/{nid}/diagnose` · `DELETE …/nodes/{nid}/coreclient` · `POST …/nodes/{nid}/coreclient/rebuild` |
 | The cores on a client, and whether symbols and libraries match | `GET …/nodes/{nid}/gdb/cores` |
 | The live gdb session (a token needs `write` scope) · close it | `GET …/nodes/{nid}/gdb/ws` *(WebSocket)* · `DELETE …/nodes/{nid}/gdb/session` |

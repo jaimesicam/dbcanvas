@@ -1401,6 +1401,7 @@ export function CrashSummary({ opens, state, frames, core, onExpand, onWatch }) 
     return (
       <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] leading-snug text-muted">
         <span className="font-medium text-fg">The gdb session{state.core ? <> on <span className="font-mono">{state.core}</span></> : ''} ended.</span> {state.detail}
+        {state.outOfMemory && <> <a className="text-primary underline" href="#settings/administration">Open the setting</a></>}
       </div>
     )
   }

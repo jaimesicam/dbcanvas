@@ -683,6 +683,7 @@ export const FIXTURE_API = {
   correctUpload: (id, build) => later({ id, state: 'done', fields: build, build, fit: { ok: true } }),
   removeUpload: (id) => later({ removed: id }),
   compareMembers: () => later(FIX_MEMBERS),
+  memory: () => later({ settingGB: 0, envGB: 0, hostGB: 32, maxGB: 30, auto: { mysql: 12, mongodb: 8, other: 4 }, lowGB: 6, waiting: 0 }),
   clients: () => later([]),
   removeClient: () => later({ state: 'removed' }),
   rebuildClient: () => later({ state: 'building' }),

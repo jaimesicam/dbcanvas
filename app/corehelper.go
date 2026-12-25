@@ -37,7 +37,7 @@ import (
 //   - given the cache volume (dbcanvas-core-cache) at /var/cache/dbcanvas: the gdb index cache,
 //     MongoDB's reduced debug files and Valkey's type donors (all per build id or version), and
 //     the downloaded packages under pkgs/<build key>, so a client built again starts warm;
-//   - sized: 8 GB of memory for MySQL, PXC and MongoDB, 4 GB for the others (CORE_CLIENT_MEMORY_GB),
+//   - sized by the setting Memory for core dump analysis, or CORE_CLIENT_MEMORY_GB (corememory.go),
 //     never more than the Docker host minus 2 GB, with a warning when MySQL gets less than 6 GB;
 //   - emulated, with a warning, when the core's architecture is not the Docker host's (the
 //     platform flag; gdb then runs several times slower);
@@ -492,32 +492,6 @@ func coreHelperIdle() time.Duration {
 	return coreHelperIdleDef
 }
 
-// coreHelperMemory is the memory limit a client gets, and a warning when MySQL's debug files will
-// not fit (lab 17.5, 17.6: each gdb used 2.5–5.8 GB; one was killed at 2 GB).
-func coreHelperMemory(product string, hostBytes int64) (mb int, warn string) {
-	wantGB := 4.0
-	if gdbMySQLFamily(product) || product == "psmdb" {
-		wantGB = 8
-	}
-	if v, err := strconv.ParseFloat(strings.TrimSpace(envOr(coreHelperMemEnv, "")), 64); err == nil && v > 0 {
-		wantGB = v
-	}
-	hostGB := float64(hostBytes) / (1 << 30)
-	if hostBytes > 0 && wantGB > hostGB-2 {
-		wantGB = hostGB - 2
-		if wantGB < 1 {
-			wantGB = hostGB / 2
-		}
-	}
-	mb = int(wantGB * 1024)
-	if hostBytes > 0 && gdbMySQLFamily(product) && wantGB < coreMySQLMinMemGB {
-		warn = fmt.Sprintf("the Docker host has %.1f GB of memory, so the analysis client gets %.1f GB; gdb with MySQL's debug files "+
-			"needs about %d GB (2.5–5.8 GB each in the lab). Readers that need only symbols are safe; the others may be killed",
-			hostGB, wantGB, coreMySQLMinMemGB)
-	}
-	return mb, warn
-}
-
 // coreHelperPlatform is the platform flag for a client of arch on a Docker host of hostArch:
 // empty when they match, else the core's own, emulated.
 func coreHelperPlatform(arch, hostArch string) (platform string, emulated bool) {
@@ -922,7 +896,8 @@ func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, pr
 		warns = append(warns, fmt.Sprintf("the core is %s and the Docker host is not: the analysis client runs emulated (%s), and gdb is several times slower", key.Arch, platform))
 	}
 	_, hostMem := eng.HostResources(ctx)
-	memMB, memWarn := coreHelperMemory(key.Product, hostMem)
+	setting := a.coreClientMemorySetting()
+	memMB, memWarn := coreHelperMemory(key.Product, hostMem, setting)
 	if memWarn != "" {
 		warns = append(warns, memWarn)
 	}
@@ -1001,6 +976,9 @@ func (a *App) coreHelperBuild(ctx context.Context, st Stack, c coreCollected, pr
 		h.Step = corePrepStep{ID: corePrepClient, Title: coreHelperStepTitle, State: "done", Detail: detail}
 		h.Created, h.LastUsed = time.Now().UTC(), time.Now().UTC()
 	})
+	if a.coreClientMemorySetting() != setting { // changed while it was built
+		a.coreHelpersResize(ctx)
+	}
 	return cid, true, nil
 }
 
@@ -1170,6 +1148,7 @@ func (a *App) coreHelperReaper(ctx context.Context) {
 			return
 		case <-t.C:
 			a.coreHelperReap(ctx, time.Now())
+			a.coreHelpersResize(ctx) // a lower limit that waited for its client to be idle
 		}
 	}
 }

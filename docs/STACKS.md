@@ -1752,7 +1752,7 @@ another browser:
 
 **Administration** is what the installation allows: who can get in (shared sessions, API token
 lifetime) and the system settings (uploads, writes to internal databases, stack history and
-alerts); see [Configuration](CONFIGURATION.md#settings-in-the-app). `#settings/preferences` and
+alerts, memory for core dump analysis); see [Configuration](CONFIGURATION.md#settings-in-the-app). `#settings/preferences` and
 `#settings/administration` open each.
 
 The theme can also be changed from your avatar's menu in the top bar. The typefaces

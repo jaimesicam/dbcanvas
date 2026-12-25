@@ -178,24 +178,7 @@ func TestCoreHelperKeysAndRecord(t *testing.T) {
 	}
 }
 
-func TestCoreHelperMemoryAndPlatform(t *testing.T) {
-	t.Setenv(coreHelperMemEnv, "")
-	if mb, w := coreHelperMemory("ps", 32<<30); mb != 8*1024 || w != "" {
-		t.Errorf("MySQL on 32 GB: %d %q", mb, w)
-	}
-	if mb, w := coreHelperMemory("ps", 6<<30); mb != 4*1024 || !strings.Contains(w, "6 GB") {
-		t.Errorf("MySQL on 6 GB must get 4 GB and a warning: %d %q", mb, w)
-	}
-	if mb, w := coreHelperMemory("ppg", 6<<30); mb != 4*1024 || w != "" {
-		t.Errorf("PostgreSQL on 6 GB: %d %q", mb, w)
-	}
-	if _, w := coreHelperMemory("ps", 0); w != "" {
-		t.Error("an unknown host size warns of nothing")
-	}
-	t.Setenv(coreHelperMemEnv, "12")
-	if mb, _ := coreHelperMemory("valkey", 64<<30); mb != 12*1024 {
-		t.Errorf("CORE_CLIENT_MEMORY_GB: %d", mb)
-	}
+func TestCoreHelperPlatform(t *testing.T) {
 	if p, emu := coreHelperPlatform("amd64", "x86_64"); p != "" || emu {
 		t.Errorf("same arch: %q %v", p, emu)
 	}

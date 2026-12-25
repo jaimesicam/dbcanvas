@@ -238,7 +238,7 @@ first step under **Preparing** is **Build the analysis client**.
 | **One per build** | One client per stack and build: product, version-release, OS and OS version, architecture. A later core of the same build, from any node of the stack, is read on the same client. |
 | **What it mounts** | `GDB_MOUNT_ROOT`, read-only. Each core it reads is linked as `/coredumps/<core>`, with `/coredumps/<core>.beside`; `/sysroot` is the first core's library directory. |
 | **Cache** | The `dbcanvas-core-cache` volume at `/var/cache/dbcanvas`: the downloaded packages per build (`pkgs/<build>`), gdb's index cache, MongoDB's reduced debug files and Valkey's type donors. A client built again for the same build, in any stack, does not download them again. |
-| **Memory** | 8 GB for Percona Server, PXC and MongoDB, 4 GB for the others (`CORE_CLIENT_MEMORY_GB`), never more than the Docker host's memory minus 2 GB. When a MySQL client gets less than 6 GB, the step warns: gdb with MySQL's debug files used 2.5 to 5.8 GB in the lab. |
+| **Memory** | Set in **Settings › Administration › Memory for core dump analysis** ([below](#memory)). Automatic gives Percona Server and PXC 12 GB when Docker has 24 GB or more and 8 GB otherwise, MongoDB 8 GB and the others 4 GB, never more than the Docker host's memory minus 2 GB. When a MySQL client gets less than 6 GB, the step warns: gdb with MySQL's debug files used 2.5 to 5.8 GB in the lab. |
 | **Architecture** | The core's own. An arm64 core on an amd64 Docker host, or the reverse, runs emulated (Docker's platform flag), and the step warns that gdb is several times slower. |
 | **Removed** | When the stack is removed, or after `CORE_CLIENT_IDLE` (default `2h`; minutes or a duration such as `90m`; `0` keeps it) with no preparation, no reader queued or running and nobody on its Stack tab. The readers' results stay on the DBCanvas host: the core still opens, shows **Analyse** again, and **Analyse** builds the client again. |
 
@@ -455,12 +455,29 @@ debug packages.
 On Debian and Ubuntu, Percona Server and PXC use their `-dbg` package. The other products are
 read with symbols only.
 
+### Memory
+
+gdb keeps a large MySQL core's symbols and types in memory, and a reader's gdb runs beside the
+session of the Stack tab, so the two together can need more than 8 GB. When a client runs out, the
+kernel stops gdb: the session ends, or the reader fails, and the message says how much memory the
+client had.
+
+**Settings › Administration › Memory for core dump analysis** is **Automatic** or your own limit
+in GB, the same for every analysis client. A change reaches the clients that exist:
+
+- **More** is given at once, also while a core is open on the Stack tab.
+- **Less** waits until no reader runs, nobody has the Stack tab open and its gdb has ended.
+
+`CORE_CLIENT_MEMORY_GB`, when set, is used instead, and the setting then shows that value. The
+**Analysis clients** list and `dbcanvas coreclient ls` show each client's limit. On Docker Desktop
+and Rancher Desktop, Docker's own memory is set in that program's settings.
+
 ### gdb on the analysis client
 
 - **One reader gdb at a time per client.** In the lab each gdb with MySQL's debug files used
   2.5 to 5.8 GB; two at once on a small client were both killed.
-- **A memory cap**, `ulimit -v`, set by `CORE_GDB_VMEM_GB` (default 12; `0` turns it off). Batch
-  gdbs always have it. The interactive session (the Stack tab, and the readers run in it) has it
+- **A memory cap**, `ulimit -v`, set by `CORE_GDB_VMEM_GB` (default 12, or the client's memory when
+  that is more; `0` turns it off). Batch gdbs always have it. The interactive session (the Stack tab, and the readers run in it) has it
   only when `CORE_GDB_VMEM_GB` is set, so that exploring a large core is not cut off by a default.
 - **gdb's index cache** is on and kept under `/var/cache/dbcanvas/gdb-index`, with the reduced
   debug files and type donors, so the second gdb on a build starts in seconds.
