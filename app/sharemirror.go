@@ -49,10 +49,24 @@ func (h *shareHub) setMirror(on bool) {
 }
 
 // requestResync asks the driver's browsers for a fresh snapshot, at most once a
-// second however many viewers ask.
+// second however many viewers ask. One asked for sooner is sent when the second is over
+// rather than dropped: whoever asked may have arrived after the last snapshot went out.
 func (h *shareHub) requestResync() {
 	h.mu.Lock()
-	if !h.mirror || time.Since(h.lastResync) < shareResyncMinGap {
+	if !h.mirror || h.ended {
+		h.mu.Unlock()
+		return
+	}
+	if wait := shareResyncMinGap - time.Since(h.lastResync); wait > 0 {
+		if !h.resyncDue {
+			h.resyncDue = true
+			time.AfterFunc(wait, func() {
+				h.mu.Lock()
+				h.resyncDue = false
+				h.mu.Unlock()
+				h.requestResync()
+			})
+		}
 		h.mu.Unlock()
 		return
 	}

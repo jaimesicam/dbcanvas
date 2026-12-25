@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // sent returns the message types a test client has been sent so far.
@@ -70,6 +71,18 @@ func TestOnlyTheDriversScreenIsMirrored(t *testing.T) {
 	h.handle(jane, "mirror-resync", "", nil)
 	if sentHas(sent(host), "mirror-resync") {
 		t.Error("resync requests are not throttled")
+	}
+	// Whoever asked may have come after the last snapshot: theirs follows, once.
+	h.handle(jane, "mirror-resync", "", nil)
+	time.Sleep(shareResyncMinGap + 200*time.Millisecond)
+	n := 0
+	for _, ty := range sent(host) {
+		if ty == "mirror-resync" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the throttled requests led to %d snapshots, want 1", n)
 	}
 }
 

@@ -109,6 +109,7 @@ type shareHub struct {
 	// requests for a fresh snapshot.
 	mirror     bool
 	lastResync time.Time
+	resyncDue  bool // one is waiting for the throttle
 	// marks are what people drew on the screen (sharedraw.go), and markOrder the
 	// order they were drawn in, so a late arrival sees them stacked the same way.
 	marks     map[string]*shareMark

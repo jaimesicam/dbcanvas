@@ -6,6 +6,7 @@ import { DockPanel, useDock } from '../dock/Dock.jsx'
 import { useTerminals } from '../terminal/TerminalProvider.jsx'
 import { shareApi } from '../lib/shareApi.js'
 import { claimTerms } from '../lib/termClaims.js'
+import { sharedTermSocket } from '../lib/sharedTerm.js'
 
 // BrowserProvider — node web UIs in a window of their own, through DBCanvas's port
 // (app/browse.go).
@@ -175,14 +176,14 @@ export function BrowserProvider({ children }) {
 
   // pipe relays one terminal socket over a page's port until either side ends. A shared
   // one (sharedId) reconnects when the server drops a viewer that fell behind, and the
-  // page starts it over from the scrollback.
+  // page starts it over from the scrollback (reset). The page is told the shell's size
+  // when that is not its own (size), and draws the terminal at it (lib/sharedTerm.js).
   const pipe = useCallback((win, url, port, sharedId) => {
     // The page pings while it is alive; a page that reloaded or closed stops, and its
     // shell is closed rather than left running.
     let seen = Date.now()
     let done = false
     let ws = null
-    let tries = 0 // reconnects since the socket last opened
     const set = relays.current.get(win.id) || new Set()
     relays.current.set(win.id, set)
     const tell = (m, transfer) => { try { port.postMessage(m, transfer || []) } catch { /* */ } }
@@ -190,6 +191,7 @@ export function BrowserProvider({ children }) {
       if (done) return
       done = true
       clearInterval(watch)
+      document.removeEventListener('visibilitychange', wake)
       if (surface) { const s = surface; surface = null; try { s.fake.onclose?.() } catch { /* */ } termsLive.current?.dropRelay?.(s.id) }
       set.delete(stop)
       if (sharedId && relayed.current.get(sharedId) === stop) relayed.current.delete(sharedId)
@@ -218,7 +220,13 @@ export function BrowserProvider({ children }) {
         send: (d) => {
           if (!ws || ws.readyState !== WebSocket.OPEN) return
           const driving = !sharedId || !!sessRef.current.isDriver
-          if (typeof d === 'string') { if (driving) ws.send(d); return }
+          if (typeof d === 'string') {
+            if (!driving) return
+            ws.send(d)
+            // The page keeps drawing the terminal out of sight: at the size it has here.
+            try { const m = JSON.parse(d); if (m.type === 'resize') tell({ type: 'size', cols: m.cols, rows: m.rows }) } catch { /* */ }
+            return
+          }
           if (!driving) return
           ws.send(d)
           tell({ type: 'typed', data: d })
@@ -239,31 +247,32 @@ export function BrowserProvider({ children }) {
     }
     const giveBack = () => { if (surface) termsLive.current?.dropRelay?.(surface.id) }
     stop.giveBack = giveBack
-    const watch = setInterval(() => { if (Date.now() - seen > 45000) stop() }, 5000)
+    // In a hidden tab the browser holds timers back to one a minute, the page's pings too:
+    // silence means something only while the tab shows.
+    const wake = () => { seen = Date.now() }
+    const watch = setInterval(() => { if (document.hidden) wake(); else if (Date.now() - seen > 45000) stop() }, 5000)
+    document.addEventListener('visibilitychange', wake)
     set.add(stop)
     if (sharedId) relayed.current.set(sharedId, stop)
-    const connect = (again) => {
+    if (sharedId) {
+      ws = sharedTermSocket(url, { still: () => sessRef.current.active && sessRef.current.terms.some((t) => t.id === sharedId) })
+      ws.onreset = () => tell({ type: 'reset' })
+      ws.onsize = (cols, rows) => tell({ type: 'size', cols, rows })
+    } else {
       ws = new WebSocket(url)
       ws.binaryType = 'arraybuffer'
-      ws.onopen = () => {
-        tries = 0
-        if (again) tell({ type: 'reset' })
-        tell({ type: 'open' })
-        if (sharedId) stop.control(!!sessRef.current.isDriver)
-      }
-      ws.onmessage = (e) => {
-        keepOut(e.data)
-        if (surface) surface.fake.onmessage?.({ data: typeof e.data === 'string' ? e.data : e.data.slice(0) })
-        tell({ type: 'data', data: e.data }, typeof e.data === 'string' ? [] : [e.data])
-      }
-      ws.onclose = () => {
-        if (done) return
-        const still = sharedId && sessRef.current.active && sessRef.current.terms.some((t) => t.id === sharedId)
-        if (still && ++tries <= 5) setTimeout(() => { if (!done) connect(true) }, 1000)
-        else stop()
-      }
     }
-    connect(false)
+    ws.onopen = () => {
+      // Who has control first: only the driver's window gives the shell its size.
+      if (sharedId) stop.control(!!sessRef.current.isDriver)
+      tell({ type: 'open' })
+    }
+    ws.onmessage = (e) => {
+      keepOut(e.data)
+      if (surface) surface.fake.onmessage?.({ data: typeof e.data === 'string' ? e.data : e.data.slice(0) })
+      tell({ type: 'data', data: e.data }, typeof e.data === 'string' ? [] : [e.data])
+    }
+    ws.onclose = () => stop()
     port.onmessage = (e) => {
       const m = e.data || {}
       seen = Date.now()

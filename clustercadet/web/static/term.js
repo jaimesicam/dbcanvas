@@ -14,6 +14,11 @@
 //   - in a browser window of its own (pop out), for a second screen.
 // Wherever it is, this page keeps drawing it out of sight, so bringing it back loses nothing.
 //
+// The shell has one size, and what it prints is only right on a terminal of that size. In a
+// shared session the terminal typed in asks for the size it has room for (resize), and every
+// one takes the shell's size when the shell has it (size); one that is only watched has
+// smaller text when that does not fit. A copy drawn out of sight has the shell's size too.
+//
 // The dock also keeps the command lines typed since the lab started, for the debrief's
 // Faster way tip and the attempts log.
 
@@ -97,7 +102,8 @@ const Term = (() => {
     const fit = new window.FitAddon.FitAddon()
     term.loadAddon(fit)
     term.open(el)
-    const s = { id, nodeId, host, term, fit, el, port, status: 'connecting', shared, driving: true, placed: 'page', popout: null, ring: [], ringBytes: 0 }
+    const s = { id, nodeId, host, term, fit, el, port, status: 'connecting', shared, driving: !shared, placed: 'page', popout: null, ring: [], ringBytes: 0,
+      size: null } // the shell's size, once told
     sessions.push(s)
     const send = (m) => { if (s.status !== 'closed') s.port.postMessage(m) }
     s.send = send
@@ -128,35 +134,49 @@ const Term = (() => {
         keepRing(s, d)
         s.popout?.write(d)
       } else if (m.type === 'open') {
-        s.status = 'open'
-        clearTimeout(s.timer)
-        fitOne(s)
-        if (s.driving && s.placed === 'page') send({ type: 'resize', cols: term.cols, rows: term.rows })
-        draw()
-        for (const f of s.onOpen || []) f()
-        s.onOpen = []
-      } else if (m.type === 'reset') term.reset()
+        // Once everything before it is drawn: a terminal answers questions in what it draws,
+        // and the answers to old ones are not for the shell.
+        term.write('', () => {
+          if (s.status === 'closed') return
+          s.status = 'open'
+          clearTimeout(s.timer)
+          fitOne(s)
+          if (s.driving && s.placed === 'page' && !s.size) s.resize(term.cols, term.rows)
+          draw()
+          for (const f of s.onOpen || []) f()
+          s.onOpen = []
+        })
+      } else if (m.type === 'reset') { s.status = 'connecting'; term.write('', () => term.reset()); s.ring = []; s.ringBytes = 0; s.popout?.reset?.(); draw() }
+      else if (m.type === 'size') s.follow(m.cols, m.rows)
       else if (m.type === 'shared') s.shared = String(m.id || '')
       else if (m.type === 'control') {
         s.driving = !!m.driving
         term.options.disableStdin = !s.driving
-        if (s.driving && s.status === 'open' && s.placed === 'page') send({ type: 'resize', cols: term.cols, rows: term.rows })
+        s.popout?.drive?.(s.driving)
+        if (s.status === 'open') fitOne(s)
         draw()
       } else if (m.type === 'typed') {
         // Keys typed in the DBCanvas window: kept for the debrief like keys typed here.
         try { record(typeof m.data === 'string' ? m.data : dec.decode(new Uint8Array(m.data))) } catch { /* */ }
       } else if (m.type === 'placed') {
         s.placed = m.where === 'dbcanvas' ? 'dbcanvas' : s.popout ? 'popout' : 'page'
-        if (s.placed === 'page') { fitOne(s); if (s.driving && s.status === 'open') send({ type: 'resize', cols: term.cols, rows: term.rows }) }
         draw()
+        home(s)
       } else if (m.type === 'unavailable') {
         s.ended(m.reason || 'a terminal is not available here')
         if (m.stay) close(s.id, true)
       } else if (m.type === 'closed' || m.type === 'error') s.ended('session closed')
     }
+    s.resize = (cols, rows) => { if (s.status === 'open' && s.driving) send({ type: 'resize', cols, rows }) }
+    // follow takes the shell's size wherever the terminal is drawn, and take in this page's
+    // copy, after the output before it has been drawn.
+    s.follow = (cols, rows) => { s.popout?.size?.(cols, rows); s.take(cols, rows) }
+    s.take = (cols, rows) => {
+      term.write('', () => { if (s.status !== 'closed') { s.size = { cols, rows }; term.resize(cols, rows); if (!s.driving) fitOne(s) } })
+    }
     term.onData((d) => { if (s.placed === 'page') s.input(d) })
     term.onBinary((d) => { if (s.driving && s.placed === 'page') send({ type: 'data', data: Uint8Array.from(d, (c) => c.charCodeAt(0) & 255) }) })
-    term.onResize(({ cols, rows }) => { if (s.status === 'open' && s.driving && s.placed === 'page') send({ type: 'resize', cols, rows }) })
+    term.onResize(({ cols, rows }) => { if (s.placed === 'page' && !s.size) s.resize(cols, rows) })
     return s
   }
 
@@ -191,9 +211,36 @@ const Term = (() => {
     if (s && !noFocus && s.placed === 'page') setTimeout(() => s.term.focus(), 0)
   }
 
+  // fitOne fits the terminal to its pane; a shared one's shell is asked for that size, or,
+  // when it is only watched, its text is made to fit.
   function fitOne (s) {
     if (!s || !s.el.offsetWidth || !s.el.offsetHeight) return
-    try { s.fit.fit() } catch { /* not laid out yet */ }
+    const font = (n) => { if (s.term.options.fontSize !== n) s.term.options.fontSize = n }
+    try {
+      // Measured without scrollbars, which a terminal still at another size would bring.
+      s.el.style.overflow = 'hidden'
+      s.el.scrollTop = s.el.scrollLeft = 0
+      font(fontSize)
+      if (!s.size) { s.fit.fit(); return }
+      let room = s.fit.proposeDimensions()
+      if (!room) return
+      if (s.driving) { if (room.cols !== s.size.cols || room.rows !== s.size.rows) s.resize(room.cols, room.rows); return }
+      const tight = () => room && (room.cols < s.size.cols || room.rows < s.size.rows)
+      for (let n = fontSize; tight() && n > 5; room = s.fit.proposeDimensions()) {
+        n = Math.max(5, Math.min(n - 0.5, Math.floor(2 * n * Math.min(room.cols / s.size.cols, room.rows / s.size.rows)) / 2))
+        font(n)
+      }
+      if (tight()) s.el.style.overflow = 'auto'
+    } catch { /* not laid out yet */ }
+  }
+
+  // home sizes a terminal that is drawn in this page again. The size of one that is not
+  // shared is its pane's own, not one to be told.
+  function home (s) {
+    if (s.placed !== 'page') return
+    if (!s.shared) s.size = null
+    fitOne(s)
+    if (!s.size) s.resize(s.term.cols, s.term.rows)
   }
 
   const cur = () => sessions.find((x) => x.id === tab)
@@ -304,8 +351,7 @@ const Term = (() => {
     if (s.popout) { const p = s.popout; s.popout = null; try { p.close() } catch { /* */ } }
     s.placed = 'page'
     show(s.id)
-    fitOne(s)
-    if (s.driving && s.status === 'open') s.send({ type: 'resize', cols: s.term.cols, rows: s.term.rows })
+    home(s)
   }
 
   // popOut opens the current terminal in a browser window of its own (popout.html), which
@@ -331,7 +377,11 @@ const Term = (() => {
       title: `${s.host} · Cluster Cadet`,
       fontSize,
       input: (d) => s.input(d),
-      resize: (cols, rows) => { if (s.driving && s.status === 'open') s.send({ type: 'resize', cols, rows }) },
+      driving: s.driving,
+      size: s.size,
+      shared: !!s.shared,
+      // Of a shared terminal the shell's answer (size) sizes this page's copy.
+      resize: (cols, rows) => { s.resize(cols, rows); if (!s.shared) s.take(cols, rows) },
       closed: () => { if (s.popout === api) bringBack(s) },
     }
   }
@@ -472,3 +522,5 @@ const Term = (() => {
     fresh () { for (const s of sessions) if (s.status !== 'closed') s.fresh() },
   }
 })()
+// A const is not a property of the window, and the pop-out window reads it as one.
+window.Term = Term

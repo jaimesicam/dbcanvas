@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { Icon } from '../components/Icons.jsx'
 import { useSession } from '../session/SessionProvider.jsx'
+import { sharedTermSocket, termSizer } from '../lib/sharedTerm.js'
 import { shareApi } from '../lib/shareApi.js'
 import { termClaimed } from '../lib/termClaims.js'
 import { DockPanel, useDock } from '../dock/Dock.jsx'
@@ -42,7 +43,7 @@ export function TerminalProvider({ children }) {
   const dock = useDock()
   const dockRef = useRef(dock)
   dockRef.current = dock
-  const termsRef = useRef(new Map()) // id -> { term, fit, ws, host, opened, shared }
+  const termsRef = useRef(new Map()) // id -> { term, ws, host, opened, shared, sizer, drive }
   // Light or dark (lib/terminalTheme.js): a new terminal opens in it, and the open ones repaint
   // when it changes — the theme, the OS under System, or the Terminal preference. No reconnect.
   const termDark = useTerminalDark()
@@ -64,9 +65,7 @@ export function TerminalProvider({ children }) {
   useEffect(() => {
     for (const t of termsRef.current.values()) {
       try {
-        if (t.term.options.fontSize === fontSize) continue
-        t.term.options.fontSize = fontSize
-        if (t.opened && t.host.offsetWidth && t.host.offsetHeight) t.fit.fit()
+        if (!t.sizer.refit()) t.term.options.fontSize = fontSize
       } catch { /* disposed */ }
     }
   }, [fontSize])
@@ -94,36 +93,53 @@ export function TerminalProvider({ children }) {
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
+    const entry = { opened: false }
+    const sizer = termSizer(term, fit, {
+      base: () => fontSizeRef.current, shared: !!shared, ask: (cols, rows) => tellSize(cols, rows),
+      box: () => (entry.opened && entry.host.offsetWidth && entry.host.offsetHeight ? entry.host : null),
+    })
     // Re-measure once the face is in. xterm only re-measures when fontFamily CHANGES,
     // hence the round trip through a fallback; a no-op for a terminal not yet opened.
     TERM_FONT_READY.then(() => {
       if (!term.element) return
       term.options.fontFamily = 'monospace'
       term.options.fontFamily = TERM_FONT
-      try { fit.fit() } catch { /* */ }
+      try { sizer.refit() } catch { /* */ }
     })
 
-    const ws = conn || new WebSocket(url)
-    if (!conn) ws.binaryType = 'arraybuffer'
+    // A shared terminal has the size of whoever drives (lib/sharedTerm.js).
+    const ws = conn || (shared
+      ? sharedTermSocket(url, { still: () => { const s = shareRef.current; return s.active && s.terms.some((t) => t.id === shared) } })
+      : new WebSocket(url))
+    if (!conn && !shared) ws.binaryType = 'arraybuffer'
     const enc = new TextEncoder()
 
     ws.onmessage = (e) => term.write(typeof e.data === 'string' ? e.data : new Uint8Array(e.data))
+    const tellSize = (cols, rows) => { try { ws.send(JSON.stringify({ type: 'resize', cols, rows })) } catch { /* */ } }
+    const drive = (on) => {
+      term.options.disableStdin = !on
+      sizer.drive(on)
+    }
     ws.onopen = () => {
       setStatus(id, 'connected')
-      try { ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows })) } catch { /* */ }
+      if (shared) term.write('', () => drive(shareRef.current.isDriver))
+      else tellSize(term.cols, term.rows)
     }
+    ws.onsize = sizer.size
+    ws.onreset = () => { setStatus(id, 'connecting'); term.write('', () => term.reset()) }
     ws.onclose = () => { setStatus(id, 'closed'); term.write('\r\n\x1b[33m[session closed]\x1b[0m\r\n') }
     ws.onerror = () => setStatus(id, 'error')
 
     term.onData((d) => { if (ws.readyState === WebSocket.OPEN) ws.send(enc.encode(d)) })
-    term.onResize(({ cols, rows }) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'resize', cols, rows })) })
+    term.onResize(({ cols, rows }) => { if (!shared && ws.readyState === WebSocket.OPEN) tellSize(cols, rows) })
 
-    // The xterm's own host div, made once: the tab's body adopts it.
+    // The xterm's own host div, made once: the tab's body adopts it. content-box, because the
+    // fit reads its height and width, which must not count the padding.
     const host = document.createElement('div')
-    host.style.cssText = 'position:absolute;inset:0;padding:4px'
+    host.style.cssText = 'position:absolute;inset:0;padding:4px;box-sizing:content-box'
     host.style.background = xtermOptions(termDarkRef.current).theme.background
 
-    termsRef.current.set(id, { term, fit, ws, host, opened: false, shared })
+    termsRef.current.set(id, Object.assign(entry, { term, ws, host, shared, sizer, drive }))
     setSessions((ss) => [...ss, { id, title, status: 'connecting', shared: !!shared, stackId, nodeId, user: user || '', pod: pod?.name || '', back: back || '' }])
     if (conn) setTimeout(() => { try { ws.onopen?.() } catch { /* */ } }, 0)
   }, [setStatus])
@@ -235,6 +251,11 @@ export function TerminalProvider({ children }) {
     }
   }, [share.active, share.sid, share.terms, attach, dropTerminal])
 
+  // Control moving moves the keyboard, and with it whose window the shell's size is.
+  useEffect(() => {
+    for (const t of termsRef.current.values()) if (t.shared) { try { t.drive(share.isDriver) } catch { /* disposed */ } }
+  }, [share.isDriver])
+
   const value = { sessions, openTerminal, closeTerminal, canClose, setConsoleNodes, attachRelay, dropRelay: dropTerminal }
   const labels = tabLabels(sessions)
   return (
@@ -344,7 +365,7 @@ function TermBody({ term: t }) {
     if (t.host.parentElement !== el) el.appendChild(t.host)
     if (!t.opened) { try { t.term.open(t.host) } catch { /* */ } t.opened = true }
     const ro = new ResizeObserver(() => {
-      if (el.offsetWidth && el.offsetHeight) requestAnimationFrame(() => { try { t.fit.fit() } catch { /* */ } })
+      if (el.offsetWidth && el.offsetHeight) requestAnimationFrame(() => { try { t.sizer.refit() } catch { /* */ } })
     })
     ro.observe(el)
     return () => ro.disconnect()

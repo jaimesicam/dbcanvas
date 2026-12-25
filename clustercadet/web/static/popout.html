@@ -28,7 +28,8 @@
 'use strict';
 // A Cluster Cadet terminal in a browser window of its own: the same shell as in the page
 // that opened it (term.js popOut), which relays its output here and this window's keys and
-// size to the shell. Closing this window gives the terminal back to the page.
+// size to the shell. Closing this window gives the terminal back to the page. While someone
+// else has control it has the shell's size instead, with smaller text when that does not fit.
 (() => {
   const id = decodeURIComponent(location.hash.slice(1))
   const term = new Terminal({ fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', fontSize: 13, lineHeight: 1.1, cursorBlink: true, scrollback: 5000,
@@ -36,10 +37,35 @@
   const fit = new FitAddon.FitAddon()
   term.loadAddon(fit)
   term.open(document.getElementById('term'))
+  const el = document.getElementById('term')
+  let base = 13
+  let driving = true
+  let shell = null // a shared terminal's size, once told
+  const font = (n) => { if (term.options.fontSize !== n) term.options.fontSize = n }
+  // refit is fitOne of term.js, for this window.
+  const refit = () => {
+    try {
+      el.style.overflow = 'hidden'
+      el.scrollTop = el.scrollLeft = 0
+      font(base)
+      if (!shell) { fit.fit(); return }
+      let room = fit.proposeDimensions()
+      if (!room) return
+      if (driving) { if (room.cols !== shell.cols || room.rows !== shell.rows) link?.resize(room.cols, room.rows); return }
+      const tight = () => room && (room.cols < shell.cols || room.rows < shell.rows)
+      for (let n = base; tight() && n > 5; room = fit.proposeDimensions()) {
+        n = Math.max(5, Math.min(n - 0.5, Math.floor(2 * n * Math.min(room.cols / shell.cols, room.rows / shell.rows)) / 2))
+        font(n)
+      }
+      if (tight()) el.style.overflow = 'auto'
+    } catch { /* */ }
+  }
   const api = {
     write: (d) => term.write(d),
     reset: () => term.reset(),
-    font: (n) => { term.options.fontSize = n; try { fit.fit() } catch { /* */ } },
+    font: (n) => { base = n; refit() },
+    size: (cols, rows) => term.write('', () => { shell = { cols, rows }; term.resize(cols, rows); if (!driving) refit() }),
+    drive: (on) => { driving = on; term.options.disableStdin = !on; refit() },
     close: () => { link = null; window.close() },
   }
   let link = null
@@ -51,13 +77,14 @@
   }
   document.title = link.title
   document.getElementById('title').textContent = link.title
-  term.options.fontSize = link.fontSize
+  base = link.fontSize
+  driving = link.driving
+  if (link.shared && link.size) { shell = link.size; term.write('', () => { term.resize(shell.cols, shell.rows); refit() }) }
+  term.options.disableStdin = !driving
   term.onData((d) => link && link.input(d))
-  term.onResize(({ cols, rows }) => link && link.resize(cols, rows))
-  const refit = () => { try { fit.fit() } catch { /* */ } }
+  term.onResize(({ cols, rows }) => { if (link && !shell) link.resize(cols, rows) })
   addEventListener('resize', refit)
-  refit()
-  link.resize(term.cols, term.rows)
+  if (!shell) { refit(); link.resize(term.cols, term.rows) }
   term.focus()
   document.getElementById('back').addEventListener('click', () => window.close())
   addEventListener('pagehide', () => { if (link) { const l = link; link = null; l.closed() } })

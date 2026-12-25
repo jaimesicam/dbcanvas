@@ -732,6 +732,9 @@ $('detail').addEventListener('click', async (ev) => {
 // In a DBCanvas shared session the terminal is everyone's: DBCanvas offers it to every
 // copy of this page (dbcanvas:term-shared, with its port), and tells each whether it has
 // control and so the keyboard (control). Without it the terminal is watched, not typed in.
+// The shell has one size, and what it prints is only right on a terminal of that size. With
+// control this page asks for the size its pane has room for (resize), and takes it when the
+// shell has it (size); a watched terminal has smaller text when the shell's size does not fit.
 const inDBCanvas = window.parent !== window;
 const nodeOf = (id) => (S?.nodes || []).find((x) => x.nodeId === id);
 const dockerCmd = (n) => `docker exec -it ${n.container} bash`;
@@ -746,6 +749,7 @@ function popOut(nodeId) {
 const TERM_THEME = { background: '#0d081b', foreground: '#e9e4ff', cursor: '#39ffb6', cursorAccent: '#0d081b', selectionBackground: '#47c8ff55',
   black: '#140d26', red: '#ff4d4d', green: '#39ffb6', yellow: '#ffcb3d', blue: '#47c8ff', magenta: '#ff3d7f', cyan: '#5ee6e6', white: '#e9e4ff',
   brightBlack: '#6b6290', brightRed: '#ff7a7a', brightGreen: '#7dffd0', brightYellow: '#ffe07a', brightBlue: '#8adcff', brightMagenta: '#ff7aa8', brightCyan: '#9af2f2', brightWhite: '#ffffff' };
+const TERM_FONT = 13;
 
 const Bench = {
   sessions: [],  // {id, nodeId, host, n, term, fit, el, port, status}
@@ -783,13 +787,14 @@ const Bench = {
     const el = document.createElement('div');
     el.className = 'term-host';
     $('termPane').appendChild(el);
-    const term = new window.Terminal({ fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', fontSize: 13, lineHeight: 1.1,
+    const term = new window.Terminal({ fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', fontSize: TERM_FONT, lineHeight: 1.1,
       cursorBlink: true, scrollback: 5000, allowProposedApi: false, theme: TERM_THEME });
     const fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(el);
     const same = this.sessions.filter((x) => x.nodeId === nodeId).length;
-    const s = { id, nodeId, host, n: same + 1, term, fit, el, port, status: 'connecting', shared, driving: true };
+    const s = { id, nodeId, host, n: same + 1, term, fit, el, port, status: 'connecting', shared, driving: !shared,
+      size: null }; // a shared shell's size, once told
     this.sessions.push(s);
     const enc = new TextEncoder();
     const send = (m) => { if (s.status !== 'closed') s.port.postMessage(m); };
@@ -804,16 +809,24 @@ const Bench = {
       const m = e.data || {};
       if (m.type === 'data') term.write(typeof m.data === 'string' ? m.data : new Uint8Array(m.data));
       else if (m.type === 'open') {
-        s.status = 'open'; clearTimeout(s.timer);
-        this.fitOne(s);
-        if (s.driving) send({ type: 'resize', cols: term.cols, rows: term.rows });
-        this.render(true);
-      } else if (m.type === 'reset') term.reset();
+        // Once everything before it is drawn: a terminal answers questions in what it draws,
+        // and the answers to old ones are not for the shell.
+        term.write('', () => {
+          if (s.status === 'closed') return;
+          s.status = 'open'; clearTimeout(s.timer);
+          this.fitOne(s);
+          if (s.driving && !s.size) s.resize(term.cols, term.rows);
+          this.render(true);
+        });
+      } else if (m.type === 'reset') { s.status = 'connecting'; term.write('', () => term.reset()); this.render(true); }
+      else if (m.type === 'size') {
+        term.write('', () => { if (s.status !== 'closed') { s.size = { cols: m.cols, rows: m.rows }; term.resize(m.cols, m.rows); if (!s.driving) this.fitOne(s); } });
+      }
       else if (m.type === 'shared') { s.shared = String(m.id || ''); this.render(true); }
       else if (m.type === 'control') {
         s.driving = !!m.driving;
         term.options.disableStdin = !s.driving;
-        if (s.driving && s.status === 'open') send({ type: 'resize', cols: term.cols, rows: term.rows });
+        if (s.status === 'open') this.fitOne(s);
         this.render(true);
       } else if (m.type === 'unavailable') {
         if (m.stay) { toast(m.reason || 'A terminal cannot be opened here', 'error'); this.close(s.id, true); return; }
@@ -821,9 +834,10 @@ const Bench = {
         popOut(nodeId);
       } else if (m.type === 'closed' || m.type === 'error') s.ended(s.shared ? 'the shared terminal was closed' : 'session closed');
     };
-    term.onData((d) => { if (s.driving) send({ type: 'data', data: enc.encode(d) }); });
+    s.resize = (cols, rows) => { if (s.status === 'open' && s.driving) send({ type: 'resize', cols, rows }); };
+    term.onData((d) => { if (s.driving && s.status === 'open') send({ type: 'data', data: enc.encode(d) }); });
     term.onBinary((d) => { if (s.driving) send({ type: 'data', data: Uint8Array.from(d, (c) => c.charCodeAt(0) & 255) }); });
-    term.onResize(({ cols, rows }) => { if (s.status === 'open' && s.driving) send({ type: 'resize', cols, rows }); });
+    term.onResize(({ cols, rows }) => { if (!s.size) s.resize(cols, rows); });
     return s;
   },
   // close takes the terminal off the workbench. A shared one closes for everyone when
@@ -848,9 +862,27 @@ const Bench = {
     const s = this.sessions.find((x) => x.id === tab);
     if (s && !noFocus) setTimeout(() => s.term.focus(), 0);
   },
+  // fitOne fits the terminal to its pane; a shared one's shell is asked for that size, or,
+  // when it is only watched, its text is made to fit.
   fitOne(s) {
     if (!s || !s.el.offsetWidth || !s.el.offsetHeight) return;
-    try { s.fit.fit(); } catch { /* not laid out yet */ }
+    const font = (n) => { if (s.term.options.fontSize !== n) s.term.options.fontSize = n; };
+    try {
+      // Measured without scrollbars, which a terminal still at another size would bring.
+      s.el.style.overflow = 'hidden';
+      s.el.scrollTop = s.el.scrollLeft = 0;
+      font(TERM_FONT);
+      if (!s.size) { s.fit.fit(); return; }
+      let room = s.fit.proposeDimensions();
+      if (!room) return;
+      if (s.driving) { if (room.cols !== s.size.cols || room.rows !== s.size.rows) s.resize(room.cols, room.rows); return; }
+      const tight = () => room && (room.cols < s.size.cols || room.rows < s.size.rows);
+      for (let n = TERM_FONT; tight() && n > 5; room = s.fit.proposeDimensions()) {
+        n = Math.max(5, Math.min(n - 0.5, Math.floor(2 * n * Math.min(room.cols / s.size.cols, room.rows / s.size.rows)) / 2));
+        font(n);
+      }
+      if (tight()) s.el.style.overflow = 'auto';
+    } catch { /* not laid out yet */ }
   },
   fitAll() { for (const s of this.sessions) if (s.el.style.display !== 'none') this.fitOne(s); },
 

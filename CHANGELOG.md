@@ -126,6 +126,16 @@ Fixed: **Wait for the next crash** also catches a core whose crashed thread has 
 </details>
 
 <details>
+<summary><b>Shared sessions: a terminal keeps its text when control moves</b></summary>
+
+Fixed: in a shared session, typing in a terminal could erase or overwrite the lines above on other people's screens, most often after control was handed over, until the page was reloaded. A terminal now has **one size for everyone**, that of whoever has control: other screens show it with smaller text when their window is smaller. This applies to node terminals and to the ones inside Pager Panic and Cluster Cadet.
+
+Fixed: with **Mirror everything**, each viewer who joined or reloaded made the driver's browser send every change in a window such as Pager Panic once more, until viewers fell behind. A Pager Panic or Cluster Cadet terminal is no longer closed when its browser tab was in the background for a few minutes, and a terminal that lost its connection during a session connects again by itself.
+
+Fixed: **Pop out** in Cluster Cadet opens the terminal in its own window. It only said that the terminal was no longer open.
+</details>
+
+<details>
 <summary><b>Failure drill: the primary is really killed, and Restart brings it back</b></summary>
 
 **Kill the primary** (or a Galera member) now kills the node at once, container or VM, as a crash or a power cut does. Before, it was stopped in an orderly way, and a Patroni primary handed its role over before it was gone. Fixed: the drill's step **You bring it back** is ticked after **Restart**, which is what the node's menu offers, so the drill can be finished.

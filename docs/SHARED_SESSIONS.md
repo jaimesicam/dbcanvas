@@ -103,6 +103,9 @@ One person drives at a time — at first, you.
 
 Watchers can read but not change anything; the server enforces this.
 
+A shared terminal has the size it has in the driver's window. In a smaller window its text is
+smaller, so everyone sees the same lines.
+
 | | Watching | Driving |
 | --- | --- | --- |
 | Pages, stacks, node panels, results | Read | Read and change |

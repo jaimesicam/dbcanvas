@@ -57,7 +57,7 @@ export function MirrorRecorder() {
       timer = null
       if (buf.length) { api.current.sendMirror(buf); buf = [] }
     }
-    const stop = record({
+    const start = () => record({
       emit(e) {
         buf.push(e)
         // A snapshot goes at once: a viewer is waiting on it.
@@ -79,6 +79,7 @@ export function MirrorRecorder() {
       dataURLOptions: { type: 'image/webp', quality: 0.6 },
       inlineStylesheet: true,
     })
+    let stop = start()
     // rrweb samples only the top page's canvases; a VNC desktop is a canvas inside a
     // browser window's iframe, so those are sampled here (session/mirrorCanvas.js).
     const canvases = startIframeCanvasSampler((e) => {
@@ -86,7 +87,15 @@ export function MirrorRecorder() {
       if (!timer) timer = setTimeout(flush, BATCH_MS)
     }, { fps: 3, blocked: PRIVATE })
     const unsub = api.current.onMirror((m) => {
-      if (m.t === 'mirror-resync') { canvases.resync(); record.takeFullSnapshot(true) }
+      if (m.t !== 'mirror-resync') return
+      // A new recording rather than record.takeFullSnapshot(): that one watches every iframe
+      // once more each time and never stops the earlier watches, so after a few viewers had
+      // arrived each key typed in a terminal inside a window went out many times over, until
+      // viewers fell behind and were dropped.
+      canvases.resync()
+      stop?.()
+      flush()
+      stop = start()
     })
     return () => {
       unsub()
