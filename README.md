@@ -14,6 +14,34 @@ Use it for testing, demos, training, troubleshooting, benchmarking and applicati
 
 ▶ [Watch a demonstration of DBCanvas on YouTube](https://www.youtube.com/watch?v=mCqryWedAzk)
 
+## Videos
+
+Each video stands on its own, so start with any of them.
+
+**Build a lab**
+
+- [Design Your Own Database Lab: MySQL Replication and ProxySQL](https://youtu.be/s2bfqmKozxg)
+- [Build a Database Lab from the Command Line](https://youtu.be/x-9hXnW7iNU)
+
+**MySQL and Percona XtraDB Cluster**
+
+- [PXC High Availability: Stop a Cluster Node and See What the App Notices](https://youtu.be/j5dFxVzpn4c)
+- [One Slow Disk Stalls the Whole PXC Cluster: Flow Control Explained](https://youtu.be/wjCI6WTl6Aw)
+- [Read a MySQL Table While the Server Is Down, with innodump](https://youtu.be/6UA4Db_WBoI)
+
+**MongoDB**
+
+- [MongoDB Backup and Restore with Percona Backup for MongoDB (PBM)](https://youtu.be/nxDQSU_eCjU)
+
+**Kubernetes**
+
+- [Delete a Database Pod: How a Kubernetes Operator Repairs a PXC Cluster](https://youtu.be/sxcPp2YSX7Y)
+- [Learn Kubernetes Hands-On: a Course and an On-Call Game on a Real Cluster](https://youtu.be/UnUS2bzNfYM)
+
+**Sign-in**
+
+- [Single Sign-On for MySQL, PostgreSQL, MongoDB and PMM with Keycloak (OIDC)](https://youtu.be/_pEzaEXr7CI)
+
 ## Simulators and templates
 
 **An application to run against it.** Link a simulator to a stack:
